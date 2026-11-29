@@ -52,6 +52,7 @@ private data class ReviewRow(
     val selected: Boolean = item.loggedAs == null && !item.repeat,
     val name: String = item.entry.name,
     val amountText: String = formatAmountInput(item.entry.amount),
+    val isTaxOnly: Boolean = false,
     val taxCredit: Boolean = item.entry.taxCredit
 ) {
     val entry: ExtractedEntry get() = item.entry
@@ -65,6 +66,7 @@ private data class ReviewRow(
             currency = entry.currency,
             isDonation = entry.isDonation,
             timeStamp = documentTimeStamp(entry.date, ZoneId.systemDefault(), nowMillis),
+            isTaxOnly = entry.isDonation && isTaxOnly,
             documentName = item.documentName,
             taxCredit = entry.isDonation && taxCredit
         )
@@ -254,6 +256,12 @@ private fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Rev
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (row.entry.isDonation && row.selected) {
+                    DonationTypeSelector(
+                        isTaxOnly = row.isTaxOnly,
+                        onChange = {
+                            onChange(row.copy(isTaxOnly = it, taxCredit = it || row.entry.taxCredit))
+                        }
+                    )
                     TaxCreditSwitch(checked = row.taxCredit, onChange = { onChange(row.copy(taxCredit = it)) })
                 }
                 if (row.item.documentName.trim() != row.name.trim()) {
