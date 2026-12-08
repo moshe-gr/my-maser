@@ -29,8 +29,16 @@ interface PendingImportStore {
     suspend fun insert(item: PendingImport)
 }
 
-/** [found] emails now wait for review; [stoppedBy] is why the run ended before reading them all. */
-data class GmailRun(val found: Int, val stoppedBy: AiError? = null)
+/**
+ * [found] emails were added for review and [locked] hold a PDF no saved password opens. [stoppedBy]
+ * or [failure] is why the run ended before reading them all.
+ */
+data class GmailRun(
+    val found: Int,
+    val locked: Int = 0,
+    val stoppedBy: AiError? = null,
+    val failure: IOException? = null
+)
 
 /**
  * Reads new matching emails into [PendingImport]s. Each email is looked at once: what it holds is
@@ -44,8 +52,8 @@ class GmailImporter(
     private val log: (String) -> Unit = {}
 ) {
     /**
-     * Stops early, without failing, when the AI quota is used up or AI was turned off; throws
-     * [IOException] when the network failed.
+     * Stops early, without failing, when the AI quota is used up or AI was turned off. A network
+     * failure is thrown, or returned as [GmailRun.failure] when emails were already found.
      * An email with a PDF the saved password can't open is left for a later run, so it's read once
      * the right password is saved.
      */
@@ -64,60 +72,86 @@ class GmailImporter(
         }
         val known = store.knownIds(ids).toSet()
         val unread = ids.filterNot { it in known }
-        val batch = unread.take(MAX_PER_RUN)
+        val batch = unread.take(MAX_OPENED_PER_RUN)
         val retrying = if (batch.isEmpty()) emptySet() else store.retryIds(batch).toSet()
-        log("Search matched ${ids.size}, already read ${known.size}, reading ${batch.size} of ${unread.size}")
+        log("Search matched ${ids.size}, already read ${known.size}, unread ${unread.size}")
         var found = 0
+        var locked = 0
+        var sentToAi = 0
+
+        suspend fun settle(id: String, status: String, entriesJson: String = "[]") = store.insert(
+            PendingImport(messageId = id, entriesJson = entriesJson, createdAt = nowMillis, status = status)
+        )
+
         for (id in batch) {
-            val message = source.message(id)
-            val attached = buildList {
-                val text = listOf(message.subject, message.text).filter { it.isNotBlank() }.joinToString("\n\n")
-                if (text.isNotEmpty()) add(AiInput.Text(text))
-                var budget = MAX_FILE_BYTES
-                message.pdfs.forEach { ref ->
-                    val bytes = source.pdf(id, ref)?.takeIf { it.size <= budget } ?: return@forEach
-                    budget -= bytes.size
-                    add(AiInput.File(bytes, MIME_PDF))
-                }
+            if (sentToAi == MAX_READ_PER_RUN) break
+            val message = try {
+                source.message(id)
+            } catch (e: IOException) {
+                return stoppedByNetwork(e, found, locked)
+            }
+            val attached = try {
+                contentOf(message, id, source)
+            } catch (e: IOException) {
+                return stoppedByNetwork(e, found, locked)
             }
             val opened = unlock(attached)
             val parts = "text=${message.text.length} pdfs=${message.pdfs.size} attached=${attached.size}"
             if (opened.locked > 0) {
+                locked++
                 log("$id: $parts, ${opened.locked} PDF(s) locked with no matching password, left for later")
                 continue
             }
             val inputs = opened.inputs
             if (inputs.isEmpty()) {
                 log("$id: $parts, nothing readable (${opened.unreadable} unreadable PDF(s)), done")
-                store.insert(PendingImport(id, message.subject, "[]", nowMillis, PendingImport.DONE))
+                settle(id, PendingImport.DONE)
                 continue
             }
+            sentToAi++
             when (val result = importer.read(inputs, basis, fallbackCurrency, knownNames)) {
                 is AiResult.Success -> {
                     val status = if (result.value.isEmpty()) PendingImport.DONE else PendingImport.PENDING
                     log("$id: $parts, ${result.value.size} entr(ies), $status")
-                    store.insert(PendingImport(id, message.subject, entriesToJson(result.value), nowMillis, status))
+                    settle(id, status, entriesToJson(result.value))
                     if (result.value.isNotEmpty()) found++
                 }
                 is AiResult.Error -> when (result.reason) {
-                    AiError.Network -> throw IOException("Gemini unreachable")
+                    AiError.Network -> return stoppedByNetwork(IOException("Gemini unreachable"), found, locked)
                     AiError.Failed -> {
                         val status = if (id in retrying) PendingImport.DONE else PendingImport.RETRY
                         log("$id: $parts, AI couldn't read it, ${if (status == PendingImport.DONE) "gave up" else "will retry"}")
-                        store.insert(PendingImport(id, message.subject, "[]", nowMillis, status))
+                        settle(id, status)
                     }
                     AiError.QuotaExceeded, AiError.Busy, AiError.Disabled, AiError.NotConfigured -> {
                         log("$id: stopped, AI ${result.reason}")
-                        return GmailRun(found, stoppedBy = result.reason)
+                        return GmailRun(found, locked, stoppedBy = result.reason)
                     }
                 }
             }
         }
-        return GmailRun(found)
+        return GmailRun(found, locked)
     }
+
+    private suspend fun contentOf(message: GmailMessage, id: String, source: GmailSource): List<AiInput> = buildList {
+        val text = listOf(message.subject, message.text).filter { it.isNotBlank() }.joinToString("\n\n")
+        if (text.isNotEmpty()) add(AiInput.Text(text))
+        var budget = MAX_FILE_BYTES
+        message.pdfs.forEach { ref ->
+            val bytes = source.pdf(id, ref)?.takeIf { it.size <= budget } ?: return@forEach
+            budget -= bytes.size
+            add(AiInput.File(bytes, MIME_PDF))
+        }
+    }
+
+    private fun stoppedByNetwork(e: IOException, found: Int, locked: Int): GmailRun =
+        if (found == 0) throw e else GmailRun(found, locked, failure = e)
 
     private companion object {
         /** Keeps one run well inside the free Gemini quota. */
-        const val MAX_PER_RUN = 10
+        const val MAX_READ_PER_RUN = 10
+
+        /** Locked emails are opened again every run, so past them there's still room for new ones. */
+        const val MAX_OPENED_PER_RUN = 30
     }
 }

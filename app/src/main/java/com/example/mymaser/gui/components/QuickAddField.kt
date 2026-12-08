@@ -1,6 +1,7 @@
 package com.example.mymaser.gui.components
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -38,7 +39,7 @@ fun QuickAddField(onSubmit: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val language = LocalConfiguration.current.locales[0].toLanguageTag()
-    val canListen = remember { SpeechRecognizer.isRecognitionAvailable(context) }
+    var canListen by remember { mutableStateOf(SpeechRecognizer.isRecognitionAvailable(context)) }
     var text by rememberSaveable { mutableStateOf("") }
     val hint = stringResource(R.string.quick_add_hint)
 
@@ -52,6 +53,19 @@ fun QuickAddField(onSubmit: (String) -> Unit, modifier: Modifier = Modifier) {
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(::submit)
+    }
+
+    fun listen() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, hint)
+        try {
+            speech.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            // Some phones have a recognition service but no screen to speak to.
+            canListen = false
+        }
     }
 
     OutlinedTextField(
@@ -70,14 +84,7 @@ fun QuickAddField(onSubmit: (String) -> Unit, modifier: Modifier = Modifier) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.quick_add_send))
                     }
                 } else if (canListen) {
-                    IconButton(onClick = {
-                        speech.launch(
-                            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
-                                .putExtra(RecognizerIntent.EXTRA_PROMPT, hint)
-                        )
-                    }) {
+                    IconButton(onClick = ::listen) {
                         Icon(Icons.Filled.Mic, contentDescription = stringResource(R.string.quick_add_voice))
                     }
                 }

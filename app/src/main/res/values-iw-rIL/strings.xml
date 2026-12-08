@@ -57,9 +57,9 @@
         <item quantity="other">%d רשומות</item>
     </plurals>
     <string name="settings_language">שפה</string>
-    <string name="settings_language_system">לפי המערכת</string>
+    <string name="settings_language_system">מערכת</string>
     <string name="settings_theme">ערכת נושא</string>
-    <string name="settings_theme_system">לפי המערכת</string>
+    <string name="settings_theme_system">מערכת</string>
     <string name="settings_theme_light">בהירה</string>
     <string name="settings_theme_dark">כהה</string>
     <string name="settings_currency">מטבע תצוגה</string>
@@ -69,7 +69,6 @@
     <string name="settings_percentage_error">הזן ערך בין 1 ל־100</string>
     <string name="settings_percentage_hint">חל על הכנסות שיתווספו מעכשיו. רשומות קיימות שומרות על האחוז שבו נשמרו.</string>
     <string name="summary_last_12_months">12 החודשים האחרונים</string>
-    <string name="summary_change_month">%1$s לעומת החודש הקודם</string>
     <string name="summary_change_ytd">%1$s לעומת התקופה המקבילה אשתקד</string>
     <string name="summary_change_year">%1$s לעומת השנה שלפניה</string>
     <string name="summary_change_12m">%1$s לעומת 12 החודשים שלפניהם</string>
@@ -134,7 +133,7 @@
     <string name="settings_reminders">תזכורות</string>
     <string name="settings_ai">ייבוא חכם</string>
     <string name="ai_enabled">קריאת מסמכים עם AI</string>
-    <string name="ai_privacy_note">תלושים, קבלות וטקסט שתבחר נשלחים ל־Google Gemini לקריאה. Google עשויה להשתמש בהם לשיפור שירותיה. שום דבר לא נשמר עד שתאשר.</string>
+    <string name="ai_privacy_note">תלושים, קבלות וטקסט שתבחר נשלחים ל־Google Gemini לקריאה, יחד עם שמות ההכנסות והתרומות ששמרת, כדי לזהות אותם. אם תחבר את Gmail, גם מיילים מתאימים יישלחו. Google עשויה להשתמש בכל אלה לשיפור שירותיה. שום דבר לא נוסף לרשומות שלך עד שתאשר.</string>
     <string name="maser_basis_title">חישוב הכנסה מתלוש לפי</string>
     <string name="maser_basis_net">נטו</string>
     <string name="maser_basis_gross">ברוטו</string>
@@ -239,7 +238,7 @@
     <string name="quick_add_send">הוסף</string>
     <string name="quick_add_voice">אמור בקול</string>
     <string name="gmail_title">Gmail</string>
-    <string name="gmail_description">בודק פעם ביום אם הגיעו לתיבה תלושי שכר או קבלות על תרומות. קריאה בלבד: האפליקציה לא שולחת, משנה או מוחקת מיילים. מה שנמצא מחכה לאישור שלך.</string>
+    <string name="gmail_description">בודק פעם ביום אם הגיעו לתיבה תלושי שכר או קבלות על תרומות. כל מייל שיש בו אחת ממילות החיפוש נשלח ל־Google Gemini לקריאה, כולל קובצי ה־PDF שבו. קריאה בלבד: האפליקציה לא שולחת, משנה או מוחקת מיילים. מה שנמצא מחכה לאישור שלך.</string>
     <string name="gmail_needs_ai">כדי לחבר את Gmail יש להפעיל קודם “קריאת מסמכים עם AI”.</string>
     <string name="gmail_connect">חיבור Gmail</string>
     <string name="gmail_connected">מחובר</string>
@@ -261,6 +260,7 @@
         <item quantity="other">נבדק %2$s · %1$d מיילים מחכים לבדיקה במסך הבית</item>
     </plurals>
     <string name="gmail_last_nothing">נבדק %s · אין חדש</string>
+    <string name="gmail_last_locked">נבדק %s · יש מיילים עם PDF נעול. הוסף את הסיסמה למעלה כדי לקרוא אותם.</string>
     <string name="gmail_last_ai_unavailable">נבדק %s · Gemini עמוס או הגיע למגבלה היומית, השאר ייקרא בהמשך</string>
     <string name="gmail_last_failed">הבדיקה האחרונה (%s) לא הצליחה להתחבר ל־Gmail או ל־Gemini. ננסה שוב.</string>
     <string name="gmail_checked_just_now">ממש עכשיו</string>

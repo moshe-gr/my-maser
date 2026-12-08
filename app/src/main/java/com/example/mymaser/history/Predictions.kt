@@ -36,18 +36,17 @@ internal fun occurrenceOf(index: Int, count: Int): Int? = if (count > 1) index +
 
 private const val UPCOMING_DAYS = 3
 private const val DUE_NOW_DAYS = 2
-private const val OVERDUE_DAYS = 10
 
 private fun statusFor(daysUntil: Long): DueStatus? = when {
     daysUntil in -DUE_NOW_DAYS..DUE_NOW_DAYS -> DueStatus.DueNow
     daysUntil in (DUE_NOW_DAYS + 1)..UPCOMING_DAYS -> DueStatus.Upcoming
-    daysUntil in -OVERDUE_DAYS until -DUE_NOW_DAYS -> DueStatus.Overdue
+    daysUntil in -LATE_LOG_DAYS until -DUE_NOW_DAYS -> DueStatus.Overdue
     else -> null
 }
 
 /**
  * Recurring sources whose next occurrence is close to today and not logged yet: due within a few
- * days, due now, or up to [OVERDUE_DAYS] late. Sources in [dismissed] (by [Prediction.key]) are
+ * days, due now, or up to [LATE_LOG_DAYS] late. Sources in [dismissed] (by [Prediction.key]) are
  * skipped. Sorted by expected date.
  */
 fun predictDueEntries(
@@ -70,9 +69,11 @@ fun predictDueEntries(
                     .mapNotNull { expected ->
                         val daysUntil = ChronoUnit.DAYS.between(today, expected)
                         val status = statusFor(daysUntil) ?: return@mapNotNull null
-                        if (dates.hasEntryNear(expected)) return@mapNotNull null
-                        val suggestion = suggestAmount(recurrence.entries, latestName, isDonation, now)
-                            ?: return@mapNotNull null
+                        if (dates.hasEntryFor(expected)) return@mapNotNull null
+                        // Voting as of the expected day keeps one-offs logged around today from setting the amount.
+                        val suggestion =
+                            suggestAmount(recurrence.entries, latestName, isDonation, now.with(expected))
+                                ?: return@mapNotNull null
                         val latest = recurrence.entries.latestOfAmount(suggestion.amount, suggestion.currency)
                         Prediction(
                             name = latestName,

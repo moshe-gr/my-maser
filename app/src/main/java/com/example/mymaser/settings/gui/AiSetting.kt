@@ -5,6 +5,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.example.mymaser.R
+import com.example.mymaser.gui.components.Note
+import com.example.mymaser.gui.components.SegmentedChoice
+import com.example.mymaser.gui.components.SwitchRow
 import com.example.mymaser.settings.MaserBasis
 
 @Composable
@@ -33,5 +36,5 @@ fun AiSetting(
         selected = basis,
         onSelect = onBasisChange
     )
-    SettingHint(stringResource(R.string.maser_basis_hint))
+    Note(stringResource(R.string.maser_basis_hint))
 }

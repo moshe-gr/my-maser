@@ -1,6 +1,5 @@
 package com.example.mymaser.history
 
-import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZonedDateTime
 import kotlin.math.abs
@@ -86,8 +85,7 @@ fun forecastYearEnd(
                 var month = currentMonth
                 while (!month.isAfter(december)) {
                     val expected = month.atDayClamped(recurrence.typicalDay)
-                    val logged = dates.hasEntryNear(expected) ||
-                        (month == currentMonth && dates.any { it.isLateFor(expected, month) })
+                    val logged = dates.hasEntryFor(expected)
                     val skipped = predictionKey(name, isDonation, month, occurrence) in dismissed
                     when {
                         skipped -> skippedCount++
@@ -131,7 +129,3 @@ fun forecastYearEnd(
         sources = sources.sortedByDescending { abs(it.total) }
     )
 }
-
-/** Logged after [expected] but still within its [month]. */
-private fun LocalDate.isLateFor(expected: LocalDate, month: YearMonth) =
-    !isBefore(expected) && YearMonth.from(this) == month

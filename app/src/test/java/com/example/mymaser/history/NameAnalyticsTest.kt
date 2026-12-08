@@ -76,6 +76,12 @@ class NameAnalyticsTest {
     @Test
     fun `no previous amount means no change figure`() {
         val history = listOf(donation("New", at(2026, 11, 1), 10F))
+        assertNull(analytics(SummaryPeriod.ThisYear, history).change)
+    }
+
+    @Test
+    fun `the month in progress isn't compared with a whole one`() {
+        val history = (0..1).map { donation("Fund", at(2026, 11 - it, 1), 10F) }
         assertNull(analytics(SummaryPeriod.ThisMonth, history).change)
     }
 
@@ -127,6 +133,15 @@ class NameAnalyticsTest {
     fun `once paid this month the next expected date is next month`() {
         val history = (0..3).map { income("Salary", at(2026, 11 - it, 1), 1000F) }
         assertEquals(LocalDate.of(2026, 12, 1), detectRecurrences(history, now).single().nextExpected)
+    }
+
+    @Test
+    fun `a payment across the month boundary counts for the occurrence it belongs to`() {
+        val paidEarly = (6..10).map { income("Rent", at(2026, it, 1), 1F) } + income("Rent", at(2026, 10, 31), 1F)
+        assertEquals(LocalDate.of(2026, 12, 1), detectRecurrences(paidEarly, now).single().nextExpected)
+
+        val paidLate = (6..9).map { income("Rent", at(2026, it, 30), 1F) } + income("Rent", at(2026, 11, 1), 1F)
+        assertEquals(LocalDate.of(2026, 11, 30), detectRecurrences(paidLate, now).single().nextExpected)
     }
 
     @Test

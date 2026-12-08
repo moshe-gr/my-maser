@@ -66,6 +66,18 @@ class PdfBoxUnlockerTest {
         assertTrue(opened is PdfOpen.Text && opened.text.contains("Net 12,880.50"))
     }
 
+    /** Android's regex engine differs from the JVM's that unit tests run on. */
+    @Test
+    fun redactionWorksOnAndroid() {
+        assertEquals(
+            "בנק ••• סניף ••• חשבון •••\n••• ןובשח\nNet paid November 2026 12,880.50",
+            redactPdfText(
+                "בנק 12 סניף 345 חשבון 123456\n123456 ןובשח\nת.ז 1234\nNet paid November 2026 12,880.50",
+                emptyList()
+            )
+        )
+    }
+
     @Test
     fun aWrongUnicodeMapIsReplacedByTheFontsOwnTable() {
         val opened = unlocker.open(payslip("123456789", ::fontWithWrongUnicodeMap), listOf("123456789"))

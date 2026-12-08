@@ -2,35 +2,21 @@ package com.example.mymaser.gui.screens
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,10 +60,14 @@ import com.example.mymaser.gui.components.ImportReviewSheet
 import com.example.mymaser.gui.components.QuickAddField
 import com.example.mymaser.gui.components.RatesNotice
 import com.example.mymaser.gui.components.ReminderPromptCard
+import com.example.mymaser.gui.components.rememberAmountInput
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.history.History
 import com.example.mymaser.history.HistoryViewModel
 import com.example.mymaser.history.NewEntry
+import com.example.mymaser.history.TaxCreditViewModel
+import com.example.mymaser.history.YearEndForecast
+import com.example.mymaser.history.toNewEntry
 import com.example.mymaser.history.toPrefill
 import com.example.mymaser.reminders.AppDestination
 import com.example.mymaser.settings.SettingsActivity
@@ -100,12 +90,15 @@ private fun NavHostController.openTab(screen: ScreenTypes) {
 
 @Composable
 fun MainScreen(
-    viewModel: HistoryViewModel = viewModel(),
+    navigationViewModel: NavigationViewModel = viewModel(),
     importViewModel: ImportViewModel = viewModel(),
+    viewModel: HistoryViewModel = viewModel(),
+    taxViewModel: TaxCreditViewModel = viewModel(),
     chatViewModel: ChatViewModel = viewModel()
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = LocalHapticFeedback.current
@@ -116,25 +109,11 @@ fun MainScreen(
     var addingDonation by rememberSaveable { mutableStateOf(true) }
 
     val history by viewModel.history.collectAsStateWithLifecycle()
-    val totalMaser by viewModel.totalMaser.collectAsStateWithLifecycle()
-    val incomeNames by viewModel.incomeNames.collectAsStateWithLifecycle()
-    val donationNames by viewModel.donationNames.collectAsStateWithLifecycle()
-    val maserPercentage by viewModel.maserPercentage.collectAsStateWithLifecycle()
-    val unconvertedCount by viewModel.unconvertedCount.collectAsStateWithLifecycle()
-    val rateStatus by viewModel.rateStatus.collectAsStateWithLifecycle()
-    val predictions by viewModel.predictions.collectAsStateWithLifecycle()
-    val prefill by viewModel.prefill.collectAsStateWithLifecycle()
-    val requestedDestination by viewModel.destinationRequest.collectAsStateWithLifecycle()
-    val reminderPrompt by viewModel.reminderPrompt.collectAsStateWithLifecycle()
+    // Collected here, not on Home, so the chat always has a current forecast.
     val forecast by viewModel.forecast.collectAsStateWithLifecycle()
-    val pace by viewModel.pace.collectAsStateWithLifecycle()
-    val taxProjection by viewModel.taxProjection.collectAsStateWithLifecycle()
-    val taxYears by viewModel.taxYears.collectAsStateWithLifecycle()
-    val claimedTaxYears by viewModel.claimedTaxYears.collectAsStateWithLifecycle()
-    var showForecast by rememberSaveable { mutableStateOf(false) }
-    val importState by importViewModel.state.collectAsStateWithLifecycle()
+    val maserPercentage by viewModel.maserPercentage.collectAsStateWithLifecycle()
     val aiEnabled by importViewModel.aiEnabled.collectAsStateWithLifecycle()
-    val pendingEmails by importViewModel.pendingEmails.collectAsStateWithLifecycle()
+    val importState by importViewModel.state.collectAsStateWithLifecycle()
 
     val undoLabel = stringResource(R.string.undo)
     val savedMessage = stringResource(R.string.information_saved_successfully)
@@ -159,31 +138,18 @@ fun MainScreen(
         }
     }
 
-    fun saveEntry(
-        name: String,
-        amount: Float,
-        currency: String,
-        isDonation: Boolean,
-        isTaxOnly: Boolean = false,
-        taxCredit: Boolean = false,
-        rate: Float? = null
-    ) {
-        viewModel.addEntry(name, amount, currency, isDonation, isTaxOnly, taxCredit, rate) { saved ->
+    fun save(entries: List<NewEntry>, message: String) {
+        viewModel.addEntries(entries) { saved ->
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            offerUndo(savedMessage) { viewModel.deleteEntry(saved) }
+            offerUndo(message) { saved.forEach(viewModel::deleteEntry) }
         }
     }
 
-    val resources = LocalResources.current
+    fun saveEntry(entry: NewEntry) = save(listOf(entry), savedMessage)
 
     fun saveImported(entries: List<NewEntry>) {
         importViewModel.finishReview(entries)
-        viewModel.addEntries(entries) { saved ->
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            offerUndo(resources.getQuantityString(R.plurals.import_saved, saved.size, saved.size)) {
-                saved.forEach(viewModel::deleteEntry)
-            }
-        }
+        save(entries, resources.getQuantityString(R.plurals.import_saved, entries.size, entries.size))
     }
 
     fun deleteEntry(entry: History) {
@@ -191,73 +157,16 @@ fun MainScreen(
         offerUndo(deletedMessage) { viewModel.restoreEntry(removed) }
     }
 
-    LaunchedEffect(prefill) {
-        prefill?.let { openForm(it.isDonation) }
-    }
-
-    LaunchedEffect(requestedDestination) {
-        when (requestedDestination) {
-            AppDestination.Home -> navController.openTab(ScreenTypes.Home)
-            AppDestination.History -> navController.openTab(ScreenTypes.History)
-            AppDestination.Donation -> openForm(isDonation = true)
-            null -> return@LaunchedEffect
-        }
-        viewModel.consumeDestination()
-    }
-
-    LaunchedEffect(Unit) {
-        importViewModel.prefills.collect(viewModel::requestPrefill)
-    }
-
-    val dueCards: @Composable () -> Unit = {
-        AnimatedPresence(pendingEmails.size.takeIf { it > 0 }) { count ->
-            EmailImportCard(
-                emails = count,
-                onReview = importViewModel::reviewEmails,
-                onDismiss = importViewModel::dismissEmails
-            )
-        }
-        QuickAddField(onSubmit = importViewModel::quickAdd)
-        DueCards(
-            predictions = predictions,
-            onLog = { saveEntry(it.name, it.amount, it.currency, it.isDonation, it.isTaxOnly, it.taxCredit) },
-            onOpen = { viewModel.requestPrefill(it.toPrefill()) },
-            onSkip = viewModel::dismissPrediction
-        )
-        AnimatedPresence(reminderPrompt) { source ->
-            ReminderPromptCard(
-                sourceName = source,
-                onEnable = viewModel::enableReminders,
-                onDismiss = viewModel::dismissReminderPrompt
-            )
-        }
-    }
-
-    val ratesNotice: @Composable () -> Unit = {
-        RatesNotice(
-            unconverted = unconvertedCount,
-            status = rateStatus,
-            onRetry = viewModel::retryRates
-        )
-    }
-
-    val homeNotice: @Composable () -> Unit = {
-        ForecastCard(forecast = forecast, pace = pace, onClick = { showForecast = true })
-        ratesNotice()
-    }
-
-    if (showForecast) {
-        ForecastSheet(
-            forecast = forecast,
-            pace = pace,
-            taxCredit = taxProjection,
-            onDismiss = { showForecast = false }
-        )
-    }
+    NavigationRequests(
+        navigationViewModel = navigationViewModel,
+        importViewModel = importViewModel,
+        onOpenForm = ::openForm,
+        onOpenTab = navController::openTab
+    )
 
     ImportReviewSheet(
         state = importState,
-        onCheck = { viewModel.checkNewEntry(it.name, it.amount, it.currency, it.isDonation, it.timeStamp) },
+        onCheck = viewModel::checkNewEntry,
         onConfirm = ::saveImported,
         onRetry = importViewModel::retry,
         onOpenSettings = {
@@ -267,6 +176,12 @@ fun MainScreen(
         onDismiss = importViewModel::dismiss
     )
 
+    val ratesNotice: @Composable () -> Unit = {
+        val unconverted by viewModel.unconvertedCount.collectAsStateWithLifecycle()
+        val status by viewModel.rateStatus.collectAsStateWithLifecycle()
+        RatesNotice(unconverted = unconverted, status = status, onRetry = viewModel::retryRates)
+    }
+
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     LaunchedEffect(destination?.route) { scrollBehavior.state.contentOffset = 0f }
 
@@ -275,68 +190,27 @@ fun MainScreen(
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            CenterAlignedTopAppBar(
+            MainTopBar(
+                title = stringResource(
+                    when {
+                        onForm -> if (addingDonation) R.string.add_donation else R.string.add_income
+                        current == ScreenTypes.Home -> R.string.app_name
+                        current == ScreenTypes.Ask -> R.string.chat_title
+                        else -> current.label
+                    }
+                ),
+                onForm = onForm,
                 scrollBehavior = scrollBehavior,
-                title = {
-                    Text(
-                        stringResource(
-                            when {
-                                onForm -> if (addingDonation) R.string.add_donation else R.string.add_income
-                                current == ScreenTypes.Home -> R.string.app_name
-                                current == ScreenTypes.Ask -> R.string.chat_title
-                                else -> current.label
-                            }
-                        )
-                    )
-                },
-                navigationIcon = {
-                    if (onForm) {
-                        IconButton(onClick = { navController.popBackStack() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                        }
-                    }
-                },
-                actions = {
-                    if (!onForm) {
-                        IconButton(onClick = ::openSettings) {
-                            Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings))
-                        }
-                    }
-                }
+                onBack = { navController.popBackStack() },
+                onOpenSettings = ::openSettings
             )
         },
-        bottomBar = {
-            AnimatedVisibility(visible = !onForm, enter = MaserMotion.expand, exit = MaserMotion.collapse) {
-                NavigationBar {
-                    ScreenTypes.entries.forEach { screen ->
-                        val selected = current == screen
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { navController.openTab(screen) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) screen.selectedIcon else screen.icon,
-                                    contentDescription = null
-                                )
-                            },
-                            label = { Text(stringResource(screen.label)) }
-                        )
-                    }
-                }
-            }
-        },
+        bottomBar = { MainBottomBar(visible = !onForm, current = current, onSelect = navController::openTab) },
         floatingActionButton = {
-            AnimatedVisibility(
+            AddEntryButton(
                 visible = !onForm && current == ScreenTypes.History,
-                enter = scaleIn() + fadeIn(),
-                exit = scaleOut() + fadeOut()
-            ) {
-                ExtendedFloatingActionButton(
-                    onClick = { openForm(isDonation = true) },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text(stringResource(R.string.add_entry)) }
-                )
-            }
+                onClick = { openForm(isDonation = true) }
+            )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
@@ -362,6 +236,7 @@ fun MainScreen(
             popExitTransition = { MaserMotion.tabExit }
         ) {
             composable(ScreenTypes.Home.route) {
+                val totalMaser by viewModel.totalMaser.collectAsStateWithLifecycle()
                 HomeScreen(
                     history = history,
                     totalMaser = totalMaser,
@@ -370,11 +245,16 @@ fun MainScreen(
                     onAddIncome = { openForm(isDonation = false) },
                     onAddDonation = { openForm(isDonation = true) },
                     maserPercentage = maserPercentage,
-                    notice = homeNotice,
-                    dueCards = dueCards
+                    notice = {
+                        ForecastSummary(forecast, viewModel, taxViewModel)
+                        ratesNotice()
+                    },
+                    actions = { HomeActions(viewModel, importViewModel, navigationViewModel, ::saveEntry) }
                 )
             }
             composable(ScreenTypes.History.route) {
+                val taxYears by taxViewModel.years.collectAsStateWithLifecycle()
+                val claimedTaxYears by taxViewModel.claimedYears.collectAsStateWithLifecycle()
                 HistoryScreen(
                     history = history,
                     onEdit = viewModel::editEntry,
@@ -383,7 +263,7 @@ fun MainScreen(
                     onTaxCreditForName = viewModel::setTaxCreditForName,
                     taxYears = taxYears,
                     claimedTaxYears = claimedTaxYears,
-                    onTaxYearClaimed = viewModel::setTaxYearClaimed,
+                    onTaxYearClaimed = taxViewModel::setClaimed,
                     originalOf = viewModel::original,
                     maserPercentage = maserPercentage,
                     notice = ratesNotice
@@ -412,31 +292,144 @@ fun MainScreen(
                         fadeOut(tween(FORM_SLIDE_MS))
                 }
             ) {
-                val isDonation = addingDonation
-                key(isDonation) {
-                    EntryForm(
-                        isDonation = isDonation,
-                        names = if (isDonation) donationNames else incomeNames,
-                        lastEntry = history?.firstOrNull { it.isDonation == isDonation },
-                        onSuggestionPicked = { viewModel.suggestedAmount(it, isDonation) },
-                        onSave = { name, amount, currency, isTaxOnly, taxCredit, rate ->
-                            saveEntry(name, amount, currency, isDonation, isTaxOnly, taxCredit, rate)
-                            navController.popBackStack()
-                        },
-                        maserPercentage = maserPercentage,
-                        taxCreditFor = viewModel::lastTaxCredit,
-                        prefill = prefill,
-                        onPrefillConsumed = viewModel::consumePrefill,
-                        onCheck = { name, amount, currency ->
-                            viewModel.checkNewEntry(name, amount, currency, isDonation)
-                        },
-                        header = {
-                            EntryTypeSelector(isDonation = isDonation, onChange = { addingDonation = it })
-                            if (aiEnabled) ImportButton(onDocuments = importViewModel::readUris)
-                        }
-                    )
-                }
+                AddEntryScreen(
+                    isDonation = addingDonation,
+                    onTypeChange = { addingDonation = it },
+                    viewModel = viewModel,
+                    navigationViewModel = navigationViewModel,
+                    maserPercentage = maserPercentage,
+                    lastEntry = history?.firstOrNull { it.isDonation == addingDonation },
+                    onSave = {
+                        saveEntry(it)
+                        navController.popBackStack()
+                    },
+                    importButton = { if (aiEnabled) ImportButton(onDocuments = importViewModel::readUris) }
+                )
             }
         }
+    }
+}
+
+/** Opens what a notification, card or quick add asked for. */
+@Composable
+private fun NavigationRequests(
+    navigationViewModel: NavigationViewModel,
+    importViewModel: ImportViewModel,
+    onOpenForm: (isDonation: Boolean) -> Unit,
+    onOpenTab: (ScreenTypes) -> Unit
+) {
+    val prefill by navigationViewModel.prefill.collectAsStateWithLifecycle()
+    val requested by navigationViewModel.destinationRequest.collectAsStateWithLifecycle()
+
+    LaunchedEffect(prefill) {
+        prefill?.let { onOpenForm(it.isDonation) }
+    }
+
+    LaunchedEffect(requested) {
+        when (requested) {
+            AppDestination.Home -> onOpenTab(ScreenTypes.Home)
+            AppDestination.History -> onOpenTab(ScreenTypes.History)
+            AppDestination.Donation -> onOpenForm(true)
+            null -> return@LaunchedEffect
+        }
+        navigationViewModel.consumeDestination()
+    }
+
+    LaunchedEffect(Unit) {
+        importViewModel.prefills.collect(navigationViewModel::requestPrefill)
+    }
+}
+
+/** The year-end forecast card, with its breakdown in a sheet. */
+@Composable
+private fun ForecastSummary(
+    forecast: YearEndForecast?,
+    viewModel: HistoryViewModel,
+    taxViewModel: TaxCreditViewModel
+) {
+    val pace by viewModel.pace.collectAsStateWithLifecycle()
+    val taxProjection by taxViewModel.projection.collectAsStateWithLifecycle()
+    var showDetails by rememberSaveable { mutableStateOf(false) }
+
+    ForecastCard(forecast = forecast, pace = pace, onClick = { showDetails = true })
+    if (showDetails) {
+        ForecastSheet(
+            forecast = forecast,
+            pace = pace,
+            taxCredit = taxProjection,
+            onDismiss = { showDetails = false }
+        )
+    }
+}
+
+/** Emails to review, quick add, entries due around now and the invitation to turn on reminders. */
+@Composable
+private fun HomeActions(
+    viewModel: HistoryViewModel,
+    importViewModel: ImportViewModel,
+    navigationViewModel: NavigationViewModel,
+    onSave: (NewEntry) -> Unit
+) {
+    val pendingEmails by importViewModel.pendingEmails.collectAsStateWithLifecycle()
+    val predictions by viewModel.predictions.collectAsStateWithLifecycle()
+    val reminderPrompt by viewModel.reminderPrompt.collectAsStateWithLifecycle()
+
+    AnimatedPresence(pendingEmails.size.takeIf { it > 0 }) { count ->
+        EmailImportCard(
+            emails = count,
+            onReview = importViewModel::reviewEmails,
+            onDismiss = importViewModel::dismissEmails
+        )
+    }
+    QuickAddField(onSubmit = importViewModel::quickAdd)
+    DueCards(
+        predictions = predictions,
+        onLog = { onSave(it.toNewEntry()) },
+        onOpen = { navigationViewModel.requestPrefill(it.toPrefill()) },
+        onSkip = viewModel::dismissPrediction
+    )
+    AnimatedPresence(reminderPrompt) { source ->
+        ReminderPromptCard(
+            sourceName = source,
+            onEnable = viewModel::enableReminders,
+            onDismiss = viewModel::dismissReminderPrompt
+        )
+    }
+}
+
+/** The add form. Switching between income and donation keeps the amount; names differ, so those start over. */
+@Composable
+private fun AddEntryScreen(
+    isDonation: Boolean,
+    onTypeChange: (Boolean) -> Unit,
+    viewModel: HistoryViewModel,
+    navigationViewModel: NavigationViewModel,
+    maserPercentage: Float,
+    lastEntry: History?,
+    onSave: (NewEntry) -> Unit,
+    importButton: @Composable () -> Unit
+) {
+    val prefill by navigationViewModel.prefill.collectAsStateWithLifecycle()
+    val names by (if (isDonation) viewModel.donationNames else viewModel.incomeNames).collectAsStateWithLifecycle()
+    val amountInput = rememberAmountInput()
+
+    key(isDonation) {
+        EntryForm(
+            isDonation = isDonation,
+            names = names,
+            lastEntry = lastEntry,
+            onSuggestionPicked = { viewModel.suggestedAmount(it, isDonation) },
+            onSave = onSave,
+            amountInput = amountInput,
+            maserPercentage = maserPercentage,
+            taxCreditFor = viewModel::lastTaxCredit,
+            prefill = prefill,
+            onPrefillConsumed = navigationViewModel::consumePrefill,
+            onCheck = viewModel::checkNewEntry,
+            header = {
+                EntryTypeSelector(isDonation = isDonation, onChange = onTypeChange)
+                importButton()
+            }
+        )
     }
 }

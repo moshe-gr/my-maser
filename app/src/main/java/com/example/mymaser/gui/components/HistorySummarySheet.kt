@@ -85,12 +85,14 @@ internal fun SummaryPeriod.labelRes() = when (this) {
 }
 
 internal fun SummaryPeriod.changeLabelRes() = when (this) {
-    SummaryPeriod.ThisMonth -> R.string.summary_change_month
     SummaryPeriod.ThisYear -> R.string.summary_change_ytd
     SummaryPeriod.LastYear -> R.string.summary_change_year
     SummaryPeriod.Last12Months -> R.string.summary_change_12m
-    SummaryPeriod.AllTime -> null
+    SummaryPeriod.ThisMonth, SummaryPeriod.AllTime -> null
 }
+
+/** The byte-order mark; without it Excel reads the file in an old code page and garbles Hebrew. */
+private val UTF8_MARK = Char(0xFEFF).toString()
 
 private fun csvFileName(name: String, period: SummaryPeriod): String {
     val safeName = name.trim().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-').ifEmpty { "entries" }
@@ -142,7 +144,7 @@ fun HistorySummarySheet(
             val written = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.openOutputStream(uri)?.use {
-                        it.write(csv.toByteArray(Charsets.UTF_8))
+                        it.write((UTF8_MARK + csv).toByteArray(Charsets.UTF_8))
                     } != null
                 }.getOrDefault(false)
             }

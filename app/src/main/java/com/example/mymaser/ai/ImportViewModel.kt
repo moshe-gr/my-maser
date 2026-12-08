@@ -5,24 +5,26 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.mymaser.gmail.PendingImport
 import com.example.mymaser.history.HistoryDb
 import com.example.mymaser.history.HistoryRepository
+import com.example.mymaser.history.NewEntry
+import com.example.mymaser.history.Prefill
+import com.example.mymaser.history.nameKey
 import com.example.mymaser.settings.aiEnabledFlow
 import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserBasisFlow
-import kotlinx.coroutines.Job
-import com.example.mymaser.gmail.PendingImport
-import com.example.mymaser.history.NewEntry
-import com.example.mymaser.history.Prefill
 import com.example.mymaser.settings.nameAliasesFlow
 import com.example.mymaser.settings.rememberNameAliases
+import java.time.LocalDate
 import java.time.ZonedDateTime
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -74,8 +76,11 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     val aiEnabled: StateFlow<Boolean> = application.aiEnabledFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
+    /** A failed read to run again; [locked] PDFs were already left out of [documents]. */
+    private class Retry(val documents: ReadDocuments, val locked: Int, val singleToForm: Boolean)
+
     /** Kept only while a retryable failure is on screen. */
-    private var retryDocuments: ReadDocuments? = null
+    private var pendingRetry: Retry? = null
     private var job: Job? = null
 
     fun readShare(intent: Intent) = start { readShare(app, intent) }
@@ -89,21 +94,19 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         val note = text.trim()
         if (note.isEmpty()) return
         viewModelScope.launch {
-            val all = history.observeHistory().first()
-            val incomes = all.filterNot { it.isDonation }.map { it.name.trim() }.distinct()
-            val donations = all.filter { it.isDonation }.map { it.name.trim() }.distinct()
-            when (val local = parseQuickAdd(note, incomes, donations)) {
+            val known = knownNamesOf(history.observeHistory().first())
+            when (val local = parseQuickAdd(note, known.incomes, known.donations)) {
                 is QuickAdd.Parsed -> _prefills.emit(local.prefill)
                 QuickAdd.NeedsAi -> start(singleToForm = true) {
-                    ReadDocuments(listOf(AiInput.Text(note)), skipped = 0)
+                    ReadDocuments(listOf(AiInput.Text(noteForModel(note, LocalDate.now()))), skipped = 0)
                 }
             }
         }
     }
 
     fun retry() {
-        val documents = retryDocuments ?: return
-        start { documents }
+        val retry = pendingRetry ?: return
+        start(retry.singleToForm, retry.locked) { retry.documents }
     }
 
     fun reviewEmails() {
@@ -132,7 +135,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         val ids = (_state.value as? ImportState.Review)?.emailIds.orEmpty()
         val aliases = saved.mapNotNull { entry ->
             val documentName = entry.documentName ?: return@mapNotNull null
-            if (documentName.normalizedKey() == entry.name.normalizedKey()) return@mapNotNull null
+            if (nameKey(documentName) == nameKey(entry.name)) return@mapNotNull null
             aliasKey(entry.isDonation, documentName) to entry.name
         }.toMap()
         viewModelScope.launch {
@@ -144,20 +147,21 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dismiss() {
         job?.cancel()
-        retryDocuments = null
+        pendingRetry = null
         _state.value = ImportState.Idle
     }
 
-    private fun start(singleToForm: Boolean = false, load: suspend () -> ReadDocuments) {
+    private fun start(singleToForm: Boolean = false, lockedBefore: Int = 0, load: suspend () -> ReadDocuments) {
         job?.cancel()
-        retryDocuments = null
+        pendingRetry = null
         _state.value = ImportState.Reading
         job = viewModelScope.launch {
             val loaded = load()
             val opened = lockedPdfs.open(loaded.inputs)
             val documents = ReadDocuments(opened.inputs, loaded.skipped + opened.unreadable)
+            val locked = lockedBefore + opened.locked
             if (documents.inputs.isEmpty()) {
-                _state.value = ImportState.Empty(documents.skipped, opened.locked)
+                _state.value = ImportState.Empty(documents.skipped, locked)
                 return@launch
             }
             val result = importer.read(
@@ -167,20 +171,23 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 knownNames = knownNamesOf(history.observeHistory().first())
             )
             val found = (result as? AiResult.Success)?.value?.let { prepare(it) }.orEmpty()
-            val single = found.singleOrNull()?.entry
+            // The form saves entries as of now, so one from another day goes to the review instead.
+            val single = found.singleOrNull()?.entry?.takeIf { it.date == null || it.date == LocalDate.now() }
             if (singleToForm && single != null) {
                 _state.value = ImportState.Idle
-                _prefills.emit(Prefill(single.name, single.amount, single.currency, single.isDonation))
+                _prefills.emit(
+                    Prefill(single.name, single.amount, single.currency, single.isDonation, taxCredit = single.taxCredit)
+                )
                 return@launch
             }
             _state.value = when (result) {
                 is AiResult.Error -> {
-                    if (result.reason.canRetry) retryDocuments = documents
+                    if (result.reason.canRetry) pendingRetry = Retry(documents, locked, singleToForm)
                     ImportState.Failed(result.reason)
                 }
                 is AiResult.Success ->
-                    if (found.isEmpty()) ImportState.Empty(documents.skipped, opened.locked)
-                    else ImportState.Review(found, documents.skipped, locked = opened.locked)
+                    if (found.isEmpty()) ImportState.Empty(documents.skipped, locked)
+                    else ImportState.Review(found, documents.skipped, locked = locked)
             }
         }
     }

@@ -69,6 +69,29 @@ class PredictionsTest {
     }
 
     @Test
+    fun `logging an overdue entry clears it up to the last day it's offered`() {
+        (13..20).forEach { day ->
+            val due = predictDueEntries(salary, emptySet(), now(11, day)).single()
+            val logged = salary + due.toNewEntry().copy(timeStamp = at(2026, 11, day)).toHistory(10F)
+            assertTrue("logged on the $day", predictDueEntries(logged, emptySet(), now(11, day)).isEmpty())
+        }
+    }
+
+    @Test
+    fun `logging late into the next month clears it too`() {
+        val rent = (7..10).map { History(timeStamp = at(2026, it, 28), name = "Rent", amount = 1F, isDonation = true) }
+        assertEquals(LocalDate.of(2026, 11, 28), predictDueEntries(rent, emptySet(), now(12, 5)).single().expectedDate)
+        val logged = rent + History(timeStamp = at(2026, 12, 5), name = "Rent", amount = 1F, isDonation = true)
+        assertTrue(predictDueEntries(logged, emptySet(), now(12, 5)).isEmpty())
+    }
+
+    @Test
+    fun `a one-off on today's day doesn't set an overdue amount`() {
+        val bonus = History(timeStamp = at(2026, 8, 19), name = "Salary", amount = 2000F)
+        assertEquals(12000F, predictDueEntries(salary + bonus, emptySet(), now(11, 19)).single().amount)
+    }
+
+    @Test
     fun `dismissed for this month is skipped`() {
         val key = predictionKey("Salary", false, YearMonth.of(2026, 11))
         assertTrue(predictDueEntries(salary, setOf(key), now(11, 10)).isEmpty())

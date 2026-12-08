@@ -18,6 +18,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -25,19 +26,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.mymaser.BuildConfig
 import com.example.mymaser.R
+import com.example.mymaser.gui.components.ControlRow
+import com.example.mymaser.gui.components.SwitchRow
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.reminders.ReminderSettings
 import com.example.mymaser.reminders.canPostNotifications
 import com.example.mymaser.reminders.needsNotificationPermission
+import com.example.mymaser.settings.ReminderToggle
 import com.example.mymaser.settings.minuteOfDayToTime
 import com.example.mymaser.settings.toMinuteOfDay
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-
-enum class ReminderToggle { Master, Expected, Balance, Review }
 
 @Composable
 fun RemindersSetting(
@@ -56,7 +59,12 @@ fun RemindersSetting(
         permissionDenied = !granted
         if (granted) onToggle(ReminderToggle.Master, true)
     }
-    val notificationsBlocked = settings.enabled && !canPostNotifications(context)
+    var canPost by remember { mutableStateOf(canPostNotifications(context)) }
+    LifecycleResumeEffect(Unit) {
+        canPost = canPostNotifications(context)
+        if (canPost) permissionDenied = false
+        onPauseOrDispose {}
+    }
     val time = minuteOfDayToTime(minuteOfDay)
 
     fun setMaster(on: Boolean) {
@@ -75,11 +83,11 @@ fun RemindersSetting(
     )
 
     AnimatedVisibility(
-        visible = permissionDenied || notificationsBlocked,
+        visible = !canPost && (permissionDenied || settings.enabled),
         enter = MaserMotion.expand,
         exit = MaserMotion.collapse
     ) {
-        SettingRow(title = stringResource(R.string.notifications_blocked)) {
+        ControlRow(title = stringResource(R.string.notifications_blocked)) {
             TextButton(onClick = {
                 context.startActivity(
                     Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -108,7 +116,7 @@ fun RemindersSetting(
                 )
             }
             SettingsDivider()
-            SettingRow(
+            ControlRow(
                 title = stringResource(R.string.reminder_time),
                 modifier = Modifier.clickable(
                     onClickLabel = stringResource(R.string.change),

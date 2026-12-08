@@ -1,5 +1,6 @@
 package com.example.mymaser.settings.gui
 
+import android.Manifest
 import android.app.Activity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,16 +43,19 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.gmail.gmailAuthorizationRequest
-import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.gmail.GmailProgress
+import com.example.mymaser.gmail.gmailAuthorizationRequest
+import com.example.mymaser.gui.components.Note
+import com.example.mymaser.gui.components.SmallTag
+import com.example.mymaser.gui.theme.MaserMotion
+import com.example.mymaser.reminders.needsNotificationPermission
 import com.example.mymaser.settings.GmailLastCheck
 import com.example.mymaser.settings.GmailOutcome
 import com.example.mymaser.settings.GmailSettings
-import kotlinx.coroutines.delay
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 
 private enum class GmailState { NeedsAi, Disconnected, Reconnect, Connected }
 
@@ -70,6 +74,16 @@ fun GmailSetting(
     var failed by rememberSaveable { mutableStateOf(false) }
     var keywords by rememberSaveable(settings.keywords) { mutableStateOf(settings.keywords) }
 
+    // Emails waiting for review are announced with a notification; importing works without it.
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    fun connected() {
+        onConnected()
+        if (activity != null && needsNotificationPermission(activity)) {
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         val granted = result.resultCode == Activity.RESULT_OK && activity != null && try {
             Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(result.data)
@@ -78,7 +92,7 @@ fun GmailSetting(
             false
         }
         failed = !granted
-        if (granted) onConnected()
+        if (granted) connected()
     }
 
     fun connect() {
@@ -90,7 +104,7 @@ fun GmailSetting(
                 if (result.hasResolution() && pending != null) {
                     consent.launch(IntentSenderRequest.Builder(pending.intentSender).build())
                 } else {
-                    onConnected()
+                    connected()
                 }
             }
             .addOnFailureListener { failed = true }
@@ -104,7 +118,7 @@ fun GmailSetting(
     }
 
     GmailHeader(state)
-    SettingHint(stringResource(R.string.gmail_description))
+    Note(stringResource(R.string.gmail_description))
 
     AnimatedContent(
         targetState = state,
@@ -113,13 +127,13 @@ fun GmailSetting(
     ) { current ->
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (current) {
-                GmailState.NeedsAi -> SettingHint(stringResource(R.string.gmail_needs_ai))
+                GmailState.NeedsAi -> Note(stringResource(R.string.gmail_needs_ai))
                 GmailState.Disconnected -> Button(onClick = ::connect) {
                     Text(stringResource(R.string.gmail_connect))
                 }
                 GmailState.Reconnect, GmailState.Connected -> {
                     if (current == GmailState.Reconnect) {
-                        SettingHint(
+                        Note(
                             stringResource(R.string.gmail_reconnect_needed),
                             color = MaterialTheme.colorScheme.error
                         )
@@ -158,7 +172,7 @@ fun GmailSetting(
     }
 
     AnimatedVisibility(visible = failed, enter = MaserMotion.expand, exit = MaserMotion.collapse) {
-        SettingHint(
+        Note(
             stringResource(R.string.gmail_connect_failed),
             color = MaterialTheme.colorScheme.error
         )
@@ -187,6 +201,7 @@ private fun CheckStatus(progress: GmailProgress, lastCheck: GmailLastCheck?) {
                     colors.primary
                 )
                 GmailOutcome.NothingNew -> Status(stringResource(R.string.gmail_last_nothing, ago), colors.onSurfaceVariant)
+                GmailOutcome.Locked -> Status(stringResource(R.string.gmail_last_locked, ago), colors.error)
                 GmailOutcome.AiUnavailable ->
                     Status(stringResource(R.string.gmail_last_ai_unavailable, ago), colors.onSurfaceVariant)
                 GmailOutcome.Failed -> Status(stringResource(R.string.gmail_last_failed, ago), colors.error)
@@ -207,7 +222,7 @@ private fun CheckStatus(progress: GmailProgress, lastCheck: GmailLastCheck?) {
                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
             }
-            SettingHint(shown.text, color = shown.color)
+            Note(shown.text, color = shown.color)
         }
     }
 }
@@ -257,6 +272,6 @@ private fun GmailHeader(state: GmailState) {
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f)
         )
-        StatusPill(text = stringResource(label), container = container, content = content)
+        SmallTag(text = stringResource(label), containerColor = container, contentColor = content)
     }
 }

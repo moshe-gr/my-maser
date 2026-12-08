@@ -19,8 +19,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.currency.SupportedCurrency
-import com.example.mymaser.history.History
 import com.example.mymaser.gui.formatCurrency
+import com.example.mymaser.history.EntryEdit
+import com.example.mymaser.history.History
 import com.example.mymaser.history.formatAmountInput
 import com.example.mymaser.history.maserDelta
 import com.example.mymaser.history.sanitizeAmountInput
@@ -29,7 +30,7 @@ import com.example.mymaser.history.sanitizeAmountInput
 fun EditEntryDialog(
     entry: History,
     usualRate: Float,
-    onConfirm: (name: String, amount: Float, isTaxOnly: Boolean, taxCredit: Boolean, rate: Float) -> Unit,
+    onConfirm: (EntryEdit) -> Unit,
     onDismiss: () -> Unit
 ) {
     var name by rememberSaveable(entry.id) { mutableStateOf(entry.name) }
@@ -91,7 +92,10 @@ fun EditEntryDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(name.trim(), amount, isTaxOnly, taxCredit, rate) }, enabled = isValid) {
+            TextButton(
+                onClick = { onConfirm(EntryEdit(name.trim(), amount, isTaxOnly, taxCredit, rate)) },
+                enabled = isValid
+            ) {
                 Text(stringResource(R.string.save))
             }
         },

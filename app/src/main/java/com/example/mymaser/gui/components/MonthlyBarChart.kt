@@ -59,7 +59,8 @@ fun MonthlyBarChart(
     color: Color,
     modifier: Modifier = Modifier,
     title: String = stringResource(R.string.summary_last_12_months),
-    initialSelection: Int = months.lastIndex
+    initialSelection: Int = months.lastIndex,
+    valueText: @Composable (Double) -> String = { formatCurrency(it) }
 ) {
     if (months.isEmpty()) return
     val max = months.maxOf { it.total }.takeIf { it > 0 } ?: 1.0
@@ -67,7 +68,7 @@ fun MonthlyBarChart(
         title = title,
         months = months.map { it.month },
         initialSelection = initialSelection,
-        valueTexts = months.map { formatCurrency(it.total) },
+        valueTexts = months.map { valueText(it.total) },
         modifier = modifier
     ) { index, selected ->
         Bar(months[index].total / max, color, selected)

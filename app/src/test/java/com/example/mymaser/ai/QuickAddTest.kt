@@ -40,6 +40,22 @@ class QuickAddTest {
     }
 
     @Test
+    fun `several amounts, both kinds or another day go to the model`() {
+        assertEquals(QuickAdd.NeedsAi, parse("got 2000 salary and gave 200 to yad eliezer"))
+        assertEquals(QuickAdd.NeedsAi, parse("on 5.12 gave 180 to yad eliezer"))
+        assertEquals(QuickAdd.NeedsAi, parse("gave 180 to yad eliezer on december 1"))
+        assertEquals(QuickAdd.NeedsAi, parse("תרמתי 180 ליד אליעזר אתמול"))
+    }
+
+    @Test
+    fun `a number inside a known name is fine`() {
+        assertEquals(
+            QuickAdd.Parsed(Prefill("Gan 7", 180F, null, true)),
+            parseQuickAdd("gave 180 to gan 7", incomes, donations + "Gan 7")
+        )
+    }
+
+    @Test
     fun `unclear notes go to the model`() {
         assertEquals(QuickAdd.NeedsAi, parse("180 to someone new"))
         assertEquals(QuickAdd.NeedsAi, parse("gave some money to yad eliezer"))

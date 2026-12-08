@@ -17,7 +17,7 @@ sealed interface PdfOpen {
     data object NotLocked : PdfOpen
     data object Locked : PdfOpen
 
-    /** Opened with a password but holds no readable text, e.g. a scan. */
+    /** Opened with a password but holds no readable text, e.g. a scan or a damaged file. */
     data object NoText : PdfOpen
     data class Text(val text: String) : PdfOpen
 }
@@ -32,9 +32,28 @@ data class Unlocked(val inputs: List<AiInput>, val locked: Int, val unreadable: 
 private const val MAX_PDF_TEXT_CHARS = 20_000
 private const val MIN_PASSWORD_LENGTH_TO_REDACT = 4
 
-/** Labels of lines that hold the employee's ID or address, as written and as PDF text reverses them. */
-private val SENSITIVE_LABELS = listOf("ת.ז", "ת\"ז", "ת״ז", "תעודת זהות", "מספר זהות", "כתובת")
-    .flatMap { listOf(it, it.reversed()) } + listOf("address", "id no", "id number")
+/** Labels as written and as PDF text reverses them. */
+private fun hebrewLabels(vararg labels: String): String =
+    labels.flatMap { listOf(it, it.reversed()) }.joinToString("|", transform = Regex::escape)
+
+/** Labels of lines that hold the employee's ID or address. */
+private val SENSITIVE_LABEL = Regex(
+    hebrewLabels("ת.ז", "ת\"ז", "ת״ז", "תעודת זהות", "מספר זהות", "כתובת") + "|\\b(?:address|id no|id number)\\b",
+    RegexOption.IGNORE_CASE
+)
+
+/**
+ * Bank, branch and account numbers beside their labels, on either side since PDF text may be
+ * reversed. Amounts with decimals or thousands separators, and dates like 10/2026, don't match.
+ */
+private val BANK_DETAILS = run {
+    val label = "(?:" + hebrewLabels("בנק", "סניף", "חשבון") + "|\\b(?:bank|branch|account)\\b)"
+    val number = "(?<![\\d.,/])(?<!\\d-)\\d+(?:-\\d+)*(?:/\\d{2,3})?(?![.,/-]?\\d)"
+    val numbers = "$number(?: {1,3}$number){0,2}"
+    Regex("($label\\D{0,15})$numbers|$numbers(?=\\D{0,3}$label)", RegexOption.IGNORE_CASE)
+}
+
+private fun String.withoutBankDetails(): String = replace(BANK_DETAILS) { it.groupValues[1] + "•••" }
 
 /** Seven or more digits, maybe dash-separated: ID, bank account and phone numbers, never amounts. */
 private val LONG_NUMBER = Regex("\\d(?:-?\\d){6,}")
@@ -44,14 +63,16 @@ private val STREET_AND_NUMBER = Regex("[\\p{L}\"'׳״.-]+ +\\d{1,3}(?=, *\\p{L})
 
 /**
  * A locked PDF's text with what identifies the person removed: the password itself, long numbers,
- * street addresses, and lines labeled as ID or address.
+ * bank details, street addresses, and lines labeled as ID or address.
  */
 fun redactPdfText(text: String, passwords: List<String>): String {
     var result = text
     passwords.filter { it.length >= MIN_PASSWORD_LENGTH_TO_REDACT }.forEach { result = result.replace(it, "•••") }
     return result.lines()
-        .filterNot { line -> SENSITIVE_LABELS.any { line.contains(it, ignoreCase = true) } }
-        .joinToString("\n") { it.replace(LONG_NUMBER, "•••").replace(STREET_AND_NUMBER, "•••") }
+        .filterNot { SENSITIVE_LABEL.containsMatchIn(it) }
+        .joinToString("\n") { line ->
+            line.withoutBankDetails().replace(LONG_NUMBER, "•••").replace(STREET_AND_NUMBER, "•••")
+        }
         .take(MAX_PDF_TEXT_CHARS)
 }
 
@@ -79,7 +100,10 @@ fun unlockPdfs(inputs: List<AiInput>, unlocker: PdfUnlocker, passwords: List<Str
 
 private const val LOCKED_PDF_HEADER = "Text of a password-protected PDF, read on the user's phone:\n"
 
-/** Reads locked PDFs with PDFBox, so only their text, never the file, is sent on. */
+/**
+ * Reads locked PDFs with PDFBox, so only their text, never the file, is sent on. PDFBox also
+ * throws unchecked exceptions on damaged files.
+ */
 class PdfBoxUnlocker(context: Context) : PdfUnlocker {
 
     init {
@@ -94,12 +118,18 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
             // Needs a password; tried below.
         } catch (_: IOException) {
             return PdfOpen.NotLocked
+        } catch (_: RuntimeException) {
+            return PdfOpen.NotLocked
         }
         for (password in passwords) {
             val text = try {
                 readText(bytes, password).let { if (isGarbled(it)) readText(bytes, password, trustUnicodeMaps = false) else it }
-            } catch (_: IOException) {
+            } catch (_: InvalidPasswordException) {
                 continue
+            } catch (_: IOException) {
+                return PdfOpen.NoText
+            } catch (_: RuntimeException) {
+                return PdfOpen.NoText
             }
             return if (text.isBlank() || isGarbled(text)) PdfOpen.NoText else PdfOpen.Text(text)
         }

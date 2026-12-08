@@ -31,7 +31,7 @@ data class NameAnalytics(
     val lowest: Double?,
     val firstTime: Long?,
     val lastTime: Long?,
-    /** Total for the comparable earlier period, or null when the period has none (all time). */
+    /** Total for the comparable earlier period, or null when the period has none. */
     val previousTotal: Double?,
     /** This name's fraction of everything of the same type in the period, or null if that is zero. */
     val shareOfType: Double?,
@@ -46,10 +46,10 @@ data class NameAnalytics(
 
     /** Relative change versus [previousTotal], or null when there is nothing to compare with. */
     val change: Double?
-        get() = previousTotal?.takeIf { it > 0 }?.let { (total - it) / it }
+        get() = relativeChange(total, previousTotal)
 }
 
-private const val MONTHS_IN_CHART = 12
+internal const val MONTHS_IN_CHART = 12
 private const val RECURRENCE_LOOKBACK_DAYS = 365L
 private const val RECURRENCE_MIN_MONTHS = 3
 private const val RECURRENCE_DAY_TOLERANCE = 3
@@ -61,14 +61,20 @@ private const val RECURRENCE_MAX_PER_MONTH = 3
 /** About two missed months; a source quiet for longer has stopped. */
 private const val RECURRENCE_STALE_DAYS = 62L
 
-/** An entry this close to the expected date counts as that occurrence being logged. */
-private const val LOGGED_TOLERANCE_DAYS = 5
+/** An entry up to this long before the expected date is that occurrence logged early. */
+private const val EARLY_LOG_DAYS = 5
+
+/** An occurrence is offered for logging, and an entry counts as it logged late, up to this long after. */
+internal const val LATE_LOG_DAYS = 10
 
 /** [day] of this month, or its last day when the month is shorter. */
 internal fun YearMonth.atDayClamped(day: Int): LocalDate = atDay(minOf(day, lengthOfMonth()))
 
-internal fun List<LocalDate>.hasEntryNear(expected: LocalDate): Boolean =
-    any { abs(ChronoUnit.DAYS.between(it, expected)) <= LOGGED_TOLERANCE_DAYS }
+/** Whether the occurrence [expected] is logged: a little early, a little late, or later in its own month. */
+internal fun List<LocalDate>.hasEntryFor(expected: LocalDate): Boolean = any { date ->
+    ChronoUnit.DAYS.between(expected, date) in -EARLY_LOG_DAYS..LATE_LOG_DAYS ||
+        (date.isAfter(expected) && YearMonth.from(date) == YearMonth.from(expected))
+}
 
 /** The latest entry of the usual [amount], so a one-off's flags don't stand for the whole source. */
 internal fun List<History>.latestOfAmount(amount: Float, currency: String? = null): History =
@@ -91,17 +97,14 @@ fun periodRange(period: SummaryPeriod, now: ZonedDateTime): TimeRange? = when (p
 }
 
 /**
- * The earlier stretch [period] is fairly compared with. This year compares with last year up to
- * the same date, so a year in progress isn't measured against a whole one.
+ * The earlier stretch [period] is fairly compared with, or null when there is none. This year
+ * compares with last year up to the same date, so a year in progress isn't measured against a
+ * whole one. This month has no comparison: most entries come once a month, on their own day.
  */
 fun previousPeriodRange(period: SummaryPeriod, now: ZonedDateTime): TimeRange? {
     val today = now.toLocalDate()
     val zone = now.zone
     return when (period) {
-        SummaryPeriod.ThisMonth -> {
-            val start = YearMonth.from(today).minusMonths(1).atDay(1)
-            TimeRange(start.startMillis(zone), start.plusMonths(1).startMillis(zone))
-        }
         SummaryPeriod.ThisYear -> {
             val lastYearToday = today.minusYears(1)
             TimeRange(
@@ -118,7 +121,7 @@ fun previousPeriodRange(period: SummaryPeriod, now: ZonedDateTime): TimeRange? {
             val start = YearMonth.from(today).minusMonths(2L * MONTHS_IN_CHART - 1).atDay(1)
             TimeRange(start.startMillis(zone), current.start)
         }
-        SummaryPeriod.AllTime -> null
+        SummaryPeriod.ThisMonth, SummaryPeriod.AllTime -> null
     }
 }
 
@@ -233,11 +236,16 @@ private fun List<LocalDate>.isNearlyEveryMonth(): Boolean {
 private fun typicalDay(dates: List<LocalDate>): Int =
     (1..31).minBy { candidate -> dates.sumOf { circularDayDistance(it.dayOfMonth, candidate) } }
 
+/** Next expected is the first occurrence not logged yet; last month's only while it can still be logged late. */
 private fun recurrence(typicalDay: Int, entries: List<History>, now: ZonedDateTime): Recurrence {
     val currentMonth = YearMonth.from(now)
-    val paidThisMonth = entries.any { YearMonth.from(it.localDate(now.zone)) == currentMonth }
-    val nextMonth = if (paidThisMonth) currentMonth.plusMonths(1) else currentMonth
-    return Recurrence(typicalDay, nextMonth.atDayClamped(typicalDay), entries)
+    val dates = entries.map { it.localDate(now.zone) }
+    val lateLimit = now.toLocalDate().minusDays(LATE_LOG_DAYS.toLong())
+    val nextExpected = generateSequence(currentMonth.minusMonths(1)) { it.plusMonths(1) }
+        .map { it.atDayClamped(typicalDay) }
+        .filter { YearMonth.from(it) >= currentMonth || !it.isBefore(lateLimit) }
+        .first { !dates.hasEntryFor(it) }
+    return Recurrence(typicalDay, nextExpected, entries)
 }
 
 private val CSV_DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT)

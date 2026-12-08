@@ -41,12 +41,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mymaser.R
 import com.example.mymaser.currency.countable
+import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.components.EmptyState
 import com.example.mymaser.gui.components.LabelValueRow
 import com.example.mymaser.gui.components.ScreenColumn
 import com.example.mymaser.gui.components.rememberDateTimeFormat
+import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.gui.components.surfaceCardColors
-import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.gui.theme.MaserPreview
@@ -74,11 +75,11 @@ fun HomeScreen(
     onAddDonation: () -> Unit,
     maserPercentage: Float = DEFAULT_MASER_PERCENTAGE,
     notice: @Composable () -> Unit = {},
-    dueCards: @Composable () -> Unit = {}
+    actions: @Composable () -> Unit = {}
 ) {
     if (history == null || totalMaser == null) return
     val currency = LocalDisplayCurrency.current
-    val stats = remember(history, currency) {
+    val stats = remember(history, currency, rememberToday()) {
         computeHomeStats(history.countable(currency), ZonedDateTime.now())
     }
     HomeContent(
@@ -90,7 +91,7 @@ fun HomeScreen(
         onAddDonation = onAddDonation,
         maserPercentage = maserPercentage,
         notice = notice,
-        dueCards = dueCards
+        actions = actions
     )
 }
 
@@ -104,7 +105,7 @@ private fun HomeContent(
     onAddDonation: () -> Unit,
     maserPercentage: Float = DEFAULT_MASER_PERCENTAGE,
     notice: @Composable () -> Unit = {},
-    dueCards: @Composable () -> Unit = {}
+    actions: @Composable () -> Unit = {}
 ) {
     ScreenColumn {
         Column(
@@ -131,7 +132,7 @@ private fun HomeContent(
         Column(
             modifier = Modifier.animateContentSize(MaserMotion.contentSize),
             verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) { dueCards() }
+        ) { actions() }
         if (stats.lastActionTime == null) {
             EmptyState(
                 icon = Icons.Filled.VolunteerActivism,

@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 interface HistoryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(history: History): Long
+    suspend fun insertAll(entries: List<History>): List<Long>
 
     @Delete
     suspend fun delete(history: History)

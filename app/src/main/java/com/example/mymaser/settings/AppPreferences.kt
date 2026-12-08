@@ -71,6 +71,10 @@ enum class MaserBasis(val key: String) {
     }
 }
 
+suspend fun <T> Context.setPreference(key: Preferences.Key<T>, value: T) {
+    dataStore.edit { it[key] = value }
+}
+
 data class Appearance(
     val themeMode: ThemeMode = ThemeMode.System,
     val displayCurrency: String = DEFAULT_CURRENCY
@@ -116,6 +120,9 @@ fun Context.aiEnabledFlow(): Flow<Boolean> = dataStore.data
 enum class GmailOutcome {
     Found,
     NothingNew,
+
+    /** Emails with PDFs no saved password opens were left for later. */
+    Locked,
 
     /** Gemini was busy or out of quota; what's left is read on a later run. */
     AiUnavailable,
@@ -220,6 +227,10 @@ fun Context.reminderSettingsFlow(): Flow<ReminderSettings> = dataStore.data
 
 fun Context.reminderMinuteOfDayFlow(): Flow<Int> = dataStore.data
     .map { it.reminderMinuteOfDay() }
+    .distinctUntilChanged()
+
+fun Context.dismissedPredictionsFlow(): Flow<Set<String>> = dataStore.data
+    .map { it[SettingsKeys.DISMISSED_PREDICTIONS].orEmpty() }
     .distinctUntilChanged()
 
 /** Hides a due prediction (by its key) until its month has passed. */

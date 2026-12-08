@@ -49,7 +49,13 @@ data class TaxYearCredit(
 }
 
 /** [year]'s eligible donations and income. [history] must already be in one currency. */
-fun taxYearCredit(history: List<History>, year: Int, now: ZonedDateTime, extraEligible: Double = 0.0): TaxYearCredit {
+fun taxYearCredit(
+    history: List<History>,
+    year: Int,
+    now: ZonedDateTime,
+    extraEligible: Double = 0.0,
+    extraIncome: Double = 0.0
+): TaxYearCredit {
     val zone = now.zone
     val start = LocalDate.of(year, 1, 1)
     val range = TimeRange(start.startMillis(zone), start.plusYears(1).startMillis(zone))
@@ -57,7 +63,7 @@ fun taxYearCredit(history: List<History>, year: Int, now: ZonedDateTime, extraEl
     return TaxYearCredit(
         year = year,
         eligible = inYear.filter { it.isTaxCreditDonation }.sumOf { it.amount.toDouble() } + extraEligible,
-        income = inYear.filter { !it.isDonation }.sumOf { it.amount.toDouble() }
+        income = inYear.filter { !it.isDonation }.sumOf { it.amount.toDouble() } + extraIncome
     )
 }
 
@@ -65,10 +71,17 @@ fun taxYearCredit(history: List<History>, year: Int, now: ZonedDateTime, extraEl
 fun taxCreditYears(history: List<History>, now: ZonedDateTime): List<TaxYearCredit> =
     (0..TAX_CLAIM_YEARS).map { back -> taxYearCredit(history, now.year - back, now) }
 
-/** This year's credit if the recurring tax-credit donations still expected in [forecast] are given. */
+/**
+ * This year's credit if the recurring tax-credit donations still expected in [forecast] are given
+ * and its recurring income, which raises the cap, arrives.
+ */
 fun projectedTaxCredit(history: List<History>, forecast: YearEndForecast?, now: ZonedDateTime): TaxYearCredit {
-    val upcoming = forecast?.sources.orEmpty()
-        .filter { it.isDonation && it.taxCredit }
-        .sumOf { it.amount * it.remaining }
-    return taxYearCredit(history, now.year, now, extraEligible = upcoming)
+    val (donations, incomes) = forecast?.sources.orEmpty().partition { it.isDonation }
+    return taxYearCredit(
+        history,
+        now.year,
+        now,
+        extraEligible = donations.filter { it.taxCredit }.sumOf { it.amount * it.remaining },
+        extraIncome = incomes.sumOf { it.amount * it.remaining }
+    )
 }

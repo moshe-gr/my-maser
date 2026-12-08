@@ -64,7 +64,7 @@ fun ForecastSheet(
                         months = forecast.months.map { MonthTotal(it.month, it.balance) },
                         color = MaterialTheme.colorScheme.primary,
                         title = stringResource(R.string.forecast_chart_title),
-                        initialSelection = forecast.months.lastIndex
+                        valueText = { balanceText(it) }
                     )
                 }
                 val sources = forecast.sources.filter { it.total != 0.0 }

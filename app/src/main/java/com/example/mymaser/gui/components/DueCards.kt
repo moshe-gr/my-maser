@@ -34,7 +34,6 @@ import com.example.mymaser.R
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.history.DueStatus
 import com.example.mymaser.history.Prediction
-import java.time.LocalDate
 import kotlin.math.abs
 
 /** Recurring entries expected around today, each one tap away from being logged. */
@@ -131,7 +130,7 @@ private fun DueCard(
 
 @Composable
 private fun dueLabel(prediction: Prediction): String {
-    val days = prediction.daysUntil(LocalDate.now())
+    val days = prediction.daysUntil(rememberToday())
     return when {
         days == 0L -> stringResource(R.string.due_today)
         days > 0 -> pluralStringResource(R.plurals.due_in_days, days.toInt(), days.toInt())

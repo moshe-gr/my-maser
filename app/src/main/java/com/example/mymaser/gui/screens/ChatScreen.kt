@@ -18,9 +18,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -43,8 +45,7 @@ import com.example.mymaser.ai.AiError
 import com.example.mymaser.ai.ChatMessage
 import com.example.mymaser.ai.canRetry
 import com.example.mymaser.gui.components.EmptyState
-import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material3.FilledTonalButton
+import com.example.mymaser.gui.components.messageRes
 
 private const val INTRO_KEY = "intro"
 private const val THINKING_KEY = "thinking"
@@ -175,16 +176,12 @@ private fun Bubble(text: String, mine: Boolean) {
 
 @Composable
 private fun Problem(error: AiError, canRetry: Boolean, onRetry: () -> Unit, onOpenSettings: () -> Unit) {
-    val message = when (error) {
-        AiError.Disabled -> R.string.import_error_disabled
-        AiError.NotConfigured -> R.string.import_error_not_configured
-        AiError.QuotaExceeded -> R.string.import_error_quota
-        AiError.Network -> R.string.import_error_network
-        AiError.Busy -> R.string.ai_error_busy
-        AiError.Failed -> R.string.chat_error_failed
-    }
     Column {
-        Text(stringResource(message), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            stringResource(error.messageRes(R.string.chat_error_failed)),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium
+        )
         if (error == AiError.Disabled) {
             TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.open_settings)) }
         } else if (canRetry && error.canRetry) {

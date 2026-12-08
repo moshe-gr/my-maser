@@ -1,12 +1,12 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.TemporalAdjusters
-import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
 
 data class TimeRange(val start: Long, val endExclusive: Long) {
     operator fun contains(time: Long) = time in start..<endExclusive
@@ -71,7 +71,6 @@ fun filterHistory(
 ): List<History> {
     val today = now.toLocalDate()
     val weekStart = today.with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
-    val yearStart = today.withDayOfYear(1)
     val text = query.text.trim()
     return history.filter { entry ->
         val date = entry.localDate(now.zone)
@@ -87,7 +86,7 @@ fun filterHistory(
             TimeFilter.ThisWeek -> !date.isBefore(weekStart)
             TimeFilter.ThisMonth -> YearMonth.from(date) == YearMonth.from(today)
             TimeFilter.ThisYear -> date.year == today.year
-            TimeFilter.LastYear -> date.year == yearStart.year - 1
+            TimeFilter.LastYear -> date.year == today.year - 1
             TimeFilter.SpecificMonth -> query.month == null || YearMonth.from(date) == query.month
             TimeFilter.SpecificYear -> query.year == null || date.year == query.year
         }

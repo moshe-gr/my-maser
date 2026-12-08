@@ -1,0 +1,171 @@
+package com.example.mymaser.gui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.example.mymaser.R
+import com.example.mymaser.settings.CHOMESH_PERCENTAGE
+import com.example.mymaser.settings.formatPercentage
+import com.example.mymaser.settings.incomeRateOptions
+
+/** Single-choice segmented buttons for a short, fixed set of options. */
+@Composable
+fun <T> SegmentedChoice(
+    options: List<Pair<T, String>>,
+    selected: T?,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 1,
+    iconOf: ((T) -> ImageVector)? = null
+) {
+    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, (value, label) ->
+            SegmentedButton(
+                selected = value == selected,
+                onClick = { onSelect(value) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                icon = {
+                    if (iconOf == null) {
+                        SegmentedButtonDefaults.Icon(value == selected)
+                    } else {
+                        Icon(
+                            iconOf(value),
+                            contentDescription = null,
+                            modifier = Modifier.size(SegmentedButtonDefaults.IconSize)
+                        )
+                    }
+                }
+            ) {
+                Text(label, maxLines = maxLines)
+            }
+        }
+    }
+}
+
+/** Switches the add form between income and donation. */
+@Composable
+fun EntryTypeSelector(isDonation: Boolean, onChange: (Boolean) -> Unit) {
+    SegmentedChoice(
+        options = listOf(false to stringResource(R.string.income), true to stringResource(R.string.donation)),
+        selected = isDonation,
+        onSelect = onChange,
+        maxLines = LABEL_LINES,
+        iconOf = { donation -> if (donation) Icons.Filled.VolunteerActivism else Icons.Filled.AccountBalanceWallet }
+    )
+}
+
+/** Chooses whether a donation comes out of maser or is kept only for tax receipts. */
+@Composable
+fun DonationTypeSelector(isTaxOnly: Boolean, onChange: (Boolean) -> Unit) {
+    SegmentedChoice(
+        options = listOf(
+            false to stringResource(R.string.donation_type_maser),
+            true to stringResource(R.string.donation_type_tax_only)
+        ),
+        selected = isTaxOnly,
+        onSelect = onChange,
+        maxLines = LABEL_LINES
+    )
+}
+
+/** The rate one income is counted at, e.g. chomesh for a single income on top of the usual maser. */
+@Composable
+fun IncomeRateSelector(rate: Float, usualRate: Float, onChange: (Float) -> Unit) {
+    val rates = incomeRateOptions(usualRate).let { if (rate in it) it else (it + rate).sorted() }
+    SegmentedChoice(
+        options = rates.map { option ->
+            option to stringResource(
+                if (option == CHOMESH_PERCENTAGE) R.string.income_rate_chomesh else R.string.income_rate_maser,
+                formatPercentage(option)
+            )
+        },
+        selected = rate,
+        onSelect = onChange,
+        maxLines = LABEL_LINES
+    )
+}
+
+private const val LABEL_LINES = 2
+
+/** A title/subtitle row with an optional trailing control. */
+@Composable
+fun ControlRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    trailing: @Composable (() -> Unit)? = null
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            subtitle?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(16.dp))
+            trailing()
+        }
+    }
+}
+
+@Composable
+fun SwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null
+) {
+    ControlRow(
+        title = title,
+        subtitle = subtitle,
+        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+    ) {
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/** Whether a donation counts for the section 46 tax credit. */
+@Composable
+fun TaxCreditSwitch(
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    label: String = stringResource(R.string.tax_credit_switch)
+) {
+    SwitchRow(title = label, checked = checked, onCheckedChange = onChange)
+}

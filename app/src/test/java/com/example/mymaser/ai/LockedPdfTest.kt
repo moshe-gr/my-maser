@@ -40,6 +40,29 @@ class LockedPdfTest {
         )
     }
 
+    private fun redact(text: String) = redactPdfText(text, emptyList())
+
+    @Test
+    fun `bank, branch and short account numbers are removed`() {
+        assertEquals("בנק ••• סניף ••• חשבון •••", redact("בנק 12 סניף 345 חשבון 123456"))
+        assertEquals("חשבון: •••", redact("חשבון: 123456/78"))
+        assertEquals("חשבון-•••", redact("חשבון-123456"))
+        assertEquals("בנק סניף חשבון •••", redact("בנק סניף חשבון 12 345 123456"))
+        assertEquals("••• ןובשח", redact("123456 ןובשח"))
+        assertEquals("Account •••", redact("Account 123456"))
+    }
+
+    @Test
+    fun `pay figures and dates beside bank labels stay`() {
+        listOf(
+            "לחשבון הבנק 12,880.50",
+            "12,880.50 חשבון",
+            "חשבון לחודש 10/2026",
+            "Net paid November 2026 12,880.50"
+        ).forEach { assertEquals(it, redact(it)) }
+        assertEquals("", redact("ID No. 1234"))
+    }
+
     @Test
     fun `glyph numbers are told apart from real text`() {
         assertTrue(isGarbled("\u0014\u0015\u000F\u001B\u001B\u0013\u0011\u0018\u0013 ʭʥʬʹʺʬ"))

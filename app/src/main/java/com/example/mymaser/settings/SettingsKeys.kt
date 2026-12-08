@@ -9,7 +9,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 
 object SettingsKeys {
-    val LANGUAGE = stringPreferencesKey("app_language")
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val MASER_PERCENTAGE = floatPreferencesKey("maser_percentage")
     val MASER_BASIS = stringPreferencesKey("maser_basis")

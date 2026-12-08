@@ -25,6 +25,24 @@ import kotlinx.coroutines.withContext
 
 enum class RateStatus { Idle, Loading, Failed }
 
+/** Markets close on weekends and holidays, so a download starts early enough to hold a rate for its first day. */
+private const val LEAD_DAYS = 7
+
+/**
+ * The first day to download rates from, or null when nothing is missing. [cached] holds the stored
+ * days of each currency needed, null for one with none. Days since the last download are fetched
+ * once a day, see [fetchedToday].
+ */
+internal fun downloadStart(firstNeeded: Long, today: Long, cached: List<LongRange?>, fetchedToday: Boolean): Long? {
+    val stored = cached.filterNotNull()
+    val missingHistory = stored.size < cached.size || stored.any { it.first > firstNeeded }
+    return when {
+        missingHistory -> firstNeeded - LEAD_DAYS
+        fetchedToday -> null
+        else -> (stored.minOf { it.last } + 1).takeIf { it <= today }
+    }
+}
+
 /**
  * Downloads and caches ECB reference rates from frankfurter.dev. Only currency codes and dates
  * are sent; nothing about the user's entries leaves the device.
@@ -62,17 +80,13 @@ class CurrencyRepository private constructor(context: Context) {
             prefs[SettingsKeys.BALANCE_ADJUSTMENT_DAY]
         ).minOrNull() ?: today
 
-        val missingHistory = symbols.any { currency ->
+        val cached = symbols.map { currency ->
             val first = rateDao.firstDay(currency)
-            first == null || first > firstNeeded + WEEKEND_SLACK_DAYS
-        }
-        val from = if (missingHistory) {
-            firstNeeded
-        } else {
-            symbols.minOf { rateDao.lastDay(it) ?: firstNeeded } + 1
+            val last = rateDao.lastDay(currency)
+            if (first == null || last == null) null else first..last
         }
         val fetchedToday = prefs[SettingsKeys.LAST_RATES_FETCH_DAY] == today
-        if (from > today || (!missingHistory && fetchedToday)) return@withLock true
+        val from = downloadStart(firstNeeded, today, cached, fetchedToday) ?: return@withLock true
 
         _status.value = RateStatus.Loading
         try {
@@ -113,9 +127,6 @@ class CurrencyRepository private constructor(context: Context) {
     companion object {
         private const val API_BASE = "https://api.frankfurter.dev/v1/"
         private const val TIMEOUT_MS = 20_000
-
-        /** Markets close on weekends and holidays, so the first rate can precede the first entry. */
-        private const val WEEKEND_SLACK_DAYS = 5
 
         @Volatile
         private var instance: CurrencyRepository? = null

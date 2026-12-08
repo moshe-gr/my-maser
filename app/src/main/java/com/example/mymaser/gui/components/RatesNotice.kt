@@ -27,7 +27,7 @@ import com.example.mymaser.currency.RateStatus
 
 /**
  * Explains why some entries are missing from totals while their exchange rates are unavailable,
- * and offers a retry when the download failed.
+ * and offers a retry unless a download is running.
  */
 @Composable
 fun RatesNotice(
@@ -60,7 +60,7 @@ fun RatesNotice(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f)
             )
-            if (status == RateStatus.Failed) {
+            if (status != RateStatus.Loading) {
                 TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
             }
         }

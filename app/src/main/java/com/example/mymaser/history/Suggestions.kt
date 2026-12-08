@@ -16,8 +16,10 @@ private const val RECURRING_LOOKBACK_DAYS = 400L
 /** How many recent entries vote on the suggested amount. */
 private const val AMOUNT_LOOKBACK = 6
 
-/** Names compare ignoring case and surrounding spaces, so "Salary" and "salary " are one source. */
-fun nameKey(name: String): String = name.trim().lowercase(Locale.ROOT)
+private val SPACES = Regex("\\s+")
+
+/** Names compare ignoring case and extra spaces, so "Yad Eliezer" and "yad  eliezer " are one source. */
+fun nameKey(name: String): String = name.trim().lowercase(Locale.ROOT).replace(SPACES, " ")
 
 /**
  * Days between [now] and the nearest occurrence of [entry]'s day of month, looking at the

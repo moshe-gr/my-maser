@@ -32,7 +32,7 @@ private val NOISE_WORDS = setOf("ער", "בעמ", "ltd", "inc", "llc", "עמות
 
 /** Key under which a rename the user made in the review is remembered, per kind. */
 fun aliasKey(isDonation: Boolean, documentName: String): String =
-    (if (isDonation) "d:" else "i:") + documentName.normalizedKey()
+    (if (isDonation) "d:" else "i:") + nameKey(documentName)
 
 /**
  * Prepares extracted entries for review: each gets the user's name for its source when one can be
@@ -76,11 +76,11 @@ internal fun resolveName(
 ): String {
     aliases[aliasKey(entry.isDonation, entry.name)]?.let { return it }
     val names = sameKind.map { it.name.trim() }.distinct()
-    val key = entry.name.normalizedKey()
-    names.firstOrNull { it.normalizedKey() == key }?.let { return it }
+    val key = nameKey(entry.name)
+    names.firstOrNull { nameKey(it) == key }?.let { return it }
     byContainment(entry.name, names)?.let { return it }
     byPattern(entry, sameKind, now)?.let { return it }
-    entry.knownName?.trim()?.let { pick -> names.firstOrNull { it.normalizedKey() == pick.normalizedKey() } }
+    entry.knownName?.let(::nameKey)?.let { pick -> names.firstOrNull { nameKey(it) == pick } }
         ?.let { return it }
     return entry.name.trim()
 }
@@ -126,8 +126,6 @@ private fun findLogged(entry: ExtractedEntry, sameKind: List<History>, now: Zone
         .minByOrNull { it.second }
         ?.first
 }
-
-internal fun String.normalizedKey() = trim().lowercase().replace(Regex("\\s+"), " ")
 
 private val QUOTES = Regex("[\"'`״׳]")
 private val PUNCTUATION = Regex("[^\\p{L}\\p{N}]+")

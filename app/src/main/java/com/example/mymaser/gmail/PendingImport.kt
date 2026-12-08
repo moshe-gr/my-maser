@@ -15,7 +15,8 @@ import kotlinx.coroutines.flow.Flow
 @Entity
 data class PendingImport(
     @PrimaryKey val messageId: String,
-    val subject: String,
+    /** Always empty; the column only stays so the database version doesn't have to change. */
+    val subject: String = "",
     val entriesJson: String,
     val createdAt: Long,
     val status: String
@@ -45,6 +46,17 @@ interface PendingImportDao : PendingImportStore {
 
     @Query("SELECT * FROM PendingImport WHERE status = '${PendingImport.PENDING}' ORDER BY createdAt")
     fun observePending(): Flow<List<PendingImport>>
+
+    @Query("SELECT COUNT(*) FROM PendingImport WHERE status = '${PendingImport.PENDING}'")
+    suspend fun countPending(): Int
+
+    /** Forgets settled emails from before [before], which must be older than the search looks back. */
+    @Query("DELETE FROM PendingImport WHERE status != '${PendingImport.PENDING}' AND createdAt < :before")
+    suspend fun deleteSettled(before: Long)
+
+    /** Subjects were stored by earlier versions and never used. */
+    @Query("UPDATE PendingImport SET subject = '' WHERE subject != ''")
+    suspend fun clearSubjects()
 
     @Query("UPDATE PendingImport SET status = '${PendingImport.DONE}' WHERE messageId IN (:ids)")
     suspend fun markDone(ids: List<String>)

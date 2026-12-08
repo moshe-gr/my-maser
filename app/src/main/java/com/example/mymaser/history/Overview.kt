@@ -28,7 +28,7 @@ data class PeriodTotals(
 
 data class Overview(
     val current: PeriodTotals,
-    /** The comparable earlier period, or null for all time. */
+    /** The comparable earlier period, see [previousPeriodRange]. */
     val previous: PeriodTotals?,
     val monthly: List<MonthPair>,
     val topDonations: List<NameShare>,
@@ -40,7 +40,6 @@ fun relativeChange(current: Double, previous: Double?): Double? =
     previous?.takeIf { it > 0 }?.let { (current - it) / it }
 
 private const val TOP_NAMES = 5
-private const val CHART_MONTHS = 12
 
 private fun inPeriod(history: List<History>, period: SummaryPeriod, now: ZonedDateTime) =
     periodRange(period, now)?.let { range -> history.filter { it.timeStamp in range } } ?: history
@@ -82,7 +81,7 @@ private fun chartMonths(period: SummaryPeriod, now: ZonedDateTime): List<YearMon
     return when (period) {
         SummaryPeriod.ThisYear -> (1..current.monthValue).map { YearMonth.of(current.year, it) }
         SummaryPeriod.LastYear -> (1..12).map { YearMonth.of(current.year - 1, it) }
-        else -> (CHART_MONTHS - 1 downTo 0).map { current.minusMonths(it.toLong()) }
+        else -> (MONTHS_IN_CHART - 1 downTo 0).map { current.minusMonths(it.toLong()) }
     }
 }
 

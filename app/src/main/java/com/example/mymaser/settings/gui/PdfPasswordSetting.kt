@@ -18,6 +18,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.example.mymaser.R
+import com.example.mymaser.gui.components.ControlRow
+import com.example.mymaser.gui.components.Note
 
 /** The password for locked payslips; never shown again once saved, only replaced or removed. */
 @Composable
@@ -34,7 +36,7 @@ fun PdfPasswordSetting(
     }
 
     if (saved) {
-        SettingRow(
+        ControlRow(
             title = stringResource(R.string.pdf_password_title),
             subtitle = stringResource(R.string.pdf_password_saved)
         ) {
@@ -58,5 +60,5 @@ fun PdfPasswordSetting(
             shape = MaterialTheme.shapes.small
         )
     }
-    SettingHint(stringResource(R.string.pdf_password_hint))
+    Note(stringResource(R.string.pdf_password_hint))
 }

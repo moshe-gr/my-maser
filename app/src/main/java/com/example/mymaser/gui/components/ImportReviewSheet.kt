@@ -21,8 +21,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -72,6 +75,23 @@ private data class ReviewRow(
         )
     }
 }
+
+/** Keeps the user's changes when the screen is rebuilt, e.g. on rotation; [items] come from the state again. */
+private fun reviewRowsSaver(items: List<ReviewEntry>) = listSaver<SnapshotStateList<ReviewRow>, List<Any>>(
+    save = { rows -> rows.map { listOf(it.selected, it.name, it.amountText, it.isTaxOnly, it.taxCredit) } },
+    restore = { saved ->
+        items.zip(saved) { item, (selected, name, amountText, isTaxOnly, taxCredit) ->
+            ReviewRow(
+                item = item,
+                selected = selected as Boolean,
+                name = name as String,
+                amountText = amountText as String,
+                isTaxOnly = isTaxOnly as Boolean,
+                taxCredit = taxCredit as Boolean
+            )
+        }.toMutableStateList()
+    }
+)
 
 /** Shows what's happening with a document import, and lets the user confirm what to save. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -159,15 +179,7 @@ private fun ColumnScope.Failure(
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val message = when (error) {
-        AiError.Disabled -> R.string.import_error_disabled
-        AiError.NotConfigured -> R.string.import_error_not_configured
-        AiError.QuotaExceeded -> R.string.import_error_quota
-        AiError.Network -> R.string.import_error_network
-        AiError.Busy -> R.string.ai_error_busy
-        AiError.Failed -> R.string.import_error_failed
-    }
-    Text(stringResource(message), style = MaterialTheme.typography.bodyLarge)
+    Text(stringResource(error.messageRes(R.string.import_error_failed)), style = MaterialTheme.typography.bodyLarge)
     Row(modifier = Modifier.align(Alignment.End)) {
         TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         when {
@@ -186,7 +198,9 @@ private fun ColumnScope.Review(
     onConfirm: (List<NewEntry>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val rows = remember(state) { mutableStateListOf(*state.entries.map { ReviewRow(it) }.toTypedArray()) }
+    val rows = rememberSaveable(state, saver = reviewRowsSaver(state.entries)) {
+        state.entries.map { ReviewRow(it) }.toMutableStateList()
+    }
     val nowMillis = remember(state) { System.currentTimeMillis() }
     val entries = rows.map { it.toNewEntry(nowMillis) }
     val chosen = rows.indices.filter { rows[it].selected }.map { entries[it] }

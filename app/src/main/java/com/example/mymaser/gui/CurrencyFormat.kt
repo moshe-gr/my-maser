@@ -18,7 +18,7 @@ private const val WHOLE_TOLERANCE = 0.005
 fun formatCurrency(
     amount: Double,
     trimWholeDecimals: Boolean = false,
-    currencyCode: String = DEFAULT_CURRENCY
+    currencyCode: String
 ): String {
     val isWhole = abs(amount - round(amount)) < WHOLE_TOLERANCE
     val fractionDigits = if (trimWholeDecimals && isWhole) 0 else 2
@@ -37,7 +37,7 @@ fun formatCurrency(amount: Double, trimWholeDecimals: Boolean = false): String =
 fun formatSignedCurrency(
     amount: Double,
     isNegative: Boolean,
-    currencyCode: String = DEFAULT_CURRENCY
+    currencyCode: String
 ): String {
     val sign = if (isNegative) "−" else "+"
     return BidiFormatter.getInstance()

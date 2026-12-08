@@ -73,7 +73,6 @@
     <string name="summary_entry_subtitle" translatable="false">%1$s · %2$s</string>
     <string name="summary_last_12_months">Last 12 months</string>
     <string name="summary_bar_description" translatable="false">%1$s: %2$s</string>
-    <string name="summary_change_month">%1$s vs last month</string>
     <string name="summary_change_ytd">%1$s vs this time last year</string>
     <string name="summary_change_year">%1$s vs the year before</string>
     <string name="summary_change_12m">%1$s vs the previous 12 months</string>
@@ -135,7 +134,7 @@
     <string name="settings_reminders">Reminders</string>
     <string name="settings_ai">Smart import</string>
     <string name="ai_enabled">Read documents with AI</string>
-    <string name="ai_privacy_note">Payslips, receipts and text you choose are sent to Google Gemini to read. Google may use them to improve its services. Nothing is saved until you confirm.</string>
+    <string name="ai_privacy_note">Payslips, receipts and text you choose are sent to Google Gemini to read, along with your saved income and donation names so it can match them. If you connect Gmail, matching emails are sent too. Google may use all of this to improve its services. Nothing is added to your records until you confirm.</string>
     <string name="maser_basis_title">Count payslip income from</string>
     <string name="maser_basis_net">Net pay</string>
     <string name="maser_basis_gross">Gross pay</string>
@@ -238,7 +237,7 @@
     <string name="quick_add_send">Add</string>
     <string name="quick_add_voice">Say it</string>
     <string name="gmail_title">Gmail</string>
-    <string name="gmail_description">Checks your inbox once a day for payslips and donation receipts. Read-only: the app never sends, changes or deletes mail. What it finds waits for you to review.</string>
+    <string name="gmail_description">Checks your inbox once a day for payslips and donation receipts. Every email with one of the search words is sent to Google Gemini to read, with its PDFs. Read-only: the app never sends, changes or deletes mail. What it finds waits for you to review.</string>
     <string name="gmail_needs_ai">Turn on “Read documents with AI” to connect Gmail.</string>
     <string name="gmail_connect">Connect Gmail</string>
     <string name="gmail_connected">Connected</string>
@@ -259,6 +258,7 @@
         <item quantity="other">Checked %2$s · %1$d emails to review on Home</item>
     </plurals>
     <string name="gmail_last_nothing">Checked %s · nothing new</string>
+    <string name="gmail_last_locked">Checked %s · some emails have a locked PDF. Add its password above to read them.</string>
     <string name="gmail_last_ai_unavailable">Checked %s · Gemini is busy or reached its daily limit, so the rest will be read later</string>
     <string name="gmail_last_failed">Last check (%s) couldn\'t reach Gmail or Gemini. It will try again.</string>
     <string name="gmail_checked_just_now">just now</string>

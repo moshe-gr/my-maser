@@ -1,0 +1,42 @@
+package com.example.mymaser.gui.screens
+
+import androidx.lifecycle.ViewModel
+import com.example.mymaser.history.Prefill
+import com.example.mymaser.reminders.AppDestination
+import com.example.mymaser.reminders.DeepLink
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Holds what a notification, card or quick add asked to open until the screen opens it. */
+class NavigationViewModel : ViewModel() {
+
+    private val _prefill = MutableStateFlow<Prefill?>(null)
+
+    /** A form to open filled in, from a prediction card, a quick add or a notification. */
+    val prefill: StateFlow<Prefill?> = _prefill.asStateFlow()
+
+    private val _destination = MutableStateFlow<AppDestination?>(null)
+
+    /** A screen a notification asked to open. */
+    val destinationRequest: StateFlow<AppDestination?> = _destination.asStateFlow()
+
+    fun requestPrefill(prefill: Prefill) {
+        _prefill.value = prefill
+    }
+
+    fun consumePrefill() {
+        _prefill.value = null
+    }
+
+    fun openLink(link: DeepLink) {
+        when (link) {
+            is DeepLink.OpenForm -> requestPrefill(link.prefill)
+            is DeepLink.Open -> _destination.value = link.destination
+        }
+    }
+
+    fun consumeDestination() {
+        _destination.value = null
+    }
+}

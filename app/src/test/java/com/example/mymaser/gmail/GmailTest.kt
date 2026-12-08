@@ -144,8 +144,42 @@ class GmailTest {
             )
                 .run(source, "q", MaserBasis.Net, "ILS", KnownNames(emptyList(), emptyList()), nowMillis = 1)
         }
-        assertEquals(GmailRun(found = 0), found)
+        assertEquals(GmailRun(found = 0, locked = 1), found)
         assertTrue(store.items.isEmpty())
+    }
+
+    @Test
+    fun `many locked emails don't keep the ones after them from being read`() {
+        val locked = (1..12).map { GmailMessage("$it", "locked", "", listOf(GmailMessage.PdfRef(null, "AQ", 1))) }
+        val source = FakeSource((locked + message("last", "slip")).associateBy { it.id })
+        val client = ScriptedClient(
+            mapOf("slip" to AiResult.Success("""{"entries":[{"kind":"income","name":"Acme","amount":9000}]}"""))
+        )
+        val run = runBlocking {
+            GmailImporter(
+                FakeStore(),
+                DocumentImporter(client) { true },
+                unlock = { inputs ->
+                    val files = inputs.filterIsInstance<AiInput.File>()
+                    Unlocked(inputs - files.toSet(), locked = files.size, unreadable = 0)
+                }
+            )
+                .run(source, "q", MaserBasis.Net, "ILS", KnownNames(emptyList(), emptyList()), nowMillis = 1)
+        }
+        assertEquals(GmailRun(found = 1, locked = 12), run)
+    }
+
+    @Test
+    fun `emails found before the network failed are still reported`() {
+        val client = ScriptedClient(
+            mapOf(
+                "slip" to AiResult.Success("""{"entries":[{"kind":"income","name":"Acme","amount":9000}]}"""),
+                "next" to AiResult.Error(AiError.Network)
+            )
+        )
+        val run = run(FakeSource(mapOf("1" to message("1", "slip"), "2" to message("2", "next"))), FakeStore(), client)
+        assertEquals(1, run.found)
+        assertTrue(run.failure != null)
     }
 
     @Test

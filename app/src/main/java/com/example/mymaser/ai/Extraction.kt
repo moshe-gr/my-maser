@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
 import com.example.mymaser.currency.SupportedCurrency
+import com.example.mymaser.history.nameKey
 import com.example.mymaser.settings.MaserBasis
 import java.time.LocalDate
 import java.time.LocalTime
@@ -186,6 +187,6 @@ fun normalizeCurrency(raw: String?): String? {
 
 /** The existing spelling of [name] when the user already has it, ignoring case and spacing. */
 fun matchKnownName(name: String, known: List<String>): String {
-    val key = name.normalizedKey()
-    return known.firstOrNull { it.normalizedKey() == key } ?: name.trim()
+    val key = nameKey(name)
+    return known.firstOrNull { nameKey(it) == key } ?: name.trim()
 }

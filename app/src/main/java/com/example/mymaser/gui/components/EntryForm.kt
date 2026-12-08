@@ -26,9 +26,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +53,7 @@ import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.history.AmountSuggestion
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.History
+import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.Prefill
 import com.example.mymaser.history.formatAmountInput
 import com.example.mymaser.history.maserDelta
@@ -60,33 +63,54 @@ import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
 
 private const val MAX_SUGGESTIONS = 5
 
+/** The typed amount and its currency, held outside the form so they outlive a change of entry type. */
+@Stable
+class AmountInput(text: String = "", currency: String? = null, autoFilled: String? = null) {
+    var text by mutableStateOf(text)
+
+    /** Null for the display currency. */
+    var currency by mutableStateOf(currency)
+
+    /** The amount last suggested for a name, replaced freely unless the user changed it. */
+    var autoFilled by mutableStateOf(autoFilled)
+
+    fun clear() = set("", null)
+
+    fun set(text: String, currency: String?) {
+        this.text = text
+        this.currency = currency
+        autoFilled = text
+    }
+
+    companion object {
+        val Saver = listSaver<AmountInput, String?>(
+            save = { listOf(it.text, it.currency, it.autoFilled) },
+            restore = { (text, currency, autoFilled) -> AmountInput(text.orEmpty(), currency, autoFilled) }
+        )
+    }
+}
+
+@Composable
+fun rememberAmountInput(): AmountInput = rememberSaveable(saver = AmountInput.Saver) { AmountInput() }
+
 @Composable
 fun EntryForm(
     isDonation: Boolean,
     names: List<String>,
     lastEntry: History?,
     onSuggestionPicked: (String) -> AmountSuggestion?,
-    onSave: (
-        name: String,
-        amount: Float,
-        currency: String,
-        isTaxOnly: Boolean,
-        taxCredit: Boolean,
-        rate: Float?
-    ) -> Unit,
+    onSave: (NewEntry) -> Unit,
+    amountInput: AmountInput = rememberAmountInput(),
     maserPercentage: Float = DEFAULT_MASER_PERCENTAGE,
     taxCreditFor: (String) -> Boolean = { false },
     prefill: Prefill? = null,
     onPrefillConsumed: () -> Unit = {},
-    onCheck: (name: String, amount: Float, currency: String) -> EntryWarning? = { _, _, _ -> null },
+    onCheck: (NewEntry) -> EntryWarning? = { null },
     header: @Composable () -> Unit = {}
 ) {
     val displayCurrency = LocalDisplayCurrency.current
     var warning by remember { mutableStateOf<EntryWarning?>(null) }
     var name by rememberSaveable { mutableStateOf("") }
-    var amountText by rememberSaveable { mutableStateOf("") }
-    var chosenCurrency by rememberSaveable { mutableStateOf<String?>(null) }
-    var autoFilledAmount by rememberSaveable { mutableStateOf<String?>(null) }
     var isTaxOnly by rememberSaveable { mutableStateOf(false) }
     var taxCredit by rememberSaveable { mutableStateOf(false) }
     var taxCreditChosen by rememberSaveable { mutableStateOf(false) }
@@ -94,9 +118,9 @@ fun EntryForm(
     var menuOpen by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
-    val currency = chosenCurrency ?: displayCurrency
+    val currency = amountInput.currency ?: displayCurrency
     val rate = chosenRate ?: maserPercentage
-    val amount = amountText.toFloatOrNull() ?: 0F
+    val amount = amountInput.text.toFloatOrNull() ?: 0F
     val canSave = amount > 0F && name.isNotBlank()
     val suggestions = remember(names, name) { matchSuggestions(names, name, MAX_SUGGESTIONS) }
 
@@ -109,21 +133,23 @@ fun EntryForm(
         followName(suggestion)
         menuOpen = false
         focusManager.moveFocus(FocusDirection.Down)
-        val amountIsOurs = amountText.isEmpty() || amountText == autoFilledAmount
+        val amountIsOurs = amountInput.text.isEmpty() || amountInput.text == amountInput.autoFilled
         if (amountIsOurs) {
             val suggested = onSuggestionPicked(suggestion)?.takeIf { it.amount > 0F }
-            amountText = suggested?.amount?.let(::formatAmountInput).orEmpty()
-            if (suggested != null) chosenCurrency = suggested.currency
-            autoFilledAmount = amountText
+            amountInput.set(
+                text = suggested?.amount?.let(::formatAmountInput).orEmpty(),
+                currency = suggested?.currency ?: amountInput.currency
+            )
         }
     }
 
     LaunchedEffect(prefill) {
         if (prefill == null || prefill.isDonation != isDonation) return@LaunchedEffect
         name = prefill.name
-        amountText = prefill.amount?.takeIf { it > 0F }?.let(::formatAmountInput).orEmpty()
-        chosenCurrency = prefill.currency
-        autoFilledAmount = amountText
+        amountInput.set(
+            text = prefill.amount?.takeIf { it > 0F }?.let(::formatAmountInput).orEmpty(),
+            currency = prefill.currency
+        )
         isTaxOnly = prefill.isTaxOnly
         taxCredit = prefill.taxCredit || (isDonation && taxCreditFor(prefill.name))
         taxCreditChosen = false
@@ -132,20 +158,21 @@ fun EntryForm(
         onPrefillConsumed()
     }
 
+    fun newEntry() = NewEntry(
+        name = name.trim(),
+        amount = amount,
+        currency = currency,
+        isDonation = isDonation,
+        isTaxOnly = isDonation && isTaxOnly,
+        taxCredit = isDonation && taxCredit,
+        rate = chosenRate.takeIf { !isDonation }
+    )
+
     fun save() {
         focusManager.clearFocus()
-        onSave(
-            name.trim(),
-            amount,
-            currency,
-            isDonation && isTaxOnly,
-            isDonation && taxCredit,
-            chosenRate.takeIf { !isDonation }
-        )
+        onSave(newEntry())
         name = ""
-        amountText = ""
-        chosenCurrency = null
-        autoFilledAmount = null
+        amountInput.clear()
         isTaxOnly = false
         taxCredit = false
         taxCreditChosen = false
@@ -154,7 +181,7 @@ fun EntryForm(
 
     fun submit() {
         if (!canSave) return
-        warning = onCheck(name.trim(), amount, currency)
+        warning = onCheck(newEntry())
         if (warning == null) save()
     }
 
@@ -222,8 +249,8 @@ fun EntryForm(
         }
 
         OutlinedTextField(
-            value = amountText,
-            onValueChange = { input -> sanitizeAmountInput(input)?.let { amountText = it } },
+            value = amountInput.text,
+            onValueChange = { input -> sanitizeAmountInput(input)?.let { amountInput.text = it } },
             label = {
                 Text(stringResource(if (isDonation) R.string.type_donation else R.string.type_income))
             },
@@ -247,7 +274,7 @@ fun EntryForm(
                 else -> null
             },
             trailingIcon = {
-                CurrencyPicker(selected = currency, onSelect = { chosenCurrency = it })
+                CurrencyPicker(selected = currency, onSelect = { amountInput.currency = it })
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -347,7 +374,7 @@ private fun IncomeFormPreview() {
             names = emptyList(),
             lastEntry = History(name = "Salary", amount = 12000F),
             onSuggestionPicked = { null },
-            onSave = { _, _, _, _, _, _ -> }
+            onSave = {}
         )
     }
 }
@@ -361,7 +388,7 @@ private fun DonationFormPreview() {
             names = emptyList(),
             lastEntry = null,
             onSuggestionPicked = { null },
-            onSave = { _, _, _, _, _, _ -> }
+            onSave = {}
         )
     }
 }

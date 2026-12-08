@@ -21,6 +21,9 @@ private val INCOME_WORDS = setOf("got", "received", "earned", "income", "קיב�
 
 /** Income words that can also be the entry's name when nothing else is given. */
 private val INCOME_NOUNS = setOf("salary", "paycheck", "wage", "wages", "bonus", "משכורת", "שכר", "בונוס")
+
+/** The form saves entries as of now, so a note about another day is left to the model. */
+private val PAST_DAY_WORDS = setOf("yesterday", "אתמול", "שלשום")
 private val FILLER_WORDS = setOf("to", "for", "from", "the", "a", "an", "of", "on", "ל", "עבור", "של", "מ", "ב", "-")
 
 private val CURRENCY_WORDS = mapOf(
@@ -34,7 +37,8 @@ private val CURRENCY_WORDS = mapOf(
 /**
  * Reads a short note offline: an amount, an optional currency, a name, and whether it's income or
  * a donation from keywords or from the names the user already has. Anything unclear is left to
- * the model.
+ * the model, including notes with both kinds of keyword, or with another number, such as a second
+ * amount or a date, that isn't part of a known name.
  */
 fun parseQuickAdd(text: String, incomeNames: List<String>, donationNames: List<String>): QuickAdd {
     val match = NUMBER.find(text) ?: return QuickAdd.NeedsAi
@@ -51,23 +55,28 @@ fun parseQuickAdd(text: String, incomeNames: List<String>, donationNames: List<S
         }
     }.joinToString("")
 
-    var isDonation: Boolean? = null
+    val kinds = mutableSetOf<Boolean>()
     var incomeNoun: String? = null
+    var pastDay = false
     val nameWords = rest.split(Regex("\\s+")).filter { it.isNotBlank() }.filter { word ->
         val key = word.lowercase().trim(',', '.', '!', '?')
         when {
             key in CURRENCY_WORDS -> { currency = CURRENCY_WORDS.getValue(key); false }
-            key in DONATION_WORDS -> { isDonation = true; false }
-            key in INCOME_WORDS -> { isDonation = false; false }
-            key in INCOME_NOUNS -> { isDonation = false; incomeNoun = word; false }
+            key in DONATION_WORDS -> { kinds += true; false }
+            key in INCOME_WORDS -> { kinds += false; false }
+            key in INCOME_NOUNS -> { kinds += false; incomeNoun = word; false }
+            key in PAST_DAY_WORDS -> { pastDay = true; false }
             key in FILLER_WORDS -> false
             else -> true
         }
     }
+    if (pastDay || kinds.size > 1) return QuickAdd.NeedsAi
     val typed = nameWords.joinToString(" ").trim(',', '.', ' ')
 
-    val (name, kind) = resolveName(typed, isDonation, incomeNames, donationNames)
+    val (name, kind) = resolveName(typed, kinds.singleOrNull(), incomeNames, donationNames)
         ?: return QuickAdd.NeedsAi
+    val isKnown = name in (if (kind) donationNames else incomeNames)
+    if (!isKnown && NUMBER.containsMatchIn(rest)) return QuickAdd.NeedsAi
     val finalName = name.ifEmpty { incomeNoun.orEmpty() }
     if (finalName.isEmpty()) return QuickAdd.NeedsAi
     return QuickAdd.Parsed(Prefill(finalName, amount, currency, kind))

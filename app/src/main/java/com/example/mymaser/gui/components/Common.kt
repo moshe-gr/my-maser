@@ -1,9 +1,9 @@
 package com.example.mymaser.gui.components
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,13 +26,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -47,22 +43,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.mymaser.R
+import com.example.mymaser.ai.AiError
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.gui.theme.maserColors
 import com.example.mymaser.history.History
 import com.example.mymaser.history.isTaxCreditDonation
 import com.example.mymaser.history.isTaxOnlyDonation
-import com.example.mymaser.settings.CHOMESH_PERCENTAGE
-import com.example.mymaser.settings.formatPercentage
-import com.example.mymaser.settings.incomeRateOptions
 import java.text.DateFormat
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -83,6 +78,17 @@ fun rememberSheetState(): SheetState {
         if (opening == SheetValue.PartiallyExpanded) state.expand()
     }
     return state
+}
+
+/** Today's date, checked again on every resume so an app left open overnight moves on. */
+@Composable
+fun rememberToday(): LocalDate {
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LifecycleResumeEffect(Unit) {
+        today = LocalDate.now()
+        onPauseOrDispose {}
+    }
+    return today
 }
 
 @Composable
@@ -148,6 +154,17 @@ fun EmptyState(
     }
 }
 
+/** What to tell the user about an AI error; [failed] says what couldn't be done. */
+@StringRes
+fun AiError.messageRes(@StringRes failed: Int): Int = when (this) {
+    AiError.Disabled -> R.string.import_error_disabled
+    AiError.NotConfigured -> R.string.import_error_not_configured
+    AiError.QuotaExceeded -> R.string.import_error_quota
+    AiError.Network -> R.string.import_error_network
+    AiError.Busy -> R.string.ai_error_busy
+    AiError.Failed -> failed
+}
+
 /** The round income or donation icon that leads entry rows and cards. */
 @Composable
 fun EntryTypeBadge(isDonation: Boolean, size: Dp = 40.dp, iconSize: Dp = 20.dp) {
@@ -170,129 +187,17 @@ fun EntryTypeBadge(isDonation: Boolean, size: Dp = 40.dp, iconSize: Dp = 20.dp) 
     }
 }
 
-/** Switches the add form between income and donation. */
-@Composable
-fun EntryTypeSelector(
-    isDonation: Boolean,
-    onChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val options = listOf(false to R.string.income, true to R.string.donation)
-    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, (donation, label) ->
-            SegmentedButton(
-                selected = isDonation == donation,
-                onClick = { onChange(donation) },
-                shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                icon = {
-                    Icon(
-                        if (donation) Icons.Filled.VolunteerActivism else Icons.Filled.AccountBalanceWallet,
-                        contentDescription = null,
-                        modifier = Modifier.size(SegmentedButtonDefaults.IconSize)
-                    )
-                }
-            ) {
-                Text(stringResource(label))
-            }
-        }
-    }
-}
-
-/** Chooses whether a donation comes out of maser or is kept only for tax receipts. */
-@Composable
-fun DonationTypeSelector(
-    isTaxOnly: Boolean,
-    onChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val options = listOf(false to R.string.donation_type_maser, true to R.string.donation_type_tax_only)
-    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, (taxOnly, label) ->
-            SegmentedButton(
-                selected = isTaxOnly == taxOnly,
-                onClick = { onChange(taxOnly) },
-                shape = SegmentedButtonDefaults.itemShape(index, options.size)
-            ) {
-                Text(stringResource(label))
-            }
-        }
-    }
-}
-
-/** The rate one income is counted at, e.g. chomesh for a single income on top of the usual maser. */
-@Composable
-fun IncomeRateSelector(
-    rate: Float,
-    usualRate: Float,
-    onChange: (Float) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val options = incomeRateOptions(usualRate).let { if (rate in it) it else (it + rate).sorted() }
-    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, option ->
-            SegmentedButton(
-                selected = rate == option,
-                onClick = { onChange(option) },
-                shape = SegmentedButtonDefaults.itemShape(index, options.size)
-            ) {
-                Text(
-                    stringResource(
-                        if (option == CHOMESH_PERCENTAGE) R.string.income_rate_chomesh else R.string.income_rate_maser,
-                        formatPercentage(option)
-                    )
-                )
-            }
-        }
-    }
-}
-
-/** Whether a donation counts for the section 46 tax credit. */
-@Composable
-fun TaxCreditSwitch(
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    label: String = stringResource(R.string.tax_credit_switch)
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f)
-        )
-        Switch(checked = checked, onCheckedChange = null)
-    }
-}
-
 /** The tax-only and tax-credit tags a donation carries, if any. */
 @Composable
 fun DonationTags(history: History, modifier: Modifier = Modifier) {
     if (!history.isTaxOnlyDonation && !history.isTaxCreditDonation) return
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (history.isTaxOnlyDonation) TaxOnlyTag()
-        if (history.isTaxCreditDonation) TaxCreditTag()
+        if (history.isTaxOnlyDonation) SmallTag(stringResource(R.string.tax_only_tag))
+        if (history.isTaxCreditDonation) SmallTag(stringResource(R.string.tax_credit_tag))
     }
 }
 
-/** Marks a donation that doesn't reduce the maser balance. */
-@Composable
-fun TaxOnlyTag(modifier: Modifier = Modifier) {
-    SmallTag(stringResource(R.string.tax_only_tag), modifier)
-}
-
-/** Marks a donation that counts for the tax credit. */
-@Composable
-fun TaxCreditTag(modifier: Modifier = Modifier) {
-    SmallTag(stringResource(R.string.tax_credit_tag), modifier)
-}
-
+/** A small rounded label, for an entry's kind or a state such as "Connected". */
 @Composable
 fun SmallTag(
     text: String,
@@ -316,13 +221,12 @@ fun SmallTag(
 
 /** Small secondary text, for hints and caveats under a section. */
 @Composable
-fun Note(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        modifier = modifier,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+fun Note(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    Text(text, modifier = modifier, style = MaterialTheme.typography.bodySmall, color = color)
 }
 
 /** A horizontally scrolling row of chips; [contentPadding] scrolls with the chips. */

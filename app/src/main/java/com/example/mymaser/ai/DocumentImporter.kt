@@ -41,6 +41,10 @@ class DocumentImporter(
     }
 }
 
+/** A quick-add [note] with the day it was written, so the model can date "yesterday" or "December 1". */
+internal fun noteForModel(note: String, today: LocalDate): String =
+    "A note the user wrote today, $today. Set date only if the note itself mentions a day:\n$note"
+
 /** Names go in before the document, labeled so the model doesn't read them as its content. */
 internal fun knownNamesHint(names: KnownNames): String? {
     val incomes = names.incomes.take(MAX_KNOWN_NAMES)

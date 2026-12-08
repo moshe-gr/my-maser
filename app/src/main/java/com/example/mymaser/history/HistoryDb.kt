@@ -49,12 +49,8 @@ abstract class HistoryDb : RoomDatabase() {
 
         fun getInstance(context: Context): HistoryDb =
             instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    HistoryDb::class.java,
-                    DB_NAME
-                )
-                    .fallbackToDestructiveMigration(true)
+                // No destructive fallback: failing to open can be fixed by an update, wiped records can't.
+                instance ?: Room.databaseBuilder(context.applicationContext, HistoryDb::class.java, DB_NAME)
                     .build()
                     .also { instance = it }
             }

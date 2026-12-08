@@ -64,8 +64,11 @@ class GmailImportWorker(context: Context, params: WorkerParameters) : CoroutineW
         }
 
         val db = HistoryDb.getInstance(context)
+        val pendingImports = db.getPendingImportDao()
+        pendingImports.clearSubjects()
+        pendingImports.deleteSettled(before = started - TimeUnit.DAYS.toMillis(KEEP_SETTLED_DAYS))
         val importer = GmailImporter(
-            db.getPendingImportDao(),
+            pendingImports,
             DocumentImporter(GeminiAiClient.getInstance(context)) { context.aiEnabledFlow().first() },
             unlock = LockedPdfOpener(context)::open,
             log = { Log.i(TAG, it) }
@@ -79,14 +82,18 @@ class GmailImportWorker(context: Context, params: WorkerParameters) : CoroutineW
                 knownNames = knownNamesOf(db.getHistoryDao().getAll()),
                 nowMillis = System.currentTimeMillis()
             )
+            val waiting = pendingImports.countPending()
+            if (run.found > 0) postEmailImports(context, waiting)
+            run.failure?.let { throw it }
             val outcome = when {
                 run.found > 0 -> GmailOutcome.Found
                 run.stoppedBy != null -> GmailOutcome.AiUnavailable
+                run.locked > 0 -> GmailOutcome.Locked
+                waiting > 0 -> GmailOutcome.Found
                 else -> GmailOutcome.NothingNew
             }
             Log.i(TAG, "Check finished in ${System.currentTimeMillis() - started} ms: $outcome, found ${run.found}")
-            record(context, outcome, run.found) { it[SettingsKeys.GMAIL_NEEDS_RECONNECT] = false }
-            if (run.found > 0) postEmailImports(context, run.found)
+            record(context, outcome, waiting) { it[SettingsKeys.GMAIL_NEEDS_RECONNECT] = false }
             Result.success()
         } catch (e: GmailUnauthorizedException) {
             Log.w(TAG, "Gmail rejected the token (attempt ${runAttemptCount + 1})", e)
@@ -126,6 +133,9 @@ class GmailImportWorker(context: Context, params: WorkerParameters) : CoroutineW
 
     private companion object {
         const val MAX_AUTH_RETRIES = 2
+
+        /** Well past the 35 days the search looks back, so no email is read twice. */
+        const val KEEP_SETTLED_DAYS = 60L
         val runLock = Mutex()
     }
 }

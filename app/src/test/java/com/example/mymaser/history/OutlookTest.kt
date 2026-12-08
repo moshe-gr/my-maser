@@ -124,6 +124,22 @@ class OutlookTest {
     }
 
     @Test
+    fun `projection raises the income cap with the recurring income still expected`() {
+        val february = ZonedDateTime.of(2026, 2, 2, 15, 0, 0, 0, zone)
+        val months = (9..12).map { 2025 to it } + (2026 to 1)
+        val history = months.flatMap { (year, month) ->
+            listOf(
+                income("Salary", at(year, month, 20), 10000F),
+                donation("Pledge", at(year, month, 25), 500F, taxCredit = true)
+            )
+        }
+        val forecast = forecastYearEnd(history, 0.0, february, requireRecurringIncome = false)
+        val projected = projectedTaxCredit(history, forecast, february)
+        assertEquals(120000.0, projected.income, 0.001)
+        assertEquals(6000.0 * TAX_CREDIT_RATE, projected.credit, 0.001)
+    }
+
+    @Test
     fun `overview totals, compares and ranks names`() {
         val history = listOf(
             income("Salary", at(2026, 3, 1), 10000F),
