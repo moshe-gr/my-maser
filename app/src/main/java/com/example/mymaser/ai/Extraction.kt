@@ -73,7 +73,10 @@ Find every income and every donation in the document and return them as JSON.
   that name exactly as listed. Otherwise omit it. Still set name as the document writes it.
 - Text taken out of a PDF may show Hebrew words or lines in reverse order; read it accordingly.
 - Payslip (תלוש שכר): one income. name = employer. grossAmount = ברוטו, netAmount = נטו לתשלום,
-  amount = netAmount if known, else grossAmount. date = the pay month's last day.
+  amount = netAmount if known, else grossAmount. date = the day the payslip was paid or issued, as
+  printed on it, often at the bottom (תאריך תשלום, תאריך הפקה, בוצע בתאריך), usually early in the
+  month after the pay month. Never the employment start date (תחילת עבודה). Only when no such date
+  is printed, the pay month's last day.
 - Donation receipt (קבלה, תרומה, section 46 / סעיף 46): one donation. name = the organisation.
   taxCredit = true only when the receipt says the donation is recognised under section 46
   (סעיף 46, מוכר לענין זיכוי מס); otherwise omit it.
