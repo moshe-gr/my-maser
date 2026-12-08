@@ -11,6 +11,8 @@ import com.google.firebase.ai.type.FirebaseAIException
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestOptions
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ServerException
 import kotlinx.coroutines.delay
 import com.google.firebase.ai.type.Schema
@@ -62,7 +64,11 @@ internal const val GEMINI_FLASH_LITE = "gemini-flash-lite-latest"
 internal val DOCUMENT_MODELS = listOf(GEMINI_FLASH, GEMINI_FLASH_LITE)
 
 private const val BUSY_RETRY_DELAY_MS = 1_500L
-private val BUSY_HINTS = listOf("high demand", "overloaded", "unavailable", "503", "try again later")
+private val BUSY_HINTS =
+    listOf("high demand", "overloaded", "unavailable", "503", "try again later", "deadline expired")
+
+/** How long a document waits for a model that has another to fall back to; the last gets the default 3 minutes. */
+private const val FALLBACK_AFTER_MS = 60_000L
 
 private val appCheckInstalled = AtomicBoolean(false)
 
@@ -86,6 +92,9 @@ internal suspend fun <T> geminiCall(block: suspend () -> AiResult<T>): AiResult<
         Log.w(AI_LOG_TAG, "Gemini server error", e)
         val busy = BUSY_HINTS.any { e.message.orEmpty().contains(it, ignoreCase = true) }
         AiResult.Error(if (busy) AiError.Busy else AiError.Failed)
+    } catch (e: RequestTimeoutException) {
+        Log.w(AI_LOG_TAG, "Gemini took too long", e)
+        AiResult.Error(AiError.Busy)
     } catch (e: FirebaseAIException) {
         Log.w(AI_LOG_TAG, "Gemini call failed", e)
         AiResult.Error(if (e.cause is IOException) AiError.Network else AiError.Failed)
@@ -128,7 +137,9 @@ class GeminiAiClient private constructor(context: Context) : AiClient {
                     responseMimeType = "application/json"
                     responseSchema = extractionSchema
                 },
-                systemInstruction = content { text(EXTRACTION_PROMPT) }
+                systemInstruction = content { text(EXTRACTION_PROMPT) },
+                requestOptions =
+                    if (name == DOCUMENT_MODELS.last()) RequestOptions() else RequestOptions(FALLBACK_AFTER_MS)
             )
         }
     }
