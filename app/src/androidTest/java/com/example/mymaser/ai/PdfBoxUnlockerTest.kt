@@ -1,12 +1,16 @@
 package com.example.mymaser.ai
 
+import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
@@ -14,18 +18,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
+private const val BUNDLED_FONT = "com/tom_roush/pdfbox/resources/ttf/LiberationSans-Regular.ttf"
+
 @RunWith(AndroidJUnit4::class)
 class PdfBoxUnlockerTest {
 
-    private val unlocker = PdfBoxUnlocker(InstrumentationRegistry.getInstrumentation().targetContext)
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val unlocker = PdfBoxUnlocker(context)
 
-    private fun payslip(userPassword: String?): ByteArray {
+    private fun payslip(
+        userPassword: String?,
+        font: (PDDocument) -> PDFont = { PDType1Font.HELVETICA }
+    ): ByteArray {
         PDDocument().use { document ->
             val page = PDPage()
             document.addPage(page)
             PDPageContentStream(document, page).use { stream ->
                 stream.beginText()
-                stream.setFont(PDType1Font.HELVETICA, 12f)
+                stream.setFont(font(document), 12f)
                 stream.newLineAtOffset(72f, 700f)
                 stream.showText("Acme Ltd payslip 10/2026  Gross 16,450.00  Net 12,880.50")
                 stream.endText()
@@ -36,6 +46,11 @@ class PdfBoxUnlockerTest {
             return ByteArrayOutputStream().also { document.save(it) }.toByteArray()
         }
     }
+
+    /** Claims that glyph numbers are the text, as some payroll software does. */
+    private fun fontWithWrongUnicodeMap(document: PDDocument): PDFont =
+        context.assets.open(BUNDLED_FONT).use { PDType0Font.load(document, it, false) }
+            .also { it.cosObject.setItem(COSName.TO_UNICODE, COSName.IDENTITY_H) }
 
     @Test
     fun aPlainPdfIsLeftAsAFile() {
@@ -49,5 +64,11 @@ class PdfBoxUnlockerTest {
         assertEquals(PdfOpen.Locked, unlocker.open(locked, listOf("000000000")))
         val opened = unlocker.open(locked, listOf("000000000", "123456789"))
         assertTrue(opened is PdfOpen.Text && opened.text.contains("Net 12,880.50"))
+    }
+
+    @Test
+    fun aWrongUnicodeMapIsReplacedByTheFontsOwnTable() {
+        val opened = unlocker.open(payslip("123456789", ::fontWithWrongUnicodeMap), listOf("123456789"))
+        assertTrue(opened.toString(), opened is PdfOpen.Text && opened.text.contains("Net 12,880.50"))
     }
 }

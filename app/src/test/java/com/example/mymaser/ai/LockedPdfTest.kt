@@ -33,6 +33,20 @@ class LockedPdfTest {
     }
 
     @Test
+    fun `a street address without a label is removed, the employer beside it stays`() {
+        assertEquals(
+            "•••, קרית ספר   ••• אקמי בע\"מ 1,430.00 ברוטו",
+            redactPdfText("רש\"י  25, קרית ספר   1234567 אקמי בע\"מ 1,430.00 ברוטו", emptyList())
+        )
+    }
+
+    @Test
+    fun `glyph numbers are told apart from real text`() {
+        assertTrue(isGarbled("\u0014\u0015\u000F\u001B\u001B\u0013\u0011\u0018\u0013 ʭʥʬʹʺʬ"))
+        assertFalse(isGarbled("נטו לתשלום 12,880.50\r\n\r\n\t\t\n\u0002 ברוטו"))
+    }
+
+    @Test
     fun `locked PDFs become redacted text, unopened ones are counted, others pass through`() {
         val open = AiInput.File(byteArrayOf(1), MIME_PDF)
         val secret = AiInput.File(byteArrayOf(2), MIME_PDF)
