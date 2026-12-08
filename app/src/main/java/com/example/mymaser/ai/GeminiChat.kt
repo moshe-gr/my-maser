@@ -72,7 +72,7 @@ class GeminiChat(context: Context) : AiChat {
                 }
                 turn += content("user") {
                     calls.forEach { call ->
-                        val args = call.args.mapValues { (_, value) -> value.asText() }
+                        val args = call.args.mapValues { [_, value] -> value.asText() }
                         val result = ChatTools.run(call.name, args, data)
                         Log.d(AI_LOG_TAG, "tool ${call.name}(${args.keys}) -> error=${result["error"]}")
                         part(FunctionResponsePart(call.name, result.toJsonObject(), call.id))
@@ -93,7 +93,7 @@ class GeminiChat(context: Context) : AiChat {
         fun ChatTool.toDeclaration() = FunctionDeclaration(
             name = name,
             description = description,
-            parameters = parameters.mapValues { (_, description) -> Schema.string(description) },
+            parameters = parameters.mapValues { [_, description] -> Schema.string(description) },
             optionalParameters = optional
         )
 

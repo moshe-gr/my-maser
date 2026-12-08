@@ -65,8 +65,8 @@ fun forecastYearEnd(
     var hasRecurringIncome = false
 
     history.bySource()
-        .forEach { (group, sourceEntries) ->
-            val (isDonation, _) = group
+        .forEach { [group, sourceEntries] ->
+            val [isDonation, _] = group
             val name = sourceEntries.maxBy { it.timeStamp }.name
             val recurrences = detectRecurrences(sourceEntries, now)
             recurrences.forEachIndexed { index, recurrence ->

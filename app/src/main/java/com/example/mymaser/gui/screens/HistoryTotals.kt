@@ -41,9 +41,9 @@ import java.time.ZonedDateTime
 @Composable
 internal fun EntryTotals(entries: List<History>, modifier: Modifier = Modifier) {
     val currency = LocalDisplayCurrency.current
-    val (donations, incomes) = remember(entries, currency) {
+    val [donations, incomes] = remember(entries, currency) {
         entries.countable(currency).partition { it.isDonation }
-            .let { (donations, incomes) -> donations.total() to incomes.total() }
+            .let { [donations, incomes] -> donations.total() to incomes.total() }
     }
     AmountTotals(incomes, donations, modifier)
 }

@@ -83,7 +83,7 @@ internal fun List<History>.latestOfAmount(amount: Float, currency: String? = nul
 
 /** Entries grouped by type and name, the unit recurrence is detected on; unnamed entries are left out. */
 internal fun List<History>.bySource(): Map<Pair<Boolean, String>, List<History>> =
-    groupBy { it.isDonation to nameKey(it.name) }.filterKeys { (_, key) -> key.isNotEmpty() }
+    groupBy { it.isDonation to nameKey(it.name) }.filterKeys { [_, key] -> key.isNotEmpty() }
 
 fun periodRange(period: SummaryPeriod, now: ZonedDateTime): TimeRange? = when (period) {
     SummaryPeriod.ThisMonth -> monthRange(now)
@@ -213,7 +213,7 @@ private fun severalMonthlyDays(dates: List<LocalDate>): Map<Int, LocalDate> {
         val center = (1..31).maxBy { candidate ->
             left.count { circularDayDistance(it.dayOfMonth, candidate) <= RECURRENCE_DAY_TOLERANCE }
         }
-        val (cluster, rest) = left.partition {
+        val [cluster, rest] = left.partition {
             circularDayDistance(it.dayOfMonth, center) <= RECURRENCE_DAY_TOLERANCE
         }
         if (!cluster.isNearlyEveryMonth()) break

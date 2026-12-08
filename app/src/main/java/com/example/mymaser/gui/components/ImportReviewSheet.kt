@@ -80,7 +80,7 @@ private data class ReviewRow(
 private fun reviewRowsSaver(items: List<ReviewEntry>) = listSaver<SnapshotStateList<ReviewRow>, List<Any>>(
     save = { rows -> rows.map { listOf(it.selected, it.name, it.amountText, it.isTaxOnly, it.taxCredit) } },
     restore = { saved ->
-        items.zip(saved) { item, (selected, name, amountText, isTaxOnly, taxCredit) ->
+        items.zip(saved) { item, [selected, name, amountText, isTaxOnly, taxCredit] ->
             ReviewRow(
                 item = item,
                 selected = selected as Boolean,

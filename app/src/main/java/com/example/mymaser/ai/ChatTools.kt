@@ -110,7 +110,7 @@ Don't give halachic rulings; suggest asking a rabbi for those.
             (from == null || !day.isBefore(from)) && !day.isAfter(to) &&
                 (filter == null || nameKey(entry.name).contains(filter))
         }
-        val (donations, incomes) = chosen.partition { it.isDonation }
+        val [donations, incomes] = chosen.partition { it.isDonation }
         return mapOf(
             "currency" to data.currency,
             "from" to (from?.toString() ?: "all records"),
@@ -147,7 +147,7 @@ Don't give halachic rulings; suggest asking a rabbi for those.
         val inYear = data.entries.groupBy { it.localDate(zone) }.filterKeys { it.year == year }
         val months = Month.entries.map { month ->
             val entries = inYear.filterKeys { it.month == month }.values.flatten()
-            val (donations, incomes) = entries.partition { it.isDonation }
+            val [donations, incomes] = entries.partition { it.isDonation }
             mapOf(
                 "month" to month.value,
                 "income" to incomes.total(),
@@ -182,7 +182,7 @@ Don't give halachic rulings; suggest asking a rabbi for those.
             .map { group -> Triple(group.first().name.trim(), group.total(), group.size) }
             .sortedByDescending { it.second }
             .take(TOP_NAMES)
-            .map { (name, total, count) -> mapOf("name" to name, "total" to total, "count" to count) }
+            .map { [name, total, count] -> mapOf("name" to name, "total" to total, "count" to count) }
 
     private fun date(text: String): LocalDate = try {
         LocalDate.parse(text.trim())

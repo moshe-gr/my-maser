@@ -14,7 +14,7 @@ class RateTable(rates: List<ExchangeRate>) {
 
     private val byCurrency: Map<String, TreeMap<Long, Double>> = rates
         .groupBy { it.currency }
-        .mapValues { (_, list) -> TreeMap(list.associate { it.epochDay to it.ratePerEur }) }
+        .mapValues { [_, list] -> TreeMap(list.associate { it.epochDay to it.ratePerEur }) }
 
     fun ratePerEur(currency: String, epochDay: Long): Double? =
         if (currency == BASE_CURRENCY) 1.0 else byCurrency[currency]?.floorEntry(epochDay)?.value

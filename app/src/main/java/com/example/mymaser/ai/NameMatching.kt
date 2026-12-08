@@ -106,7 +106,7 @@ internal fun byContainment(name: String, names: List<String>): String? {
 /** The one recurring source that recently had exactly this amount, due around the entry's day. */
 private fun byPattern(entry: ExtractedEntry, sameKind: List<History>, now: ZonedDateTime): String? {
     val day = entry.date?.dayOfMonth ?: return null
-    return sameKind.groupBy { it.name.trim() }.filter { (_, list) ->
+    return sameKind.groupBy { it.name.trim() }.filter { [_, list] ->
         val recent = list.filter { it.currency == entry.currency }
             .sortedByDescending { it.timeStamp }
             .take(PATTERN_RECENT_AMOUNTS)

@@ -108,7 +108,7 @@ fun RemindersSetting(
                 Triple(ReminderToggle.Expected, R.string.reminder_expected_title, settings.expectedEntries),
                 Triple(ReminderToggle.Balance, R.string.reminder_balance_title, settings.balance),
                 Triple(ReminderToggle.Review, R.string.reminder_review_title, settings.yearInReview)
-            ).forEach { (toggle, title, checked) ->
+            ).forEach { [toggle, title, checked] ->
                 SwitchRow(
                     title = stringResource(title),
                     checked = checked,

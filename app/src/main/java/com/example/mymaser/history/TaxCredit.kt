@@ -76,7 +76,7 @@ fun taxCreditYears(history: List<History>, now: ZonedDateTime): List<TaxYearCred
  * and its recurring income, which raises the cap, arrives.
  */
 fun projectedTaxCredit(history: List<History>, forecast: YearEndForecast?, now: ZonedDateTime): TaxYearCredit {
-    val (donations, incomes) = forecast?.sources.orEmpty().partition { it.isDonation }
+    val [donations, incomes] = forecast?.sources.orEmpty().partition { it.isDonation }
     return taxYearCredit(
         history,
         now.year,

@@ -42,7 +42,7 @@ fun <T> SegmentedChoice(
     iconOf: ((T) -> ImageVector)? = null
 ) {
     SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, (value, label) ->
+        options.forEachIndexed { index, [value, label] ->
             SegmentedButton(
                 selected = value == selected,
                 onClick = { onSelect(value) },

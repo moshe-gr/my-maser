@@ -65,7 +65,7 @@ fun rankSuggestedNames(entries: List<History>, now: ZonedDateTime): List<String>
  */
 fun matchSuggestions(rankedNames: List<String>, query: String, limit: Int): List<String> {
     val key = nameKey(query)
-    val (prefix, contains) = rankedNames
+    val [prefix, contains] = rankedNames
         .filter { nameKey(it) != key && nameKey(it).contains(key) }
         .partition { nameKey(it).startsWith(key) }
     return (prefix + contains).take(limit)
@@ -106,9 +106,9 @@ fun suggestAmount(
     return candidates.withIndex()
         .groupBy({ AmountSuggestion(it.value.amount, it.value.currency) }, { it.index })
         .maxWithOrNull(
-            compareBy<Map.Entry<AmountSuggestion, List<Int>>> { (_, ranks) ->
+            compareBy<Map.Entry<AmountSuggestion, List<Int>>> { [_, ranks] ->
                 ranks.sumOf { 1.0 / (it + 1) }
-            }.thenByDescending { (_, ranks) -> ranks.min() }
+            }.thenByDescending { [_, ranks] -> ranks.min() }
         )
         ?.key
 }

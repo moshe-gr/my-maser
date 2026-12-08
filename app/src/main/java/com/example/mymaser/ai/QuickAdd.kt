@@ -73,7 +73,7 @@ fun parseQuickAdd(text: String, incomeNames: List<String>, donationNames: List<S
     if (pastDay || kinds.size > 1) return QuickAdd.NeedsAi
     val typed = nameWords.joinToString(" ").trim(',', '.', ' ')
 
-    val (name, kind) = resolveName(typed, kinds.singleOrNull(), incomeNames, donationNames)
+    val [name, kind] = resolveName(typed, kinds.singleOrNull(), incomeNames, donationNames)
         ?: return QuickAdd.NeedsAi
     val isKnown = name in (if (kind) donationNames else incomeNames)
     if (!isKnown && NUMBER.containsMatchIn(rest)) return QuickAdd.NeedsAi
@@ -103,7 +103,7 @@ private fun resolveName(
         if (typed.startsWith("מ") && withoutPrefix != null) add(withoutPrefix to false)
     }
     val kinds = isDonation?.let { listOf(it) } ?: listOf(true, false)
-    for ((candidate, prefixKind) in candidates) {
+    for ([candidate, prefixKind] in candidates) {
         for (kind in kinds) {
             if (prefixKind != null && prefixKind != kind) continue
             known(candidate, kind)?.let { return it to kind }

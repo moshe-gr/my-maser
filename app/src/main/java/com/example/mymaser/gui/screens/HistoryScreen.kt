@@ -275,7 +275,7 @@ private fun HistoryList(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = FAB_CLEARANCE)
     ) {
-        groups.forEach { (period, entries) ->
+        groups.forEach { [period, entries] ->
             stickyHeader(key = "header-$period") {
                 PeriodHeader(period, entries)
             }

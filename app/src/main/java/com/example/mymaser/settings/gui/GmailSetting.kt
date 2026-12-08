@@ -247,7 +247,7 @@ private data class Status(val text: String, val color: Color, val busy: Boolean 
 @Composable
 private fun GmailHeader(state: GmailState) {
     val colors = MaterialTheme.colorScheme
-    val (label, container, content) = when (state) {
+    val [label, container, content] = when (state) {
         GmailState.Connected -> Triple(R.string.gmail_connected, colors.primaryContainer, colors.onPrimaryContainer)
         GmailState.Reconnect -> Triple(R.string.gmail_status_reconnect, colors.errorContainer, colors.onErrorContainer)
         GmailState.Disconnected ->

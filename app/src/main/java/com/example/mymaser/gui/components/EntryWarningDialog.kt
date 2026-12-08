@@ -23,7 +23,7 @@ fun EntryWarningDialog(
     onFix: () -> Unit
 ) {
     val dateFormat = rememberDateTimeFormat()
-    val (title, body) = when (warning) {
+    val [title, body] = when (warning) {
         is EntryWarning.Duplicate -> stringResource(R.string.guard_duplicate_title) to stringResource(
             R.string.guard_duplicate_body,
             amount,

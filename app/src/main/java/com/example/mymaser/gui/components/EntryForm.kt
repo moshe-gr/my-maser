@@ -85,7 +85,7 @@ class AmountInput(text: String = "", currency: String? = null, autoFilled: Strin
     companion object {
         val Saver = listSaver<AmountInput, String?>(
             save = { listOf(it.text, it.currency, it.autoFilled) },
-            restore = { (text, currency, autoFilled) -> AmountInput(text.orEmpty(), currency, autoFilled) }
+            restore = { [text, currency, autoFilled] -> AmountInput(text.orEmpty(), currency, autoFilled) }
         )
     }
 }

@@ -57,8 +57,8 @@ fun predictDueEntries(
     val today = now.toLocalDate()
     val currentMonth = YearMonth.from(today)
     return history.bySource()
-        .flatMap { (group, entries) ->
-            val (isDonation, _) = group
+        .flatMap { [group, entries] ->
+            val [isDonation, _] = group
             val recurrences = detectRecurrences(entries, now)
             val latestName = entries.maxBy { it.timeStamp }.name.trim()
 
