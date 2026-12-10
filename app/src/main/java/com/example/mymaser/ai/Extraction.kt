@@ -65,6 +65,13 @@ Find every income and every donation in the document and return them as JSON.
 - A donation is money given to a charity, amuta (ע"ר), synagogue, yeshiva, kollel or a person in
   need. A purchase, invoice (חשבונית), order, bill or subscription from a shop or company is NOT a
   donation and NOT income: return nothing for it.
+- Only money already paid counts. An appeal, campaign, newsletter or reminder asking the user to
+  give (מגבית, "לתרומה לחצו כאן", "ניתן לתרום", "תרמו עכשיו", donate now), with suggested amounts
+  and a donate link or button, is NOT a donation, even from a charity the user supports: return
+  nothing for it. Nor is a pledge or a donation that is only promised.
+- Payments for services or dues are NOT donations even when paid through a donation platform:
+  ועד בית (building committee), a municipality or local council (עירייה, מועצה, ארנונה), tuition
+  (שכר לימוד), membership fees or tickets. Return nothing for them.
 - amount is the money paid (סכום, סה"כ, total). Never use a receipt, invoice, order, reference,
   ID, phone or account number as the amount. If the paid sum isn't clear, leave the entry out.
 - name: copy it exactly as the document writes it, in its own language and script. Never
@@ -82,6 +89,10 @@ Find every income and every donation in the document and return them as JSON.
   taxCredit = true only when the receipt says the donation is recognised under section 46
   (סעיף 46, מוכר לענין זיכוי מס); otherwise omit it.
 - Bank or transfer confirmation: income if money came in, donation if it went to a charity.
+- Payment confirmation from a donation platform (נדרים פלוס, אישור ביצוע תשלום, עסקת אשראי,
+  חיוב הוראת קבע), with or without a receipt attached: one donation of the amount charged
+  (סכום), dated the day it was charged (תאריך ביצוע). name = the organisation that got it (after
+  "עבור:" or "|" in the subject), never the platform. Not the number of charges so far.
 - A short note the user typed or said, e.g. "gave 180 to Yad Eliezer" or "קיבלתי בונוס 2000":
   one entry per amount mentioned. Omit the date unless the note gives one.
 - currency: ISO code (ILS for ₪/ש"ח/NIS, USD, EUR, GBP). Omit if unknown.

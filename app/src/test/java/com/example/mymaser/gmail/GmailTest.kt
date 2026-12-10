@@ -31,6 +31,13 @@ class GmailTest {
     }
 
     @Test
+    fun `default query finds donation platforms' charge confirmations`() {
+        val query = buildGmailQuery(DEFAULT_GMAIL_KEYWORDS)
+        assertTrue(query.contains("\"אישור ביצוע תשלום\""))
+        assertTrue(query.contains("\"הוראת קבע\""))
+    }
+
+    @Test
     fun `message ids`() {
         assertEquals(listOf("a", "b"), parseMessageIds("""{"messages":[{"id":"a"},{"id":"b"}]}"""))
         assertEquals(emptyList<String>(), parseMessageIds("""{"resultSizeEstimate":0}"""))
