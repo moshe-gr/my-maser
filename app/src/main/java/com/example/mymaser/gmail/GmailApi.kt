@@ -26,8 +26,12 @@ data class GmailMessage(
     data class PdfRef(val attachmentId: String?, val data: String?, val size: Int)
 }
 
-/** Words searched for by default; the user can change them in Settings. */
-const val DEFAULT_GMAIL_KEYWORDS = "תלוש, קבלה, תרומה, payslip, receipt, donation"
+/**
+ * Words searched for by default; the user can change them in Settings. The two phrases catch
+ * donation platforms' charge confirmations (e.g. נדרים פלוס standing orders), which carry no
+ * receipt and never say תרומה.
+ */
+const val DEFAULT_GMAIL_KEYWORDS = "תלוש, קבלה, תרומה, אישור ביצוע תשלום, הוראת קבע, payslip, receipt, donation"
 
 private const val SEARCH_WINDOW = "newer_than:35d"
 private const val MAX_TEXT_CHARS = 20_000
