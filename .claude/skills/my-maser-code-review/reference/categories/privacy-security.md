@@ -1,0 +1,55 @@
+# Category: Privacy & security
+
+Category id: `privacy-security`
+Mission: make sure the user's financial and personal data only leaves the phone when they opted in, only in the minimal redacted form, and never ends up in logs, backups, notifications or other apps where it shouldn't.
+
+## What may leave the phone (the privacy contract)
+
+| Destination | Allowed | Gate |
+|---|---|---|
+| frankfurter.dev | currency codes and date ranges only | always |
+| Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; Gmail message text + PDFs matching the keywords; **redacted text** of locked PDFs; known names hint; chat **aggregates** from `ChatTools` | `AI_ENABLED` on (and Gmail connected for email) |
+| Gmail API | read-only search/read with the user's token | user connected Gmail |
+| Google backup | DB, DataStore, locale file, theme mirror (no Firebase/Google ids) | Android backup |
+
+Never: raw entry lists to the chat model, unredacted locked-PDF text or files, PDF passwords, tokens, email subjects stored, mail/document content or amounts-with-names in logs.
+
+## Checklist
+
+**Data egress**
+- A new or changed path that sends data to Gemini without checking `AI_ENABLED` (via `DocumentImporter`'s `isEnabled`, `aiEnabledFlow().first()`), or that keeps sending after the user turns AI off mid-run (Gmail worker checks per email via the importer).
+- Chat tools returning more than aggregates (full entry lists, every name, timestamps) — `ChatData` holds entries, only tool outputs may be sent.
+- Locked PDFs: anything other than `redactPdfText(...)` output sent; redaction weakened (patterns removed, `MIN_PASSWORD_LENGTH_TO_REDACT` raised, `MAX_PDF_TEXT_CHARS` removed, garbled check skipped); new identifier formats not covered (Israeli ID 9 digits, bank `12-345-678901`, IBAN `IL…`, phone `05x-xxxxxxx`, email addresses).
+- Gmail: scope widened beyond `gmail.readonly`; subjects/bodies persisted (`PendingImport.subject` must stay empty); search window/keywords sending unrelated mail; attachments other than PDFs sent.
+- New third-party endpoints, analytics, crash reporting or SDKs that receive user data.
+- The privacy explanation strings (Settings AI/Gmail sections) no longer matching what is actually sent.
+
+**Logs**
+- `Log.*`/`println`/exception messages containing: amounts with names, entry lists, document/email text, model replies, chat questions/answers, tokens (`Authorization` headers), PDF passwords, email addresses. House rule: ids, counts, sizes, timings, finish reasons only (`MyMaserAi`, `MyMaserGmail`).
+- `IOException("Gmail answered $code: $reason")` style messages carrying response bodies that might include personal data — capped at `ERROR_BODY_CHARS`; don't widen.
+- `toString()` of data classes holding sensitive fields being logged implicitly (string templates).
+
+**Android surface**
+- `MainActivity` is exported (launcher + share target): shared intents are untrusted — size limits (`MAX_FILE_BYTES`, `readAtMost`), MIME checks, `SecurityException` on URIs, no `file://` paths trusted, text length caps.
+- Deep-link extras (`DeepLink.toDeepLink`) only read from the app's own `PendingIntent`s — but `MainActivity` is exported, so another app can send those extras: they must only **prefill** a form the user confirms, never save or delete.
+- `PendingIntent`s must be `FLAG_IMMUTABLE` with explicit intents (component set); unique request codes so extras don't collide.
+- New components with `exported="true"`, new intent filters, `ContentProvider`s, `FileProvider` paths that expose files.
+- Notifications showing amounts/names on the lock screen — consider `VISIBILITY_PRIVATE` for new sensitive notifications.
+- Cleartext HTTP (`http://`), `usesCleartextTraffic`, custom `TrustManager`/`HostnameVerifier`.
+- Secrets/API keys committed in source or resources (Firebase config lives in the ignored `google-services.json`).
+- Clipboard writes of sensitive data; screenshots of sensitive screens (`FLAG_SECURE` is not used — only flag if a new screen shows secrets like the PDF password).
+
+**Storage**
+- Secrets stored unencrypted (passwords, tokens) — the Gmail token must never be stored; only the Keystore-encrypted PDF password may be.
+- Backup rules newly including device-bound or identifying data (cross-check `prefs-backup`).
+
+## Evidence
+
+Name the data, the sink (Gemini request, log line, notification, backup, other app) and the path. Critical for personal data leaving the phone without opt-in or unredacted, secrets in logs/storage, or an exported entry point that can change records; Warning for weaker-than-house redaction/logging, exported-surface hygiene; Nit for wording of privacy text.
+
+## Avoid false positives
+
+- Data sent to Gemini **after** opt-in, through the existing redaction paths, is the feature.
+- `MyMaserAi`/`MyMaserGmail` logs with ids/counts/timings.
+- Notifications showing the user's own balance (existing behavior) — unless a change makes them more revealing.
+- `lint.xml`'s suppressed `TrustAllX509TrustManager` is in bouncycastle (pulled by PDFBox), not app code.
