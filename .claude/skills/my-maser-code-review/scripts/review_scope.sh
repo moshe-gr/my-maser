@@ -7,7 +7,7 @@
 #   review_scope.sh --range A..B          a commit range (a single sha means sha^..sha)
 #   review_scope.sh --full                every source file (full audit, no diff)
 #   review_scope.sh [mode] -- <paths...>  narrow any mode to paths
-set -euo pipefail
+set -eo pipefail   # no -u: macOS's bash 3.2 treats empty arrays as unset
 
 mode="changes"
 base_ref=""

@@ -17,7 +17,7 @@ Orchestrate a senior-level review of My Maser changes: specialist agents per cat
 | `reference/tooling.md` | Tooling agent prompt (Lint + unit tests). |
 | `reference/verification.md` | Verification + fix agent prompt. |
 | `scripts/review_scope.sh` | Computes the review scope (changed files, base, line counts, exclusions). |
-| `scripts/android_env.sh` | Finds a JDK and the Android SDK; source it before Gradle. |
+| `scripts/android_env.sh` | Finds a JDK and the Android SDK; `eval "$(bash …/android_env.sh)" && ./gradlew …` in one command. |
 | `scripts/filter_lint.py` | Filters Lint XML to the files under review, in finding-schema form. |
 
 ## Options
@@ -37,7 +37,7 @@ Parse these from the user's request (words or flags):
 
 ## Tooling authorization
 
-Invoking this skill authorizes, without asking again: sourcing `scripts/android_env.sh`, `./gradlew :app:lintDebug`, `./gradlew :app:testDebugUnitTest`, `./gradlew :app:compileDebugKotlin` (verification only, after fixes), and the scripts in `SKILL_DIR/scripts`. It does **not** authorize `assemble*`/`bundle*`, instrumented tests (`connected*`), installing SDKs/JDKs, committing, or pushing — ask for those separately.
+Invoking this skill authorizes, without asking again: running `scripts/android_env.sh`, `./gradlew :app:lintDebug`, `./gradlew :app:testDebugUnitTest`, `./gradlew :app:compileDebugKotlin` (verification only, after fixes), and the scripts in `SKILL_DIR/scripts`. It does **not** authorize `assemble*`/`bundle*`, instrumented tests (`connected*`), installing SDKs/JDKs, committing, or pushing — ask for those separately.
 
 ## Progress checklist
 

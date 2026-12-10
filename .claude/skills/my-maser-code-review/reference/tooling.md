@@ -9,9 +9,10 @@ Invoking the `my-maser-code-review` skill authorizes every command in this file.
 
 ```bash
 cd "<repo root>"
-source "<SKILL_DIR>/scripts/android_env.sh"   # sets JAVA_HOME / ANDROID_HOME, prints what it found
-echo "env status: $MYMASER_ENV_STATUS"
+eval "$(bash "<SKILL_DIR>/scripts/android_env.sh")"; echo "env status: $MYMASER_ENV_STATUS"
 ```
+
+Environment variables do **not** carry over between your shell commands, so every Gradle command below starts with the same `eval "$(bash …/android_env.sh)" &&` prefix.
 
 `android_env.sh` looks for a JDK 17+ (`$JAVA_HOME`, Android Studio's bundled JBR on macOS/Linux/Windows-WSL, `/usr/libexec/java_home`, `java` on `PATH`) and the Android SDK (`$ANDROID_HOME`, `$ANDROID_SDK_ROOT`, `sdk.dir` in `local.properties`, `~/Library/Android/sdk`, `~/Android/Sdk`). If `MYMASER_ENV_STATUS` is not `ok`, **stop here** and return `tooling_status: skipped (<the reason it printed>)` for both lint and tests — e.g. a cloud container with no Android SDK. Do not try to download anything.
 
@@ -22,7 +23,7 @@ The build works without `app/google-services.json` (the Google Services plugin i
 Run lint and tests in a single invocation (one configuration phase) with `--continue` so a test failure doesn't skip lint. Only include what you were asked to run:
 
 ```bash
-./gradlew :app:lintDebug :app:testDebugUnitTest --continue --console=plain 2>&1 | tail -n 80
+eval "$(bash "<SKILL_DIR>/scripts/android_env.sh")" && ./gradlew :app:lintDebug :app:testDebugUnitTest --continue --console=plain 2>&1 | tail -n 80
 ```
 
 - Give it a long timeout (up to 20–30 minutes on a cold Gradle cache; prefer running it in the background and waiting for it to finish over a short foreground timeout).

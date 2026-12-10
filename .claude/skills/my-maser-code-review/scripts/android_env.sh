@@ -1,6 +1,9 @@
-# Source me: finds a JDK 17+ and the Android SDK for Gradle, without installing anything.
+#!/usr/bin/env bash
+# Finds a JDK 17+ and the Android SDK for Gradle, without installing anything.
+# Prints export lines on stdout (messages go to stderr), so it works from bash or zsh:
+#   eval "$(bash .claude/skills/my-maser-code-review/scripts/android_env.sh)" && ./gradlew ...
 # Sets JAVA_HOME, ANDROID_HOME, ANDROID_SDK_ROOT, PATH and MYMASER_ENV_STATUS ("ok" or a reason).
-#   source .claude/skills/my-maser-code-review/scripts/android_env.sh
+# Run Gradle in the same command: environment variables don't carry over to the next shell call.
 
 _mm_java_major() {  # prints the major version of the java at $1/bin/java, or nothing
   local v
@@ -47,27 +50,25 @@ _mm_find_sdk() {
   return 1
 }
 
-MYMASER_ENV_STATUS="ok"
-if _mm_jdk="$(_mm_find_jdk)"; then
-  export JAVA_HOME="$_mm_jdk"
-  export PATH="$JAVA_HOME/bin:$PATH"
-  echo "JDK: $JAVA_HOME (java $(_mm_java_major "$JAVA_HOME"))"
+status="ok"
+if jdk="$(_mm_find_jdk)"; then
+  echo "JDK: $jdk (java $(_mm_java_major "$jdk"))" >&2
+  printf 'export JAVA_HOME=%q\n' "$jdk"
+  printf 'export PATH=%q:"$PATH"\n' "$jdk/bin"
 else
-  MYMASER_ENV_STATUS="no JDK 17+ found (set JAVA_HOME or install Android Studio)"
+  status="no JDK 17+ found (set JAVA_HOME or install Android Studio)"
 fi
 
-if _mm_sdk="$(_mm_find_sdk)"; then
-  export ANDROID_HOME="$_mm_sdk" ANDROID_SDK_ROOT="$_mm_sdk"
-  export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
-  echo "Android SDK: $ANDROID_HOME"
-  [[ -d "$ANDROID_HOME/platforms/android-37" || -n "$(ls -d "$ANDROID_HOME"/platforms/android-37* 2>/dev/null)" ]] \
-    || echo "Note: SDK platform 37 not found; Gradle may fail to configure (compileSdk 37)."
-elif [[ "$MYMASER_ENV_STATUS" == "ok" ]]; then
-  MYMASER_ENV_STATUS="no Android SDK found (ANDROID_HOME, local.properties sdk.dir, ~/Library/Android/sdk, ~/Android/Sdk)"
+if sdk="$(_mm_find_sdk)"; then
+  echo "Android SDK: $sdk" >&2
+  printf 'export ANDROID_HOME=%q ANDROID_SDK_ROOT=%q\n' "$sdk" "$sdk"
+  printf 'export PATH=%q:%q:"$PATH"\n' "$sdk/cmdline-tools/latest/bin" "$sdk/platform-tools"
+  shopt -s nullglob
+  platforms=("$sdk"/platforms/android-37*)
+  [[ ${#platforms[@]} -gt 0 ]] || echo "Note: SDK platform 37 not found; install it in Android Studio's SDK Manager (compileSdk 37)." >&2
+elif [[ "$status" == "ok" ]]; then
+  status="no Android SDK found (ANDROID_HOME, local.properties sdk.dir, ~/Library/Android/sdk, ~/Android/Sdk)"
 fi
 
-export MYMASER_ENV_STATUS
-[[ "$MYMASER_ENV_STATUS" != "ok" ]] && echo "Toolchain unavailable: $MYMASER_ENV_STATUS"
-unset -f _mm_java_major _mm_find_jdk _mm_find_sdk
-unset _mm_jdk _mm_sdk
-true
+[[ "$status" != "ok" ]] && echo "Toolchain unavailable: $status" >&2
+printf 'export MYMASER_ENV_STATUS=%q\n' "$status"

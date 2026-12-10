@@ -24,7 +24,7 @@ For every finding:
 1. **Read wide**: the whole changed function/class, its callers and callees (grep), the ViewModel/worker that drives it, the DAO/keys/strings it touches, and how sibling code does the same thing. For diff mode, view the hunk with `DIFF_CMD -- <path>` to be sure the line is actually changed.
 2. **Reproduce mentally** with concrete values — for money findings, compute the numbers by hand (amounts, percentage, currency rate, day boundaries in `Asia/Jerusalem` and UTC). For lifecycle findings, name the edge (rotation, process death, back, `onNewIntent`, notification tap while running). For concurrency, name both threads/coroutines and the interleaving.
 3. **Look for the guard** the category agent may have missed: null checks, `takeIf`, `coerceAtLeast`, early returns, `distinctUntilChanged`, `Mutex`, `NonCancellable`, `KEEP` work policies, `try/catch`, `withContext(Dispatchers.IO)`, `rememberSaveable`.
-4. **Run a quick check when cheap**: for pure logic, you may write a throwaway JUnit test (in `app/src/test`) and, if the toolchain is available, run just it: `./gradlew :app:testDebugUnitTest --tests '<fqcn>'` (after `source <SKILL_DIR>/scripts/android_env.sh`). Delete it afterwards unless it becomes the regression test.
+4. **Run a quick check when cheap**: for pure logic, you may write a throwaway JUnit test (in `app/src/test`) and, if the toolchain is available, run just it in one command: `eval "$(bash "<SKILL_DIR>/scripts/android_env.sh")" && ./gradlew :app:testDebugUnitTest --tests '<fqcn>'`. Delete it afterwards unless it becomes the regression test.
 
 **Verdicts**
 
@@ -58,8 +58,7 @@ Fix quality bar:
 After all edits:
 
 ```bash
-source "<SKILL_DIR>/scripts/android_env.sh"
-./gradlew :app:compileDebugKotlin :app:testDebugUnitTest --console=plain 2>&1 | tail -n 60
+eval "$(bash "<SKILL_DIR>/scripts/android_env.sh")" && ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest --console=plain 2>&1 | tail -n 60
 ```
 
 (Add `:app:lintDebug` only if you fixed Lint findings.) If something fails because of a fix: correct the fix, or revert it and mark the finding `confirmed — fix reverted (<why>)` with a suggested patch. Report the final result. If the toolchain is unavailable, say "not compiled — no toolchain" and be extra careful with imports and types.
