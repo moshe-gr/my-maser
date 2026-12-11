@@ -2,6 +2,9 @@
 <!-- Android 11's version of data_extraction_rules.xml. -->
 <full-backup-content>
     <include domain="database" path="." />
+    <!-- Google's telemetry queue (from ML Kit and Firebase), not the user's data. -->
+    <exclude domain="database" path="com.google.android.datatransport.events" />
+    <exclude domain="database" path="com.google.android.datatransport.events-journal" />
     <include domain="file" path="datastore/my_maser_prefs.preferences_pb" />
     <include domain="file" path="androidx.appcompat.app.AppCompatDelegate.application_locales_record_file" />
     <include domain="sharedpref" path="theme_mirror.xml" />

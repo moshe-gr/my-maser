@@ -13,5 +13,7 @@ class HistoryRepository(private val dao: HistoryDao) {
 
     suspend fun delete(history: History) = dao.delete(history)
 
+    suspend fun deleteAll(entries: List<History>) = dao.deleteAll(entries)
+
     suspend fun setTaxCredit(ids: List<Int>, taxCredit: Boolean) = dao.setTaxCredit(ids, taxCredit)
 }

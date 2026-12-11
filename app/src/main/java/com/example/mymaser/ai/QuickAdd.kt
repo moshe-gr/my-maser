@@ -11,7 +11,8 @@ sealed interface QuickAdd {
     data object NeedsAi : QuickAdd
 }
 
-private val NUMBER = Regex("""(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?""")
+/** A number not followed by more digits, so a decimal comma like 180,50 is left to the model rather than read as 180. */
+private val NUMBER = Regex("""(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![.,]?\d)""")
 private const val CURRENCY_SYMBOLS = "₪$€£"
 
 private val DONATION_WORDS = setOf(
@@ -43,7 +44,7 @@ private val CURRENCY_WORDS = mapOf(
 fun parseQuickAdd(text: String, incomeNames: List<String>, donationNames: List<String>): QuickAdd {
     val match = NUMBER.find(text) ?: return QuickAdd.NeedsAi
     val amount = (match.groupValues[1].replace(",", "") + "." + match.groupValues[2].ifEmpty { "0" })
-        .toFloatOrNull()?.takeIf { it > 0F } ?: return QuickAdd.NeedsAi
+        .toFloatOrNull()?.takeIf { it > 0F && it.isFinite() } ?: return QuickAdd.NeedsAi
 
     var currency: String? = null
     val rest = text.removeRange(match.range).map { char ->

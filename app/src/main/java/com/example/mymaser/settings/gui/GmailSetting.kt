@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.awaitOrNull
 import com.example.mymaser.gmail.GmailProgress
 import com.example.mymaser.gmail.gmailAuthorizationRequest
 import com.example.mymaser.gui.components.Note
@@ -56,6 +58,7 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class GmailState { NeedsAi, Disconnected, Reconnect, Connected }
 
@@ -71,6 +74,7 @@ fun GmailSetting(
     onCheckNow: () -> Unit
 ) {
     val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
     var failed by rememberSaveable { mutableStateOf(false) }
     var keywords by rememberSaveable(settings.keywords) { mutableStateOf(settings.keywords) }
 
@@ -98,16 +102,16 @@ fun GmailSetting(
     fun connect() {
         val host = activity ?: return
         failed = false
-        Identity.getAuthorizationClient(host).authorize(gmailAuthorizationRequest())
-            .addOnSuccessListener { result ->
-                val pending = result.pendingIntent
-                if (result.hasResolution() && pending != null) {
+        scope.launch {
+            val result = Identity.getAuthorizationClient(host).authorize(gmailAuthorizationRequest()).awaitOrNull()
+            val pending = result?.pendingIntent
+            when {
+                result == null -> failed = true
+                result.hasResolution() && pending != null ->
                     consent.launch(IntentSenderRequest.Builder(pending.intentSender).build())
-                } else {
-                    connected()
-                }
+                else -> connected()
             }
-            .addOnFailureListener { failed = true }
+        }
     }
 
     val state = when {
@@ -190,32 +194,44 @@ private fun CheckStatus(progress: GmailProgress, lastCheck: GmailLastCheck?) {
         }
     }
     val status = when (progress) {
-        GmailProgress.Running -> Status(stringResource(R.string.gmail_checking), colors.onSurfaceVariant, busy = true)
-        GmailProgress.Waiting -> Status(stringResource(R.string.gmail_waiting), colors.onSurfaceVariant, busy = true)
-        GmailProgress.Retrying -> Status(stringResource(R.string.gmail_retrying), colors.onSurfaceVariant, busy = true)
+        GmailProgress.Running ->
+            Status(stringResource(R.string.gmail_checking), colors.onSurfaceVariant, progress, busy = true)
+        GmailProgress.Waiting ->
+            Status(stringResource(R.string.gmail_waiting), colors.onSurfaceVariant, progress, busy = true)
+        GmailProgress.Retrying ->
+            Status(stringResource(R.string.gmail_retrying), colors.onSurfaceVariant, progress, busy = true)
         GmailProgress.Idle -> lastCheck?.let { check ->
             val ago = timeAgo(now - check.atMillis)
+            val kind = check.outcome
             when (check.outcome) {
                 GmailOutcome.Found -> Status(
                     pluralStringResource(R.plurals.gmail_last_found, check.found, check.found, ago),
-                    colors.primary
+                    colors.primary,
+                    kind
                 )
-                GmailOutcome.NothingNew -> Status(stringResource(R.string.gmail_last_nothing, ago), colors.onSurfaceVariant)
-                GmailOutcome.Locked -> Status(stringResource(R.string.gmail_last_locked, ago), colors.error)
+                GmailOutcome.NothingNew ->
+                    Status(stringResource(R.string.gmail_last_nothing, ago), colors.onSurfaceVariant, kind)
+                GmailOutcome.Locked -> Status(stringResource(R.string.gmail_last_locked, ago), colors.error, kind)
                 GmailOutcome.AiUnavailable ->
-                    Status(stringResource(R.string.gmail_last_ai_unavailable, ago), colors.onSurfaceVariant)
-                GmailOutcome.Failed -> Status(stringResource(R.string.gmail_last_failed, ago), colors.error)
+                    Status(stringResource(R.string.gmail_last_ai_unavailable, ago), colors.onSurfaceVariant, kind)
+                GmailOutcome.Failed -> Status(stringResource(R.string.gmail_last_failed, ago), colors.error, kind)
             }
         }
     }
+    // Only a check starting or ending is announced, not the "minutes ago" ticking over.
+    val justFinished = lastCheck != null && now - lastCheck.atMillis < MINUTE_MILLIS
     AnimatedContent(
         targetState = status,
         transitionSpec = { MaserMotion.swapIn togetherWith MaserMotion.swapOut },
+        contentKey = { it?.kind },
         label = "gmail_check_status"
     ) { shown ->
         if (shown == null) return@AnimatedContent
+        val announce = shown.busy || justFinished
         Row(
-            modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.semantics(mergeDescendants = true) {
+                if (announce) liveRegion = LiveRegionMode.Polite
+            },
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (shown.busy) {
@@ -242,7 +258,8 @@ private fun timeAgo(elapsedMillis: Long): String {
 
 private const val MINUTE_MILLIS = 60_000L
 
-private data class Status(val text: String, val color: Color, val busy: Boolean = false)
+/** [kind] is the progress or outcome shown, so a status only changing its time isn't a new one. */
+private data class Status(val text: String, val color: Color, val kind: Any, val busy: Boolean = false)
 
 @Composable
 private fun GmailHeader(state: GmailState) {

@@ -50,7 +50,8 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             ),
             settings = settings,
             alreadySent = prefs[SettingsKeys.SENT_REMINDERS].orEmpty(),
-            now = now
+            now = now,
+            unconverted = display.unconverted
         )
 
         createNotificationChannels(context)

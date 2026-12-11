@@ -38,7 +38,10 @@ sealed interface Reminder {
     }
 }
 
-/** Everything the rules look at; [history] is already in [displayCurrency] and convertible. */
+/**
+ * Everything the rules look at; [history] is already in [displayCurrency] and convertible.
+ * [unconverted] entries still wait for an exchange rate and are missing from [balance].
+ */
 data class ReminderInput(
     val history: List<History>,
     val balance: Double,
@@ -46,7 +49,8 @@ data class ReminderInput(
     val predictions: List<Prediction>,
     val settings: ReminderSettings,
     val alreadySent: Set<String>,
-    val now: ZonedDateTime
+    val now: ZonedDateTime,
+    val unconverted: Int = 0
 )
 
 private const val MIN_BALANCE = 0.5
@@ -74,7 +78,8 @@ fun computeReminders(input: ReminderInput): List<Reminder> {
             .mapTo(reminders) { Reminder.ExpectedEntry(it) }
     }
 
-    if (settings.balance && input.balance > MIN_BALANCE) {
+    // A balance missing some entries would be wrong, and once sent it isn't sent again that period.
+    if (settings.balance && input.unconverted == 0 && input.balance > MIN_BALANCE) {
         val isDecember = today.monthValue == 12
         if (isDecember && today.dayOfMonth in YEAR_END_WINDOW) {
             reminders += Reminder.Balance(input.balance, input.displayCurrency, true, "${today.year}")

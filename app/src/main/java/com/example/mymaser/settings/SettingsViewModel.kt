@@ -2,6 +2,7 @@ package com.example.mymaser.settings
 
 import android.app.Application
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mymaser.currency.CurrencyRepository
@@ -11,12 +12,14 @@ import com.example.mymaser.gmail.GmailProgress
 import com.example.mymaser.gmail.GmailScheduler
 import com.example.mymaser.reminders.ReminderScheduler
 import com.example.mymaser.reminders.ReminderSettings
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ReminderToggle { Master, Expected, Balance, Review }
 
@@ -53,11 +56,14 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private fun <T> set(key: Preferences.Key<T>, value: T, then: suspend () -> Unit = {}) {
-        viewModelScope.launch {
-            app.setPreference(key, value)
-            then()
-        }
+    private fun <T> set(key: Preferences.Key<T>, value: T, then: suspend () -> Unit = {}) = runChange {
+        app.setPreference(key, value)
+        then()
+    }
+
+    /** Runs past ViewModel teardown, so leaving Settings right away still saves and reschedules. */
+    private fun runChange(change: suspend () -> Unit) {
+        viewModelScope.launch { withContext(NonCancellable) { change() } }
     }
 
     fun setThemeMode(mode: ThemeMode) = set(SettingsKeys.THEME_MODE, mode.key)
@@ -81,13 +87,13 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun setAiEnabled(on: Boolean) = set(SettingsKeys.AI_ENABLED, on) { GmailScheduler.sync(app) }
 
-    fun gmailConnected() {
-        viewModelScope.launch {
-            app.setPreference(SettingsKeys.GMAIL_CONNECTED, true)
-            app.setPreference(SettingsKeys.GMAIL_NEEDS_RECONNECT, false)
-            GmailScheduler.sync(app)
-            GmailScheduler.runNow(app)
+    fun gmailConnected() = runChange {
+        app.dataStore.edit {
+            it[SettingsKeys.GMAIL_CONNECTED] = true
+            it[SettingsKeys.GMAIL_NEEDS_RECONNECT] = false
         }
+        GmailScheduler.sync(app)
+        GmailScheduler.runNow(app)
     }
 
     fun disconnectGmail() = set(SettingsKeys.GMAIL_CONNECTED, false) { GmailScheduler.sync(app) }
@@ -97,15 +103,13 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Saves the password, then rechecks Gmail so emails waiting on it are read. */
     fun savePdfPassword(password: String) {
         if (password.isEmpty()) return
-        viewModelScope.launch {
+        runChange {
             app.savePdfPassword(password)
-            if (state.value?.gmail?.connected == true) GmailScheduler.runNow(app)
+            if (state.value?.gmail?.connected == true) GmailScheduler.runNow(app, afterCurrent = true)
         }
     }
 
-    fun removePdfPassword() {
-        viewModelScope.launch { app.removePdfPassword() }
-    }
+    fun removePdfPassword() = runChange { app.removePdfPassword() }
 
     fun checkGmailNow() = GmailScheduler.runNow(app)
 

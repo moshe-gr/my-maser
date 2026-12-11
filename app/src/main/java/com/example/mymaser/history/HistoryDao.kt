@@ -17,6 +17,9 @@ interface HistoryDao {
     @Delete
     suspend fun delete(history: History)
 
+    @Delete
+    suspend fun deleteAll(entries: List<History>)
+
     @Update
     suspend fun update(history: History)
 

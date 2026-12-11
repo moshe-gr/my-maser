@@ -29,12 +29,15 @@ import com.example.mymaser.settings.gmailSettingsFlow
 import com.example.mymaser.settings.maserBasisFlow
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Once a day, reads new payslips and receipts from Gmail into entries waiting for review. */
 class GmailImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -67,13 +70,15 @@ class GmailImportWorker(context: Context, params: WorkerParameters) : CoroutineW
         val pendingImports = db.getPendingImportDao()
         pendingImports.clearSubjects()
         pendingImports.deleteSettled(before = started - TimeUnit.DAYS.toMillis(KEEP_SETTLED_DAYS))
+        val waitingBefore = pendingImports.countPending()
         val importer = GmailImporter(
             pendingImports,
             DocumentImporter(GeminiAiClient.getInstance(context)) { context.aiEnabledFlow().first() },
             unlock = LockedPdfOpener(context)::open,
             log = { Log.i(TAG, it) }
         )
-        return try {
+
+        suspend fun read(token: String): GmailRun {
             val run = importer.run(
                 source = GmailApi(token),
                 query = buildGmailQuery(settings.keywords),
@@ -82,8 +87,22 @@ class GmailImportWorker(context: Context, params: WorkerParameters) : CoroutineW
                 knownNames = knownNamesOf(db.getHistoryDao().getAll()),
                 nowMillis = System.currentTimeMillis()
             )
+            (run.failure as? GmailUnauthorizedException)?.let { throw it }
+            return run
+        }
+
+        var current = token
+        return try {
+            val run = try {
+                read(current)
+            } catch (e: GmailUnauthorizedException) {
+                Log.w(TAG, "Gmail rejected the token, trying a fresh one", e)
+                clearGmailToken(context, current)
+                current = silentGmailToken(context) ?: return needsReconnect(context)
+                read(current)
+            }
             val waiting = pendingImports.countPending()
-            if (run.found > 0) postEmailImports(context, waiting)
+            if (run.found > 0 || waiting > waitingBefore) postEmailImports(context, waiting)
             run.failure?.let { throw it }
             val outcome = when {
                 run.found > 0 -> GmailOutcome.Found
@@ -96,18 +115,27 @@ class GmailImportWorker(context: Context, params: WorkerParameters) : CoroutineW
             record(context, outcome, waiting) { it[SettingsKeys.GMAIL_NEEDS_RECONNECT] = false }
             Result.success()
         } catch (e: GmailUnauthorizedException) {
-            Log.w(TAG, "Gmail rejected the token (attempt ${runAttemptCount + 1})", e)
-            clearGmailToken(context, token)
-            if (runAttemptCount < MAX_AUTH_RETRIES) Result.retry() else needsReconnect(context)
+            Log.w(TAG, "Gmail rejected a fresh token too", e)
+            clearGmailToken(context, current)
+            needsReconnect(context)
         } catch (e: IOException) {
             Log.w(TAG, "Check failed, will retry", e)
             failed(context)
+        } catch (e: CancellationException) {
+            // Emails stored before the stop are known next run, so they'd never be announced.
+            withContext(NonCancellable) {
+                val waiting = pendingImports.countPending()
+                if (waiting > waitingBefore) postEmailImports(context, waiting)
+            }
+            throw e
         }
     }
 
+    /** Check now gives up after a few tries, so a lasting error doesn't keep it busy; the daily check carries on. */
     private suspend fun failed(context: Context): Result {
         record(context, GmailOutcome.Failed, found = 0)
-        return Result.retry()
+        val checkNow = GmailScheduler.NOW in tags
+        return if (checkNow && runAttemptCount + 1 >= MAX_CHECK_NOW_ATTEMPTS) Result.success() else Result.retry()
     }
 
     private suspend fun needsReconnect(context: Context): Result {
@@ -132,7 +160,7 @@ class GmailImportWorker(context: Context, params: WorkerParameters) : CoroutineW
     private val trigger get() = if (GmailScheduler.NOW in tags) "check now" else "daily"
 
     private companion object {
-        const val MAX_AUTH_RETRIES = 2
+        const val MAX_CHECK_NOW_ATTEMPTS = 3
 
         /** Well past the 35 days the search looks back, so no email is read twice. */
         const val KEEP_SETTLED_DAYS = 60L
@@ -183,6 +211,7 @@ object GmailScheduler {
         val wanted = context.gmailSettingsFlow().first().connected && context.aiEnabledFlow().first()
         if (!wanted) {
             workManager.cancelUniqueWork(DAILY)
+            workManager.cancelUniqueWork(NOW)
             return
         }
         workManager.enqueueUniquePeriodicWork(
@@ -192,10 +221,11 @@ object GmailScheduler {
         )
     }
 
-    fun runNow(context: Context) {
+    /** [afterCurrent] queues another check behind one already going, for when what it reads has changed. */
+    fun runNow(context: Context, afterCurrent: Boolean = false) {
         WorkManager.getInstance(context).enqueueUniqueWork(
             NOW,
-            ExistingWorkPolicy.KEEP,
+            if (afterCurrent) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<GmailImportWorker>().setConstraints(online).addTag(NOW).build()
         )
     }

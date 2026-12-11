@@ -62,4 +62,17 @@ class QuickAddTest {
         assertEquals(QuickAdd.NeedsAi, parse("gave 0 to yad eliezer"))
         assertEquals(QuickAdd.NeedsAi, parse("gave 50"))
     }
+
+
+    @Test
+    fun `a decimal comma or a mistyped thousands group goes to the model`() {
+        assertEquals(QuickAdd.NeedsAi, parse("gave 180,50 to yad eliezer"))
+        assertEquals(QuickAdd.NeedsAi, parse("gave 1,2000 to yad eliezer"))
+        assertEquals(parsed("Yad Eliezer", 180F, null, true), parse("gave 180, to yad eliezer"))
+    }
+
+    @Test
+    fun `an amount too big for a number goes to the model`() {
+        assertEquals(QuickAdd.NeedsAi, parse("gave ${"9".repeat(45)} to yad eliezer"))
+    }
 }

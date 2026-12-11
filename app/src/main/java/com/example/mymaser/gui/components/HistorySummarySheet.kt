@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
@@ -30,6 +32,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -51,6 +54,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.mymaser.R
 import com.example.mymaser.currency.countable
 import com.example.mymaser.gui.LocalDisplayCurrency
@@ -359,6 +363,7 @@ private fun StatGrid(history: History, analytics: NameAnalytics, period: Summary
 }
 
 private const val EMPTY_VALUE = "—"
+private val STAT_MIN_FONT_SIZE = 12.sp
 
 @Composable
 internal fun StatTile(
@@ -377,7 +382,16 @@ internal fun StatTile(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text(text = value, style = MaterialTheme.typography.titleLarge.tabular, maxLines = 1)
+            // Long amounts shrink to fit rather than being cut off, which would read as another number.
+            BasicText(
+                text = value,
+                style = MaterialTheme.typography.titleLarge.tabular.copy(color = LocalContentColor.current),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = STAT_MIN_FONT_SIZE,
+                    maxFontSize = MaterialTheme.typography.titleLarge.fontSize
+                )
+            )
             if (supporting != null) {
                 Text(
                     text = supporting,

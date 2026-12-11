@@ -123,4 +123,11 @@ class ReminderRulesTest {
             pruneSentKeys(keys, LocalDate.of(2026, 11, 10))
         )
     }
+
+
+    @Test
+    fun `no balance reminder while some entries wait for an exchange rate`() {
+        val waiting = input(now(2026, 12, 16), balance = 300.0).copy(unconverted = 1)
+        assertTrue(computeReminders(waiting).isEmpty())
+    }
 }

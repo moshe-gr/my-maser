@@ -49,3 +49,12 @@ data class EntryEdit(
     val taxCredit: Boolean,
     val rate: Float
 )
+
+/** The entry with [edit] applied; a donation keeps its stored rate, and income is never tax-only or a credit. */
+fun History.applyEdit(edit: EntryEdit): History = copy(
+    name = edit.name,
+    amount = edit.amount,
+    maserPercentage = if (isDonation) maserPercentage else edit.rate,
+    isTaxOnly = isDonation && edit.isTaxOnly,
+    taxCredit = isDonation && edit.taxCredit
+)

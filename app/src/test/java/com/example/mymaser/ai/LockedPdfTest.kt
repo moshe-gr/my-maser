@@ -97,4 +97,23 @@ class LockedPdfTest {
         assertTrue(text.contains("נטו 100") && !text.contains("pw12"))
         assertEquals(photo, result.inputs[3])
     }
+
+
+    @Test
+    fun `addresses reversed by PDF text, or without a comma before the postcode, are removed`() {
+        assertFalse(redact("םילשורי ,5 לצרה").contains("לצרה"))
+        val plain = redact("הרצל 5 ירושלים 9100000")
+        assertFalse(plain.contains("הרצל"))
+        assertFalse(plain.contains("9100000"))
+        listOf("ברוטו 1,430.00", "₪ 5,000.00 וטנ", "ימי עבודה 22 שעות 186").forEach { assertEquals(it, redact(it)) }
+    }
+
+    @Test
+    fun `emails and spaced IBANs are removed, amounts and dates stay`() {
+        val redacted = redact("מייל: dana.levi+pay@example.co.il IBAN IL62 0108 0000 0009 9999 999 נטו 12,880.50 10/2026")
+        assertFalse(redacted.contains("dana.levi"))
+        assertFalse(redacted.contains("0108"))
+        assertTrue(redacted.contains("12,880.50"))
+        assertTrue(redacted.contains("10/2026"))
+    }
 }

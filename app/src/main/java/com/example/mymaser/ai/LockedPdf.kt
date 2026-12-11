@@ -61,9 +61,20 @@ private val LONG_NUMBER = Regex("\\d(?:-?\\d){6,}")
 /** Street and house number before a town, e.g. `הרצל 5, ירושלים`; often on the employer's line, with no label. */
 private val STREET_AND_NUMBER = Regex("[\\p{L}\"'׳״.-]+ +\\d{1,3}(?=, *\\p{L})")
 
+/** The same as PDF text reverses it: `םילשורי ,5 לצרה`. */
+private val STREET_AND_NUMBER_REVERSED = Regex("(?<=\\p{L} {0,3},)\\d{1,3} +[\\p{L}\"'׳״.-]+")
+
+/** Street, number and town before a postal code already redacted, with no comma: `הרצל 5 ירושלים •••`. */
+private val STREET_BEFORE_POSTCODE = Regex("[\\p{L}\"'׳״.-]+ +\\d{1,3} +\\p{L}+(?: \\p{L}+)? +(?=•••)")
+
+private val EMAIL = Regex("[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+")
+
+/** IBANs, also grouped by spaces as printed: `IL62 0108 0000 0009 9999 999`. */
+private val IBAN = Regex("\\b[A-Z]{2}\\d{2}(?: ?[A-Z\\d]{4}){2,7}(?: ?[A-Z\\d]{1,4})?\\b")
+
 /**
- * A locked PDF's text with what identifies the person removed: the password itself, long numbers,
- * bank details, street addresses, and lines labeled as ID or address.
+ * A locked PDF's text with what identifies the person removed: the password itself, emails, IBANs,
+ * long numbers, bank details, street addresses, and lines labeled as ID or address.
  */
 fun redactPdfText(text: String, passwords: List<String>): String {
     var result = text
@@ -71,7 +82,11 @@ fun redactPdfText(text: String, passwords: List<String>): String {
     return result.lines()
         .filterNot { SENSITIVE_LABEL.containsMatchIn(it) }
         .joinToString("\n") { line ->
-            line.withoutBankDetails().replace(LONG_NUMBER, "•••").replace(STREET_AND_NUMBER, "•••")
+            line.replace(EMAIL, "•••").replace(IBAN, "•••").withoutBankDetails()
+                .replace(LONG_NUMBER, "•••")
+                .replace(STREET_AND_NUMBER, "•••")
+                .replace(STREET_AND_NUMBER_REVERSED, "•••")
+                .replace(STREET_BEFORE_POSTCODE, "••• ")
         }
         .take(MAX_PDF_TEXT_CHARS)
 }

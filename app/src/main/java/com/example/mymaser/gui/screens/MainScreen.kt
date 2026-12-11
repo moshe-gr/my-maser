@@ -138,18 +138,18 @@ fun MainScreen(
         }
     }
 
-    fun save(entries: List<NewEntry>, message: String) {
-        viewModel.addEntries(entries) { saved ->
+    fun save(entries: List<NewEntry>, message: String, emailIds: List<String> = emptyList()) {
+        viewModel.addEntries(entries, emailIds) { saved ->
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            offerUndo(message) { saved.forEach(viewModel::deleteEntry) }
+            offerUndo(message) { viewModel.undoSave(saved, emailIds) }
         }
     }
 
     fun saveEntry(entry: NewEntry) = save(listOf(entry), savedMessage)
 
     fun saveImported(entries: List<NewEntry>) {
-        importViewModel.finishReview(entries)
-        save(entries, resources.getQuantityString(R.plurals.import_saved, entries.size, entries.size))
+        val emailIds = importViewModel.finishReview(entries)
+        save(entries, resources.getQuantityString(R.plurals.import_saved, entries.size, entries.size), emailIds)
     }
 
     fun deleteEntry(entry: History) {

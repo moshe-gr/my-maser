@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
 import com.example.mymaser.history.History
+import com.example.mymaser.history.NewEntry
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -116,5 +117,20 @@ class NameMatchingTest {
         assertFalse(review[0].repeat)
         assertTrue(review[1].repeat)
         assertFalse(review[2].repeat)
+    }
+
+
+    @Test
+    fun `a rename is remembered, and keeping the document's name undoes an earlier one`() {
+        val renamed = NewEntry("Acme", 100F, "ILS", isDonation = false, documentName = "Acme Payroll Ltd")
+        assertEquals(mapOf("i:acme payroll ltd" to "Acme"), aliasesFrom(listOf(renamed), emptyMap()))
+
+        val kept = renamed.copy(name = "Acme Payroll Ltd")
+        assertEquals(emptyMap<String, String>(), aliasesFrom(listOf(kept), emptyMap()))
+        assertEquals(
+            mapOf("i:acme payroll ltd" to "Acme Payroll Ltd"),
+            aliasesFrom(listOf(kept), mapOf("i:acme payroll ltd" to "Acme"))
+        )
+        assertEquals(emptyMap<String, String>(), aliasesFrom(listOf(renamed.copy(documentName = null)), emptyMap()))
     }
 }

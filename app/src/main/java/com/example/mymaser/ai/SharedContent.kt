@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -24,6 +25,14 @@ const val MIME_PDF = "application/pdf"
 fun Intent.isDocumentShare(): Boolean =
     action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE
 
+/**
+ * Whether a shared file may be read: only content another app offers. A `file://` or this app's
+ * own content would be read with this app's access, so a share could send its private files on.
+ */
+fun isShareableUri(scheme: String?, authority: String?, ownPackage: String): Boolean =
+    scheme == ContentResolver.SCHEME_CONTENT && authority != null &&
+        authority != ownPackage && !authority.startsWith("$ownPackage.")
+
 /** The text and files another app shared, read off the main thread. */
 suspend fun readShare(context: Context, intent: Intent): ReadDocuments {
     val text = listOfNotNull(
@@ -35,9 +44,10 @@ suspend fun readShare(context: Context, intent: Intent): ReadDocuments {
     } else {
         listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
     }
-    val files = readFiles(context, uris, fallbackMimeType = intent.type)
+    val [shareable, refused] = uris.partition { isShareableUri(it.scheme, it.authority, context.packageName) }
+    val files = readFiles(context, shareable, fallbackMimeType = intent.type)
     val textInput = text.takeIf { it.isNotEmpty() }?.let { AiInput.Text(it) }
-    return files.copy(inputs = listOfNotNull(textInput) + files.inputs)
+    return ReadDocuments(listOfNotNull(textInput) + files.inputs, files.skipped + refused.size)
 }
 
 /** Reads picked or scanned files; unsupported ones, and any past [MAX_FILE_BYTES] in total, are skipped. */

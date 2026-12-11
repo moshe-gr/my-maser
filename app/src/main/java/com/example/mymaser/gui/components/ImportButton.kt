@@ -25,14 +25,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.example.mymaser.R
 import com.example.mymaser.ai.MIME_PDF
+import com.example.mymaser.awaitOrNull
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import kotlinx.coroutines.launch
 
 private val scannerOptions = GmsDocumentScannerOptions.Builder()
     .setGalleryImportAllowed(true)
@@ -44,6 +47,7 @@ private val scannerOptions = GmsDocumentScannerOptions.Builder()
 @Composable
 fun ImportButton(onDocuments: (List<Uri>) -> Unit, modifier: Modifier = Modifier) {
     val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
 
     val scanner = rememberLauncherForActivityResult(
@@ -74,12 +78,16 @@ fun ImportButton(onDocuments: (List<Uri>) -> Unit, modifier: Modifier = Modifier
                     leadingIcon = { Icon(Icons.Outlined.DocumentScanner, contentDescription = null) },
                     onClick = {
                         menuOpen = false
-                        GmsDocumentScanning.getClient(scannerOptions)
-                            .getStartScanIntent(activity)
-                            .addOnSuccessListener { sender ->
+                        scope.launch {
+                            val sender = GmsDocumentScanning.getClient(scannerOptions)
+                                .getStartScanIntent(activity)
+                                .awaitOrNull()
+                            if (sender != null) {
                                 scanner.launch(IntentSenderRequest.Builder(sender).build())
+                            } else {
+                                picker.launch(arrayOf("image/*", MIME_PDF))
                             }
-                            .addOnFailureListener { picker.launch(arrayOf("image/*", MIME_PDF)) }
+                        }
                     }
                 )
             }

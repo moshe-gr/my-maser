@@ -4,6 +4,7 @@ import com.example.mymaser.history.History
 import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.bySource
 import com.example.mymaser.history.detectRecurrences
+import com.example.mymaser.history.isMaserDonation
 import com.example.mymaser.history.localDate
 import com.example.mymaser.history.maserDelta
 import com.example.mymaser.history.nameKey
@@ -59,7 +60,8 @@ object ChatTools {
         ),
         ChatTool(
             MONTHLY,
-            "Income, donation and maser totals for each month of a year.",
+            "Income, donation and maser totals for each month of a year. Tax-only donations are kept for " +
+                "tax receipts and don't count toward the maser.",
             mapOf("year" to "The year, e.g. 2026. Omit for this year.")
         ),
         ChatTool(RECURRING, "Income and donations that repeat monthly, with their usual day and amount.")
@@ -151,7 +153,8 @@ Don't give halachic rulings; suggest asking a rabbi for those.
             mapOf(
                 "month" to month.value,
                 "income" to incomes.total(),
-                "donations" to donations.total(),
+                "maser_donations" to donations.filter { it.isMaserDonation }.total(),
+                "tax_only_donations" to donations.filter { it.isTaxOnly }.total(),
                 "maser_from_income" to round(incomes.sumOf { it.maserDelta.toDouble() })
             )
         }

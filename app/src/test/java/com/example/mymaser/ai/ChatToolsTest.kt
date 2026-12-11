@@ -49,7 +49,17 @@ class ChatToolsTest {
         @Suppress("UNCHECKED_CAST")
         val months = result["months"] as List<Map<String, Any>>
         assertEquals(12, months.size)
-        assertEquals(500.0, months[1]["donations"])
+        assertEquals(500.0, months[1]["maser_donations"])
+    }
+
+    @Test
+    fun `monthly tax-only donations are apart from the maser ones`() {
+        val taxOnly = History(timeStamp = at(2026, 2, 20), name = "Shul", amount = 200F, isDonation = true, isTaxOnly = true)
+        val result = ChatTools.run(ChatTools.MONTHLY, mapOf("year" to "2026"), data.copy(entries = entries + taxOnly))
+        @Suppress("UNCHECKED_CAST")
+        val february = (result["months"] as List<Map<String, Any>>)[1]
+        assertEquals(500.0, february["maser_donations"])
+        assertEquals(200.0, february["tax_only_donations"])
     }
 
     @Test

@@ -7,13 +7,19 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.FirebaseAI
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.APINotConfiguredException
 import com.google.firebase.ai.type.FirebaseAIException
 import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.InvalidAPIKeyException
+import com.google.firebase.ai.type.InvalidLocationException
+import com.google.firebase.ai.type.PermissionMissingException
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestOptions
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ServiceDisabledException
+import com.google.firebase.ai.type.UnsupportedUserLocationException
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import java.io.IOException
@@ -44,6 +50,9 @@ enum class AiError {
 
     /** Gemini is overloaded right now; trying again shortly usually works. */
     Busy,
+
+    /** Gemini can't be used at all (key, API, permission or location); every request fails the same way. */
+    Unavailable,
     Failed
 }
 
@@ -65,7 +74,16 @@ internal val DOCUMENT_MODELS = listOf(GEMINI_FLASH, GEMINI_FLASH_LITE)
 
 private const val BUSY_RETRY_DELAY_MS = 1_500L
 private val BUSY_HINTS =
-    listOf("high demand", "overloaded", "unavailable", "503", "try again later", "deadline expired")
+    listOf("high demand", "overloaded", "unavailable", "503", "try again later", "deadline expired", "internal error")
+
+/** A Gemini server error: transient ones are [AiError.Busy], so callers fall back or try again later. */
+internal fun serverError(message: String?): AiError =
+    if (BUSY_HINTS.any { message.orEmpty().contains(it, ignoreCase = true) }) AiError.Busy else AiError.Failed
+
+private fun FirebaseAIException.isProjectWide(): Boolean =
+    this is InvalidAPIKeyException || this is ServiceDisabledException || this is APINotConfiguredException ||
+        this is PermissionMissingException || this is UnsupportedUserLocationException ||
+        this is InvalidLocationException
 
 /** How long a document waits for a model that has another to fall back to; the last gets the default 3 minutes. */
 private const val FALLBACK_AFTER_MS = 60_000L
@@ -90,14 +108,19 @@ internal suspend fun <T> geminiCall(block: suspend () -> AiResult<T>): AiResult<
         AiResult.Error(AiError.QuotaExceeded)
     } catch (e: ServerException) {
         Log.w(AI_LOG_TAG, "Gemini server error", e)
-        val busy = BUSY_HINTS.any { e.message.orEmpty().contains(it, ignoreCase = true) }
-        AiResult.Error(if (busy) AiError.Busy else AiError.Failed)
+        AiResult.Error(serverError(e.message))
     } catch (e: RequestTimeoutException) {
         Log.w(AI_LOG_TAG, "Gemini took too long", e)
         AiResult.Error(AiError.Busy)
     } catch (e: FirebaseAIException) {
         Log.w(AI_LOG_TAG, "Gemini call failed", e)
-        AiResult.Error(if (e.cause is IOException) AiError.Network else AiError.Failed)
+        AiResult.Error(
+            when {
+                e.cause is IOException -> AiError.Network
+                e.isProjectWide() -> AiError.Unavailable
+                else -> AiError.Failed
+            }
+        )
     } catch (e: IOException) {
         Log.w(AI_LOG_TAG, "Gemini unreachable", e)
         AiResult.Error(AiError.Network)
@@ -111,14 +134,24 @@ private val FALL_BACK_ON = setOf(AiError.Busy, AiError.QuotaExceeded)
 internal suspend fun <T> geminiWithFallback(
     models: List<GenerativeModel>,
     block: suspend (GenerativeModel) -> AiResult<T>
+): AiResult<T> = withFallback(
+    models,
+    beforeNext = { index ->
+        Log.i(AI_LOG_TAG, "Gemini model $index of ${models.size} unavailable, trying the next one")
+        delay(BUSY_RETRY_DELAY_MS.milliseconds)
+    }
+) { model -> geminiCall { block(model) } }
+
+/** Calls each of [models] in turn while the result is busy or out of quota; [beforeNext] runs before each fallback. */
+internal suspend fun <M, T> withFallback(
+    models: List<M>,
+    beforeNext: suspend (index: Int) -> Unit,
+    call: suspend (M) -> AiResult<T>
 ): AiResult<T> {
     var result: AiResult<T> = AiResult.Error(AiError.Busy)
     models.forEachIndexed { index, model ->
-        if (index > 0) {
-            Log.i(AI_LOG_TAG, "Gemini model $index of ${models.size} unavailable, trying the next one")
-            delay(BUSY_RETRY_DELAY_MS.milliseconds)
-        }
-        result = geminiCall { block(model) }
+        if (index > 0) beforeNext(index)
+        result = call(model)
         if ((result as? AiResult.Error)?.reason !in FALL_BACK_ON) return result
     }
     return result

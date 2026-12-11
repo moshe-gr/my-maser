@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
 import com.example.mymaser.history.History
+import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.circularDayDistance
 import com.example.mymaser.history.detectRecurrences
 import com.example.mymaser.history.localDate
@@ -33,6 +34,18 @@ private val NOISE_WORDS = setOf("ער", "בעמ", "ltd", "inc", "llc", "עמות
 /** Key under which a rename the user made in the review is remembered, per kind. */
 fun aliasKey(isDonation: Boolean, documentName: String): String =
     (if (isDonation) "d:" else "i:") + nameKey(documentName)
+
+/**
+ * Renames to remember from the entries a review saved. Keeping the document's own name is only
+ * remembered over an [existing] rename, so an earlier rename can be undone.
+ */
+fun aliasesFrom(saved: List<NewEntry>, existing: Map<String, String>): Map<String, String> =
+    saved.mapNotNull { entry ->
+        val documentName = entry.documentName ?: return@mapNotNull null
+        val key = aliasKey(entry.isDonation, documentName)
+        val keptDocumentName = nameKey(documentName) == nameKey(entry.name)
+        if (keptDocumentName && key !in existing) null else key to entry.name
+    }.toMap()
 
 /**
  * Prepares extracted entries for review: each gets the user's name for its source when one can be

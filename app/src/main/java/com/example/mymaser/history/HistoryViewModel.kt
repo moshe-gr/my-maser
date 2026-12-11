@@ -22,6 +22,7 @@ import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserPercentageFlow
 import com.example.mymaser.settings.reminderSettingsFlow
 import com.example.mymaser.settings.setPreference
+import androidx.room.withTransaction
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.NonCancellable
@@ -38,7 +39,9 @@ import kotlinx.coroutines.withContext
 
 class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
 
-    private val repository = HistoryRepository(HistoryDb.getInstance(app).getHistoryDao())
+    private val db = HistoryDb.getInstance(app)
+    private val repository = HistoryRepository(db.getHistoryDao())
+    private val pendingImports = db.getPendingImportDao()
     private val currencyRepository = CurrencyRepository.getInstance(app)
     private val percentageFlow = app.maserPercentageFlow()
     private val dismissedFlow = app.dismissedPredictionsFlow()
@@ -180,27 +183,34 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
     fun original(entry: History): History =
         originals.value?.firstOrNull { it.id == entry.id } ?: entry
 
-    /** Saves [entries] together, so an import is never half stored. */
-    fun addEntries(entries: List<NewEntry>, onSaved: (List<History>) -> Unit) = runChange {
+    /**
+     * Saves [entries] together, so an import is never half stored. The [emailIds] they were read
+     * from are marked reviewed in the same transaction, so an email is never settled without its entries.
+     */
+    fun addEntries(
+        entries: List<NewEntry>,
+        emailIds: List<String> = emptyList(),
+        onSaved: (List<History>) -> Unit
+    ) = runChange {
         val percentage = percentageFlow.first()
         val added = entries.map { it.toHistory(percentage) }
-        val ids = repository.insertAll(added)
+        val ids = db.withTransaction {
+            repository.insertAll(added).also { if (emailIds.isNotEmpty()) pendingImports.markDone(emailIds) }
+        }
         onSaved(added.zip(ids) { entry, id -> entry.copy(id = id) })
+    }
+
+    /** Undoes [addEntries]: removes the [saved] entries and offers their [emailIds] for review again. */
+    fun undoSave(saved: List<History>, emailIds: List<String>) = runChange {
+        db.withTransaction {
+            repository.deleteAll(saved)
+            if (emailIds.isNotEmpty()) pendingImports.markPending(emailIds)
+        }
     }
 
     fun editEntry(entry: History, edit: EntryEdit) {
         val stored = original(entry)
-        runChange {
-            repository.update(
-                stored.copy(
-                    name = edit.name,
-                    amount = edit.amount,
-                    maserPercentage = if (stored.isDonation) stored.maserPercentage else edit.rate,
-                    isTaxOnly = stored.isDonation && edit.isTaxOnly,
-                    taxCredit = stored.isDonation && edit.taxCredit
-                )
-            )
-        }
+        runChange { repository.update(stored.applyEdit(edit)) }
     }
 
     /** Sets the tax-credit flag on every donation stored under [name]. */

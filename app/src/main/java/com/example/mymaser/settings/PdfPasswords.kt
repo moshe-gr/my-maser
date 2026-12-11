@@ -52,7 +52,8 @@ suspend fun Context.pdfPasswords(): List<String> {
             listOf(String(cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES), Charsets.UTF_8))
         }
     } catch (_: AEADBadTagException) {
-        removePdfPassword()
+        // Only the value that failed; a password saved meanwhile stays.
+        dataStore.edit { if (it[SettingsKeys.PDF_PASSWORD] == stored) it.remove(SettingsKeys.PDF_PASSWORD) }
         emptyList()
     } catch (_: GeneralSecurityException) {
         emptyList()

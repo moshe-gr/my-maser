@@ -60,4 +60,8 @@ interface PendingImportDao : PendingImportStore {
 
     @Query("UPDATE PendingImport SET status = '${PendingImport.DONE}' WHERE messageId IN (:ids)")
     suspend fun markDone(ids: List<String>)
+
+    /** Offers reviewed emails again, when saving their entries was undone. */
+    @Query("UPDATE PendingImport SET status = '${PendingImport.PENDING}' WHERE messageId IN (:ids)")
+    suspend fun markPending(ids: List<String>)
 }

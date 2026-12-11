@@ -37,4 +37,15 @@ class SharedContentTest {
         assertEquals(expected, documentTimeStamp(LocalDate.of(2026, 10, 31), zone, nowMillis = 5))
         assertEquals(5L, documentTimeStamp(null, zone, nowMillis = 5))
     }
+
+
+    @Test
+    fun `only content another app offers may be read from a share`() {
+        val own = "com.example.mymaser"
+        assertTrue(isShareableUri("content", "com.android.providers.media.documents", own))
+        assertFalse(isShareableUri("file", null, own))
+        assertFalse(isShareableUri("content", own, own))
+        assertFalse(isShareableUri("content", "$own.fileprovider", own))
+        assertFalse(isShareableUri("content", null, own))
+    }
 }

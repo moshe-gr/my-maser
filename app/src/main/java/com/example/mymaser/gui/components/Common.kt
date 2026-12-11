@@ -162,6 +162,7 @@ fun AiError.messageRes(@StringRes failed: Int): Int = when (this) {
     AiError.QuotaExceeded -> R.string.import_error_quota
     AiError.Network -> R.string.import_error_network
     AiError.Busy -> R.string.ai_error_busy
+    AiError.Unavailable -> R.string.ai_error_unavailable
     AiError.Failed -> failed
 }
 
@@ -260,12 +261,16 @@ fun LabelValueRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Weighted, so the value is measured first and a long label wraps instead of squeezing it.
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .padding(end = 16.dp)
         )
-        Text(text = value, style = valueStyle, color = valueColor)
+        Text(text = value, style = valueStyle, color = valueColor, softWrap = false)
     }
 }
 

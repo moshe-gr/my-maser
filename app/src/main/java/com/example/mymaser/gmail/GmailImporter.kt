@@ -123,7 +123,8 @@ class GmailImporter(
                         log("$id: $parts, AI couldn't read it, ${if (status == PendingImport.DONE) "gave up" else "will retry"}")
                         settle(id, status)
                     }
-                    AiError.QuotaExceeded, AiError.Busy, AiError.Disabled, AiError.NotConfigured -> {
+                    AiError.QuotaExceeded, AiError.Busy, AiError.Disabled, AiError.NotConfigured,
+                    AiError.Unavailable -> {
                         log("$id: stopped, AI ${result.reason}")
                         return GmailRun(found, locked, stoppedBy = result.reason)
                     }
@@ -138,6 +139,7 @@ class GmailImporter(
         if (text.isNotEmpty()) add(AiInput.Text(text))
         var budget = MAX_FILE_BYTES
         message.pdfs.forEach { ref ->
+            if (ref.size > budget) return@forEach
             val bytes = source.pdf(id, ref)?.takeIf { it.size <= budget } ?: return@forEach
             budget -= bytes.size
             add(AiInput.File(bytes, MIME_PDF))

@@ -7,6 +7,7 @@ import com.example.mymaser.ai.AiResult
 import com.example.mymaser.ai.DocumentImporter
 import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.KnownNames
+import com.example.mymaser.ai.MAX_FILE_BYTES
 import com.example.mymaser.ai.Unlocked
 import com.example.mymaser.ai.entriesFromJson
 import com.example.mymaser.ai.entriesToJson
@@ -219,5 +220,55 @@ class GmailTest {
     fun `network failure is thrown so the worker retries`() {
         val client = ScriptedClient(mapOf("slip" to AiResult.Error(AiError.Network)))
         run(FakeSource(mapOf("1" to message("1", "slip"))), FakeStore(), client)
+    }
+
+
+    @Test
+    fun `AI unavailable for the whole project stops the run without giving up the email`() {
+        val store = FakeStore()
+        val client = ScriptedClient(mapOf("slip" to AiResult.Error(AiError.Unavailable)))
+        assertEquals(
+            GmailRun(found = 0, stoppedBy = AiError.Unavailable),
+            run(FakeSource(mapOf("1" to message("1", "slip"))), store, client)
+        )
+        assertTrue(store.items.isEmpty())
+    }
+
+    @Test
+    fun `a run reads at most ten emails and leaves the rest for the next`() {
+        val source = FakeSource((1..15).associate { "$it" to message("$it", "slip") })
+        val store = FakeStore()
+        var calls = 0
+        val client = object : AiClient {
+            override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
+                calls++
+                return AiResult.Success("""{"entries":[{"kind":"income","name":"Acme","amount":9000}]}""")
+            }
+        }
+
+        assertEquals(GmailRun(found = 10), run(source, store, client))
+        assertEquals(10, calls)
+        assertEquals(10, store.items.size)
+
+        assertEquals(GmailRun(found = 5), run(source, store, client))
+        assertEquals(15, store.items.size)
+    }
+
+    @Test
+    fun `a PDF bigger than what's left of the budget isn't downloaded`() {
+        val requested = mutableListOf<Int>()
+        val big = GmailMessage.PdfRef("att", null, MAX_FILE_BYTES + 1)
+        val small = GmailMessage.PdfRef("att2", null, 1)
+        val source = object : GmailSource {
+            override suspend fun search(query: String) = listOf("1")
+            override suspend fun message(id: String) = GmailMessage("1", "slip", "body", listOf(big, small))
+            override suspend fun pdf(messageId: String, ref: GmailMessage.PdfRef): ByteArray {
+                requested += ref.size
+                return byteArrayOf(1)
+            }
+        }
+        val client = ScriptedClient(mapOf("slip" to AiResult.Success("""{"entries":[]}""")))
+        run(source, FakeStore(), client)
+        assertEquals(listOf(1), requested)
     }
 }

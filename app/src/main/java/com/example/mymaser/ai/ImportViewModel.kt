@@ -10,7 +10,6 @@ import com.example.mymaser.history.HistoryDb
 import com.example.mymaser.history.HistoryRepository
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.Prefill
-import com.example.mymaser.history.nameKey
 import com.example.mymaser.settings.aiEnabledFlow
 import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserBasisFlow
@@ -19,6 +18,7 @@ import com.example.mymaser.settings.rememberNameAliases
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface ImportState {
     data object Idle : ImportState
@@ -124,25 +125,24 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dismissEmails() {
         val ids = pendingEmails.value.map { it.messageId }
-        viewModelScope.launch { pendingImports.markDone(ids) }
+        runChange { pendingImports.markDone(ids) }
     }
 
     /**
-     * Closes the sheet after the user saved; emails it came from won't be offered again, and names
-     * the user gave in place of the document's are used for that source from now on.
+     * Closes the sheet after the user saved, and returns the emails the entries came from, to be
+     * marked reviewed together with saving them. Names the user gave in place of the document's
+     * are used for that source from now on.
      */
-    fun finishReview(saved: List<NewEntry>) {
+    fun finishReview(saved: List<NewEntry>): List<String> {
         val ids = (_state.value as? ImportState.Review)?.emailIds.orEmpty()
-        val aliases = saved.mapNotNull { entry ->
-            val documentName = entry.documentName ?: return@mapNotNull null
-            if (nameKey(documentName) == nameKey(entry.name)) return@mapNotNull null
-            aliasKey(entry.isDonation, documentName) to entry.name
-        }.toMap()
-        viewModelScope.launch {
-            if (ids.isNotEmpty()) pendingImports.markDone(ids)
-            app.rememberNameAliases(aliases)
-        }
+        runChange { app.rememberNameAliases(aliasesFrom(saved, app.nameAliasesFlow().first())) }
         dismiss()
+        return ids
+    }
+
+    /** Runs past ViewModel teardown so a started change always lands. */
+    private fun runChange(change: suspend () -> Unit) {
+        viewModelScope.launch { withContext(NonCancellable) { change() } }
     }
 
     fun dismiss() {
