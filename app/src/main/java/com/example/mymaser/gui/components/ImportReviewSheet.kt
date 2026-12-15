@@ -238,7 +238,9 @@ private fun ColumnScope.Review(
 
 @Composable
 private fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (ReviewRow) -> Unit) {
-    val dateText = row.entry.date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    val dateText = row.entry.date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))?.let {
+        if (row.entry.dateEstimated) stringResource(R.string.import_date_estimated, it) else it
+    }
     val kind = stringResource(if (row.entry.isDonation) R.string.donation else R.string.income)
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.Top) {

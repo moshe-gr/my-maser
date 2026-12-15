@@ -104,6 +104,19 @@ class ExtractionTest {
     }
 
     @Test
+    fun `only a date that wasn't printed is marked estimated, and the mark survives storage`() {
+        val sent = LocalDate.of(2026, 11, 9)
+        val json = """{"entries":[{"kind":"income","name":"A","amount":5,"payMonth":"2026-10"},
+            {"kind":"income","name":"B","amount":5,"date":"2026-11-08"},
+            {"kind":"donation","name":"C","amount":5}]}"""
+        val sentEntries = parseExtraction(json, MaserBasis.Net, "ILS", today, sent)!!
+        assertEquals(listOf(true, false, true), sentEntries.map { it.dateEstimated })
+        assertEquals(sentEntries, entriesFromJson(entriesToJson(sentEntries)))
+        // An undated donation with nothing to estimate from stays undated, not estimated.
+        assertEquals(listOf(true, false, false), parse(json).map { it.dateEstimated })
+    }
+
+    @Test
     fun `an undated receipt is dated the day it was sent`() {
         val json = """{"entries":[{"kind":"donation","name":"Yad","amount":180}]}"""
         val sent = LocalDate.of(2026, 11, 3)

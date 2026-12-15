@@ -23,7 +23,9 @@ data class ExtractedEntry(
     /** The model's pick among the user's existing names, when it's clearly the same source. */
     val knownName: String? = null,
     /** A donation the document says counts for the section 46 tax credit. */
-    val taxCredit: Boolean = false
+    val taxCredit: Boolean = false,
+    /** [date] isn't printed on the document but guessed, e.g. from when its email arrived. */
+    val dateEstimated: Boolean = false
 )
 
 /** Stores found entries until the user reviews them, e.g. from an email read in the background. */
@@ -37,6 +39,7 @@ fun entriesToJson(entries: List<ExtractedEntry>): String = JSONArray(
             .put("date", it.date?.toString() ?: JSONObject.NULL)
             .put("knownName", it.knownName ?: JSONObject.NULL)
             .put("taxCredit", it.taxCredit)
+            .put("dateEstimated", it.dateEstimated)
     }
 ).toString()
 
@@ -49,7 +52,8 @@ fun entriesFromJson(json: String): List<ExtractedEntry> = try {
             currency = it.getString("currency"),
             date = it.text("date")?.let(::parseDate),
             knownName = it.text("knownName"),
-            taxCredit = it.optBoolean("taxCredit")
+            taxCredit = it.optBoolean("taxCredit"),
+            dateEstimated = it.optBoolean("dateEstimated")
         )
     }
 } catch (_: JSONException) {
@@ -131,7 +135,8 @@ object ExtractionFields {
  *
  * An entry with no date printed is dated [sentOn], the day the document arrived (an email's), since
  * payslips are mailed about when they're paid. A payslip whose [sentOn] is far from its pay month,
- * e.g. forwarded later, or one with no [sentOn], takes the pay month's last day instead.
+ * e.g. forwarded later, or one with no [sentOn], takes the pay month's last day instead. Such a
+ * date is marked estimated, so the review can move it to the source's usual day.
  */
 fun parseExtraction(
     json: String,
@@ -175,14 +180,17 @@ private fun JSONObject.toEntry(
         MaserBasis.Net -> positive(f.NET)
     }
     val amount = chosen ?: positive(f.AMOUNT) ?: positive(f.NET) ?: positive(f.GROSS) ?: return null
+    val printed = text(f.DATE)?.let(::parseDate)
+    val date = printed ?: estimatedDate(isDonation, sentOn)
     return ExtractedEntry(
         isDonation = isDonation,
         name = name,
         amount = amount.toFloat(),
         currency = normalizeCurrency(text(f.CURRENCY)) ?: fallbackCurrency,
-        date = dateOf(isDonation, sentOn)?.let { minOf(it, today) },
+        date = date?.let { minOf(it, today) },
         knownName = text(f.KNOWN_NAME),
-        taxCredit = isDonation && optBoolean(f.TAX_CREDIT)
+        taxCredit = isDonation && optBoolean(f.TAX_CREDIT),
+        dateEstimated = printed == null && date != null
     )
 }
 
@@ -193,9 +201,8 @@ private fun JSONObject.text(key: String): String? =
 private fun JSONObject.positive(key: String): Double? =
     optDouble(key).takeIf { !it.isNaN() && it > 0 }
 
-/** The printed date, else the day it was sent, else a payslip's pay month's last day; see [parseExtraction]. */
-private fun JSONObject.dateOf(isDonation: Boolean, sentOn: LocalDate?): LocalDate? {
-    text(ExtractionFields.DATE)?.let(::parseDate)?.let { return it }
+/** With no date printed: the day it was sent, else a payslip's pay month's last day; see [parseExtraction]. */
+private fun JSONObject.estimatedDate(isDonation: Boolean, sentOn: LocalDate?): LocalDate? {
     val payMonth = if (isDonation) null else text(ExtractionFields.PAY_MONTH)?.let(::parseYearMonth)
     if (sentOn != null && (payMonth == null || sentOn.couldPay(payMonth))) return sentOn
     return payMonth?.atEndOfMonth()

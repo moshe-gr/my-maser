@@ -2,10 +2,13 @@ package com.example.mymaser.ai
 
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
+import com.example.mymaser.history.atDayClamped
 import com.example.mymaser.history.circularDayDistance
 import com.example.mymaser.history.detectRecurrences
 import com.example.mymaser.history.localDate
 import com.example.mymaser.history.nameKey
+import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -49,7 +52,8 @@ fun aliasesFrom(saved: List<NewEntry>, existing: Map<String, String>): Map<Strin
 
 /**
  * Prepares extracted entries for review: each gets the user's name for its source when one can be
- * found, is checked against what's already stored, and repeats within [entries] are marked.
+ * found, an estimated date moves to that source's usual day, it's checked against what's already
+ * stored, and repeats within [entries] are marked.
  */
 fun prepareReview(
     entries: List<ExtractedEntry>,
@@ -65,8 +69,9 @@ fun prepareReview(
             .filter { nameKey(it.name) == nameKey(name) }
             .maxByOrNull { it.timeStamp }
             ?.taxCredit == true
-        val resolved = entry.copy(name = name, taxCredit = entry.taxCredit || lastTaxCredit)
-        val identity = listOf(entry.isDonation, nameKey(name), entry.amount, entry.currency, entry.date)
+        val date = if (entry.dateEstimated) usualDate(entry.date, name, sameKind, now) else entry.date
+        val resolved = entry.copy(name = name, taxCredit = entry.taxCredit || lastTaxCredit, date = date)
+        val identity = listOf(entry.isDonation, nameKey(name), entry.amount, entry.currency, date)
         ReviewEntry(
             entry = resolved,
             documentName = entry.name,
@@ -127,6 +132,22 @@ private fun byPattern(entry: ExtractedEntry, sameKind: List<History>, now: Zoned
             circularDayDistance(it.typicalDay, day) <= PATTERN_DAY_TOLERANCE
         }
     }.keys.singleOrNull()
+}
+
+/**
+ * For a date not printed on the document but guessed ([estimate]), the day [name] usually comes
+ * nearest to the guess, when its past entries show a monthly day; otherwise the guess. Never after
+ * today.
+ */
+internal fun usualDate(estimate: LocalDate?, name: String, sameKind: List<History>, now: ZonedDateTime): LocalDate? {
+    estimate ?: return null
+    val key = nameKey(name)
+    val days = detectRecurrences(sameKind.filter { nameKey(it.name) == key }, now).map { it.typicalDay }
+    val month = YearMonth.from(estimate)
+    val nearest = days.flatMap { day -> (-1L..1L).map { month.plusMonths(it).atDayClamped(day) } }
+        .minByOrNull { abs(ChronoUnit.DAYS.between(estimate, it)) }
+        ?: return estimate
+    return minOf(nearest, now.toLocalDate())
 }
 
 private fun findLogged(entry: ExtractedEntry, sameKind: List<History>, now: ZonedDateTime): History? {

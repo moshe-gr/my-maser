@@ -133,4 +133,39 @@ class NameMatchingTest {
         )
         assertEquals(emptyMap<String, String>(), aliasesFrom(listOf(renamed.copy(documentName = null)), emptyMap()))
     }
+
+    private fun estimated(name: String, date: LocalDate) = extracted(name, date = date).copy(dateEstimated = true)
+
+    private fun reviewDate(entry: ExtractedEntry, history: List<History>) =
+        prepareReview(listOf(entry), history, emptyMap(), now).single().entry.date
+
+    @Test
+    fun `an estimated date moves to the source's usual day nearest to it`() {
+        val history = monthly("Acme", 9000F)
+        // The email arrived on the 8th; Acme always comes on the 10th.
+        assertEquals(LocalDate.of(2026, 11, 10), reviewDate(estimated("Acme", LocalDate.of(2026, 11, 8)), history))
+        // No email: the pay month's last day is closer to next month's 10th than to this month's.
+        assertEquals(LocalDate.of(2026, 11, 10), reviewDate(estimated("Acme", LocalDate.of(2026, 10, 31)), history))
+    }
+
+    @Test
+    fun `the usual day is found under the user's name for the source`() {
+        val entry = estimated("Acme Ltd", LocalDate.of(2026, 11, 8))
+        assertEquals(LocalDate.of(2026, 11, 10), reviewDate(entry, monthly("Acme", 9000F)))
+    }
+
+    @Test
+    fun `an estimated date stays when the source has no usual day, and never goes past today`() {
+        assertEquals(LocalDate.of(2026, 11, 8), reviewDate(estimated("New", LocalDate.of(2026, 11, 8)), monthly("Acme", 9F)))
+        val lateInMonth = (1L..6L).map { donation("Late", 50F, LocalDate.of(2026, 10, 20).minusMonths(it - 1)) }
+        assertEquals(now.toLocalDate(), reviewDate(estimated("Late", LocalDate.of(2026, 11, 12)), lateInMonth))
+    }
+
+    @Test
+    fun `a printed date is never moved`() {
+        assertEquals(
+            LocalDate.of(2026, 11, 8),
+            reviewDate(extracted("Acme", date = LocalDate.of(2026, 11, 8)), monthly("Acme", 9000F))
+        )
+    }
 }
