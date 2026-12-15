@@ -185,7 +185,9 @@ private fun Bubble(text: String, mine: Boolean) {
         contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart
     ) {
         Surface(
-            color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+            color = with(MaterialTheme.colorScheme) {
+                if (mine) primaryContainer else surfaceContainer
+            },
             shape = MaterialTheme.shapes.medium,
             modifier = Modifier.widthIn(max = 320.dp)
         ) {

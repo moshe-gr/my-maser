@@ -45,8 +45,9 @@ object ChatTools {
     val all = listOf(
         ChatTool(
             TOTALS,
-            "Income and donation totals for a date range, optionally for one source or recipient, " +
-                "with the maser the income created and the biggest sources and recipients.",
+            "Income and donation totals for a date range, optionally for one source or " +
+                "recipient, with the maser the income created and the biggest sources and " +
+                "recipients.",
             mapOf(
                 "from" to "First day, YYYY-MM-DD. Omit for the start of all records.",
                 "to" to "Last day, YYYY-MM-DD, inclusive. Omit for today.",
@@ -55,13 +56,13 @@ object ChatTools {
         ),
         ChatTool(
             BALANCE,
-            "Maser still left to give now, or how much was given ahead of what's owed, and the same " +
-                "projected to December 31 from recurring entries."
+            "Maser still left to give now, or how much was given ahead of what's owed, and " +
+                "the same projected to December 31 from recurring entries."
         ),
         ChatTool(
             MONTHLY,
-            "Income, donation and maser totals for each month of a year. Tax-only donations are kept for " +
-                "tax receipts and don't count toward the maser.",
+            "Income, donation and maser totals for each month of a year. Tax-only donations " +
+                "are kept for tax receipts and don't count toward the maser.",
             mapOf("year" to "The year, e.g. 2026. Omit for this year.")
         ),
         ChatTool(

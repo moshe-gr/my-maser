@@ -16,10 +16,10 @@ class NavigationViewModel : ViewModel() {
     /** A form to open filled in, from a prediction card, a quick add or a notification. */
     val prefill: StateFlow<Prefill?> = _prefill.asStateFlow()
 
-    private val _destination = MutableStateFlow<AppDestination?>(null)
+    private val _destinationRequest = MutableStateFlow<AppDestination?>(null)
 
     /** A screen a notification asked to open. */
-    val destinationRequest: StateFlow<AppDestination?> = _destination.asStateFlow()
+    val destinationRequest: StateFlow<AppDestination?> = _destinationRequest.asStateFlow()
 
     fun requestPrefill(prefill: Prefill) {
         _prefill.value = prefill
@@ -32,11 +32,11 @@ class NavigationViewModel : ViewModel() {
     fun openLink(link: DeepLink) {
         when (link) {
             is DeepLink.OpenForm -> requestPrefill(link.prefill)
-            is DeepLink.Open -> _destination.value = link.destination
+            is DeepLink.Open -> _destinationRequest.value = link.destination
         }
     }
 
     fun consumeDestination() {
-        _destination.value = null
+        _destinationRequest.value = null
     }
 }

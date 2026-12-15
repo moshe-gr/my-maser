@@ -55,7 +55,9 @@ class DocumentImporterTest {
 
     @Test
     fun `known names go first, labelled, and the model's pick is kept apart from the name`() {
-        val json = """{"entries":[{"kind":"donation","name":"יד אליעזר ע\"ר","amount":180,"knownName":"Yad Eliezer"}]}"""
+        val json =
+            """{"entries":[{"kind":"donation","name":"יד אליעזר ע\"ר","amount":180,""" +
+                """"knownName":"Yad Eliezer"}]}"""
         val client = FakeClient(AiResult.Success(json))
         val entry = (read(client) as AiResult.Success).value.single()
         assertEquals("יד אליעזר ע\"ר", entry.name)

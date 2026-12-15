@@ -325,7 +325,11 @@ private fun StatGrid(history: History, analytics: NameAnalytics, period: Summary
     }
     val shareText = analytics.shareOfType?.let {
         stringResource(
-            if (history.isDonation) R.string.summary_share_donation else R.string.summary_share_income,
+            if (history.isDonation) {
+                R.string.summary_share_donation
+            } else {
+                R.string.summary_share_income
+            },
             formatPercent(it)
         )
     }
@@ -361,7 +365,11 @@ private fun StatGrid(history: History, analytics: NameAnalytics, period: Summary
             } else {
                 StatTile(
                     label = stringResource(
-                        if (history.isDonation) R.string.summary_maser_reduced else R.string.summary_added_to_maser
+                        if (history.isDonation) {
+                            R.string.summary_maser_reduced
+                        } else {
+                            R.string.summary_added_to_maser
+                        }
                     ),
                     value = formatCurrency(abs(analytics.maserEffect)),
                     modifier = Modifier.weight(1f)

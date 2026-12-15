@@ -32,7 +32,8 @@ data class GmailMessage(
  * donation platforms' charge confirmations (e.g. נדרים פלוס standing orders), which carry no
  * receipt and never say תרומה.
  */
-const val DEFAULT_GMAIL_KEYWORDS = "תלוש, קבלה, תרומה, אישור ביצוע תשלום, הוראת קבע, payslip, receipt, donation"
+const val DEFAULT_GMAIL_KEYWORDS =
+    "תלוש, קבלה, תרומה, אישור ביצוע תשלום, הוראת קבע, payslip, receipt, donation"
 
 private const val SEARCH_WINDOW = "newer_than:35d"
 private const val MAX_TEXT_CHARS = 20_000
@@ -135,9 +136,10 @@ class GmailApi(private val token: String) : GmailSource {
                 HttpURLConnection.HTTP_UNAUTHORIZED -> throw GmailUnauthorizedException()
 
                 else -> {
-                    val reason = connection.errorStream?.bufferedReader()?.use { it.readText() }?.take(
-                        ERROR_BODY_CHARS
-                    )
+                    val reason = connection.errorStream
+                        ?.bufferedReader()
+                        ?.use { it.readText() }
+                        ?.take(ERROR_BODY_CHARS)
                     throw IOException("Gmail answered $code: $reason")
                 }
             }

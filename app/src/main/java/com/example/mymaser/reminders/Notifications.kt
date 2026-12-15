@@ -107,7 +107,11 @@ fun postReminder(context: Context, reminder: Reminder): Boolean {
                 .setContentTitle(prediction.name)
                 .setContentText(
                     context.getString(
-                        if (prediction.isDonation) R.string.notify_expected_donation else R.string.notify_expected_income,
+                        if (prediction.isDonation) {
+                            R.string.notify_expected_donation
+                        } else {
+                            R.string.notify_expected_income
+                        },
                         prediction.expectedDate.dayOfMonth,
                         amount
                     )
@@ -122,13 +126,21 @@ fun postReminder(context: Context, reminder: Reminder): Boolean {
             NotificationCompat.Builder(context, CHANNEL_REMINDERS)
                 .setContentTitle(
                     context.getString(
-                        if (reminder.yearEnd) R.string.notify_balance_year_title else R.string.notify_balance_title,
+                        if (reminder.yearEnd) {
+                            R.string.notify_balance_year_title
+                        } else {
+                            R.string.notify_balance_title
+                        },
                         amount
                     )
                 )
                 .setContentText(
                     context.getString(
-                        if (reminder.yearEnd) R.string.notify_balance_year_text else R.string.notify_balance_text
+                        if (reminder.yearEnd) {
+                            R.string.notify_balance_year_text
+                        } else {
+                            R.string.notify_balance_text
+                        }
                     )
                 )
                 .setContentIntent(context.openIntent(DeepLink.Open(AppDestination.Donation), id))

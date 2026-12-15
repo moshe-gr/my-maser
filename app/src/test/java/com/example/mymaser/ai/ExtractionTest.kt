@@ -70,9 +70,9 @@ class ExtractionTest {
     @Test
     fun `dates copied as printed are read day first`() {
         val expected = LocalDate.of(2026, 11, 8)
-        listOf("08/11/2026", "8.11.2026", "08-11-26", "2026-11-08T00:00:00Z", " 2026-11-08 ").forEach {
-            assertEquals(it, expected, parseDate(it))
-        }
+        val printed =
+            listOf("08/11/2026", "8.11.2026", "08-11-26", "2026-11-08T00:00:00Z", " 2026-11-08 ")
+        printed.forEach { assertEquals(it, expected, parseDate(it)) }
         listOf("31/02/2026", "11/2026", "08/11/202", "").forEach { assertNull(it, parseDate(it)) }
     }
 

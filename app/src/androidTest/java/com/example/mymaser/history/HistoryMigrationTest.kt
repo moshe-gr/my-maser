@@ -19,7 +19,9 @@ class HistoryMigrationTest {
     fun taxOnlyDonationsCountForTaxCreditAfterUpgrade() {
         helper.createDatabase(DB, 7).use { db ->
             db.execSQL(
-                "INSERT INTO History(timeStamp, name, amount, isDonation, maserPercentage, currency, isTaxOnly) VALUES " +
+                "INSERT INTO History" +
+                    "(timeStamp, name, amount, isDonation, maserPercentage, currency, isTaxOnly) " +
+                    "VALUES " +
                     "(1, 'Salary', 1000, 0, 10, 'ILS', 0), (2, 'Fund', 100, 1, 10, 'ILS', 0), " +
                     "(3, 'Hospital', 500, 1, 10, 'ILS', 1)"
             )

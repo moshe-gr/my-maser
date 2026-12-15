@@ -52,12 +52,12 @@ fun QuickAddField(onSubmit: (String) -> Unit, modifier: Modifier = Modifier) {
 
     val speech =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-                result
-            ->
+            val result = it
             if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(
-                ::submit
-            )
+            result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.let(::submit)
         }
 
     fun listen() {

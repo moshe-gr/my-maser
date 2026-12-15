@@ -64,11 +64,8 @@ class GeminiChat(context: Context) : AiChat {
                 turn += reply
                 val calls = reply.parts.filterIsInstance<FunctionCallPart>()
                 if (calls.isEmpty()) {
-                    val answer = ChatTools.cleanAnswer(
-                        reply.parts.filterIsInstance<TextPart>().filterNot { it.isThought }.joinToString(
-                            ""
-                        ) { it.text }
-                    )
+                    val text = reply.parts.filterIsInstance<TextPart>().filterNot { it.isThought }
+                    val answer = ChatTools.cleanAnswer(text.joinToString("") { it.text })
                     if (answer.isEmpty()) {
                         Log.w(AI_LOG_TAG, "chat reply had no text")
                         return@geminiWithFallback AiResult.Error(AiError.Failed)

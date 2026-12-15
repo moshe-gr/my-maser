@@ -44,7 +44,9 @@ fun MaserAppTheme(onLoaded: () -> Unit = {}, content: @Composable () -> Unit) {
     val activity = LocalActivity.current as? ComponentActivity
     LaunchedEffect(darkTheme) {
         activity?.enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme },
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) {
+                darkTheme
+            },
             navigationBarStyle = SystemBarStyle.auto(LightNavigationScrim, DarkNavigationScrim) {
                 darkTheme
             }

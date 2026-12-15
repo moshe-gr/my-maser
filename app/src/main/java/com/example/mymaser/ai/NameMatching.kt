@@ -69,7 +69,8 @@ fun prepareReview(
             .filter { nameKey(it.name) == nameKey(name) }
             .maxByOrNull { it.timeStamp }
             ?.taxCredit == true
-        val date = if (entry.dateEstimated) usualDate(entry.date, name, sameKind, now) else entry.date
+        val date =
+            if (entry.dateEstimated) usualDate(entry.date, name, sameKind, now) else entry.date
         val resolved =
             entry.copy(name = name, taxCredit = entry.taxCredit || lastTaxCredit, date = date)
         val identity = listOf(entry.isDonation, nameKey(name), entry.amount, entry.currency, date)

@@ -30,7 +30,7 @@ fun HistoryItem(
     original: History? = null
 ) {
     val dateFormatter = rememberDateTimeFormat()
-    val accent = if (history.isDonation) MaterialTheme.maserColors.donation else MaterialTheme.maserColors.income
+    val accent = with(MaterialTheme.maserColors) { if (history.isDonation) donation else income }
 
     Card(
         onClick = onClick,

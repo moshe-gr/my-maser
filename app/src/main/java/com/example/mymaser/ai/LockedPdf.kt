@@ -125,7 +125,8 @@ fun unlockPdfs(inputs: List<AiInput>, unlocker: PdfUnlocker, passwords: List<Str
     return Unlocked(opened, locked, unreadable)
 }
 
-private const val LOCKED_PDF_HEADER = "Text of a password-protected PDF, read on the user's phone:\n"
+private const val LOCKED_PDF_HEADER =
+    "Text of a password-protected PDF, read on the user's phone:\n"
 
 /**
  * Reads locked PDFs with PDFBox, so only their text, never the file, is sent on. PDFBox also

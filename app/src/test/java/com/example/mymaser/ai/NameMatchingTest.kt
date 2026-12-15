@@ -114,7 +114,9 @@ class NameMatchingTest {
         val history = listOf(donation("שחר טוב", 1000F, LocalDate.of(2026, 11, 10)))
 
         fun loggedAs(amount: Float, date: LocalDate?) =
-            prepareReview(listOf(extracted("שחר טוב", amount, date)), history, emptyMap(), now).single().loggedAs
+            prepareReview(listOf(extracted("שחר טוב", amount, date)), history, emptyMap(), now)
+                .single()
+                .loggedAs
         assertNull(loggedAs(100F, LocalDate.of(2026, 11, 10)))
         assertNull(loggedAs(1000F, LocalDate.of(2026, 10, 10)))
         assertNull(loggedAs(1000F, null))

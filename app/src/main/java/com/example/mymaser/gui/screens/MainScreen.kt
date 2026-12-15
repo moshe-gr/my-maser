@@ -432,7 +432,8 @@ private fun AddEntryScreen(
     importButton: @Composable () -> Unit
 ) {
     val prefill by navigationViewModel.prefill.collectAsStateWithLifecycle()
-    val names by (if (isDonation) viewModel.donationNames else viewModel.incomeNames).collectAsStateWithLifecycle()
+    val namesFlow = if (isDonation) viewModel.donationNames else viewModel.incomeNames
+    val names by namesFlow.collectAsStateWithLifecycle()
     val amountInput = rememberAmountInput()
 
     key(isDonation) {

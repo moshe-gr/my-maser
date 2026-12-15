@@ -230,7 +230,9 @@ object GmailScheduler {
         workManager.enqueueUniquePeriodicWork(
             DAILY,
             ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<GmailImportWorker>(1, TimeUnit.DAYS).setConstraints(online).build()
+            PeriodicWorkRequestBuilder<GmailImportWorker>(1, TimeUnit.DAYS)
+                .setConstraints(online)
+                .build()
         )
     }
 
@@ -239,7 +241,10 @@ object GmailScheduler {
         WorkManager.getInstance(context).enqueueUniqueWork(
             NOW,
             if (afterCurrent) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<GmailImportWorker>().setConstraints(online).addTag(NOW).build()
+            OneTimeWorkRequestBuilder<GmailImportWorker>()
+                .setConstraints(online)
+                .addTag(NOW)
+                .build()
         )
     }
 }

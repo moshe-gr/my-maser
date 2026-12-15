@@ -181,7 +181,9 @@ fun EntryTypeBadge(isDonation: Boolean, size: Dp = 40.dp, iconSize: Dp = 20.dp) 
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = if (isDonation) Icons.Filled.VolunteerActivism else Icons.Filled.AccountBalanceWallet,
+            imageVector = with(Icons.Filled) {
+                if (isDonation) VolunteerActivism else AccountBalanceWallet
+            },
             contentDescription = stringResource(
                 if (isDonation) R.string.donation else R.string.income
             ),

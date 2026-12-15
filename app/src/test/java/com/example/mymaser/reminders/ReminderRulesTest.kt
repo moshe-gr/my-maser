@@ -120,7 +120,8 @@ class ReminderRulesTest {
     fun `disabled types are skipped`() {
         val settings = on.copy(balance = false)
         assertTrue(
-            computeReminders(input(now(2026, 12, 16), balance = 300.0, settings = settings)).isEmpty()
+            computeReminders(input(now(2026, 12, 16), balance = 300.0, settings = settings))
+                .isEmpty()
         )
     }
 

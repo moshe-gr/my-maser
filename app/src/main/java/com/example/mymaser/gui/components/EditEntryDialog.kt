@@ -63,7 +63,9 @@ fun EditEntryDialog(
                 )
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { input -> sanitizeAmountInput(input)?.let { amountText = it } },
+                    onValueChange = { input ->
+                        sanitizeAmountInput(input)?.let { amountText = it }
+                    },
                     label = { Text(stringResource(R.string.amount)) },
                     suffix = { Text(SupportedCurrency.symbolFor(entry.currency)) },
                     singleLine = true,

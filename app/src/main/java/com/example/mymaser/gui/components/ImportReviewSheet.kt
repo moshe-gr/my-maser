@@ -167,8 +167,8 @@ private fun LockedNote(locked: Int, prominent: Boolean = false) {
     if (locked > 0) {
         Text(
             pluralStringResource(R.plurals.import_locked, locked, locked),
-            style = if (prominent) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall,
-            color = if (prominent) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+            style = with(MaterialTheme.typography) { if (prominent) bodyLarge else bodySmall },
+            color = with(MaterialTheme.colorScheme) { if (prominent) onSurface else error }
         )
     }
 }
@@ -254,9 +254,11 @@ private fun ColumnScope.Review(
 
 @Composable
 private fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (ReviewRow) -> Unit) {
-    val dateText = row.entry.date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))?.let {
-        if (row.entry.dateEstimated) stringResource(R.string.import_date_estimated, it) else it
-    }
+    val dateText = row.entry.date
+        ?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+        ?.let {
+            if (row.entry.dateEstimated) stringResource(R.string.import_date_estimated, it) else it
+        }
     val kind = stringResource(if (row.entry.isDonation) R.string.donation else R.string.income)
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.Top) {
@@ -276,7 +278,11 @@ private fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Rev
                     label = {
                         Text(
                             stringResource(
-                                if (row.entry.isDonation) R.string.donate_to else R.string.source_of_income
+                                if (row.entry.isDonation) {
+                                    R.string.donate_to
+                                } else {
+                                    R.string.source_of_income
+                                }
                             )
                         )
                     },

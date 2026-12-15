@@ -91,8 +91,7 @@ fun GmailSetting(
 
     val consent =
         rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-                result
-            ->
+            val result = it
             val granted = result.resultCode == Activity.RESULT_OK && activity != null && try {
                 Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(
                     result.data
@@ -109,8 +108,10 @@ fun GmailSetting(
         val host = activity ?: return
         failed = false
         scope.launch {
-            val result =
-                Identity.getAuthorizationClient(host).authorize(gmailAuthorizationRequest()).awaitOrNull()
+            val result = Identity
+                .getAuthorizationClient(host)
+                .authorize(gmailAuthorizationRequest())
+                .awaitOrNull()
             val pending = result?.pendingIntent
             when {
                 result == null -> failed = true

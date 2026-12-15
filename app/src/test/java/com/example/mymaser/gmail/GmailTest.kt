@@ -69,7 +69,8 @@ class GmailTest {
 
     @Test
     fun `message arrival time`() {
-        val json = """{"id":"m3","internalDate":"1796716057000","payload":{"mimeType":"text/plain"}}"""
+        val json =
+            """{"id":"m3","internalDate":"1796716057000","payload":{"mimeType":"text/plain"}}"""
         assertEquals(1796716057000L, parseMessage(json, decode).receivedMillis)
     }
 
@@ -136,8 +137,9 @@ class GmailTest {
     }
 
     private class FakeStore(known: List<String> = emptyList()) : PendingImportStore {
-        val items =
-            known.associateWith { PendingImport(it, "", "[]", 0, PendingImport.DONE) }.toMutableMap()
+        val items = known
+            .associateWith { PendingImport(it, "", "[]", 0, PendingImport.DONE) }
+            .toMutableMap()
 
         override suspend fun knownIds(ids: List<String>) =
             ids.filter { items[it]?.let { item -> item.status != PendingImport.RETRY } == true }

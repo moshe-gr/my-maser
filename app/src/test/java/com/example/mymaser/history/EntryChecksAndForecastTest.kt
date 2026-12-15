@@ -68,7 +68,8 @@ class EntryChecksAndForecastTest {
         val warning = checkEntry(charity, "Charity", 1000F, "ILS", true, nowMillis)
         assertEquals(EntryWarning.UnusualAmount(100F, "ILS"), warning)
         assertTrue(
-            checkEntry(charity, "Charity", 10F, "ILS", true, nowMillis) is EntryWarning.UnusualAmount
+            checkEntry(charity, "Charity", 10F, "ILS", true, nowMillis) is
+                EntryWarning.UnusualAmount
         )
     }
 
@@ -155,7 +156,7 @@ class EntryChecksAndForecastTest {
     }
 
     @Test
-    fun `both occurrences of a twice-monthly donation reduce the forecast, despite a tax-only one-off`() {
+    fun `twice-monthly donations reduce the forecast twice, despite a tax-only one-off`() {
         val fund = (1..10).flatMap {
             listOf(
                 History(

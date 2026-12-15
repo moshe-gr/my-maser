@@ -40,7 +40,9 @@ suspend fun readShare(context: Context, intent: Intent): ReadDocuments {
         intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
     ).filter { it.isNotBlank() }.joinToString("\n")
     val uris = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-        IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        IntentCompat
+            .getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            .orEmpty()
     } else {
         listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
     }

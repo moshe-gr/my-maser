@@ -111,7 +111,8 @@ class GmailImporter(
                 return stoppedByNetwork(e, found, locked)
             }
             val opened = unlock(attached)
-            val parts = "text=${message.text.length} pdfs=${message.pdfs.size} attached=${attached.size}"
+            val parts =
+                "text=${message.text.length} pdfs=${message.pdfs.size} attached=${attached.size}"
             if (opened.locked > 0) {
                 locked++
                 log(
@@ -139,7 +140,8 @@ class GmailImporter(
                 )
             ) {
                 is AiResult.Success -> {
-                    val status = if (result.value.isEmpty()) PendingImport.DONE else PendingImport.PENDING
+                    val status =
+                        if (result.value.isEmpty()) PendingImport.DONE else PendingImport.PENDING
                     log("$id: $parts, ${result.value.size} entr(ies), $status")
                     settle(id, status, entriesToJson(result.value))
                     if (result.value.isNotEmpty()) found++

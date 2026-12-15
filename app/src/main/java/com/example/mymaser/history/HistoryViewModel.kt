@@ -204,8 +204,8 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Whether the latest donation under [name] counted for the tax credit; false for a new name. */
     fun lastTaxCredit(name: String): Boolean {
         val key = nameKey(name)
-        return originals.value?.firstOrNull { it.isDonation && nameKey(it.name) == key }?.taxCredit ==
-            true
+        val last = originals.value?.firstOrNull { it.isDonation && nameKey(it.name) == key }
+        return last?.taxCredit == true
     }
 
     /** The stored entry behind a converted one shown on screen. */

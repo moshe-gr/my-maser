@@ -17,8 +17,18 @@ class ChatToolsTest {
         ZonedDateTime.of(year, month, day, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
 
     private val entries = listOf(
-        History(timeStamp = at(2026, 1, 10), name = "Acme", amount = 10_000F, maserPercentage = 10F),
-        History(timeStamp = at(2026, 2, 10), name = "Acme", amount = 10_000F, maserPercentage = 10F),
+        History(
+            timeStamp = at(2026, 1, 10),
+            name = "Acme",
+            amount = 10_000F,
+            maserPercentage = 10F
+        ),
+        History(
+            timeStamp = at(2026, 2, 10),
+            name = "Acme",
+            amount = 10_000F,
+            maserPercentage = 10F
+        ),
         History(
             timeStamp = at(2026, 2, 15),
             name = "Yad Eliezer",
@@ -112,9 +122,11 @@ class ChatToolsTest {
     fun `markdown is removed from answers`() {
         assertEquals(
             "You gave ₪2,760 this year.\n• Yad Eliezer: ₪500",
-            ChatTools.cleanAnswer("## Total\nYou gave **₪2,760** this year.\n* Yad Eliezer: ₪500").lines().drop(
-                1
-            ).joinToString("\n")
+            ChatTools
+                .cleanAnswer("## Total\nYou gave **₪2,760** this year.\n* Yad Eliezer: ₪500")
+                .lines()
+                .drop(1)
+                .joinToString("\n")
         )
     }
 
@@ -132,7 +144,8 @@ class ChatToolsTest {
             ChatTools.run(ChatTools.BALANCE, emptyMap(), data)["maser_left_to_give"]
         )
         assertNull(
-            ChatTools.run(ChatTools.BALANCE, emptyMap(), data)["projected_left_to_give_on_december_31"]
+            ChatTools
+                .run(ChatTools.BALANCE, emptyMap(), data)["projected_left_to_give_on_december_31"]
         )
         assertNotNull(ChatTools.run(ChatTools.TOTALS, mapOf("from" to "last week"), data)["error"])
         assertNotNull(ChatTools.run("drop_tables", emptyMap(), data)["error"])

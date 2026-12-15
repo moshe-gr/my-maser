@@ -204,7 +204,7 @@ private fun SourceRow(source: SourceProjection) {
         label = source.name,
         value = formatSignedCurrency(abs(source.total), isNegative = source.total < 0),
         valueStyle = MaterialTheme.typography.bodyLarge.tabular,
-        valueColor = if (source.isDonation) MaterialTheme.maserColors.donation else MaterialTheme.maserColors.income
+        valueColor = with(MaterialTheme.maserColors) { if (source.isDonation) donation else income }
     )
     Text(
         stringResource(
