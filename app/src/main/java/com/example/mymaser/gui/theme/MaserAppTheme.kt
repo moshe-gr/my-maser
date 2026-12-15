@@ -27,10 +27,7 @@ private val DarkNavigationScrim = Color.argb(0x80, 0x1B, 0x1B, 0x1B)
  * never flashes the wrong theme on start.
  */
 @Composable
-fun MaserAppTheme(
-    onLoaded: () -> Unit = {},
-    content: @Composable () -> Unit
-) {
+fun MaserAppTheme(onLoaded: () -> Unit = {}, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val appearance: Appearance? by remember { context.appearanceFlow() }
         .collectAsState(initial = null)
@@ -47,7 +44,9 @@ fun MaserAppTheme(
     val activity = LocalActivity.current as? ComponentActivity
     LaunchedEffect(darkTheme) {
         activity?.enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme },
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) {
+                darkTheme
+            },
             navigationBarStyle = SystemBarStyle.auto(LightNavigationScrim, DarkNavigationScrim) {
                 darkTheme
             }
@@ -56,6 +55,9 @@ fun MaserAppTheme(
     LaunchedEffect(Unit) { onLoaded() }
 
     MyMaserTheme(darkTheme = darkTheme) {
-        CompositionLocalProvider(LocalDisplayCurrency provides loaded.displayCurrency, content = content)
+        CompositionLocalProvider(
+            LocalDisplayCurrency provides loaded.displayCurrency,
+            content = content
+        )
     }
 }

@@ -15,10 +15,12 @@ import kotlinx.coroutines.withContext
 /** What opening a PDF on the phone gave. */
 sealed interface PdfOpen {
     data object NotLocked : PdfOpen
+
     data object Locked : PdfOpen
 
     /** Opened with a password but holds no readable text, e.g. a scan or a damaged file. */
     data object NoText : PdfOpen
+
     data class Text(val text: String) : PdfOpen
 }
 
@@ -38,7 +40,8 @@ private fun hebrewLabels(vararg labels: String): String =
 
 /** Labels of lines that hold the employee's ID or address. */
 private val SENSITIVE_LABEL = Regex(
-    hebrewLabels("ת.ז", "ת\"ז", "ת״ז", "תעודת זהות", "מספר זהות", "כתובת") + "|\\b(?:address|id no|id number)\\b",
+    hebrewLabels("ת.ז", "ת\"ז", "ת״ז", "תעודת זהות", "מספר זהות", "כתובת") +
+        "|\\b(?:address|id no|id number)\\b",
     RegexOption.IGNORE_CASE
 )
 
@@ -53,7 +56,8 @@ private val BANK_DETAILS = run {
     Regex("($label\\D{0,15})$numbers|$numbers(?=\\D{0,3}$label)", RegexOption.IGNORE_CASE)
 }
 
-private fun String.withoutBankDetails(): String = replace(BANK_DETAILS) { it.groupValues[1] + "•••" }
+private fun String.withoutBankDetails(): String =
+    replace(BANK_DETAILS) { it.groupValues[1] + "•••" }
 
 /** Seven or more digits, maybe dash-separated: ID, bank account and phone numbers, never amounts. */
 private val LONG_NUMBER = Regex("\\d(?:-?\\d){6,}")
@@ -65,7 +69,8 @@ private val STREET_AND_NUMBER = Regex("[\\p{L}\"'׳״.-]+ +\\d{1,3}(?=, *\\p{L})
 private val STREET_AND_NUMBER_REVERSED = Regex("(?<=\\p{L} {0,3},)\\d{1,3} +[\\p{L}\"'׳״.-]+")
 
 /** Street, number and town before a postal code already redacted, with no comma: `הרצל 5 ירושלים •••`. */
-private val STREET_BEFORE_POSTCODE = Regex("[\\p{L}\"'׳״.-]+ +\\d{1,3} +\\p{L}+(?: \\p{L}+)? +(?=•••)")
+private val STREET_BEFORE_POSTCODE =
+    Regex("[\\p{L}\"'׳״.-]+ +\\d{1,3} +\\p{L}+(?: \\p{L}+)? +(?=•••)")
 
 private val EMAIL = Regex("[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+")
 
@@ -78,7 +83,9 @@ private val IBAN = Regex("\\b[A-Z]{2}\\d{2}(?: ?[A-Z\\d]{4}){2,7}(?: ?[A-Z\\d]{1
  */
 fun redactPdfText(text: String, passwords: List<String>): String {
     var result = text
-    passwords.filter { it.length >= MIN_PASSWORD_LENGTH_TO_REDACT }.forEach { result = result.replace(it, "•••") }
+    passwords.filter {
+        it.length >= MIN_PASSWORD_LENGTH_TO_REDACT
+    }.forEach { result = result.replace(it, "•••") }
     return result.lines()
         .filterNot { SENSITIVE_LABEL.containsMatchIn(it) }
         .joinToString("\n") { line ->
@@ -105,15 +112,21 @@ fun unlockPdfs(inputs: List<AiInput>, unlocker: PdfUnlocker, passwords: List<Str
         if (input !is AiInput.File || input.mimeType != MIME_PDF) return@mapNotNull input
         when (val result = unlocker.open(input.bytes, passwords)) {
             PdfOpen.NotLocked -> input
+
             PdfOpen.Locked -> null.also { locked++ }
+
             PdfOpen.NoText -> null.also { unreadable++ }
-            is PdfOpen.Text -> AiInput.Text(LOCKED_PDF_HEADER + redactPdfText(result.text, passwords))
+
+            is PdfOpen.Text -> AiInput.Text(
+                LOCKED_PDF_HEADER + redactPdfText(result.text, passwords)
+            )
         }
     }
     return Unlocked(opened, locked, unreadable)
 }
 
-private const val LOCKED_PDF_HEADER = "Text of a password-protected PDF, read on the user's phone:\n"
+private const val LOCKED_PDF_HEADER =
+    "Text of a password-protected PDF, read on the user's phone:\n"
 
 /**
  * Reads locked PDFs with PDFBox, so only their text, never the file, is sent on. PDFBox also
@@ -138,7 +151,9 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
         }
         for (password in passwords) {
             val text = try {
-                readText(bytes, password).let { if (isGarbled(it)) readText(bytes, password, trustUnicodeMaps = false) else it }
+                readText(bytes, password).let {
+                    if (isGarbled(it)) readText(bytes, password, trustUnicodeMaps = false) else it
+                }
             } catch (_: InvalidPasswordException) {
                 continue
             } catch (_: IOException) {
@@ -155,16 +170,19 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
      * Some payroll software writes the fonts' ToUnicode maps wrongly. Without [trustUnicodeMaps]
      * they're dropped, and PDFBox falls back to the character table inside each embedded font.
      */
-    private fun readText(bytes: ByteArray, password: String, trustUnicodeMaps: Boolean = true): String =
-        PDDocument.load(bytes, password).use { document ->
-            if (!trustUnicodeMaps) {
-                document.document.getObjectsByType(COSName.FONT)
-                    .mapNotNull { it.`object` as? COSDictionary }
-                    .filter { it.getCOSName(COSName.SUBTYPE) == COSName.TYPE0 }
-                    .forEach { it.removeItem(COSName.TO_UNICODE) }
-            }
-            PDFTextStripper().apply { sortByPosition = true }.getText(document)
+    private fun readText(
+        bytes: ByteArray,
+        password: String,
+        trustUnicodeMaps: Boolean = true
+    ): String = PDDocument.load(bytes, password).use { document ->
+        if (!trustUnicodeMaps) {
+            document.document.getObjectsByType(COSName.FONT)
+                .mapNotNull { it.`object` as? COSDictionary }
+                .filter { it.getCOSName(COSName.SUBTYPE) == COSName.TYPE0 }
+                .forEach { it.removeItem(COSName.TO_UNICODE) }
         }
+        PDFTextStripper().apply { sortByPosition = true }.getText(document)
+    }
 }
 
 /** Opens locked PDFs with the passwords saved in Settings, off the main thread. */
@@ -173,7 +191,13 @@ class LockedPdfOpener(private val context: Context) {
     private val unlocker by lazy { PdfBoxUnlocker(context) }
 
     suspend fun open(inputs: List<AiInput>): Unlocked {
-        if (inputs.none { it is AiInput.File && it.mimeType == MIME_PDF }) return Unlocked(inputs, 0, 0)
+        if (inputs.none { it is AiInput.File && it.mimeType == MIME_PDF }) {
+            return Unlocked(
+                inputs,
+                0,
+                0
+            )
+        }
         val passwords = context.pdfPasswords()
         return withContext(Dispatchers.Default) { unlockPdfs(inputs, unlocker, passwords) }
     }

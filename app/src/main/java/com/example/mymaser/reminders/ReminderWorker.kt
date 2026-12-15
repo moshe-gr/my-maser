@@ -20,7 +20,8 @@ import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.first
 
 /** Daily: refreshes exchange rates, then posts any reminders that are due and not sent yet. */
-class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+class ReminderWorker(context: Context, params: WorkerParameters) :
+    CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
         val context = applicationContext

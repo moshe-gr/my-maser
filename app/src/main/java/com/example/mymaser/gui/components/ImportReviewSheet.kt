@@ -77,21 +77,24 @@ private data class ReviewRow(
 }
 
 /** Keeps the user's changes when the screen is rebuilt, e.g. on rotation; [items] come from the state again. */
-private fun reviewRowsSaver(items: List<ReviewEntry>) = listSaver<SnapshotStateList<ReviewRow>, List<Any>>(
-    save = { rows -> rows.map { listOf(it.selected, it.name, it.amountText, it.isTaxOnly, it.taxCredit) } },
-    restore = { saved ->
-        items.zip(saved) { item, [selected, name, amountText, isTaxOnly, taxCredit] ->
-            ReviewRow(
-                item = item,
-                selected = selected as Boolean,
-                name = name as String,
-                amountText = amountText as String,
-                isTaxOnly = isTaxOnly as Boolean,
-                taxCredit = taxCredit as Boolean
-            )
-        }.toMutableStateList()
-    }
-)
+private fun reviewRowsSaver(items: List<ReviewEntry>) =
+    listSaver<SnapshotStateList<ReviewRow>, List<Any>>(
+        save = { rows ->
+            rows.map { listOf(it.selected, it.name, it.amountText, it.isTaxOnly, it.taxCredit) }
+        },
+        restore = { saved ->
+            items.zip(saved) { item, [selected, name, amountText, isTaxOnly, taxCredit] ->
+                ReviewRow(
+                    item = item,
+                    selected = selected as Boolean,
+                    name = name as String,
+                    amountText = amountText as String,
+                    isTaxOnly = isTaxOnly as Boolean,
+                    taxCredit = taxCredit as Boolean
+                )
+            }.toMutableStateList()
+        }
+    )
 
 /** Shows what's happening with a document import, and lets the user confirm what to save. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,14 +121,20 @@ fun ImportReviewSheet(
         ) {
             when (state) {
                 ImportState.Idle -> Unit
+
                 ImportState.Reading -> Reading()
+
                 is ImportState.Empty -> Message(
-                    text = stringResource(R.string.import_nothing_found).takeIf { state.locked == 0 },
+                    text = stringResource(R.string.import_nothing_found).takeIf {
+                        state.locked == 0
+                    },
                     skipped = state.skipped,
                     locked = state.locked,
                     onDismiss = onDismiss
                 )
+
                 is ImportState.Failed -> Failure(state.error, onRetry, onOpenSettings, onDismiss)
+
                 is ImportState.Review -> Review(state, onCheck, onConfirm, onDismiss)
             }
         }
@@ -134,7 +143,10 @@ fun ImportReviewSheet(
 
 @Composable
 private fun Reading() {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         CircularProgressIndicator(modifier = Modifier.size(24.dp))
         Text(stringResource(R.string.import_reading), style = MaterialTheme.typography.bodyLarge)
     }
@@ -155,8 +167,8 @@ private fun LockedNote(locked: Int, prominent: Boolean = false) {
     if (locked > 0) {
         Text(
             pluralStringResource(R.plurals.import_locked, locked, locked),
-            style = if (prominent) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall,
-            color = if (prominent) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+            style = with(MaterialTheme.typography) { if (prominent) bodyLarge else bodySmall },
+            color = with(MaterialTheme.colorScheme) { if (prominent) onSurface else error }
         )
     }
 }
@@ -179,12 +191,16 @@ private fun ColumnScope.Failure(
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Text(stringResource(error.messageRes(R.string.import_error_failed)), style = MaterialTheme.typography.bodyLarge)
+    Text(
+        stringResource(error.messageRes(R.string.import_error_failed)),
+        style = MaterialTheme.typography.bodyLarge
+    )
     Row(modifier = Modifier.align(Alignment.End)) {
         TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         when {
             error == AiError.Disabled ->
                 Button(onClick = onOpenSettings) { Text(stringResource(R.string.open_settings)) }
+
             error.canRetry ->
                 Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
         }
@@ -238,11 +254,18 @@ private fun ColumnScope.Review(
 
 @Composable
 private fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (ReviewRow) -> Unit) {
-    val dateText = row.entry.date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    val dateText = row.entry.date
+        ?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+        ?.let {
+            if (row.entry.dateEstimated) stringResource(R.string.import_date_estimated, it) else it
+        }
     val kind = stringResource(if (row.entry.isDonation) R.string.donation else R.string.income)
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.Top) {
-            Checkbox(checked = row.selected, onCheckedChange = { onChange(row.copy(selected = it)) })
+            Checkbox(
+                checked = row.selected,
+                onCheckedChange = { onChange(row.copy(selected = it)) }
+            )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     listOfNotNull(kind, dateText).joinToString(" · "),
@@ -253,7 +276,15 @@ private fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Rev
                     value = row.name,
                     onValueChange = { onChange(row.copy(name = it)) },
                     label = {
-                        Text(stringResource(if (row.entry.isDonation) R.string.donate_to else R.string.source_of_income))
+                        Text(
+                            stringResource(
+                                if (row.entry.isDonation) {
+                                    R.string.donate_to
+                                } else {
+                                    R.string.source_of_income
+                                }
+                            )
+                        )
                     },
                     enabled = row.selected,
                     singleLine = true,
@@ -261,7 +292,9 @@ private fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Rev
                 )
                 OutlinedTextField(
                     value = row.amountText,
-                    onValueChange = { input -> sanitizeAmountInput(input)?.let { onChange(row.copy(amountText = it)) } },
+                    onValueChange = { input ->
+                        sanitizeAmountInput(input)?.let { onChange(row.copy(amountText = it)) }
+                    },
                     label = { Text(stringResource(R.string.amount)) },
                     suffix = { Text(SupportedCurrency.symbolFor(row.entry.currency)) },
                     enabled = row.selected,
@@ -273,10 +306,15 @@ private fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Rev
                     DonationTypeSelector(
                         isTaxOnly = row.isTaxOnly,
                         onChange = {
-                            onChange(row.copy(isTaxOnly = it, taxCredit = it || row.entry.taxCredit))
+                            onChange(
+                                row.copy(isTaxOnly = it, taxCredit = it || row.entry.taxCredit)
+                            )
                         }
                     )
-                    TaxCreditSwitch(checked = row.taxCredit, onChange = { onChange(row.copy(taxCredit = it)) })
+                    TaxCreditSwitch(
+                        checked = row.taxCredit,
+                        onChange = { onChange(row.copy(taxCredit = it)) }
+                    )
                 }
                 if (row.item.documentName.trim() != row.name.trim()) {
                     Note(stringResource(R.string.import_document_name, row.item.documentName))
@@ -305,6 +343,7 @@ private fun WarningText(warning: EntryWarning) {
             R.string.import_warning_duplicate,
             dateFormat.format(Date(warning.existing.timeStamp))
         )
+
         is EntryWarning.UnusualAmount -> stringResource(
             R.string.import_warning_unusual,
             formatCurrency(warning.usual.toDouble(), currencyCode = warning.currency)

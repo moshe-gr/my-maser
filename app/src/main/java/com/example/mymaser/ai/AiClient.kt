@@ -31,11 +31,13 @@ import kotlinx.coroutines.delay
 /** Something to read: free text, or a file such as a photo or a PDF. */
 sealed interface AiInput {
     data class Text(val text: String) : AiInput
+
     class File(val bytes: ByteArray, val mimeType: String) : AiInput
 }
 
 sealed interface AiResult<out T> {
     data class Success<T>(val value: T) : AiResult<T>
+
     data class Error(val reason: AiError) : AiResult<Nothing>
 }
 
@@ -74,14 +76,29 @@ internal val DOCUMENT_MODELS = listOf(GEMINI_FLASH, GEMINI_FLASH_LITE)
 
 private const val BUSY_RETRY_DELAY_MS = 1_500L
 private val BUSY_HINTS =
-    listOf("high demand", "overloaded", "unavailable", "503", "try again later", "deadline expired", "internal error")
+    listOf(
+        "high demand",
+        "overloaded",
+        "unavailable",
+        "503",
+        "try again later",
+        "deadline expired",
+        "internal error"
+    )
 
 /** A Gemini server error: transient ones are [AiError.Busy], so callers fall back or try again later. */
-internal fun serverError(message: String?): AiError =
-    if (BUSY_HINTS.any { message.orEmpty().contains(it, ignoreCase = true) }) AiError.Busy else AiError.Failed
+internal fun serverError(message: String?): AiError = if (BUSY_HINTS.any {
+        message.orEmpty().contains(it, ignoreCase = true)
+    }
+) {
+    AiError.Busy
+} else {
+    AiError.Failed
+}
 
 private fun FirebaseAIException.isProjectWide(): Boolean =
-    this is InvalidAPIKeyException || this is ServiceDisabledException || this is APINotConfiguredException ||
+    this is InvalidAPIKeyException || this is ServiceDisabledException ||
+        this is APINotConfiguredException ||
         this is PermissionMissingException || this is UnsupportedUserLocationException ||
         this is InvalidLocationException
 
@@ -98,33 +115,32 @@ internal fun geminiOrNull(context: Context): FirebaseAI? {
 }
 
 /** Runs a Gemini call, turning its failures into an [AiError]. */
-internal suspend fun <T> geminiCall(block: suspend () -> AiResult<T>): AiResult<T> =
-    try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: QuotaExceededException) {
-        Log.w(AI_LOG_TAG, "Gemini quota exceeded", e)
-        AiResult.Error(AiError.QuotaExceeded)
-    } catch (e: ServerException) {
-        Log.w(AI_LOG_TAG, "Gemini server error", e)
-        AiResult.Error(serverError(e.message))
-    } catch (e: RequestTimeoutException) {
-        Log.w(AI_LOG_TAG, "Gemini took too long", e)
-        AiResult.Error(AiError.Busy)
-    } catch (e: FirebaseAIException) {
-        Log.w(AI_LOG_TAG, "Gemini call failed", e)
-        AiResult.Error(
-            when {
-                e.cause is IOException -> AiError.Network
-                e.isProjectWide() -> AiError.Unavailable
-                else -> AiError.Failed
-            }
-        )
-    } catch (e: IOException) {
-        Log.w(AI_LOG_TAG, "Gemini unreachable", e)
-        AiResult.Error(AiError.Network)
-    }
+internal suspend fun <T> geminiCall(block: suspend () -> AiResult<T>): AiResult<T> = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: QuotaExceededException) {
+    Log.w(AI_LOG_TAG, "Gemini quota exceeded", e)
+    AiResult.Error(AiError.QuotaExceeded)
+} catch (e: ServerException) {
+    Log.w(AI_LOG_TAG, "Gemini server error", e)
+    AiResult.Error(serverError(e.message))
+} catch (e: RequestTimeoutException) {
+    Log.w(AI_LOG_TAG, "Gemini took too long", e)
+    AiResult.Error(AiError.Busy)
+} catch (e: FirebaseAIException) {
+    Log.w(AI_LOG_TAG, "Gemini call failed", e)
+    AiResult.Error(
+        when {
+            e.cause is IOException -> AiError.Network
+            e.isProjectWide() -> AiError.Unavailable
+            else -> AiError.Failed
+        }
+    )
+} catch (e: IOException) {
+    Log.w(AI_LOG_TAG, "Gemini unreachable", e)
+    AiResult.Error(AiError.Network)
+}
 
 internal const val AI_LOG_TAG = "MyMaserAi"
 
@@ -172,7 +188,13 @@ class GeminiAiClient private constructor(context: Context) : AiClient {
                 },
                 systemInstruction = content { text(EXTRACTION_PROMPT) },
                 requestOptions =
-                    if (name == DOCUMENT_MODELS.last()) RequestOptions() else RequestOptions(FALLBACK_AFTER_MS)
+                    if (name ==
+                        DOCUMENT_MODELS.last()
+                    ) {
+                        RequestOptions()
+                    } else {
+                        RequestOptions(FALLBACK_AFTER_MS)
+                    }
             )
         }
     }
@@ -207,10 +229,22 @@ class GeminiAiClient private constructor(context: Context) : AiClient {
                                 NET to Schema.double("Payslip net pay"),
                                 CURRENCY to Schema.string("ISO 4217 code"),
                                 DATE to Schema.string("YYYY-MM-DD"),
-                                KNOWN_NAME to Schema.string("One of the user's listed names, only if clearly the same source"),
+                                PAY_MONTH to Schema.string("YYYY-MM, the month a payslip is for"),
+                                KNOWN_NAME to
+                                    Schema.string(
+                                        "One of the user's listed names, only if clearly the same source"
+                                    ),
                                 TAX_CREDIT to Schema.boolean("Donation recognised under section 46")
                             ),
-                            optionalProperties = listOf(GROSS, NET, CURRENCY, DATE, KNOWN_NAME, TAX_CREDIT)
+                            optionalProperties = listOf(
+                                GROSS,
+                                NET,
+                                CURRENCY,
+                                DATE,
+                                PAY_MONTH,
+                                KNOWN_NAME,
+                                TAX_CREDIT
+                            )
                         )
                     )
                 )
@@ -220,9 +254,8 @@ class GeminiAiClient private constructor(context: Context) : AiClient {
         @Volatile
         private var instance: GeminiAiClient? = null
 
-        fun getInstance(context: Context): GeminiAiClient =
-            instance ?: synchronized(this) {
-                instance ?: GeminiAiClient(context).also { instance = it }
-            }
+        fun getInstance(context: Context): GeminiAiClient = instance ?: synchronized(this) {
+            instance ?: GeminiAiClient(context).also { instance = it }
+        }
     }
 }

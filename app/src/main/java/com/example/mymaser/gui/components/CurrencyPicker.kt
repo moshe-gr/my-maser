@@ -41,7 +41,11 @@ fun CurrencyPicker(selected: String, onSelect: (String) -> Unit) {
             modifier = Modifier.semantics { contentDescription = description }
         ) {
             Text(current?.symbol ?: selected)
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(
+                Icons.Filled.ArrowDropDown,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             SupportedCurrency.entries.forEach { option ->

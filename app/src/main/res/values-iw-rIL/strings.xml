@@ -312,6 +312,7 @@
     <string name="import_reading">קורא את המסמך…</string>
     <string name="import_review_title">נמצא במסמך</string>
     <string name="import_add_selected">הוסף את הנבחרים</string>
+    <string name="import_date_estimated">%1$s (משוער)</string>
     <string name="import_nothing_found">לא נמצאו הכנסה או תרומה במסמך הזה.</string>
     <string name="import_error_disabled">הייבוא החכם כבוי. הפעל אותו בהגדרות כדי לקרוא מסמכים.</string>
     <string name="import_error_not_configured">הייבוא החכם עדיין לא הוגדר בגרסה זו של האפליקציה.</string>

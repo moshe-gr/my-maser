@@ -143,8 +143,20 @@ class HistoryCalculationsTest {
 
     private val filterSample = listOf(
         History(id = 1, timeStamp = at(2026, 11, 10), name = "Salary", amount = 1F),
-        History(id = 2, timeStamp = at(2026, 11, 2), name = "Local charity", amount = 1F, isDonation = true),
-        History(id = 3, timeStamp = at(2025, 6, 1), name = "Charity fund", amount = 1F, isDonation = true),
+        History(
+            id = 2,
+            timeStamp = at(2026, 11, 2),
+            name = "Local charity",
+            amount = 1F,
+            isDonation = true
+        ),
+        History(
+            id = 3,
+            timeStamp = at(2025, 6, 1),
+            name = "Charity fund",
+            amount = 1F,
+            isDonation = true
+        ),
         History(id = 4, timeStamp = at(2024, 3, 1), name = "Bonus", amount = 1F)
     )
 
@@ -165,7 +177,10 @@ class HistoryCalculationsTest {
     @Test
     fun `type and time filters combine`() {
         assertEquals(listOf(2, 3), ids(HistoryQuery(type = TypeFilter.Donations)))
-        assertEquals(listOf(2), ids(HistoryQuery(type = TypeFilter.Donations, time = TimeFilter.ThisYear)))
+        assertEquals(
+            listOf(2),
+            ids(HistoryQuery(type = TypeFilter.Donations, time = TimeFilter.ThisYear))
+        )
     }
 
     @Test

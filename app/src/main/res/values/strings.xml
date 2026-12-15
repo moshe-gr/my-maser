@@ -305,6 +305,7 @@
     <string name="import_reading">Reading the document…</string>
     <string name="import_review_title">Found in the document</string>
     <string name="import_add_selected">Add selected</string>
+    <string name="import_date_estimated">%1$s (estimated)</string>
     <string name="import_nothing_found">No income or donation was found in this document.</string>
     <string name="import_error_disabled">Smart import is off. Turn it on in Settings to read documents.</string>
     <string name="import_error_not_configured">Smart import isn\'t set up in this version of the app yet.</string>

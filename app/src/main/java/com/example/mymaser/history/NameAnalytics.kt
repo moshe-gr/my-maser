@@ -87,12 +87,16 @@ internal fun List<History>.bySource(): Map<Pair<Boolean, String>, List<History>>
 
 fun periodRange(period: SummaryPeriod, now: ZonedDateTime): TimeRange? = when (period) {
     SummaryPeriod.ThisMonth -> monthRange(now)
+
     SummaryPeriod.ThisYear -> yearRange(now)
+
     SummaryPeriod.LastYear -> previousYearRange(now)
+
     SummaryPeriod.Last12Months -> {
         val start = YearMonth.from(now).minusMonths(MONTHS_IN_CHART - 1L).atDay(1)
         TimeRange(start.startMillis(now.zone), now.toLocalDate().plusDays(1).startMillis(now.zone))
     }
+
     SummaryPeriod.AllTime -> null
 }
 
@@ -112,15 +116,18 @@ fun previousPeriodRange(period: SummaryPeriod, now: ZonedDateTime): TimeRange? {
                 lastYearToday.plusDays(1).startMillis(zone)
             )
         }
+
         SummaryPeriod.LastYear -> {
             val start = today.withDayOfYear(1).minusYears(2)
             TimeRange(start.startMillis(zone), start.plusYears(1).startMillis(zone))
         }
+
         SummaryPeriod.Last12Months -> {
             val current = periodRange(SummaryPeriod.Last12Months, now)!!
             val start = YearMonth.from(today).minusMonths(2L * MONTHS_IN_CHART - 1).atDay(1)
             TimeRange(start.startMillis(zone), current.start)
         }
+
         SummaryPeriod.ThisMonth, SummaryPeriod.AllTime -> null
     }
 }
@@ -158,7 +165,10 @@ fun computeNameAnalytics(
         maserEffect = inPeriod.sumOf { it.maserDelta.toDouble() },
         monthly = (MONTHS_IN_CHART - 1 downTo 0).map { back ->
             val month = currentMonth.minusMonths(back.toLong())
-            MonthTotal(month, forName.filter { YearMonth.from(it.localDate(now.zone)) == month }.sumAmounts())
+            MonthTotal(
+                month,
+                forName.filter { YearMonth.from(it.localDate(now.zone)) == month }.sumAmounts()
+            )
         },
         recurrences = detectRecurrences(forName, now)
     )
@@ -201,7 +211,8 @@ private fun onceMonthlyDay(dates: List<LocalDate>, today: LocalDate): Int? {
     if (dates.map(YearMonth::from).distinct().size < RECURRENCE_MIN_MONTHS) return null
     if (ChronoUnit.DAYS.between(dates.max(), today) > RECURRENCE_STALE_DAYS) return null
     val typicalDay = typicalDay(dates)
-    val consistent = dates.count { circularDayDistance(it.dayOfMonth, typicalDay) <= RECURRENCE_DAY_TOLERANCE }
+    val consistent =
+        dates.count { circularDayDistance(it.dayOfMonth, typicalDay) <= RECURRENCE_DAY_TOLERANCE }
     return typicalDay.takeIf { consistent >= dates.size * RECURRENCE_MIN_SHARE }
 }
 

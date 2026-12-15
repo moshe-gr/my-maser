@@ -13,6 +13,7 @@ class DocumentImporterTest {
     private class FakeClient(private val result: AiResult<String>) : AiClient {
         var called = false
         var sent: List<AiInput> = emptyList()
+
         override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
             called = true
             sent = inputs
@@ -46,12 +47,17 @@ class DocumentImporterTest {
     @Test
     fun `an unreadable reply is a failure, not an empty document`() {
         assertEquals(AiResult.Error(AiError.Failed), read(FakeClient(AiResult.Success("{\"entr"))))
-        assertEquals(AiResult.Success(emptyList<ExtractedEntry>()), read(FakeClient(AiResult.Success("""{"entries":[]}"""))))
+        assertEquals(
+            AiResult.Success(emptyList<ExtractedEntry>()),
+            read(FakeClient(AiResult.Success("""{"entries":[]}""")))
+        )
     }
 
     @Test
     fun `known names go first, labelled, and the model's pick is kept apart from the name`() {
-        val json = """{"entries":[{"kind":"donation","name":"יד אליעזר ע\"ר","amount":180,"knownName":"Yad Eliezer"}]}"""
+        val json =
+            """{"entries":[{"kind":"donation","name":"יד אליעזר ע\"ר","amount":180,""" +
+                """"knownName":"Yad Eliezer"}]}"""
         val client = FakeClient(AiResult.Success(json))
         val entry = (read(client) as AiResult.Success).value.single()
         assertEquals("יד אליעזר ע\"ר", entry.name)

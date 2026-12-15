@@ -28,7 +28,9 @@ import com.example.mymaser.gmail.PendingImportDao
 )
 abstract class HistoryDb : RoomDatabase() {
     abstract fun getHistoryDao(): HistoryDao
+
     abstract fun getExchangeRateDao(): ExchangeRateDao
+
     abstract fun getPendingImportDao(): PendingImportDao
 
     @DeleteColumn(tableName = "History", columnName = "attachmentUri")
@@ -47,12 +49,16 @@ abstract class HistoryDb : RoomDatabase() {
         @Volatile
         private var instance: HistoryDb? = null
 
-        fun getInstance(context: Context): HistoryDb =
-            instance ?: synchronized(this) {
-                // No destructive fallback: failing to open can be fixed by an update, wiped records can't.
-                instance ?: Room.databaseBuilder(context.applicationContext, HistoryDb::class.java, DB_NAME)
+        fun getInstance(context: Context): HistoryDb = instance ?: synchronized(this) {
+            // No destructive fallback: failing to open can be fixed by an update, wiped records can't.
+            instance
+                ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    HistoryDb::class.java,
+                    DB_NAME
+                )
                     .build()
                     .also { instance = it }
-            }
+        }
     }
 }

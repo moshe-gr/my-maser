@@ -54,7 +54,10 @@ fun ForecastSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(stringResource(R.string.forecast_title), style = MaterialTheme.typography.titleLarge)
+            Text(
+                stringResource(R.string.forecast_title),
+                style = MaterialTheme.typography.titleLarge
+            )
 
             if (forecast != null) {
                 Text(forecastText(forecast), style = MaterialTheme.typography.bodyLarge)
@@ -105,13 +108,21 @@ fun ForecastSheet(
                     if (tax.reachedMinimum) {
                         stringResource(
                             R.string.forecast_tax_projection,
-                            formatCurrency(tax.eligible, trimWholeDecimals = true, currencyCode = ils),
+                            formatCurrency(
+                                tax.eligible,
+                                trimWholeDecimals = true,
+                                currencyCode = ils
+                            ),
                             formatCurrency(tax.credit, trimWholeDecimals = true, currencyCode = ils)
                         )
                     } else {
                         stringResource(
                             R.string.tax_credit_below_minimum,
-                            formatCurrency(tax.minimum, trimWholeDecimals = true, currencyCode = ils)
+                            formatCurrency(
+                                tax.minimum,
+                                trimWholeDecimals = true,
+                                currencyCode = ils
+                            )
                         )
                     },
                     style = MaterialTheme.typography.bodyLarge
@@ -129,7 +140,12 @@ private fun ForecastPath(forecast: YearEndForecast) {
     val donationsGive = -forecast.sources.filter { it.isDonation }.sumOf { it.total }
     val changes = buildList {
         if (incomeAdds > 0) {
-            add(stringResource(R.string.forecast_income_adds, formatCurrency(incomeAdds, trimWholeDecimals = true)))
+            add(
+                stringResource(
+                    R.string.forecast_income_adds,
+                    formatCurrency(incomeAdds, trimWholeDecimals = true)
+                )
+            )
         }
         if (donationsGive > 0) {
             add(
@@ -142,7 +158,11 @@ private fun ForecastPath(forecast: YearEndForecast) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            stringResource(R.string.forecast_path, balanceText(forecast.start), balanceText(forecast.balance)),
+            stringResource(
+                R.string.forecast_path,
+                balanceText(forecast.start),
+                balanceText(forecast.balance)
+            ),
             style = MaterialTheme.typography.bodyMedium.tabular
         )
         if (changes.isNotEmpty()) {
@@ -157,14 +177,24 @@ private fun ForecastPath(forecast: YearEndForecast) {
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.semantics { heading() }
+    )
 }
 
 @Composable
 private fun SourceRow(source: SourceProjection) {
     val counts = buildList {
         if (source.remaining > 0) {
-            add(pluralStringResource(R.plurals.forecast_remaining, source.remaining, source.remaining))
+            add(
+                pluralStringResource(
+                    R.plurals.forecast_remaining,
+                    source.remaining,
+                    source.remaining
+                )
+            )
         }
         if (source.skipped > 0) {
             add(pluralStringResource(R.plurals.forecast_skipped, source.skipped, source.skipped))
@@ -174,10 +204,14 @@ private fun SourceRow(source: SourceProjection) {
         label = source.name,
         value = formatSignedCurrency(abs(source.total), isNegative = source.total < 0),
         valueStyle = MaterialTheme.typography.bodyLarge.tabular,
-        valueColor = if (source.isDonation) MaterialTheme.maserColors.donation else MaterialTheme.maserColors.income
+        valueColor = with(MaterialTheme.maserColors) { if (source.isDonation) donation else income }
     )
     Text(
-        stringResource(R.string.forecast_source_detail, formatCurrency(source.amount, trimWholeDecimals = true), counts),
+        stringResource(
+            R.string.forecast_source_detail,
+            formatCurrency(source.amount, trimWholeDecimals = true),
+            counts
+        ),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )

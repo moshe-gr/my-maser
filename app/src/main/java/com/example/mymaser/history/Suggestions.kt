@@ -26,11 +26,10 @@ fun nameKey(name: String): String = name.trim().lowercase(Locale.ROOT).replace(S
  * previous, current and next month. Days past a short month's end map to its last day, so a
  * payment on the 31st recurs on the 30th of a 30-day month.
  */
-fun daysFromSameDayOfMonth(entry: LocalDate, now: LocalDate): Long =
-    (-1L..1L).minOf { offset ->
-        val target = YearMonth.from(now).plusMonths(offset).atDayClamped(entry.dayOfMonth)
-        abs(ChronoUnit.DAYS.between(now, target))
-    }
+fun daysFromSameDayOfMonth(entry: LocalDate, now: LocalDate): Long = (-1L..1L).minOf { offset ->
+    val target = YearMonth.from(now).plusMonths(offset).atDayClamped(entry.dayOfMonth)
+    abs(ChronoUnit.DAYS.between(now, target))
+}
 
 private fun History.isDueAround(now: ZonedDateTime): Boolean =
     daysFromSameDayOfMonth(localDate(now.zone), now.toLocalDate()) <= DUE_WINDOW_DAYS

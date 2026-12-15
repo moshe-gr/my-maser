@@ -149,7 +149,11 @@ fun MainScreen(
 
     fun saveImported(entries: List<NewEntry>) {
         val emailIds = importViewModel.finishReview(entries)
-        save(entries, resources.getQuantityString(R.plurals.import_saved, entries.size, entries.size), emailIds)
+        save(
+            entries,
+            resources.getQuantityString(R.plurals.import_saved, entries.size, entries.size),
+            emailIds
+        )
     }
 
     fun deleteEntry(entry: History) {
@@ -205,7 +209,9 @@ fun MainScreen(
                 onOpenSettings = ::openSettings
             )
         },
-        bottomBar = { MainBottomBar(visible = !onForm, current = current, onSelect = navController::openTab) },
+        bottomBar = {
+            MainBottomBar(visible = !onForm, current = current, onSelect = navController::openTab)
+        },
         floatingActionButton = {
             AddEntryButton(
                 visible = !onForm && current == ScreenTypes.History,
@@ -231,7 +237,13 @@ fun MainScreen(
                 }
             },
             popEnterTransition = {
-                if (initialState.destination.route == ADD_ROUTE) EnterTransition.None else MaserMotion.tabEnter
+                if (initialState.destination.route ==
+                    ADD_ROUTE
+                ) {
+                    EnterTransition.None
+                } else {
+                    MaserMotion.tabEnter
+                }
             },
             popExitTransition = { MaserMotion.tabExit }
         ) {
@@ -249,7 +261,9 @@ fun MainScreen(
                         ForecastSummary(forecast, viewModel, taxViewModel)
                         ratesNotice()
                     },
-                    actions = { HomeActions(viewModel, importViewModel, navigationViewModel, ::saveEntry) }
+                    actions = {
+                        HomeActions(viewModel, importViewModel, navigationViewModel, ::saveEntry)
+                    }
                 )
             }
             composable(ScreenTypes.History.route) {
@@ -284,11 +298,17 @@ fun MainScreen(
             composable(
                 ADD_ROUTE,
                 enterTransition = {
-                    slideIntoContainer(SlideDirection.Up, tween(FORM_SLIDE_MS, easing = FastOutSlowInEasing)) +
+                    slideIntoContainer(
+                        SlideDirection.Up,
+                        tween(FORM_SLIDE_MS, easing = FastOutSlowInEasing)
+                    ) +
                         fadeIn(tween(FORM_SLIDE_MS))
                 },
                 popExitTransition = {
-                    slideOutOfContainer(SlideDirection.Down, tween(FORM_SLIDE_MS, easing = FastOutSlowInEasing)) +
+                    slideOutOfContainer(
+                        SlideDirection.Down,
+                        tween(FORM_SLIDE_MS, easing = FastOutSlowInEasing)
+                    ) +
                         fadeOut(tween(FORM_SLIDE_MS))
                 }
             ) {
@@ -303,7 +323,9 @@ fun MainScreen(
                         saveEntry(it)
                         navController.popBackStack()
                     },
-                    importButton = { if (aiEnabled) ImportButton(onDocuments = importViewModel::readUris) }
+                    importButton = {
+                        if (aiEnabled) ImportButton(onDocuments = importViewModel::readUris)
+                    }
                 )
             }
         }
@@ -410,7 +432,8 @@ private fun AddEntryScreen(
     importButton: @Composable () -> Unit
 ) {
     val prefill by navigationViewModel.prefill.collectAsStateWithLifecycle()
-    val names by (if (isDonation) viewModel.donationNames else viewModel.incomeNames).collectAsStateWithLifecycle()
+    val namesFlow = if (isDonation) viewModel.donationNames else viewModel.incomeNames
+    val names by namesFlow.collectAsStateWithLifecycle()
     val amountInput = rememberAmountInput()
 
     key(isDonation) {

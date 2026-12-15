@@ -69,11 +69,16 @@ fun <T> SegmentedChoice(
 @Composable
 fun EntryTypeSelector(isDonation: Boolean, onChange: (Boolean) -> Unit) {
     SegmentedChoice(
-        options = listOf(false to stringResource(R.string.income), true to stringResource(R.string.donation)),
+        options = listOf(
+            false to stringResource(R.string.income),
+            true to stringResource(R.string.donation)
+        ),
         selected = isDonation,
         onSelect = onChange,
         maxLines = LABEL_LINES,
-        iconOf = { donation -> if (donation) Icons.Filled.VolunteerActivism else Icons.Filled.AccountBalanceWallet }
+        iconOf = { donation ->
+            if (donation) Icons.Filled.VolunteerActivism else Icons.Filled.AccountBalanceWallet
+        }
     )
 }
 
@@ -98,7 +103,13 @@ fun IncomeRateSelector(rate: Float, usualRate: Float, onChange: (Float) -> Unit)
     SegmentedChoice(
         options = rates.map { option ->
             option to stringResource(
-                if (option == CHOMESH_PERCENTAGE) R.string.income_rate_chomesh else R.string.income_rate_maser,
+                if (option ==
+                    CHOMESH_PERCENTAGE
+                ) {
+                    R.string.income_rate_chomesh
+                } else {
+                    R.string.income_rate_maser
+                },
                 formatPercentage(option)
             )
         },
@@ -154,7 +165,11 @@ fun SwitchRow(
     ControlRow(
         title = title,
         subtitle = subtitle,
-        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+        modifier = Modifier.toggleable(
+            value = checked,
+            role = Role.Switch,
+            onValueChange = onCheckedChange
+        )
     ) {
         Switch(checked = checked, onCheckedChange = null)
     }

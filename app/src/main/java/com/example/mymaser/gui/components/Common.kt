@@ -92,10 +92,7 @@ fun rememberToday(): LocalDate {
 }
 
 @Composable
-fun ScreenColumn(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
+fun ScreenColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier
@@ -117,7 +114,11 @@ fun ScreenColumn(
 fun <T : Any> AnimatedPresence(value: T?, content: @Composable (T) -> Unit) {
     var held by remember { mutableStateOf(value) }
     if (value != null) held = value
-    AnimatedVisibility(visible = value != null, enter = MaserMotion.expand, exit = MaserMotion.collapse) {
+    AnimatedVisibility(
+        visible = value != null,
+        enter = MaserMotion.expand,
+        exit = MaserMotion.collapse
+    ) {
         held?.let { content(it) }
     }
 }
@@ -180,8 +181,12 @@ fun EntryTypeBadge(isDonation: Boolean, size: Dp = 40.dp, iconSize: Dp = 20.dp) 
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = if (isDonation) Icons.Filled.VolunteerActivism else Icons.Filled.AccountBalanceWallet,
-            contentDescription = stringResource(if (isDonation) R.string.donation else R.string.income),
+            imageVector = with(Icons.Filled) {
+                if (isDonation) VolunteerActivism else AccountBalanceWallet
+            },
+            contentDescription = stringResource(
+                if (isDonation) R.string.donation else R.string.income
+            ),
             tint = if (isDonation) colors.donation else colors.income,
             modifier = Modifier.size(iconSize)
         )

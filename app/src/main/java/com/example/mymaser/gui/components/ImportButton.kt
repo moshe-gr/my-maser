@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.DocumentScanner
@@ -29,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.ai.MIME_PDF
 import com.example.mymaser.awaitOrNull
@@ -67,7 +67,11 @@ fun ImportButton(onDocuments: (List<Uri>) -> Unit, modifier: Modifier = Modifier
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.small
         ) {
-            Icon(Icons.Outlined.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(
+                Icons.Outlined.DocumentScanner,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.import_from_document))
         }
@@ -75,7 +79,9 @@ fun ImportButton(onDocuments: (List<Uri>) -> Unit, modifier: Modifier = Modifier
             if (activity != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.import_scan)) },
-                    leadingIcon = { Icon(Icons.Outlined.DocumentScanner, contentDescription = null) },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.DocumentScanner, contentDescription = null)
+                    },
                     onClick = {
                         menuOpen = false
                         scope.launch {

@@ -56,7 +56,10 @@ fun TaxCreditSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(stringResource(R.string.tax_credit_title), style = MaterialTheme.typography.titleLarge)
+            Text(
+                stringResource(R.string.tax_credit_title),
+                style = MaterialTheme.typography.titleLarge
+            )
 
             if (years.none { it.eligible > 0 }) {
                 Note(stringResource(R.string.tax_credit_none))
@@ -112,7 +115,11 @@ private fun ThisYear(year: TaxYearCredit) {
         }
         if (!year.reachedMinimum) {
             Text(
-                stringResource(R.string.tax_credit_min_progress, shekels(year.eligible), shekels(year.minimum)),
+                stringResource(
+                    R.string.tax_credit_min_progress,
+                    shekels(year.eligible),
+                    shekels(year.minimum)
+                ),
                 style = MaterialTheme.typography.bodyMedium.tabular
             )
             LinearProgressIndicator(
@@ -140,13 +147,20 @@ private fun PastYearRow(year: TaxYearCredit, claimed: Boolean, onClaimedChange: 
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(year.year.toString(), style = MaterialTheme.typography.titleMedium)
                 if (!claimed && year.credit > 0) OpenBadge()
             }
             Text(
                 if (year.reachedMinimum) {
-                    stringResource(R.string.tax_credit_year_row, shekels(year.eligible), shekels(year.credit))
+                    stringResource(
+                        R.string.tax_credit_year_row,
+                        shekels(year.eligible),
+                        shekels(year.credit)
+                    )
                 } else {
                     stringResource(R.string.tax_credit_year_below_minimum, shekels(year.eligible))
                 },
@@ -154,7 +168,10 @@ private fun PastYearRow(year: TaxYearCredit, claimed: Boolean, onClaimedChange: 
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Text(stringResource(R.string.tax_credit_claimed), style = MaterialTheme.typography.labelLarge)
+        Text(
+            stringResource(R.string.tax_credit_claimed),
+            style = MaterialTheme.typography.labelLarge
+        )
         Checkbox(checked = claimed, onCheckedChange = null)
     }
 }

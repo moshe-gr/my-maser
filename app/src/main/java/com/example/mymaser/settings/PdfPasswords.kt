@@ -26,7 +26,8 @@ private const val TAG_BITS = 128
 /** Saves the password for locked PDFs, encrypted with a key that never leaves the phone's keystore. */
 suspend fun Context.savePdfPassword(password: String) {
     val sealed = withContext(Dispatchers.IO) {
-        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, pdfKey()) }
+        val cipher =
+            Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, pdfKey()) }
         cipher.iv + cipher.doFinal(password.toByteArray(Charsets.UTF_8))
     }
     dataStore.edit { it[SettingsKeys.PDF_PASSWORD] = Base64.encodeToString(sealed, Base64.NO_WRAP) }
@@ -53,7 +54,9 @@ suspend fun Context.pdfPasswords(): List<String> {
         }
     } catch (_: AEADBadTagException) {
         // Only the value that failed; a password saved meanwhile stays.
-        dataStore.edit { if (it[SettingsKeys.PDF_PASSWORD] == stored) it.remove(SettingsKeys.PDF_PASSWORD) }
+        dataStore.edit {
+            if (it[SettingsKeys.PDF_PASSWORD] == stored) it.remove(SettingsKeys.PDF_PASSWORD)
+        }
         emptyList()
     } catch (_: GeneralSecurityException) {
         emptyList()
@@ -67,9 +70,15 @@ private fun storedPdfKey(): SecretKey? =
 
 private fun pdfKey(): SecretKey {
     storedPdfKey()?.let { return it }
-    val spec = KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-        .build()
-    return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE).apply { init(spec) }.generateKey()
+    val spec =
+        KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .build()
+    return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE).apply {
+        init(spec)
+    }.generateKey()
 }

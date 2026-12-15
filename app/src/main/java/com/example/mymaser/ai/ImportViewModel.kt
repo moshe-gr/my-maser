@@ -33,7 +33,9 @@ import kotlinx.coroutines.withContext
 
 sealed interface ImportState {
     data object Idle : ImportState
+
     data object Reading : ImportState
+
     /** [emailIds] are the emails these entries came from, marked done once the user saves. */
     data class Review(
         val entries: List<ReviewEntry>,
@@ -44,6 +46,7 @@ sealed interface ImportState {
 
     /** [locked] PDFs couldn't be opened with the saved password. */
     data class Empty(val skipped: Int, val locked: Int = 0) : ImportState
+
     data class Failed(val error: AiError) : ImportState
 }
 
@@ -98,8 +101,12 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             val known = knownNamesOf(history.observeHistory().first())
             when (val local = parseQuickAdd(note, known.incomes, known.donations)) {
                 is QuickAdd.Parsed -> _prefills.emit(local.prefill)
+
                 QuickAdd.NeedsAi -> start(singleToForm = true) {
-                    ReadDocuments(listOf(AiInput.Text(noteForModel(note, LocalDate.now()))), skipped = 0)
+                    ReadDocuments(
+                        listOf(AiInput.Text(noteForModel(note, LocalDate.now()))),
+                        skipped = 0
+                    )
                 }
             }
         }
@@ -151,7 +158,11 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         _state.value = ImportState.Idle
     }
 
-    private fun start(singleToForm: Boolean = false, lockedBefore: Int = 0, load: suspend () -> ReadDocuments) {
+    private fun start(
+        singleToForm: Boolean = false,
+        lockedBefore: Int = 0,
+        load: suspend () -> ReadDocuments
+    ) {
         job?.cancel()
         pendingRetry = null
         _state.value = ImportState.Reading
@@ -172,22 +183,37 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             )
             val found = (result as? AiResult.Success)?.value?.let { prepare(it) }.orEmpty()
             // The form saves entries as of now, so one from another day goes to the review instead.
-            val single = found.singleOrNull()?.entry?.takeIf { it.date == null || it.date == LocalDate.now() }
+            val single = found.singleOrNull()?.entry?.takeIf {
+                it.date == null || it.date == LocalDate.now()
+            }
             if (singleToForm && single != null) {
                 _state.value = ImportState.Idle
                 _prefills.emit(
-                    Prefill(single.name, single.amount, single.currency, single.isDonation, taxCredit = single.taxCredit)
+                    Prefill(
+                        single.name,
+                        single.amount,
+                        single.currency,
+                        single.isDonation,
+                        taxCredit = single.taxCredit
+                    )
                 )
                 return@launch
             }
             _state.value = when (result) {
                 is AiResult.Error -> {
-                    if (result.reason.canRetry) pendingRetry = Retry(documents, locked, singleToForm)
+                    if (result.reason.canRetry) {
+                        pendingRetry =
+                            Retry(documents, locked, singleToForm)
+                    }
                     ImportState.Failed(result.reason)
                 }
+
                 is AiResult.Success ->
-                    if (found.isEmpty()) ImportState.Empty(documents.skipped, locked)
-                    else ImportState.Review(found, documents.skipped, locked = locked)
+                    if (found.isEmpty()) {
+                        ImportState.Empty(documents.skipped, locked)
+                    } else {
+                        ImportState.Review(found, documents.skipped, locked = locked)
+                    }
             }
         }
     }

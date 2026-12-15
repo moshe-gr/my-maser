@@ -9,11 +9,7 @@ import kotlinx.coroutines.flow.Flow
 
 /** Units of [currency] per one euro on [epochDay]. */
 @Entity(primaryKeys = ["epochDay", "currency"])
-data class ExchangeRate(
-    val epochDay: Long,
-    val currency: String,
-    val ratePerEur: Double
-)
+data class ExchangeRate(val epochDay: Long, val currency: String, val ratePerEur: Double)
 
 @Dao
 interface ExchangeRateDao {

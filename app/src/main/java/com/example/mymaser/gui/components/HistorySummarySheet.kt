@@ -99,7 +99,8 @@ internal fun SummaryPeriod.changeLabelRes() = when (this) {
 private val UTF8_MARK = Char(0xFEFF).toString()
 
 private fun csvFileName(name: String, period: SummaryPeriod): String {
-    val safeName = name.trim().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-').ifEmpty { "entries" }
+    val safeName =
+        name.trim().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-').ifEmpty { "entries" }
     return "$safeName-${period.name}.csv"
 }
 
@@ -190,7 +191,9 @@ fun HistorySummarySheet(
                 if (analytics.recurrences.isNotEmpty()) {
                     val locale = LocalConfiguration.current.locales[0]
                     val days = ListFormatter.getInstance(locale).format(
-                        analytics.recurrences.map { NumberFormat.getIntegerInstance(locale).format(it.typicalDay) }
+                        analytics.recurrences.map {
+                            NumberFormat.getIntegerInstance(locale).format(it.typicalDay)
+                        }
                     )
                     val nextDate = analytics.recurrences.minOf { it.nextExpected }.format(
                         DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
@@ -234,7 +237,10 @@ fun HistorySummarySheet(
                         shape = MaterialTheme.shapes.small
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.List, null, Modifier.size(18.dp))
-                        Text(stringResource(R.string.summary_show_all), Modifier.padding(start = 8.dp))
+                        Text(
+                            stringResource(R.string.summary_show_all),
+                            Modifier.padding(start = 8.dp)
+                        )
                     }
                     OutlinedButton(
                         onClick = { exportLauncher.launch(csvFileName(history.name, period)) },
@@ -245,7 +251,10 @@ fun HistorySummarySheet(
                         shape = MaterialTheme.shapes.small
                     ) {
                         Icon(Icons.Outlined.FileDownload, null, Modifier.size(18.dp))
-                        Text(stringResource(R.string.summary_export), Modifier.padding(start = 8.dp))
+                        Text(
+                            stringResource(R.string.summary_export),
+                            Modifier.padding(start = 8.dp)
+                        )
                     }
                 }
 
@@ -316,7 +325,11 @@ private fun StatGrid(history: History, analytics: NameAnalytics, period: Summary
     }
     val shareText = analytics.shareOfType?.let {
         stringResource(
-            if (history.isDonation) R.string.summary_share_donation else R.string.summary_share_income,
+            if (history.isDonation) {
+                R.string.summary_share_donation
+            } else {
+                R.string.summary_share_income
+            },
             formatPercent(it)
         )
     }
@@ -352,7 +365,11 @@ private fun StatGrid(history: History, analytics: NameAnalytics, period: Summary
             } else {
                 StatTile(
                     label = stringResource(
-                        if (history.isDonation) R.string.summary_maser_reduced else R.string.summary_added_to_maser
+                        if (history.isDonation) {
+                            R.string.summary_maser_reduced
+                        } else {
+                            R.string.summary_added_to_maser
+                        }
                     ),
                     value = formatCurrency(abs(analytics.maserEffect)),
                     modifier = Modifier.weight(1f)
@@ -374,7 +391,9 @@ internal fun StatTile(
 ) {
     Card(
         modifier = modifier.semantics(mergeDescendants = true) {},
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        )
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -385,7 +404,9 @@ internal fun StatTile(
             // Long amounts shrink to fit rather than being cut off, which would read as another number.
             BasicText(
                 text = value,
-                style = MaterialTheme.typography.titleLarge.tabular.copy(color = LocalContentColor.current),
+                style = MaterialTheme.typography.titleLarge.tabular.copy(
+                    color = LocalContentColor.current
+                ),
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(
                     minFontSize = STAT_MIN_FONT_SIZE,
@@ -417,6 +438,7 @@ private fun InfoLine(icon: ImageVector, text: String) {
 @Composable
 private fun DetailRows(history: History, analytics: NameAnalytics) {
     val dateFormat = rememberDateFormat()
+
     fun date(time: Long?) = time?.let { dateFormat.format(Date(it)) } ?: EMPTY_VALUE
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

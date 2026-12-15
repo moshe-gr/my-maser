@@ -23,11 +23,7 @@ import com.example.mymaser.gui.components.Note
 
 /** The password for locked payslips; never shown again once saved, only replaced or removed. */
 @Composable
-fun PdfPasswordSetting(
-    saved: Boolean,
-    onSave: (String) -> Unit,
-    onRemove: () -> Unit
-) {
+fun PdfPasswordSetting(saved: Boolean, onSave: (String) -> Unit, onRemove: () -> Unit) {
     var password by remember { mutableStateOf("") }
 
     fun save() {
@@ -49,7 +45,10 @@ fun PdfPasswordSetting(
             label = { Text(stringResource(R.string.pdf_password_title)) },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                imeAction = ImeAction.Done
+            ),
             keyboardActions = KeyboardActions(onDone = { if (password.isNotEmpty()) save() }),
             trailingIcon = {
                 if (password.isNotEmpty()) {

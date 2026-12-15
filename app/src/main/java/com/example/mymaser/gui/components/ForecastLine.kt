@@ -36,10 +36,12 @@ fun forecastText(forecast: YearEndForecast): String = when {
         formatCurrency(forecast.balance, trimWholeDecimals = true),
         formatCurrency(forecast.monthlyToClear, trimWholeDecimals = true)
     )
+
     forecast.balance < -CLEAR_TOLERANCE -> stringResource(
         R.string.forecast_ahead,
         formatCurrency(-forecast.balance, trimWholeDecimals = true)
     )
+
     else -> stringResource(R.string.forecast_clear)
 }
 
@@ -47,9 +49,17 @@ fun forecastText(forecast: YearEndForecast): String = when {
 @Composable
 fun balanceText(balance: Double): String = when {
     balance > CLEAR_TOLERANCE ->
-        stringResource(R.string.forecast_state_owed, formatCurrency(balance, trimWholeDecimals = true))
+        stringResource(
+            R.string.forecast_state_owed,
+            formatCurrency(balance, trimWholeDecimals = true)
+        )
+
     balance < -CLEAR_TOLERANCE ->
-        stringResource(R.string.forecast_state_ahead, formatCurrency(-balance, trimWholeDecimals = true))
+        stringResource(
+            R.string.forecast_state_ahead,
+            formatCurrency(-balance, trimWholeDecimals = true)
+        )
+
     else -> stringResource(R.string.forecast_state_clear)
 }
 
@@ -77,7 +87,9 @@ fun ForecastCard(forecast: YearEndForecast?, pace: YearPace?, onClick: () -> Uni
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        )
     ) {
         Row(
             modifier = Modifier.padding(12.dp),

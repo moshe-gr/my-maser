@@ -3,6 +3,7 @@ package com.example.mymaser.history
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.example.mymaser.ai.ChatData
 import com.example.mymaser.currency.CurrencyRepository
 import com.example.mymaser.currency.DEFAULT_CURRENCY
@@ -22,7 +23,6 @@ import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserPercentageFlow
 import com.example.mymaser.settings.reminderSettingsFlow
 import com.example.mymaser.settings.setPreference
-import androidx.room.withTransaction
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.NonCancellable
@@ -80,8 +80,11 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         displayCurrency,
         rates
     ) { shown, setup, currency, table ->
-        if (shown == null || setup == null) null
-        else maserBalance(shown, setup.adjustment, currency, table).toFloat()
+        if (shown == null || setup == null) {
+            null
+        } else {
+            maserBalance(shown, setup.adjustment, currency, table).toFloat()
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** The value Home last settled on, so it can count up to changes made on other tabs. */
@@ -89,9 +92,22 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Projected year-end balance from recurring sources, or null when nothing recurs. */
     val forecast: StateFlow<YearEndForecast?> =
-        combine(display, displayCurrency, totalMaser, dismissedFlow) { shown, currency, total, dismissed ->
-            if (shown == null || total == null) null
-            else forecastYearEnd(shown.countable(currency), total.toDouble(), ZonedDateTime.now(), dismissed)
+        combine(display, displayCurrency, totalMaser, dismissedFlow) {
+                shown,
+                currency,
+                total,
+                dismissed
+            ->
+            if (shown == null || total == null) {
+                null
+            } else {
+                forecastYearEnd(
+                    shown.countable(currency),
+                    total.toDouble(),
+                    ZonedDateTime.now(),
+                    dismissed
+                )
+            }
         }.stateIn(viewModelScope, WhileShown, null)
 
     /** This year's giving against the maser percentage, or null without income this year. */
@@ -108,7 +124,9 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun rankedNames(isDonation: Boolean): StateFlow<List<String>> = originals
         .filterNotNull()
-        .map { all -> rankSuggestedNames(all.filter { it.isDonation == isDonation }, ZonedDateTime.now()) }
+        .map { all ->
+            rankSuggestedNames(all.filter { it.isDonation == isDonation }, ZonedDateTime.now())
+        }
         .stateIn(viewModelScope, WhileShown, emptyList())
 
     /** Recurring entries due around today and not logged yet. */
@@ -126,8 +144,11 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         app.reminderSettingsFlow(),
         app.dataStore.data.map { it[SettingsKeys.REMINDER_PROMPT_DISMISSED] == true }
     ) { list, settings, dismissed ->
-        if (settings.enabled || dismissed) null
-        else recurringSourceNames(list, ZonedDateTime.now()).firstOrNull()
+        if (settings.enabled || dismissed) {
+            null
+        } else {
+            recurringSourceNames(list, ZonedDateTime.now()).firstOrNull()
+        }
     }.stateIn(viewModelScope, WhileShown, null)
 
     init {
@@ -155,14 +176,21 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         app.setPreference(SettingsKeys.REMINDER_PROMPT_DISMISSED, true)
     }
 
-    fun dismissPrediction(prediction: Prediction) = runChange { app.dismissPrediction(prediction.key) }
+    fun dismissPrediction(prediction: Prediction) =
+        runChange { app.dismissPrediction(prediction.key) }
 
     /** What the chat may look at right now, or null until everything has loaded. */
     fun chatData(): ChatData? {
         val shown = display.value ?: return null
         val balance = totalMaser.value?.toDouble() ?: return null
         val currency = displayCurrency.value
-        return ChatData(shown.countable(currency), currency, balance, forecast.value, ZonedDateTime.now())
+        return ChatData(
+            shown.countable(currency),
+            currency,
+            balance,
+            forecast.value,
+            ZonedDateTime.now()
+        )
     }
 
     /** A likely mistake in a new entry, checked against what's stored. */
@@ -176,7 +204,8 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Whether the latest donation under [name] counted for the tax credit; false for a new name. */
     fun lastTaxCredit(name: String): Boolean {
         val key = nameKey(name)
-        return originals.value?.firstOrNull { it.isDonation && nameKey(it.name) == key }?.taxCredit == true
+        val last = originals.value?.firstOrNull { it.isDonation && nameKey(it.name) == key }
+        return last?.taxCredit == true
     }
 
     /** The stored entry behind a converted one shown on screen. */
@@ -195,7 +224,9 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         val percentage = percentageFlow.first()
         val added = entries.map { it.toHistory(percentage) }
         val ids = db.withTransaction {
-            repository.insertAll(added).also { if (emailIds.isNotEmpty()) pendingImports.markDone(emailIds) }
+            repository.insertAll(added).also {
+                if (emailIds.isNotEmpty()) pendingImports.markDone(emailIds)
+            }
         }
         onSaved(added.zip(ids) { entry, id -> entry.copy(id = id) })
     }

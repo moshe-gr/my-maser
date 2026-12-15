@@ -45,7 +45,10 @@ class GeminiChat(context: Context) : AiChat {
     override suspend fun send(question: String, data: ChatData): AiResult<String> {
         if (models.isEmpty()) return AiResult.Error(AiError.NotConfigured)
         return geminiWithFallback(models) { model ->
-            val turn = mutableListOf(content { text(ChatTools.framedQuestion(question, data.now.toLocalDate())) })
+            val turn =
+                mutableListOf(
+                    content { text(ChatTools.framedQuestion(question, data.now.toLocalDate())) }
+                )
             repeat(MAX_TOOL_ROUNDS) { round ->
                 val started = System.currentTimeMillis()
                 val response = model.generateContent(history + turn)
@@ -56,13 +59,13 @@ class GeminiChat(context: Context) : AiChat {
                         "finish=${candidate?.finishReason?.name}, " +
                         "parts=${candidate?.content?.parts?.map { it::class.simpleName }}"
                 )
-                val reply = candidate?.content ?: return@geminiWithFallback AiResult.Error(AiError.Failed)
+                val reply =
+                    candidate?.content ?: return@geminiWithFallback AiResult.Error(AiError.Failed)
                 turn += reply
                 val calls = reply.parts.filterIsInstance<FunctionCallPart>()
                 if (calls.isEmpty()) {
-                    val answer = ChatTools.cleanAnswer(
-                        reply.parts.filterIsInstance<TextPart>().filterNot { it.isThought }.joinToString("") { it.text }
-                    )
+                    val text = reply.parts.filterIsInstance<TextPart>().filterNot { it.isThought }
+                    val answer = ChatTools.cleanAnswer(text.joinToString("") { it.text })
                     if (answer.isEmpty()) {
                         Log.w(AI_LOG_TAG, "chat reply had no text")
                         return@geminiWithFallback AiResult.Error(AiError.Failed)
@@ -74,7 +77,10 @@ class GeminiChat(context: Context) : AiChat {
                     calls.forEach { call ->
                         val args = call.args.mapValues { [_, value] -> value.asText() }
                         val result = ChatTools.run(call.name, args, data)
-                        Log.d(AI_LOG_TAG, "tool ${call.name}(${args.keys}) -> error=${result["error"]}")
+                        Log.d(
+                            AI_LOG_TAG,
+                            "tool ${call.name}(${args.keys}) -> error=${result["error"]}"
+                        )
                         part(FunctionResponsePart(call.name, result.toJsonObject(), call.id))
                     }
                 }

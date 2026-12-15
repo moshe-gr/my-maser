@@ -102,8 +102,11 @@ internal fun TimeFilterChip(
     var expanded by remember { mutableStateOf(false) }
     var level by remember { mutableStateOf(TimeMenuLevel.Root) }
     val label = when {
-        query.time == TimeFilter.SpecificMonth && query.month != null -> query.month.monthYearLabel()
+        query.time == TimeFilter.SpecificMonth && query.month != null ->
+            query.month.monthYearLabel()
+
         query.time == TimeFilter.SpecificYear && query.year != null -> query.year.toString()
+
         else -> stringResource(query.time.labelRes())
     }
 
@@ -132,7 +135,9 @@ internal fun TimeFilterChip(
             if (level != TimeMenuLevel.Root) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.back)) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) },
+                    leadingIcon = {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    },
                     onClick = { level = TimeMenuLevel.Root }
                 )
             }

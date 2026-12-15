@@ -38,20 +38,28 @@ interface PendingImportDao : PendingImportStore {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     override suspend fun insert(item: PendingImport)
 
-    @Query("SELECT messageId FROM PendingImport WHERE messageId IN (:ids) AND status != '${PendingImport.RETRY}'")
+    @Query(
+        "SELECT messageId FROM PendingImport WHERE messageId IN (:ids) AND status != '${PendingImport.RETRY}'"
+    )
     override suspend fun knownIds(ids: List<String>): List<String>
 
-    @Query("SELECT messageId FROM PendingImport WHERE messageId IN (:ids) AND status = '${PendingImport.RETRY}'")
+    @Query(
+        "SELECT messageId FROM PendingImport WHERE messageId IN (:ids) AND status = '${PendingImport.RETRY}'"
+    )
     override suspend fun retryIds(ids: List<String>): List<String>
 
-    @Query("SELECT * FROM PendingImport WHERE status = '${PendingImport.PENDING}' ORDER BY createdAt")
+    @Query(
+        "SELECT * FROM PendingImport WHERE status = '${PendingImport.PENDING}' ORDER BY createdAt"
+    )
     fun observePending(): Flow<List<PendingImport>>
 
     @Query("SELECT COUNT(*) FROM PendingImport WHERE status = '${PendingImport.PENDING}'")
     suspend fun countPending(): Int
 
     /** Forgets settled emails from before [before], which must be older than the search looks back. */
-    @Query("DELETE FROM PendingImport WHERE status != '${PendingImport.PENDING}' AND createdAt < :before")
+    @Query(
+        "DELETE FROM PendingImport WHERE status != '${PendingImport.PENDING}' AND createdAt < :before"
+    )
     suspend fun deleteSettled(before: Long)
 
     /** Subjects were stored by earlier versions and never used. */

@@ -50,7 +50,16 @@ val History.isTaxCreditDonation: Boolean get() = isDonation && taxCredit
 
 enum class TypeFilter { All, Income, Donations, TaxOnly }
 
-enum class TimeFilter { AllTime, Today, ThisWeek, ThisMonth, ThisYear, LastYear, SpecificMonth, SpecificYear }
+enum class TimeFilter {
+    AllTime,
+    Today,
+    ThisWeek,
+    ThisMonth,
+    ThisYear,
+    LastYear,
+    SpecificMonth,
+    SpecificYear
+}
 
 data class HistoryQuery(
     val text: String = "",
@@ -107,7 +116,8 @@ fun computeHomeStats(history: List<History>, now: ZonedDateTime): HomeStats {
     val month = monthRange(now)
     val year = yearRange(now)
     return HomeStats(
-        donatedThisMonth = donations.filter { it.timeStamp in month }.sumOf { it.amount.toDouble() },
+        donatedThisMonth =
+            donations.filter { it.timeStamp in month }.sumOf { it.amount.toDouble() },
         donatedThisYear = donations.filter { it.timeStamp in year }.sumOf { it.amount.toDouble() },
         donatedTotal = donations.sumOf { it.amount.toDouble() },
         lastActionTime = history.maxOfOrNull { it.timeStamp }
@@ -129,8 +139,11 @@ fun taxYearDonations(history: List<History>, now: ZonedDateTime): TaxYearDonatio
 
 sealed interface HistoryPeriod {
     data object Today : HistoryPeriod
+
     data object ThisWeek : HistoryPeriod
+
     data object ThisMonth : HistoryPeriod
+
     data class Month(val month: YearMonth) : HistoryPeriod
 }
 

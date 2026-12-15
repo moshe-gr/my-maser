@@ -18,14 +18,17 @@ private const val CURRENCY_SYMBOLS = "₪$€£"
 private val DONATION_WORDS = setOf(
     "gave", "give", "donated", "donate", "donation", "tzedakah", "תרמתי", "תרומה", "נתתי", "צדקה"
 )
-private val INCOME_WORDS = setOf("got", "received", "earned", "income", "קיבלתי", "הכנסה", "הרווחתי")
+private val INCOME_WORDS =
+    setOf("got", "received", "earned", "income", "קיבלתי", "הכנסה", "הרווחתי")
 
 /** Income words that can also be the entry's name when nothing else is given. */
-private val INCOME_NOUNS = setOf("salary", "paycheck", "wage", "wages", "bonus", "משכורת", "שכר", "בונוס")
+private val INCOME_NOUNS =
+    setOf("salary", "paycheck", "wage", "wages", "bonus", "משכורת", "שכר", "בונוס")
 
 /** The form saves entries as of now, so a note about another day is left to the model. */
 private val PAST_DAY_WORDS = setOf("yesterday", "אתמול", "שלשום")
-private val FILLER_WORDS = setOf("to", "for", "from", "the", "a", "an", "of", "on", "ל", "עבור", "של", "מ", "ב", "-")
+private val FILLER_WORDS =
+    setOf("to", "for", "from", "the", "a", "an", "of", "on", "ל", "עבור", "של", "מ", "ב", "-")
 
 private val CURRENCY_WORDS = mapOf(
     "ils" to "ILS", "nis" to "ILS", "shekel" to "ILS", "shekels" to "ILS", "ש\"ח" to "ILS",
@@ -43,8 +46,9 @@ private val CURRENCY_WORDS = mapOf(
  */
 fun parseQuickAdd(text: String, incomeNames: List<String>, donationNames: List<String>): QuickAdd {
     val match = NUMBER.find(text) ?: return QuickAdd.NeedsAi
-    val amount = (match.groupValues[1].replace(",", "") + "." + match.groupValues[2].ifEmpty { "0" })
-        .toFloatOrNull()?.takeIf { it > 0F && it.isFinite() } ?: return QuickAdd.NeedsAi
+    val amount =
+        (match.groupValues[1].replace(",", "") + "." + match.groupValues[2].ifEmpty { "0" })
+            .toFloatOrNull()?.takeIf { it > 0F && it.isFinite() } ?: return QuickAdd.NeedsAi
 
     var currency: String? = null
     val rest = text.removeRange(match.range).map { char ->
@@ -62,12 +66,34 @@ fun parseQuickAdd(text: String, incomeNames: List<String>, donationNames: List<S
     val nameWords = rest.split(Regex("\\s+")).filter { it.isNotBlank() }.filter { word ->
         val key = word.lowercase().trim(',', '.', '!', '?')
         when {
-            key in CURRENCY_WORDS -> { currency = CURRENCY_WORDS.getValue(key); false }
-            key in DONATION_WORDS -> { kinds += true; false }
-            key in INCOME_WORDS -> { kinds += false; false }
-            key in INCOME_NOUNS -> { kinds += false; incomeNoun = word; false }
-            key in PAST_DAY_WORDS -> { pastDay = true; false }
+            key in CURRENCY_WORDS -> {
+                currency = CURRENCY_WORDS.getValue(key)
+                false
+            }
+
+            key in DONATION_WORDS -> {
+                kinds += true
+                false
+            }
+
+            key in INCOME_WORDS -> {
+                kinds += false
+                false
+            }
+
+            key in INCOME_NOUNS -> {
+                kinds += false
+                incomeNoun = word
+                false
+            }
+
+            key in PAST_DAY_WORDS -> {
+                pastDay = true
+                false
+            }
+
             key in FILLER_WORDS -> false
+
             else -> true
         }
     }

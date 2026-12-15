@@ -79,7 +79,8 @@ fun GmailSetting(
     var keywords by rememberSaveable(settings.keywords) { mutableStateOf(settings.keywords) }
 
     // Emails waiting for review are announced with a notification; importing works without it.
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val notifications =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     fun connected() {
         onConnected()
@@ -88,27 +89,36 @@ fun GmailSetting(
         }
     }
 
-    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        val granted = result.resultCode == Activity.RESULT_OK && activity != null && try {
-            Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(result.data)
-            true
-        } catch (_: ApiException) {
-            false
+    val consent =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+            val result = it
+            val granted = result.resultCode == Activity.RESULT_OK && activity != null && try {
+                Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(
+                    result.data
+                )
+                true
+            } catch (_: ApiException) {
+                false
+            }
+            failed = !granted
+            if (granted) connected()
         }
-        failed = !granted
-        if (granted) connected()
-    }
 
     fun connect() {
         val host = activity ?: return
         failed = false
         scope.launch {
-            val result = Identity.getAuthorizationClient(host).authorize(gmailAuthorizationRequest()).awaitOrNull()
+            val result = Identity
+                .getAuthorizationClient(host)
+                .authorize(gmailAuthorizationRequest())
+                .awaitOrNull()
             val pending = result?.pendingIntent
             when {
                 result == null -> failed = true
+
                 result.hasResolution() && pending != null ->
                     consent.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+
                 else -> connected()
             }
         }
@@ -132,9 +142,11 @@ fun GmailSetting(
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (current) {
                 GmailState.NeedsAi -> Note(stringResource(R.string.gmail_needs_ai))
+
                 GmailState.Disconnected -> Button(onClick = ::connect) {
                     Text(stringResource(R.string.gmail_connect))
                 }
+
                 GmailState.Reconnect, GmailState.Connected -> {
                     if (current == GmailState.Reconnect) {
                         Note(
@@ -164,10 +176,15 @@ fun GmailSetting(
                                 Text(stringResource(R.string.save))
                             }
                         }
-                        OutlinedButton(onClick = onCheckNow, enabled = progress == GmailProgress.Idle) {
+                        OutlinedButton(
+                            onClick = onCheckNow,
+                            enabled = progress == GmailProgress.Idle
+                        ) {
                             Text(stringResource(R.string.gmail_check_now))
                         }
-                        TextButton(onClick = onDisconnect) { Text(stringResource(R.string.gmail_disconnect)) }
+                        TextButton(onClick = onDisconnect) {
+                            Text(stringResource(R.string.gmail_disconnect))
+                        }
                     }
                     if (current == GmailState.Connected) CheckStatus(progress, settings.lastCheck)
                 }
@@ -195,11 +212,29 @@ private fun CheckStatus(progress: GmailProgress, lastCheck: GmailLastCheck?) {
     }
     val status = when (progress) {
         GmailProgress.Running ->
-            Status(stringResource(R.string.gmail_checking), colors.onSurfaceVariant, progress, busy = true)
+            Status(
+                stringResource(R.string.gmail_checking),
+                colors.onSurfaceVariant,
+                progress,
+                busy = true
+            )
+
         GmailProgress.Waiting ->
-            Status(stringResource(R.string.gmail_waiting), colors.onSurfaceVariant, progress, busy = true)
+            Status(
+                stringResource(R.string.gmail_waiting),
+                colors.onSurfaceVariant,
+                progress,
+                busy = true
+            )
+
         GmailProgress.Retrying ->
-            Status(stringResource(R.string.gmail_retrying), colors.onSurfaceVariant, progress, busy = true)
+            Status(
+                stringResource(R.string.gmail_retrying),
+                colors.onSurfaceVariant,
+                progress,
+                busy = true
+            )
+
         GmailProgress.Idle -> lastCheck?.let { check ->
             val ago = timeAgo(now - check.atMillis)
             val kind = check.outcome
@@ -209,12 +244,32 @@ private fun CheckStatus(progress: GmailProgress, lastCheck: GmailLastCheck?) {
                     colors.primary,
                     kind
                 )
+
                 GmailOutcome.NothingNew ->
-                    Status(stringResource(R.string.gmail_last_nothing, ago), colors.onSurfaceVariant, kind)
-                GmailOutcome.Locked -> Status(stringResource(R.string.gmail_last_locked, ago), colors.error, kind)
+                    Status(
+                        stringResource(R.string.gmail_last_nothing, ago),
+                        colors.onSurfaceVariant,
+                        kind
+                    )
+
+                GmailOutcome.Locked -> Status(
+                    stringResource(R.string.gmail_last_locked, ago),
+                    colors.error,
+                    kind
+                )
+
                 GmailOutcome.AiUnavailable ->
-                    Status(stringResource(R.string.gmail_last_ai_unavailable, ago), colors.onSurfaceVariant, kind)
-                GmailOutcome.Failed -> Status(stringResource(R.string.gmail_last_failed, ago), colors.error, kind)
+                    Status(
+                        stringResource(R.string.gmail_last_ai_unavailable, ago),
+                        colors.onSurfaceVariant,
+                        kind
+                    )
+
+                GmailOutcome.Failed -> Status(
+                    stringResource(R.string.gmail_last_failed, ago),
+                    colors.error,
+                    kind
+                )
             }
         }
     }
@@ -259,17 +314,41 @@ private fun timeAgo(elapsedMillis: Long): String {
 private const val MINUTE_MILLIS = 60_000L
 
 /** [kind] is the progress or outcome shown, so a status only changing its time isn't a new one. */
-private data class Status(val text: String, val color: Color, val kind: Any, val busy: Boolean = false)
+private data class Status(
+    val text: String,
+    val color: Color,
+    val kind: Any,
+    val busy: Boolean = false
+)
 
 @Composable
 private fun GmailHeader(state: GmailState) {
     val colors = MaterialTheme.colorScheme
     val [label, container, content] = when (state) {
-        GmailState.Connected -> Triple(R.string.gmail_connected, colors.primaryContainer, colors.onPrimaryContainer)
-        GmailState.Reconnect -> Triple(R.string.gmail_status_reconnect, colors.errorContainer, colors.onErrorContainer)
+        GmailState.Connected -> Triple(
+            R.string.gmail_connected,
+            colors.primaryContainer,
+            colors.onPrimaryContainer
+        )
+
+        GmailState.Reconnect -> Triple(
+            R.string.gmail_status_reconnect,
+            colors.errorContainer,
+            colors.onErrorContainer
+        )
+
         GmailState.Disconnected ->
-            Triple(R.string.gmail_status_not_connected, colors.surfaceContainerHigh, colors.onSurfaceVariant)
-        GmailState.NeedsAi -> Triple(R.string.gmail_status_off, colors.surfaceContainerHigh, colors.onSurfaceVariant)
+            Triple(
+                R.string.gmail_status_not_connected,
+                colors.surfaceContainerHigh,
+                colors.onSurfaceVariant
+            )
+
+        GmailState.NeedsAi -> Triple(
+            R.string.gmail_status_off,
+            colors.surfaceContainerHigh,
+            colors.onSurfaceVariant
+        )
     }
     Row(
         modifier = Modifier

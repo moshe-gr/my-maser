@@ -132,16 +132,29 @@ class NameAnalyticsTest {
     @Test
     fun `once paid this month the next expected date is next month`() {
         val history = (0..3).map { income("Salary", at(2026, 11 - it, 1), 1000F) }
-        assertEquals(LocalDate.of(2026, 12, 1), detectRecurrences(history, now).single().nextExpected)
+        assertEquals(
+            LocalDate.of(2026, 12, 1),
+            detectRecurrences(history, now).single().nextExpected
+        )
     }
 
     @Test
     fun `a payment across the month boundary counts for the occurrence it belongs to`() {
-        val paidEarly = (6..10).map { income("Rent", at(2026, it, 1), 1F) } + income("Rent", at(2026, 10, 31), 1F)
-        assertEquals(LocalDate.of(2026, 12, 1), detectRecurrences(paidEarly, now).single().nextExpected)
+        val paidEarly =
+            (6..10).map { income("Rent", at(2026, it, 1), 1F) } +
+                income("Rent", at(2026, 10, 31), 1F)
+        assertEquals(
+            LocalDate.of(2026, 12, 1),
+            detectRecurrences(paidEarly, now).single().nextExpected
+        )
 
-        val paidLate = (6..9).map { income("Rent", at(2026, it, 30), 1F) } + income("Rent", at(2026, 11, 1), 1F)
-        assertEquals(LocalDate.of(2026, 11, 30), detectRecurrences(paidLate, now).single().nextExpected)
+        val paidLate =
+            (6..9).map { income("Rent", at(2026, it, 30), 1F) } +
+                income("Rent", at(2026, 11, 1), 1F)
+        assertEquals(
+            LocalDate.of(2026, 11, 30),
+            detectRecurrences(paidLate, now).single().nextExpected
+        )
     }
 
     @Test
@@ -197,7 +210,8 @@ class NameAnalyticsTest {
 
     @Test
     fun `a second day that stopped is dropped`() {
-        val stoppedSecond = twiceMonthly.filter { it.amount == 200F || it.timeStamp < at(2026, 6, 1) }
+        val stoppedSecond =
+            twiceMonthly.filter { it.amount == 200F || it.timeStamp < at(2026, 6, 1) }
         val recurrence = detectRecurrences(stoppedSecond, now).single()
         assertEquals(10, recurrence.typicalDay)
         assertTrue(recurrence.entries.all { it.amount == 200F })
@@ -246,7 +260,8 @@ class NameAnalyticsTest {
 
     @Test
     fun `csv marks tax-only and tax-credit donations`() {
-        val entry = donation("Hospital", at(2026, 11, 2), 100F).copy(isTaxOnly = true, taxCredit = true)
+        val entry =
+            donation("Hospital", at(2026, 11, 2), 100F).copy(isTaxOnly = true, taxCredit = true)
         val csv = entriesToCsv(listOf(entry), zone).lines()
         assertEquals(
             "2026-11-02 12:00,\"Hospital\",donation,100.00,ILS,100.00,ILS,10.00,0.00,true,true",

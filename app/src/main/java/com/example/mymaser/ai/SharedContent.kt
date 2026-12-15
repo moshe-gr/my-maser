@@ -40,11 +40,15 @@ suspend fun readShare(context: Context, intent: Intent): ReadDocuments {
         intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
     ).filter { it.isNotBlank() }.joinToString("\n")
     val uris = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-        IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        IntentCompat
+            .getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            .orEmpty()
     } else {
         listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
     }
-    val [shareable, refused] = uris.partition { isShareableUri(it.scheme, it.authority, context.packageName) }
+    val [shareable, refused] = uris.partition {
+        isShareableUri(it.scheme, it.authority, context.packageName)
+    }
     val files = readFiles(context, shareable, fallbackMimeType = intent.type)
     val textInput = text.takeIf { it.isNotEmpty() }?.let { AiInput.Text(it) }
     return ReadDocuments(listOfNotNull(textInput) + files.inputs, files.skipped + refused.size)

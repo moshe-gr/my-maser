@@ -28,7 +28,12 @@ data class Prediction(
     fun daysUntil(today: LocalDate): Long = ChronoUnit.DAYS.between(today, expectedDate)
 }
 
-fun predictionKey(name: String, isDonation: Boolean, month: YearMonth, occurrence: Int? = null): String =
+fun predictionKey(
+    name: String,
+    isDonation: Boolean,
+    month: YearMonth,
+    occurrence: Int? = null
+): String =
     "${if (isDonation) "d" else "i"}|${nameKey(name)}${occurrence?.let { "#$it" }.orEmpty()}|$month"
 
 /** [index] as a [Prediction.occurrence]: null when the source recurs once a month. */
@@ -65,16 +70,27 @@ fun predictDueEntries(
             recurrences.mapIndexedNotNull { index, recurrence ->
                 val dates = recurrence.entries.map { it.localDate(now.zone) }
                 (-1L..1L)
-                    .map { offset -> currentMonth.plusMonths(offset).atDayClamped(recurrence.typicalDay) }
+                    .map { offset ->
+                        currentMonth.plusMonths(offset).atDayClamped(recurrence.typicalDay)
+                    }
                     .mapNotNull { expected ->
                         val daysUntil = ChronoUnit.DAYS.between(today, expected)
                         val status = statusFor(daysUntil) ?: return@mapNotNull null
                         if (dates.hasEntryFor(expected)) return@mapNotNull null
                         // Voting as of the expected day keeps one-offs logged around today from setting the amount.
                         val suggestion =
-                            suggestAmount(recurrence.entries, latestName, isDonation, now.with(expected))
+                            suggestAmount(
+                                recurrence.entries,
+                                latestName,
+                                isDonation,
+                                now.with(expected)
+                            )
                                 ?: return@mapNotNull null
-                        val latest = recurrence.entries.latestOfAmount(suggestion.amount, suggestion.currency)
+                        val latest =
+                            recurrence.entries.latestOfAmount(
+                                suggestion.amount,
+                                suggestion.currency
+                            )
                         Prediction(
                             name = latestName,
                             isDonation = isDonation,

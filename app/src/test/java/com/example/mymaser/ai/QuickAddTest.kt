@@ -63,7 +63,6 @@ class QuickAddTest {
         assertEquals(QuickAdd.NeedsAi, parse("gave 50"))
     }
 
-
     @Test
     fun `a decimal comma or a mistyped thousands group goes to the model`() {
         assertEquals(QuickAdd.NeedsAi, parse("gave 180,50 to yad eliezer"))

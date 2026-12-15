@@ -51,7 +51,11 @@ internal fun EntryTotals(entries: List<History>, modifier: Modifier = Modifier) 
 private fun List<History>.total() = sumOf { it.amount.toDouble() }
 
 @Composable
-private fun AmountTotals(incomeTotal: Double, donationTotal: Double, modifier: Modifier = Modifier) {
+private fun AmountTotals(
+    incomeTotal: Double,
+    donationTotal: Double,
+    modifier: Modifier = Modifier
+) {
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
@@ -98,14 +102,24 @@ internal fun ResultsSummary(entries: List<History>, onClear: () -> Unit) {
 
 /** This tax year's donations, including tax-only ones, for filing receipts. */
 @Composable
-internal fun TaxYearDonationsLine(history: List<History>, now: ZonedDateTime, modifier: Modifier = Modifier) {
+internal fun TaxYearDonationsLine(
+    history: List<History>,
+    now: ZonedDateTime,
+    modifier: Modifier = Modifier
+) {
     val currency = LocalDisplayCurrency.current
-    val donations = remember(history, now, currency) { taxYearDonations(history.countable(currency), now) }
+    val donations =
+        remember(history, now, currency) { taxYearDonations(history.countable(currency), now) }
     if (donations.total <= 0) return
     val total = formatCurrency(donations.total)
     Text(
         text = if (donations.taxOnly > 0) {
-            stringResource(R.string.tax_year_total_with_tax_only, donations.year, total, formatCurrency(donations.taxOnly))
+            stringResource(
+                R.string.tax_year_total_with_tax_only,
+                donations.year,
+                total,
+                formatCurrency(donations.taxOnly)
+            )
         } else {
             stringResource(R.string.tax_year_total, donations.year, total)
         },
@@ -133,10 +147,15 @@ internal fun OverviewCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        )
     ) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
                     stringResource(R.string.overview_this_year, now.year),
                     style = MaterialTheme.typography.titleSmall,
@@ -157,7 +176,11 @@ internal fun OverviewCard(
                     stringResource(
                         R.string.tax_year_credit_line,
                         it.year,
-                        formatCurrency(it.credit, trimWholeDecimals = true, currencyCode = SupportedCurrency.ILS.code)
+                        formatCurrency(
+                            it.credit,
+                            trimWholeDecimals = true,
+                            currencyCode = SupportedCurrency.ILS.code
+                        )
                     ),
                     style = MaterialTheme.typography.labelMedium.tabular,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -165,7 +188,9 @@ internal fun OverviewCard(
             }
             Row(Modifier.align(Alignment.End)) {
                 TextButton(onClick = onOverview) { Text(stringResource(R.string.overview_title)) }
-                TextButton(onClick = onTaxCredit) { Text(stringResource(R.string.tax_credit_title)) }
+                TextButton(onClick = onTaxCredit) {
+                    Text(stringResource(R.string.tax_credit_title))
+                }
             }
         }
     }

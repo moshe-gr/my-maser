@@ -73,9 +73,11 @@ fun forecastYearEnd(
                 val entries = recurrence.entries
                 // Voting as of the usual day keeps one-offs logged on other days from setting the amount.
                 val usualDay = now.with(currentMonth.atDayClamped(recurrence.typicalDay))
-                val amount = suggestedAmount(entries, name, isDonation, usualDay) ?: return@forEachIndexed
+                val amount =
+                    suggestedAmount(entries, name, isDonation, usualDay) ?: return@forEachIndexed
                 val latest = entries.latestOfAmount(amount)
-                val delta = maserDelta(amount, isDonation, latest.maserPercentage, latest.isTaxOnlyDonation)
+                val delta =
+                    maserDelta(amount, isDonation, latest.maserPercentage, latest.isTaxOnlyDonation)
                 val dates = entries.map { it.localDate(now.zone) }
                 val occurrence = occurrenceOf(index, recurrences.size)
                 if (!isDonation) hasRecurringIncome = true
@@ -89,6 +91,7 @@ fun forecastYearEnd(
                     val skipped = predictionKey(name, isDonation, month, occurrence) in dismissed
                     when {
                         skipped -> skippedCount++
+
                         !logged -> {
                             remaining++
                             changeByMonth.merge(month, delta.toDouble(), Double::plus)

@@ -23,9 +23,10 @@ private val MIN_DONATION_BY_YEAR = mapOf(
     2026 to 207.0
 )
 
-fun minimumTaxCreditDonation(year: Int): Double =
-    MIN_DONATION_BY_YEAR[year]
-        ?: MIN_DONATION_BY_YEAR.getValue(year.coerceIn(MIN_DONATION_BY_YEAR.keys.min(), MIN_DONATION_BY_YEAR.keys.max()))
+fun minimumTaxCreditDonation(year: Int): Double = MIN_DONATION_BY_YEAR[year]
+    ?: MIN_DONATION_BY_YEAR.getValue(
+        year.coerceIn(MIN_DONATION_BY_YEAR.keys.min(), MIN_DONATION_BY_YEAR.keys.max())
+    )
 
 /** One tax year's section 46 picture, from the entries the user logged. */
 data class TaxYearCredit(
@@ -62,7 +63,8 @@ fun taxYearCredit(
     val inYear = history.filter { it.timeStamp in range }
     return TaxYearCredit(
         year = year,
-        eligible = inYear.filter { it.isTaxCreditDonation }.sumOf { it.amount.toDouble() } + extraEligible,
+        eligible =
+            inYear.filter { it.isTaxCreditDonation }.sumOf { it.amount.toDouble() } + extraEligible,
         income = inYear.filter { !it.isDonation }.sumOf { it.amount.toDouble() } + extraIncome
     )
 }
@@ -75,7 +77,11 @@ fun taxCreditYears(history: List<History>, now: ZonedDateTime): List<TaxYearCred
  * This year's credit if the recurring tax-credit donations still expected in [forecast] are given
  * and its recurring income, which raises the cap, arrives.
  */
-fun projectedTaxCredit(history: List<History>, forecast: YearEndForecast?, now: ZonedDateTime): TaxYearCredit {
+fun projectedTaxCredit(
+    history: List<History>,
+    forecast: YearEndForecast?,
+    now: ZonedDateTime
+): TaxYearCredit {
     val [donations, incomes] = forecast?.sources.orEmpty().partition { it.isDonation }
     return taxYearCredit(
         history,
