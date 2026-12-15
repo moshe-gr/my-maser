@@ -41,7 +41,9 @@ class PdfBoxUnlockerTest {
                 stream.endText()
             }
             if (userPassword != null) {
-                document.protect(StandardProtectionPolicy("owner-pw", userPassword, AccessPermission()))
+                document.protect(
+                    StandardProtectionPolicy("owner-pw", userPassword, AccessPermission())
+                )
             }
             return ByteArrayOutputStream().also { document.save(it) }.toByteArray()
         }
@@ -80,7 +82,11 @@ class PdfBoxUnlockerTest {
 
     @Test
     fun aWrongUnicodeMapIsReplacedByTheFontsOwnTable() {
-        val opened = unlocker.open(payslip("123456789", ::fontWithWrongUnicodeMap), listOf("123456789"))
-        assertTrue(opened.toString(), opened is PdfOpen.Text && opened.text.contains("Net 12,880.50"))
+        val opened =
+            unlocker.open(payslip("123456789", ::fontWithWrongUnicodeMap), listOf("123456789"))
+        assertTrue(
+            opened.toString(),
+            opened is PdfOpen.Text && opened.text.contains("Net 12,880.50")
+        )
     }
 }

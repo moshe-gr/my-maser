@@ -85,13 +85,16 @@ class AmountInput(text: String = "", currency: String? = null, autoFilled: Strin
     companion object {
         val Saver = listSaver<AmountInput, String?>(
             save = { listOf(it.text, it.currency, it.autoFilled) },
-            restore = { [text, currency, autoFilled] -> AmountInput(text.orEmpty(), currency, autoFilled) }
+            restore = { [text, currency, autoFilled] ->
+                AmountInput(text.orEmpty(), currency, autoFilled)
+            }
         )
     }
 }
 
 @Composable
-fun rememberAmountInput(): AmountInput = rememberSaveable(saver = AmountInput.Saver) { AmountInput() }
+fun rememberAmountInput(): AmountInput =
+    rememberSaveable(saver = AmountInput.Saver) { AmountInput() }
 
 @Composable
 fun EntryForm(
@@ -217,7 +220,9 @@ fun EntryForm(
                 },
                 label = {
                     Text(
-                        stringResource(if (isDonation) R.string.donate_to else R.string.source_of_income)
+                        stringResource(
+                            if (isDonation) R.string.donate_to else R.string.source_of_income
+                        )
                     )
                 },
                 modifier = Modifier
@@ -252,7 +257,9 @@ fun EntryForm(
             value = amountInput.text,
             onValueChange = { input -> sanitizeAmountInput(input)?.let { amountInput.text = it } },
             label = {
-                Text(stringResource(if (isDonation) R.string.type_donation else R.string.type_income))
+                Text(
+                    stringResource(if (isDonation) R.string.type_donation else R.string.type_income)
+                )
             },
             supportingText = when {
                 !isDonation && amount > 0F -> {
@@ -268,9 +275,11 @@ fun EntryForm(
                         )
                     }
                 }
+
                 isDonation && isTaxOnly -> {
                     { Text(stringResource(R.string.tax_only_hint)) }
                 }
+
                 else -> null
             },
             trailingIcon = {
@@ -292,7 +301,11 @@ fun EntryForm(
         )
 
         if (!isDonation) {
-            IncomeRateSelector(rate = rate, usualRate = maserPercentage, onChange = { chosenRate = it })
+            IncomeRateSelector(
+                rate = rate,
+                usualRate = maserPercentage,
+                onChange = { chosenRate = it }
+            )
         }
 
         if (isDonation) {

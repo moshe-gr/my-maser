@@ -29,14 +29,20 @@ class TaxCreditViewModel(private val app: Application) : AndroidViewModel(app) {
         HistoryRepository(HistoryDb.getInstance(app).getHistoryDao()).observeHistory(),
         CurrencyRepository.getInstance(app).rates
     ) { list, table ->
-        toDisplay(list, SupportedCurrency.ILS.code, table, ZoneId.systemDefault()).countable(SupportedCurrency.ILS.code)
+        toDisplay(list, SupportedCurrency.ILS.code, table, ZoneId.systemDefault()).countable(
+            SupportedCurrency.ILS.code
+        )
     }.shareIn(viewModelScope, whileShown, replay = 1)
 
     /** This year's tax credit if the recurring entries still expected come in. */
     val projection: StateFlow<TaxYearCredit?> =
         combine(shekelHistory, app.dismissedPredictionsFlow()) { list, dismissed ->
             val now = ZonedDateTime.now()
-            projectedTaxCredit(list, forecastYearEnd(list, 0.0, now, dismissed, requireRecurringIncome = false), now)
+            projectedTaxCredit(
+                list,
+                forecastYearEnd(list, 0.0, now, dismissed, requireRecurringIncome = false),
+                now
+            )
         }.stateIn(viewModelScope, whileShown, null)
 
     /** This year and the years a refund can still be claimed for, newest first. */

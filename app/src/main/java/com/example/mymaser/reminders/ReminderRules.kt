@@ -24,7 +24,12 @@ sealed interface Reminder {
         override val key = "expected|${prediction.key}"
     }
 
-    data class Balance(val amount: Double, val currency: String, val yearEnd: Boolean, val period: String) : Reminder {
+    data class Balance(
+        val amount: Double,
+        val currency: String,
+        val yearEnd: Boolean,
+        val period: String
+    ) : Reminder {
         override val key = (if (yearEnd) "balance-year|" else "balance|") + period
     }
 
@@ -82,10 +87,13 @@ fun computeReminders(input: ReminderInput): List<Reminder> {
     if (settings.balance && input.unconverted == 0 && input.balance > MIN_BALANCE) {
         val isDecember = today.monthValue == 12
         if (isDecember && today.dayOfMonth in YEAR_END_WINDOW) {
-            reminders += Reminder.Balance(input.balance, input.displayCurrency, true, "${today.year}")
+            reminders +=
+                Reminder.Balance(input.balance, input.displayCurrency, true, "${today.year}")
         } else if (today.dayOfMonth in MONTHLY_WINDOW) {
-            val lastDonation = input.history.filter { it.isMaserDonation }.maxOfOrNull { it.date(input) }
-            val quiet = lastDonation == null || lastDonation.isBefore(today.minusDays(QUIET_DONATION_DAYS))
+            val lastDonation =
+                input.history.filter { it.isMaserDonation }.maxOfOrNull { it.date(input) }
+            val quiet =
+                lastDonation == null || lastDonation.isBefore(today.minusDays(QUIET_DONATION_DAYS))
             if (quiet) {
                 val month = YearMonth.from(today).toString()
                 reminders += Reminder.Balance(input.balance, input.displayCurrency, false, month)

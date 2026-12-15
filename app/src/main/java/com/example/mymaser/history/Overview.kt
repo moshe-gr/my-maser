@@ -51,7 +51,9 @@ fun periodTotals(history: List<History>, period: SummaryPeriod, now: ZonedDateTi
 /** Totals, monthly bars and top names for [period]. [history] must already be in one currency. */
 fun computeOverview(history: List<History>, period: SummaryPeriod, now: ZonedDateTime): Overview {
     val inPeriod = inPeriod(history, period, now)
-    val previous = previousPeriodRange(period, now)?.let { range -> totals(history.filter { it.timeStamp in range }) }
+    val previous = previousPeriodRange(period, now)?.let { range ->
+        totals(history.filter { it.timeStamp in range })
+    }
     return Overview(
         current = totals(inPeriod),
         previous = previous,

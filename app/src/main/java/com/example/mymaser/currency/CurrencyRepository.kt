@@ -33,7 +33,12 @@ private const val LEAD_DAYS = 7
  * days of each currency needed, null for one with none. Days since the last download are fetched
  * once a day, see [fetchedToday].
  */
-internal fun downloadStart(firstNeeded: Long, today: Long, cached: List<LongRange?>, fetchedToday: Boolean): Long? {
+internal fun downloadStart(
+    firstNeeded: Long,
+    today: Long,
+    cached: List<LongRange?>,
+    fetchedToday: Boolean
+): Long? {
     val stored = cached.filterNotNull()
     val missingHistory = stored.size < cached.size || stored.any { it.first > firstNeeded }
     return when {
@@ -70,7 +75,8 @@ class CurrencyRepository private constructor(context: Context) {
         val zone = ZoneId.systemDefault()
         val display = prefs.displayCurrency()
         val adjustmentCurrency = prefs[SettingsKeys.BALANCE_ADJUSTMENT_CURRENCY]
-        val inUse = entries.map { it.currency }.toSet() + display + listOfNotNull(adjustmentCurrency)
+        val inUse =
+            entries.map { it.currency }.toSet() + display + listOfNotNull(adjustmentCurrency)
         if (inUse.size <= 1) return@withLock true
 
         val symbols = inUse - BASE_CURRENCY
@@ -90,7 +96,8 @@ class CurrencyRepository private constructor(context: Context) {
 
         _status.value = RateStatus.Loading
         try {
-            val downloaded = fetchRange(LocalDate.ofEpochDay(from), LocalDate.ofEpochDay(today), symbols)
+            val downloaded =
+                fetchRange(LocalDate.ofEpochDay(from), LocalDate.ofEpochDay(today), symbols)
             rateDao.insertAll(downloaded)
             appContext.dataStore.edit { it[SettingsKeys.LAST_RATES_FETCH_DAY] = today }
             _status.value = RateStatus.Idle
@@ -131,9 +138,8 @@ class CurrencyRepository private constructor(context: Context) {
         @Volatile
         private var instance: CurrencyRepository? = null
 
-        fun getInstance(context: Context): CurrencyRepository =
-            instance ?: synchronized(this) {
-                instance ?: CurrencyRepository(context).also { instance = it }
-            }
+        fun getInstance(context: Context): CurrencyRepository = instance ?: synchronized(this) {
+            instance ?: CurrencyRepository(context).also { instance = it }
+        }
     }
 }

@@ -36,7 +36,10 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) handleLink(intent)
         setContent {
             MaserAppTheme(onLoaded = { appearanceLoaded = true }) {
-                MainScreen(navigationViewModel = navigationViewModel, importViewModel = importViewModel)
+                MainScreen(
+                    navigationViewModel = navigationViewModel,
+                    importViewModel = importViewModel
+                )
             }
         }
     }

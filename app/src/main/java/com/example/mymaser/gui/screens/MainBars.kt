@@ -38,14 +38,20 @@ internal fun MainTopBar(
         navigationIcon = {
             if (onForm) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.back)
+                    )
                 }
             }
         },
         actions = {
             if (!onForm) {
                 IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings))
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = stringResource(R.string.settings)
+                    )
                 }
             }
         }
@@ -53,7 +59,11 @@ internal fun MainTopBar(
 }
 
 @Composable
-internal fun MainBottomBar(visible: Boolean, current: ScreenTypes, onSelect: (ScreenTypes) -> Unit) {
+internal fun MainBottomBar(
+    visible: Boolean,
+    current: ScreenTypes,
+    onSelect: (ScreenTypes) -> Unit
+) {
     AnimatedVisibility(visible = visible, enter = MaserMotion.expand, exit = MaserMotion.collapse) {
         NavigationBar {
             ScreenTypes.entries.forEach { screen ->
@@ -76,7 +86,11 @@ internal fun MainBottomBar(visible: Boolean, current: ScreenTypes, onSelect: (Sc
 
 @Composable
 internal fun AddEntryButton(visible: Boolean, onClick: () -> Unit) {
-    AnimatedVisibility(visible = visible, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = scaleIn() + fadeIn(),
+        exit = scaleOut() + fadeOut()
+    ) {
         ExtendedFloatingActionButton(
             onClick = onClick,
             icon = { Icon(Icons.Filled.Add, contentDescription = null) },

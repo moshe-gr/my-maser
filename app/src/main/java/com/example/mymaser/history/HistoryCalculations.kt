@@ -129,8 +129,11 @@ fun taxYearDonations(history: List<History>, now: ZonedDateTime): TaxYearDonatio
 
 sealed interface HistoryPeriod {
     data object Today : HistoryPeriod
+
     data object ThisWeek : HistoryPeriod
+
     data object ThisMonth : HistoryPeriod
+
     data class Month(val month: YearMonth) : HistoryPeriod
 }
 

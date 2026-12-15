@@ -17,7 +17,9 @@ import java.time.ZoneId
 /** Where mail comes from; [GmailApi] in the app, a fake in tests. */
 interface GmailSource {
     suspend fun search(query: String): List<String>
+
     suspend fun message(id: String): GmailMessage
+
     suspend fun pdf(messageId: String, ref: GmailMessage.PdfRef): ByteArray?
 }
 
@@ -25,6 +27,7 @@ interface GmailSource {
 interface PendingImportStore {
     /** Ids already settled, so not read again; emails waiting for a retry aren't among them. */
     suspend fun knownIds(ids: List<String>): List<String>
+
     suspend fun retryIds(ids: List<String>): List<String>
 
     /** Adds the email, or replaces its retry record. */
@@ -52,7 +55,9 @@ data class GmailRun(
 class GmailImporter(
     private val store: PendingImportStore,
     private val importer: DocumentImporter,
-    private val unlock: suspend (List<AiInput>) -> Unlocked = { Unlocked(it, locked = 0, unreadable = 0) },
+    private val unlock: suspend (
+        List<AiInput>
+    ) -> Unlocked = { Unlocked(it, locked = 0, unreadable = 0) },
     private val log: (String) -> Unit = {},
     private val zone: ZoneId = ZoneId.systemDefault()
 ) {
@@ -85,7 +90,12 @@ class GmailImporter(
         var sentToAi = 0
 
         suspend fun settle(id: String, status: String, entriesJson: String = "[]") = store.insert(
-            PendingImport(messageId = id, entriesJson = entriesJson, createdAt = nowMillis, status = status)
+            PendingImport(
+                messageId = id,
+                entriesJson = entriesJson,
+                createdAt = nowMillis,
+                status = status
+            )
         )
 
         for (id in batch) {
@@ -104,7 +114,9 @@ class GmailImporter(
             val parts = "text=${message.text.length} pdfs=${message.pdfs.size} attached=${attached.size}"
             if (opened.locked > 0) {
                 locked++
-                log("$id: $parts, ${opened.locked} PDF(s) locked with no matching password, left for later")
+                log(
+                    "$id: $parts, ${opened.locked} PDF(s) locked with no matching password, left for later"
+                )
                 continue
             }
             val inputs = opened.inputs
@@ -114,21 +126,40 @@ class GmailImporter(
                 continue
             }
             sentToAi++
-            val sentOn = message.receivedMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
-            when (val result = importer.read(inputs, basis, fallbackCurrency, knownNames, sentOn = sentOn)) {
+            val sentOn = message.receivedMillis?.let {
+                Instant.ofEpochMilli(it).atZone(zone).toLocalDate()
+            }
+            when (
+                val result = importer.read(
+                    inputs,
+                    basis,
+                    fallbackCurrency,
+                    knownNames,
+                    sentOn = sentOn
+                )
+            ) {
                 is AiResult.Success -> {
                     val status = if (result.value.isEmpty()) PendingImport.DONE else PendingImport.PENDING
                     log("$id: $parts, ${result.value.size} entr(ies), $status")
                     settle(id, status, entriesToJson(result.value))
                     if (result.value.isNotEmpty()) found++
                 }
+
                 is AiResult.Error -> when (result.reason) {
-                    AiError.Network -> return stoppedByNetwork(IOException("Gemini unreachable"), found, locked)
+                    AiError.Network -> return stoppedByNetwork(
+                        IOException("Gemini unreachable"),
+                        found,
+                        locked
+                    )
+
                     AiError.Failed -> {
                         val status = if (id in retrying) PendingImport.DONE else PendingImport.RETRY
-                        log("$id: $parts, AI couldn't read it, ${if (status == PendingImport.DONE) "gave up" else "will retry"}")
+                        log(
+                            "$id: $parts, AI couldn't read it, ${if (status == PendingImport.DONE) "gave up" else "will retry"}"
+                        )
                         settle(id, status)
                     }
+
                     AiError.QuotaExceeded, AiError.Busy, AiError.Disabled, AiError.NotConfigured,
                     AiError.Unavailable -> {
                         log("$id: stopped, AI ${result.reason}")
@@ -140,8 +171,13 @@ class GmailImporter(
         return GmailRun(found, locked)
     }
 
-    private suspend fun contentOf(message: GmailMessage, id: String, source: GmailSource): List<AiInput> = buildList {
-        val text = listOf(message.subject, message.text).filter { it.isNotBlank() }.joinToString("\n\n")
+    private suspend fun contentOf(
+        message: GmailMessage,
+        id: String,
+        source: GmailSource
+    ): List<AiInput> = buildList {
+        val text =
+            listOf(message.subject, message.text).filter { it.isNotBlank() }.joinToString("\n\n")
         if (text.isNotEmpty()) add(AiInput.Text(text))
         var budget = MAX_FILE_BYTES
         message.pdfs.forEach { ref ->

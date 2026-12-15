@@ -24,11 +24,15 @@ import org.junit.Test
 class GmailTest {
 
     private fun encode(text: String) = Base64.getUrlEncoder().encodeToString(text.toByteArray())
+
     private val decode: (String) -> String = { String(Base64.getUrlDecoder().decode(it)) }
 
     @Test
     fun `query searches recent mail for any keyword`() {
-        assertEquals("newer_than:35d (תלוש OR \"pay slip\" OR receipt)", buildGmailQuery("תלוש, pay slip ,receipt,"))
+        assertEquals(
+            "newer_than:35d (תלוש OR \"pay slip\" OR receipt)",
+            buildGmailQuery("תלוש, pay slip ,receipt,")
+        )
         assertTrue(buildGmailQuery(" , ").contains("payslip"))
     }
 
@@ -73,7 +77,8 @@ class GmailTest {
     fun `a payslip with no payment date printed gets the email's arrival day`() {
         // 2026-12-08 07:47 UTC, already the 8th in Israel.
         val arrived = 1796716057000L
-        val source = FakeSource(mapOf("1" to GmailMessage("1", "slip", "body", emptyList(), arrived)))
+        val source =
+            FakeSource(mapOf("1" to GmailMessage("1", "slip", "body", emptyList(), arrived)))
         val store = FakeStore()
         val client = ScriptedClient(
             mapOf(
@@ -84,8 +89,19 @@ class GmailTest {
             )
         )
         runBlocking {
-            GmailImporter(store, DocumentImporter(client) { true }, zone = ZoneId.of("Asia/Jerusalem"))
-                .run(source, "q", MaserBasis.Net, "ILS", KnownNames(emptyList(), emptyList()), nowMillis = 1)
+            GmailImporter(
+                store,
+                DocumentImporter(client) { true },
+                zone = ZoneId.of("Asia/Jerusalem")
+            )
+                .run(
+                    source,
+                    "q",
+                    MaserBasis.Net,
+                    "ILS",
+                    KnownNames(emptyList(), emptyList()),
+                    nowMillis = 1
+                )
         }
         assertEquals(
             listOf(LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 1)),
@@ -112,15 +128,23 @@ class GmailTest {
 
     private class FakeSource(private val messages: Map<String, GmailMessage>) : GmailSource {
         override suspend fun search(query: String) = messages.keys.toList()
+
         override suspend fun message(id: String) = messages.getValue(id)
-        override suspend fun pdf(messageId: String, ref: GmailMessage.PdfRef): ByteArray = byteArrayOf(1)
+
+        override suspend fun pdf(messageId: String, ref: GmailMessage.PdfRef): ByteArray =
+            byteArrayOf(1)
     }
 
     private class FakeStore(known: List<String> = emptyList()) : PendingImportStore {
-        val items = known.associateWith { PendingImport(it, "", "[]", 0, PendingImport.DONE) }.toMutableMap()
+        val items =
+            known.associateWith { PendingImport(it, "", "[]", 0, PendingImport.DONE) }.toMutableMap()
+
         override suspend fun knownIds(ids: List<String>) =
             ids.filter { items[it]?.let { item -> item.status != PendingImport.RETRY } == true }
-        override suspend fun retryIds(ids: List<String>) = ids.filter { items[it]?.status == PendingImport.RETRY }
+
+        override suspend fun retryIds(ids: List<String>) =
+            ids.filter { items[it]?.status == PendingImport.RETRY }
+
         override suspend fun insert(item: PendingImport) {
             items[item.messageId] = item
         }
@@ -133,22 +157,37 @@ class GmailTest {
         }
     }
 
-    private fun message(id: String, subject: String) = GmailMessage(id, subject, "body", emptyList())
+    private fun message(id: String, subject: String) =
+        GmailMessage(id, subject, "body", emptyList())
 
     private fun run(source: GmailSource, store: FakeStore, client: AiClient) = runBlocking {
         GmailImporter(store, DocumentImporter(client) { true })
-            .run(source, "q", MaserBasis.Net, "ILS", KnownNames(emptyList(), emptyList()), nowMillis = 1)
+            .run(
+                source,
+                "q",
+                MaserBasis.Net,
+                "ILS",
+                KnownNames(emptyList(), emptyList()),
+                nowMillis = 1
+            )
     }
 
     @Test
     fun `new emails with entries wait for review, others are remembered as done`() {
         val source = FakeSource(
-            mapOf("1" to message("1", "slip"), "2" to message("2", "newsletter"), "3" to message("3", "old"))
+            mapOf(
+                "1" to message("1", "slip"),
+                "2" to message("2", "newsletter"),
+                "3" to message("3", "old")
+            )
         )
         val store = FakeStore(known = listOf("3"))
         val client = ScriptedClient(
             mapOf(
-                "slip" to AiResult.Success("""{"entries":[{"kind":"income","name":"Acme","amount":9000}]}"""),
+                "slip" to
+                    AiResult.Success(
+                        """{"entries":[{"kind":"income","name":"Acme","amount":9000}]}"""
+                    ),
                 "newsletter" to AiResult.Success("""{"entries":[]}""")
             )
         )
@@ -174,7 +213,9 @@ class GmailTest {
         val store = FakeStore()
         val client = ScriptedClient(mapOf("slip" to AiResult.Success("""{"entries":[]}""")))
         val source = FakeSource(
-            mapOf("1" to GmailMessage("1", "slip", "body", listOf(GmailMessage.PdfRef(null, "AQ", 1))))
+            mapOf(
+                "1" to GmailMessage("1", "slip", "body", listOf(GmailMessage.PdfRef(null, "AQ", 1)))
+            )
         )
         val found = runBlocking {
             GmailImporter(
@@ -182,7 +223,14 @@ class GmailTest {
                 DocumentImporter(client) { true },
                 unlock = { Unlocked(emptyList(), locked = 1, unreadable = 0) }
             )
-                .run(source, "q", MaserBasis.Net, "ILS", KnownNames(emptyList(), emptyList()), nowMillis = 1)
+                .run(
+                    source,
+                    "q",
+                    MaserBasis.Net,
+                    "ILS",
+                    KnownNames(emptyList(), emptyList()),
+                    nowMillis = 1
+                )
         }
         assertEquals(GmailRun(found = 0, locked = 1), found)
         assertTrue(store.items.isEmpty())
@@ -190,10 +238,18 @@ class GmailTest {
 
     @Test
     fun `many locked emails don't keep the ones after them from being read`() {
-        val locked = (1..12).map { GmailMessage("$it", "locked", "", listOf(GmailMessage.PdfRef(null, "AQ", 1))) }
+        val locked =
+            (1..12).map {
+                GmailMessage("$it", "locked", "", listOf(GmailMessage.PdfRef(null, "AQ", 1)))
+            }
         val source = FakeSource((locked + message("last", "slip")).associateBy { it.id })
         val client = ScriptedClient(
-            mapOf("slip" to AiResult.Success("""{"entries":[{"kind":"income","name":"Acme","amount":9000}]}"""))
+            mapOf(
+                "slip" to
+                    AiResult.Success(
+                        """{"entries":[{"kind":"income","name":"Acme","amount":9000}]}"""
+                    )
+            )
         )
         val run = runBlocking {
             GmailImporter(
@@ -204,7 +260,14 @@ class GmailTest {
                     Unlocked(inputs - files.toSet(), locked = files.size, unreadable = 0)
                 }
             )
-                .run(source, "q", MaserBasis.Net, "ILS", KnownNames(emptyList(), emptyList()), nowMillis = 1)
+                .run(
+                    source,
+                    "q",
+                    MaserBasis.Net,
+                    "ILS",
+                    KnownNames(emptyList(), emptyList()),
+                    nowMillis = 1
+                )
         }
         assertEquals(GmailRun(found = 1, locked = 12), run)
     }
@@ -213,11 +276,19 @@ class GmailTest {
     fun `emails found before the network failed are still reported`() {
         val client = ScriptedClient(
             mapOf(
-                "slip" to AiResult.Success("""{"entries":[{"kind":"income","name":"Acme","amount":9000}]}"""),
+                "slip" to
+                    AiResult.Success(
+                        """{"entries":[{"kind":"income","name":"Acme","amount":9000}]}"""
+                    ),
                 "next" to AiResult.Error(AiError.Network)
             )
         )
-        val run = run(FakeSource(mapOf("1" to message("1", "slip"), "2" to message("2", "next"))), FakeStore(), client)
+        val run =
+            run(
+                FakeSource(mapOf("1" to message("1", "slip"), "2" to message("2", "next"))),
+                FakeStore(),
+                client
+            )
         assertEquals(1, run.found)
         assertTrue(run.failure != null)
     }
@@ -241,7 +312,12 @@ class GmailTest {
         val store = FakeStore()
         run(source, store, ScriptedClient(mapOf("slip" to AiResult.Error(AiError.Failed))))
         val reading = ScriptedClient(
-            mapOf("slip" to AiResult.Success("""{"entries":[{"kind":"donation","name":"Shul","amount":50}]}"""))
+            mapOf(
+                "slip" to
+                    AiResult.Success(
+                        """{"entries":[{"kind":"donation","name":"Shul","amount":50}]}"""
+                    )
+            )
         )
 
         assertEquals(GmailRun(found = 1), run(source, store, reading))
@@ -253,7 +329,6 @@ class GmailTest {
         val client = ScriptedClient(mapOf("slip" to AiResult.Error(AiError.Network)))
         run(FakeSource(mapOf("1" to message("1", "slip"))), FakeStore(), client)
     }
-
 
     @Test
     fun `AI unavailable for the whole project stops the run without giving up the email`() {
@@ -274,7 +349,9 @@ class GmailTest {
         val client = object : AiClient {
             override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
                 calls++
-                return AiResult.Success("""{"entries":[{"kind":"income","name":"Acme","amount":9000}]}""")
+                return AiResult.Success(
+                    """{"entries":[{"kind":"income","name":"Acme","amount":9000}]}"""
+                )
             }
         }
 
@@ -293,7 +370,10 @@ class GmailTest {
         val small = GmailMessage.PdfRef("att2", null, 1)
         val source = object : GmailSource {
             override suspend fun search(query: String) = listOf("1")
-            override suspend fun message(id: String) = GmailMessage("1", "slip", "body", listOf(big, small))
+
+            override suspend fun message(id: String) =
+                GmailMessage("1", "slip", "body", listOf(big, small))
+
             override suspend fun pdf(messageId: String, ref: GmailMessage.PdfRef): ByteArray {
                 requested += ref.size
                 return byteArrayOf(1)

@@ -25,8 +25,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,7 +66,9 @@ fun ChatScreen(
                 icon = Icons.AutoMirrored.Outlined.Chat,
                 message = stringResource(R.string.chat_needs_ai),
                 action = {
-                    FilledTonalButton(onClick = onOpenSettings) { Text(stringResource(R.string.open_settings)) }
+                    FilledTonalButton(onClick = onOpenSettings) {
+                        Text(stringResource(R.string.open_settings))
+                    }
                 }
             )
         }
@@ -100,7 +102,9 @@ fun ChatScreen(
                 Box(Modifier.fillMaxWidth().animateItem()) {
                     when (message) {
                         is ChatMessage.Question -> Bubble(message.text, mine = true)
+
                         is ChatMessage.Answer -> Bubble(message.text, mine = false)
+
                         is ChatMessage.Problem -> Problem(
                             error = message.error,
                             canRetry = index == messages.lastIndex && !thinking,
@@ -117,8 +121,14 @@ fun ChatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Text(stringResource(R.string.chat_thinking), style = MaterialTheme.typography.bodyMedium)
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            stringResource(R.string.chat_thinking),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                     }
                 }
             }
@@ -136,7 +146,10 @@ fun ChatScreen(
             keyboardActions = KeyboardActions(onSend = { ask(text) }),
             trailingIcon = {
                 IconButton(onClick = { ask(text) }, enabled = text.isNotBlank() && !thinking) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
+                    Icon(
+                        Icons.AutoMirrored.Filled.Send,
+                        contentDescription = stringResource(R.string.chat_send)
+                    )
                 }
             }
         )
@@ -152,7 +165,11 @@ private fun Intro(onAsk: (String) -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(R.string.chat_suggestion_year, R.string.chat_suggestion_balance, R.string.chat_suggestion_month)
+            listOf(
+                R.string.chat_suggestion_year,
+                R.string.chat_suggestion_balance,
+                R.string.chat_suggestion_month
+            )
                 .forEach { res ->
                     val suggestion = stringResource(res)
                     SuggestionChip(onClick = { onAsk(suggestion) }, label = { Text(suggestion) })
@@ -163,19 +180,31 @@ private fun Intro(onAsk: (String) -> Unit) {
 
 @Composable
 private fun Bubble(text: String, mine: Boolean) {
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart
+    ) {
         Surface(
             color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
             shape = MaterialTheme.shapes.medium,
             modifier = Modifier.widthIn(max = 320.dp)
         ) {
-            Text(text, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text,
+                modifier = Modifier.padding(12.dp),
+                style = MaterialTheme.typography.bodyLarge
+            )
         }
     }
 }
 
 @Composable
-private fun Problem(error: AiError, canRetry: Boolean, onRetry: () -> Unit, onOpenSettings: () -> Unit) {
+private fun Problem(
+    error: AiError,
+    canRetry: Boolean,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
     Column {
         Text(
             stringResource(error.messageRes(R.string.chat_error_failed)),

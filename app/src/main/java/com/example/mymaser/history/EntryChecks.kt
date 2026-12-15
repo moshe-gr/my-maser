@@ -6,6 +6,7 @@ import kotlin.math.abs
 /** Something about a new entry that looks like a mistake; the user can still save it. */
 sealed interface EntryWarning {
     data class Duplicate(val existing: History) : EntryWarning
+
     data class UnusualAmount(val usual: Float, val currency: String) : EntryWarning
 }
 
@@ -29,7 +30,9 @@ fun checkEntry(
 ): EntryWarning? {
     val key = nameKey(name)
     val sameSource = history
-        .filter { it.isDonation == isDonation && nameKey(it.name) == key && it.currency == currency }
+        .filter {
+            it.isDonation == isDonation && nameKey(it.name) == key && it.currency == currency
+        }
         .sortedByDescending { it.timeStamp }
 
     sameSource.firstOrNull {

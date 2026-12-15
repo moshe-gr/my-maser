@@ -65,7 +65,6 @@ private const val CUSTOM_PERCENTAGE = -1f
 
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
-
     val loaded by viewModel.state.collectAsStateWithLifecycle()
     val state = loaded ?: return
     val rateStatus by viewModel.rateStatus.collectAsStateWithLifecycle()
@@ -95,7 +94,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 .consumeWindowInsets(paddingValues)
                 .imePadding()
         ) {
-            SettingsSection(stringResource(R.string.settings_maser_percentage), Icons.Outlined.Percent) {
+            SettingsSection(
+                stringResource(R.string.settings_maser_percentage),
+                Icons.Outlined.Percent
+            ) {
                 MaserPercentageSetting(
                     percentage = state.maserPercentage,
                     onChange = viewModel::setMaserPercentage
@@ -136,7 +138,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 )
             }
 
-            SettingsSection(stringResource(R.string.settings_reminders), Icons.Outlined.Notifications) {
+            SettingsSection(
+                stringResource(R.string.settings_reminders),
+                Icons.Outlined.Notifications
+            ) {
                 RemindersSetting(
                     settings = state.reminders,
                     minuteOfDay = state.reminderMinuteOfDay,
@@ -237,7 +242,11 @@ private fun MaserPercentageSetting(percentage: Float, onChange: (Float) -> Unit)
         }
     )
 
-    AnimatedVisibility(visible = showCustom, enter = MaserMotion.expand, exit = MaserMotion.collapse) {
+    AnimatedVisibility(
+        visible = showCustom,
+        enter = MaserMotion.expand,
+        exit = MaserMotion.collapse
+    ) {
         LaunchedEffect(Unit) {
             if (customChosen == true) focusRequester.requestFocus()
         }

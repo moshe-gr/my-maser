@@ -105,7 +105,11 @@ fun RemindersSetting(
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SettingsDivider()
             listOf(
-                Triple(ReminderToggle.Expected, R.string.reminder_expected_title, settings.expectedEntries),
+                Triple(
+                    ReminderToggle.Expected,
+                    R.string.reminder_expected_title,
+                    settings.expectedEntries
+                ),
                 Triple(ReminderToggle.Balance, R.string.reminder_balance_title, settings.balance),
                 Triple(ReminderToggle.Review, R.string.reminder_review_title, settings.yearInReview)
             ).forEach { [toggle, title, checked] ->
@@ -148,7 +152,9 @@ fun RemindersSetting(
                 }) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
-                TextButton(onClick = { pickingTime = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { pickingTime = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
             }
         )
     }

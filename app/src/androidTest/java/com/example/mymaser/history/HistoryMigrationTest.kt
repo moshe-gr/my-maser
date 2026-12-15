@@ -12,7 +12,8 @@ import org.junit.runner.RunWith
 class HistoryMigrationTest {
 
     @get:Rule
-    val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), HistoryDb::class.java)
+    val helper =
+        MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), HistoryDb::class.java)
 
     @Test
     fun taxOnlyDonationsCountForTaxCreditAfterUpgrade() {
@@ -24,9 +25,12 @@ class HistoryMigrationTest {
             )
         }
         val db = helper.runMigrationsAndValidate(DB, 8, true)
-        val flags = db.query("SELECT name, taxCredit FROM History ORDER BY timeStamp").use { cursor ->
-            buildList { while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getInt(1)) }
-        }
+        val flags =
+            db.query("SELECT name, taxCredit FROM History ORDER BY timeStamp").use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getInt(1))
+                }
+            }
         assertEquals(listOf("Salary" to 0, "Fund" to 0, "Hospital" to 1), flags)
     }
 

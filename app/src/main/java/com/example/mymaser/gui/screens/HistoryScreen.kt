@@ -178,7 +178,11 @@ fun HistoryScreen(
 
             if (query.isActive) {
                 ResultsSummary(entries = filtered, onClear = ::clearFilters)
-                TaxYearDonationsLine(history, now, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                TaxYearDonationsLine(
+                    history,
+                    now,
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
             } else {
                 OverviewCard(
                     history = history,

@@ -18,10 +18,7 @@ val MaterialTheme.maserColors: MaserColors
     get() = LocalMaserColors.current
 
 @Composable
-fun MyMaserTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit
-) {
+fun MyMaserTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalMaserColors provides if (darkTheme) DarkMaserColors else LightMaserColors
     ) {

@@ -28,11 +28,18 @@ class NameMatchingTest {
     private fun monthly(name: String, amount: Float) =
         (1L..6L).map { donation(name, amount, LocalDate.of(2026, 10, 10).minusMonths(it - 1)) }
 
-    private fun extracted(name: String, amount: Float = 100F, date: LocalDate? = null, knownName: String? = null) =
-        ExtractedEntry(true, name, amount, "ILS", date, knownName)
+    private fun extracted(
+        name: String,
+        amount: Float = 100F,
+        date: LocalDate? = null,
+        knownName: String? = null
+    ) = ExtractedEntry(true, name, amount, "ILS", date, knownName)
 
-    private fun resolve(entry: ExtractedEntry, history: List<History>, aliases: Map<String, String> = emptyMap()) =
-        resolveName(entry, history, aliases, now)
+    private fun resolve(
+        entry: ExtractedEntry,
+        history: List<History>,
+        aliases: Map<String, String> = emptyMap()
+    ) = resolveName(entry, history, aliases, now)
 
     @Test
     fun `a longer official name finds the user's short one`() {
@@ -55,21 +62,36 @@ class NameMatchingTest {
     fun `a rename the user made before wins`() {
         val aliases = mapOf(aliasKey(true, "Bank charge 4411") to "בירנצוויג")
         assertEquals("בירנצוויג", resolve(extracted(" bank  charge 4411"), emptyList(), aliases))
-        assertEquals("Bank charge 4411", resolve(extracted("Bank charge 4411").copy(isDonation = false), emptyList(), aliases))
+        assertEquals(
+            "Bank charge 4411",
+            resolve(extracted("Bank charge 4411").copy(isDonation = false), emptyList(), aliases)
+        )
     }
 
     @Test
     fun `a monthly amount on its usual day finds an unrelated name`() {
         val history = monthly("בירנצוויג", 500F) + monthly("כולל עמוד היומי", 300F)
-        assertEquals("בירנצוויג", resolve(extracted("הוראת קבע 8812", 500F, LocalDate.of(2026, 11, 10)), history))
-        assertEquals("הוראת קבע 8812", resolve(extracted("הוראת קבע 8812", 500F, LocalDate.of(2026, 11, 22)), history))
-        assertEquals("הוראת קבע 8812", resolve(extracted("הוראת קבע 8812", 450F, LocalDate.of(2026, 11, 10)), history))
+        assertEquals(
+            "בירנצוויג",
+            resolve(extracted("הוראת קבע 8812", 500F, LocalDate.of(2026, 11, 10)), history)
+        )
+        assertEquals(
+            "הוראת קבע 8812",
+            resolve(extracted("הוראת קבע 8812", 500F, LocalDate.of(2026, 11, 22)), history)
+        )
+        assertEquals(
+            "הוראת קבע 8812",
+            resolve(extracted("הוראת קבע 8812", 450F, LocalDate.of(2026, 11, 10)), history)
+        )
     }
 
     @Test
     fun `the model's pick is used only when it names an existing source`() {
         val history = listOf(donation("קופת העיר", 100F, LocalDate.of(2026, 4, 10)))
-        assertEquals("קופת העיר", resolve(extracted("Kupat Hair", knownName = "קופת העיר"), history))
+        assertEquals(
+            "קופת העיר",
+            resolve(extracted("Kupat Hair", knownName = "קופת העיר"), history)
+        )
         assertEquals("Kupat Hair", resolve(extracted("Kupat Hair", knownName = "Made up"), history))
     }
 
@@ -90,6 +112,7 @@ class NameMatchingTest {
     @Test
     fun `other amounts, far dates and undated entries aren't treated as logged`() {
         val history = listOf(donation("שחר טוב", 1000F, LocalDate.of(2026, 11, 10)))
+
         fun loggedAs(amount: Float, date: LocalDate?) =
             prepareReview(listOf(extracted("שחר טוב", amount, date)), history, emptyMap(), now).single().loggedAs
         assertNull(loggedAs(100F, LocalDate.of(2026, 11, 10)))
@@ -99,7 +122,8 @@ class NameMatchingTest {
 
     @Test
     fun `a known name's tax credit carries over to the review`() {
-        val history = listOf(donation("שחר טוב", 100F, LocalDate.of(2026, 9, 10)).copy(taxCredit = true))
+        val history =
+            listOf(donation("שחר טוב", 100F, LocalDate.of(2026, 9, 10)).copy(taxCredit = true))
         val review = prepareReview(
             listOf(extracted("שחר טוב עזרה הדדית"), extracted("Other")),
             history,
@@ -113,17 +137,21 @@ class NameMatchingTest {
     @Test
     fun `the same entry twice in one review is marked as a repeat`() {
         val slip = extracted("Acme", 9000F, LocalDate.of(2026, 10, 31))
-        val review = prepareReview(listOf(slip, slip, slip.copy(amount = 1F)), emptyList(), emptyMap(), now)
+        val review =
+            prepareReview(listOf(slip, slip, slip.copy(amount = 1F)), emptyList(), emptyMap(), now)
         assertFalse(review[0].repeat)
         assertTrue(review[1].repeat)
         assertFalse(review[2].repeat)
     }
 
-
     @Test
     fun `a rename is remembered, and keeping the document's name undoes an earlier one`() {
-        val renamed = NewEntry("Acme", 100F, "ILS", isDonation = false, documentName = "Acme Payroll Ltd")
-        assertEquals(mapOf("i:acme payroll ltd" to "Acme"), aliasesFrom(listOf(renamed), emptyMap()))
+        val renamed =
+            NewEntry("Acme", 100F, "ILS", isDonation = false, documentName = "Acme Payroll Ltd")
+        assertEquals(
+            mapOf("i:acme payroll ltd" to "Acme"),
+            aliasesFrom(listOf(renamed), emptyMap())
+        )
 
         val kept = renamed.copy(name = "Acme Payroll Ltd")
         assertEquals(emptyMap<String, String>(), aliasesFrom(listOf(kept), emptyMap()))
@@ -131,10 +159,14 @@ class NameMatchingTest {
             mapOf("i:acme payroll ltd" to "Acme Payroll Ltd"),
             aliasesFrom(listOf(kept), mapOf("i:acme payroll ltd" to "Acme"))
         )
-        assertEquals(emptyMap<String, String>(), aliasesFrom(listOf(renamed.copy(documentName = null)), emptyMap()))
+        assertEquals(
+            emptyMap<String, String>(),
+            aliasesFrom(listOf(renamed.copy(documentName = null)), emptyMap())
+        )
     }
 
-    private fun estimated(name: String, date: LocalDate) = extracted(name, date = date).copy(dateEstimated = true)
+    private fun estimated(name: String, date: LocalDate) =
+        extracted(name, date = date).copy(dateEstimated = true)
 
     private fun reviewDate(entry: ExtractedEntry, history: List<History>) =
         prepareReview(listOf(entry), history, emptyMap(), now).single().entry.date
@@ -143,9 +175,15 @@ class NameMatchingTest {
     fun `an estimated date moves to the source's usual day nearest to it`() {
         val history = monthly("Acme", 9000F)
         // The email arrived on the 8th; Acme always comes on the 10th.
-        assertEquals(LocalDate.of(2026, 11, 10), reviewDate(estimated("Acme", LocalDate.of(2026, 11, 8)), history))
+        assertEquals(
+            LocalDate.of(2026, 11, 10),
+            reviewDate(estimated("Acme", LocalDate.of(2026, 11, 8)), history)
+        )
         // No email: the pay month's last day is closer to next month's 10th than to this month's.
-        assertEquals(LocalDate.of(2026, 11, 10), reviewDate(estimated("Acme", LocalDate.of(2026, 10, 31)), history))
+        assertEquals(
+            LocalDate.of(2026, 11, 10),
+            reviewDate(estimated("Acme", LocalDate.of(2026, 10, 31)), history)
+        )
     }
 
     @Test
@@ -156,9 +194,16 @@ class NameMatchingTest {
 
     @Test
     fun `an estimated date stays when the source has no usual day, and never goes past today`() {
-        assertEquals(LocalDate.of(2026, 11, 8), reviewDate(estimated("New", LocalDate.of(2026, 11, 8)), monthly("Acme", 9F)))
-        val lateInMonth = (1L..6L).map { donation("Late", 50F, LocalDate.of(2026, 10, 20).minusMonths(it - 1)) }
-        assertEquals(now.toLocalDate(), reviewDate(estimated("Late", LocalDate.of(2026, 11, 12)), lateInMonth))
+        assertEquals(
+            LocalDate.of(2026, 11, 8),
+            reviewDate(estimated("New", LocalDate.of(2026, 11, 8)), monthly("Acme", 9F))
+        )
+        val lateInMonth =
+            (1L..6L).map { donation("Late", 50F, LocalDate.of(2026, 10, 20).minusMonths(it - 1)) }
+        assertEquals(
+            now.toLocalDate(),
+            reviewDate(estimated("Late", LocalDate.of(2026, 11, 12)), lateInMonth)
+        )
     }
 
     @Test

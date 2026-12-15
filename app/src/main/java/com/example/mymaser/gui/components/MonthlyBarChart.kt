@@ -45,8 +45,7 @@ import java.util.Locale
 private const val DIMMED_ALPHA = 0.45f
 private val BarShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)
 
-private fun YearMonth.shortLabel() =
-    format(DateTimeFormatter.ofPattern("LLL", Locale.getDefault()))
+private fun YearMonth.shortLabel() = format(DateTimeFormatter.ofPattern("LLL", Locale.getDefault()))
 
 /**
  * One bar per month in a single hue. Tapping a column selects it and shows its exact total
@@ -94,7 +93,9 @@ fun DualBarChart(
             months = months.map { it.month },
             initialSelection = months.lastIndex,
             valueTexts = months.map {
-                "$incomeLabel ${formatCurrency(it.income)} · $donationLabel ${formatCurrency(it.donations)}"
+                "$incomeLabel ${formatCurrency(it.income)} · $donationLabel ${formatCurrency(
+                    it.donations
+                )}"
             }
         ) { index, selected ->
             Bar(months[index].income / max, incomeColor, selected)
@@ -109,9 +110,16 @@ fun DualBarChart(
 
 @Composable
 private fun LegendItem(label: String, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         Box(Modifier.size(10.dp).background(color, CircleShape))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -139,7 +147,9 @@ private fun BarChartFrame(
     modifier: Modifier = Modifier,
     bars: @Composable RowScope.(index: Int, selected: Boolean) -> Unit
 ) {
-    var selected by rememberSaveable(months.size, initialSelection) { mutableIntStateOf(initialSelection) }
+    var selected by rememberSaveable(months.size, initialSelection) {
+        mutableIntStateOf(initialSelection)
+    }
     val current = selected.coerceIn(months.indices)
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {

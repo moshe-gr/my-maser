@@ -166,8 +166,11 @@ private fun TotalCard(total: Float, countFrom: Float, onShown: (Float) -> Unit) 
         }
     )
     val container by animateColorAsState(
-        if (owes) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.maserColors.incomeContainer,
+        if (owes) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.maserColors.incomeContainer
+        },
         label = "total_container"
     )
     val content = if (owes) {

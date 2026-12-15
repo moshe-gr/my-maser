@@ -13,7 +13,9 @@ import kotlinx.coroutines.launch
 
 sealed interface ChatMessage {
     data class Question(val text: String) : ChatMessage
+
     data class Answer(val text: String) : ChatMessage
+
     data class Problem(val error: AiError) : ChatMessage
 }
 
@@ -32,7 +34,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** Asks the last question again after it failed. */
     fun retry(data: ChatData?) {
         val messages = _messages.value
-        val question = messages.lastOrNull { it is ChatMessage.Question } as? ChatMessage.Question ?: return
+        val question =
+            messages.lastOrNull { it is ChatMessage.Question } as? ChatMessage.Question ?: return
         if (messages.lastOrNull() !is ChatMessage.Problem || _thinking.value) return
         _messages.value = messages.dropLast(1)
         send(question.text, data)

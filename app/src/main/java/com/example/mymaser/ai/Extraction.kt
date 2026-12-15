@@ -175,9 +175,13 @@ private fun JSONObject.toEntry(
         else -> return null
     }
     val name = text(f.NAME) ?: return null
-    val chosen = if (isDonation) null else when (basis) {
-        MaserBasis.Gross -> positive(f.GROSS)
-        MaserBasis.Net -> positive(f.NET)
+    val chosen = if (isDonation) {
+        null
+    } else {
+        when (basis) {
+            MaserBasis.Gross -> positive(f.GROSS)
+            MaserBasis.Net -> positive(f.NET)
+        }
     }
     val amount = chosen ?: positive(f.AMOUNT) ?: positive(f.NET) ?: positive(f.GROSS) ?: return null
     val printed = text(f.DATE)?.let(::parseDate)
@@ -238,16 +242,21 @@ internal fun parseDate(text: String): LocalDate? {
 }
 
 internal fun parseYearMonth(text: String): YearMonth? {
-    val (isoYear, isoMonth, month, year) = YEAR_MONTH.matchEntire(text.trim())?.destructured ?: return null
+    val (isoYear, isoMonth, month, year) = YEAR_MONTH.matchEntire(text.trim())?.destructured
+        ?: return null
     return try {
-        if (isoYear.isNotEmpty()) YearMonth.of(isoYear.toInt(), isoMonth.toInt())
-        else YearMonth.of(fullYear(year), month.toInt())
+        if (isoYear.isNotEmpty()) {
+            YearMonth.of(isoYear.toInt(), isoMonth.toInt())
+        } else {
+            YearMonth.of(fullYear(year), month.toInt())
+        }
     } catch (_: DateTimeException) {
         null
     }
 }
 
-private fun fullYear(year: String): Int = if (year.length == 2) 2000 + year.toInt() else year.toInt()
+private fun fullYear(year: String): Int =
+    if (year.length == 2) 2000 + year.toInt() else year.toInt()
 
 /** ISO code, symbol or a common local spelling, mapped to a supported currency code. */
 fun normalizeCurrency(raw: String?): String? {

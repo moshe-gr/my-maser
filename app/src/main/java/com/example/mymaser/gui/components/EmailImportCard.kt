@@ -26,7 +26,10 @@ import com.example.mymaser.R
 fun EmailImportCard(emails: Int, onReview: () -> Unit, onDismiss: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Icon(Icons.Outlined.MarkEmailUnread, contentDescription = null)
                 Text(
                     pluralStringResource(R.plurals.email_found_title, emails, emails),
@@ -34,8 +37,12 @@ fun EmailImportCard(emails: Int, onReview: () -> Unit, onDismiss: () -> Unit) {
                 )
             }
             Row(modifier = Modifier.align(Alignment.End)) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.email_found_dismiss)) }
-                FilledTonalButton(onClick = onReview) { Text(stringResource(R.string.email_found_review)) }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.email_found_dismiss))
+                }
+                FilledTonalButton(onClick = onReview) {
+                    Text(stringResource(R.string.email_found_review))
+                }
             }
         }
     }

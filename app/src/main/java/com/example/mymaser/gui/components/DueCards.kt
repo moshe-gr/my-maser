@@ -133,7 +133,9 @@ private fun dueLabel(prediction: Prediction): String {
     val days = prediction.daysUntil(rememberToday())
     return when {
         days == 0L -> stringResource(R.string.due_today)
+
         days > 0 -> pluralStringResource(R.plurals.due_in_days, days.toInt(), days.toInt())
+
         else -> {
             val late = abs(days).toInt()
             pluralStringResource(R.plurals.due_days_ago, late, late)

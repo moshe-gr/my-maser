@@ -64,7 +64,10 @@ object ChatTools {
                 "tax receipts and don't count toward the maser.",
             mapOf("year" to "The year, e.g. 2026. Omit for this year.")
         ),
-        ChatTool(RECURRING, "Income and donations that repeat monthly, with their usual day and amount.")
+        ChatTool(
+            RECURRING,
+            "Income and donations that repeat monthly, with their usual day and amount."
+        )
     )
 
     const val SYSTEM_PROMPT = """
@@ -135,9 +138,12 @@ Don't give halachic rulings; suggest asking a rabbi for those.
             "currency" to data.currency,
             "maser_left_to_give" to round(data.balance.coerceAtLeast(0.0)),
             "given_ahead" to round((-data.balance).coerceAtLeast(0.0)),
-            "projected_left_to_give_on_december_31" to projected?.let { round(it.coerceAtLeast(0.0)) },
-            "projected_given_ahead_on_december_31" to projected?.let { round((-it).coerceAtLeast(0.0)) },
-            "extra_monthly_beyond_recurring_donations_to_finish_at_zero" to data.forecast?.monthlyToClear?.let { round(it.coerceAtLeast(0.0)) }
+            "projected_left_to_give_on_december_31" to
+                projected?.let { round(it.coerceAtLeast(0.0)) },
+            "projected_given_ahead_on_december_31" to
+                projected?.let { round((-it).coerceAtLeast(0.0)) },
+            "extra_monthly_beyond_recurring_donations_to_finish_at_zero" to
+                data.forecast?.monthlyToClear?.let { round(it.coerceAtLeast(0.0)) }
         )
     }
 
@@ -185,7 +191,9 @@ Don't give halachic rulings; suggest asking a rabbi for those.
             .map { group -> Triple(group.first().name.trim(), group.total(), group.size) }
             .sortedByDescending { it.second }
             .take(TOP_NAMES)
-            .map { [name, total, count] -> mapOf("name" to name, "total" to total, "count" to count) }
+            .map { [name, total, count] ->
+                mapOf("name" to name, "total" to total, "count" to count)
+            }
 
     private fun date(text: String): LocalDate = try {
         LocalDate.parse(text.trim())

@@ -24,25 +24,30 @@ fun EntryWarningDialog(
 ) {
     val dateFormat = rememberDateTimeFormat()
     val [title, body] = when (warning) {
-        is EntryWarning.Duplicate -> stringResource(R.string.guard_duplicate_title) to stringResource(
-            R.string.guard_duplicate_body,
-            amount,
-            name,
-            dateFormat.format(Date(warning.existing.timeStamp))
-        )
-        is EntryWarning.UnusualAmount -> stringResource(R.string.guard_unusual_title) to stringResource(
-            R.string.guard_unusual_body,
-            amount,
-            formatCurrency(warning.usual.toDouble(), currencyCode = warning.currency),
-            name
-        )
+        is EntryWarning.Duplicate -> stringResource(R.string.guard_duplicate_title) to
+            stringResource(
+                R.string.guard_duplicate_body,
+                amount,
+                name,
+                dateFormat.format(Date(warning.existing.timeStamp))
+            )
+
+        is EntryWarning.UnusualAmount -> stringResource(R.string.guard_unusual_title) to
+            stringResource(
+                R.string.guard_unusual_body,
+                amount,
+                formatCurrency(warning.usual.toDouble(), currencyCode = warning.currency),
+                name
+            )
     }
     AlertDialog(
         onDismissRequest = onFix,
         icon = { Icon(Icons.Outlined.WarningAmber, contentDescription = null) },
         title = { Text(title) },
         text = { Text(body) },
-        confirmButton = { TextButton(onClick = onSaveAnyway) { Text(stringResource(R.string.guard_save_anyway)) } },
+        confirmButton = {
+            TextButton(onClick = onSaveAnyway) { Text(stringResource(R.string.guard_save_anyway)) }
+        },
         dismissButton = { TextButton(onClick = onFix) { Text(stringResource(R.string.guard_fix)) } }
     )
 }

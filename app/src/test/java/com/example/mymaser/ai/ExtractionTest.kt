@@ -76,7 +76,8 @@ class ExtractionTest {
         listOf("31/02/2026", "11/2026", "08/11/202", "").forEach { assertNull(it, parseDate(it)) }
     }
 
-    private fun payslipWith(fields: String) = """{"entries":[{"kind":"income","name":"Acme","amount":9000$fields}]}"""
+    private fun payslipWith(fields: String) =
+        """{"entries":[{"kind":"income","name":"Acme","amount":9000$fields}]}"""
 
     private fun payslipDate(fields: String, sentOn: LocalDate?) =
         parseExtraction(payslipWith(fields), MaserBasis.Net, "ILS", today, sentOn)!!.single().date
@@ -84,7 +85,10 @@ class ExtractionTest {
     @Test
     fun `a printed payment date wins over when the payslip was sent`() {
         val sent = LocalDate.of(2026, 11, 10)
-        assertEquals(LocalDate.of(2026, 11, 8), payslipDate(""","payMonth":"2026-10","date":"08/11/2026"""", sent))
+        assertEquals(
+            LocalDate.of(2026, 11, 8),
+            payslipDate(""","payMonth":"2026-10","date":"08/11/2026"""", sent)
+        )
     }
 
     @Test
@@ -96,11 +100,20 @@ class ExtractionTest {
 
     @Test
     fun `a payslip sent long after its pay month, or not sent, takes the pay month's last day`() {
-        assertEquals(LocalDate.of(2026, 10, 31), payslipDate(""","payMonth":"2026-10"""", sentOn = null))
+        assertEquals(
+            LocalDate.of(2026, 10, 31),
+            payslipDate(""","payMonth":"2026-10"""", sentOn = null)
+        )
         // Forwarded in November, two months after an August payslip.
-        assertEquals(LocalDate.of(2026, 8, 31), payslipDate(""","payMonth":"2026-08"""", LocalDate.of(2026, 11, 10)))
+        assertEquals(
+            LocalDate.of(2026, 8, 31),
+            payslipDate(""","payMonth":"2026-08"""", LocalDate.of(2026, 11, 10))
+        )
         // Sent before the month it pays for even began.
-        assertEquals(LocalDate.of(2026, 10, 31), payslipDate(""","payMonth":"2026-10"""", LocalDate.of(2026, 9, 30)))
+        assertEquals(
+            LocalDate.of(2026, 10, 31),
+            payslipDate(""","payMonth":"2026-10"""", LocalDate.of(2026, 9, 30))
+        )
     }
 
     @Test
@@ -120,7 +133,10 @@ class ExtractionTest {
     fun `an undated receipt is dated the day it was sent`() {
         val json = """{"entries":[{"kind":"donation","name":"Yad","amount":180}]}"""
         val sent = LocalDate.of(2026, 11, 3)
-        assertEquals(sent, parseExtraction(json, MaserBasis.Net, "ILS", today, sent)!!.single().date)
+        assertEquals(
+            sent,
+            parseExtraction(json, MaserBasis.Net, "ILS", today, sent)!!.single().date
+        )
     }
 
     @Test

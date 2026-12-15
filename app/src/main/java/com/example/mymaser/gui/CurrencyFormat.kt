@@ -34,11 +34,7 @@ fun formatCurrency(
 fun formatCurrency(amount: Double, trimWholeDecimals: Boolean = false): String =
     formatCurrency(amount, trimWholeDecimals, LocalDisplayCurrency.current)
 
-fun formatSignedCurrency(
-    amount: Double,
-    isNegative: Boolean,
-    currencyCode: String
-): String {
+fun formatSignedCurrency(amount: Double, isNegative: Boolean, currencyCode: String): String {
     val sign = if (isNegative) "−" else "+"
     return BidiFormatter.getInstance()
         .unicodeWrap(sign + formatCurrency(abs(amount), false, currencyCode))

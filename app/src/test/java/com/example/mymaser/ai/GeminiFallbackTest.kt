@@ -22,7 +22,10 @@ class GeminiFallbackTest {
         val [result, called] = fallback(AiResult.Error(AiError.Busy), AiResult.Success("ok"))
         assertEquals(AiResult.Success("ok"), result)
         assertEquals(listOf(0, 1), called)
-        assertEquals(AiResult.Success("ok"), fallback(AiResult.Error(AiError.QuotaExceeded), AiResult.Success("ok")).first)
+        assertEquals(
+            AiResult.Success("ok"),
+            fallback(AiResult.Error(AiError.QuotaExceeded), AiResult.Success("ok")).first
+        )
     }
 
     @Test
@@ -36,14 +39,20 @@ class GeminiFallbackTest {
 
     @Test
     fun `when every model is busy the last error comes back`() {
-        val [result, called] = fallback(AiResult.Error(AiError.Busy), AiResult.Error(AiError.QuotaExceeded))
+        val [result, called] = fallback(
+            AiResult.Error(AiError.Busy),
+            AiResult.Error(AiError.QuotaExceeded)
+        )
         assertEquals(AiResult.Error(AiError.QuotaExceeded), result)
         assertEquals(listOf(0, 1), called)
     }
 
     @Test
     fun `transient server errors count as busy`() {
-        assertEquals(AiError.Busy, serverError("An internal error has occurred. Please retry or report in ..."))
+        assertEquals(
+            AiError.Busy,
+            serverError("An internal error has occurred. Please retry or report in ...")
+        )
         assertEquals(AiError.Busy, serverError("The model is overloaded. Please try again later."))
         assertEquals(AiError.Failed, serverError("Request contains an invalid argument."))
         assertEquals(AiError.Failed, serverError(null))

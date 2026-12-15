@@ -49,11 +49,7 @@ private const val GIVEN_DIGITS = 1
 /** Totals for a period across all entries, compared with the period before, with top names. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OverviewSheet(
-    history: List<History>,
-    onOpenEntry: (id: Int) -> Unit,
-    onDismiss: () -> Unit
-) {
+fun OverviewSheet(history: List<History>, onOpenEntry: (id: Int) -> Unit, onDismiss: () -> Unit) {
     val displayCurrency = LocalDisplayCurrency.current
     var period by rememberSaveable { mutableStateOf(SummaryPeriod.ThisYear) }
     val overview = remember(history, period, displayCurrency) {
@@ -122,8 +118,11 @@ private fun OverviewStats(overview: Overview, period: SummaryPeriod) {
     val changeRes = period.changeLabelRes()
 
     @Composable
-    fun change(now: Double, before: Double?): String? =
-        changeRes?.let { res -> relativeChange(now, before)?.let { stringResource(res, formatPercent(it, signed = true)) } }
+    fun change(now: Double, before: Double?): String? = changeRes?.let { res ->
+        relativeChange(now, before)?.let {
+            stringResource(res, formatPercent(it, signed = true))
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -143,13 +142,21 @@ private fun OverviewStats(overview: Overview, period: SummaryPeriod) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatTile(
                 label = stringResource(R.string.overview_given),
-                value = current.givenShare?.let { formatPercent(it, maxFractionDigits = GIVEN_DIGITS) } ?: "—",
-                supporting = stringResource(R.string.overview_given_value, formatCurrency(current.maserDonations)),
+                value =
+                    current.givenShare?.let { formatPercent(it, maxFractionDigits = GIVEN_DIGITS) }
+                        ?: "—",
+                supporting = stringResource(
+                    R.string.overview_given_value,
+                    formatCurrency(current.maserDonations)
+                ),
                 modifier = Modifier.weight(1f)
             )
             StatTile(
                 label = stringResource(R.string.overview_maser_change),
-                value = formatSignedCurrency(abs(current.maserChange), isNegative = current.maserChange < 0),
+                value = formatSignedCurrency(
+                    abs(current.maserChange),
+                    isNegative = current.maserChange < 0
+                ),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -184,7 +191,11 @@ private fun TopNames(title: String, names: List<NameShare>, onClick: (NameShare)
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    stringResource(R.string.overview_name_value, formatCurrency(name.total), formatPercent(name.share)),
+                    stringResource(
+                        R.string.overview_name_value,
+                        formatCurrency(name.total),
+                        formatPercent(name.share)
+                    ),
                     style = MaterialTheme.typography.bodyLarge.tabular,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

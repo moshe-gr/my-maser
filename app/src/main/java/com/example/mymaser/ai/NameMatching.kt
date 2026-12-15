@@ -70,7 +70,8 @@ fun prepareReview(
             .maxByOrNull { it.timeStamp }
             ?.taxCredit == true
         val date = if (entry.dateEstimated) usualDate(entry.date, name, sameKind, now) else entry.date
-        val resolved = entry.copy(name = name, taxCredit = entry.taxCredit || lastTaxCredit, date = date)
+        val resolved =
+            entry.copy(name = name, taxCredit = entry.taxCredit || lastTaxCredit, date = date)
         val identity = listOf(entry.isDonation, nameKey(name), entry.amount, entry.currency, date)
         ReviewEntry(
             entry = resolved,
@@ -139,10 +140,16 @@ private fun byPattern(entry: ExtractedEntry, sameKind: List<History>, now: Zoned
  * nearest to the guess, when its past entries show a monthly day; otherwise the guess. Never after
  * today.
  */
-internal fun usualDate(estimate: LocalDate?, name: String, sameKind: List<History>, now: ZonedDateTime): LocalDate? {
+internal fun usualDate(
+    estimate: LocalDate?,
+    name: String,
+    sameKind: List<History>,
+    now: ZonedDateTime
+): LocalDate? {
     estimate ?: return null
     val key = nameKey(name)
-    val days = detectRecurrences(sameKind.filter { nameKey(it.name) == key }, now).map { it.typicalDay }
+    val days =
+        detectRecurrences(sameKind.filter { nameKey(it.name) == key }, now).map { it.typicalDay }
     val month = YearMonth.from(estimate)
     val nearest = days.flatMap { day -> (-1L..1L).map { month.plusMonths(it).atDayClamped(day) } }
         .minByOrNull { abs(ChronoUnit.DAYS.between(estimate, it)) }
@@ -150,11 +157,17 @@ internal fun usualDate(estimate: LocalDate?, name: String, sameKind: List<Histor
     return minOf(nearest, now.toLocalDate())
 }
 
-private fun findLogged(entry: ExtractedEntry, sameKind: List<History>, now: ZonedDateTime): History? {
+private fun findLogged(
+    entry: ExtractedEntry,
+    sameKind: List<History>,
+    now: ZonedDateTime
+): History? {
     val date = entry.date ?: return null
     val key = nameKey(entry.name)
     return sameKind
-        .filter { nameKey(it.name) == key && it.currency == entry.currency && it.amount == entry.amount }
+        .filter {
+            nameKey(it.name) == key && it.currency == entry.currency && it.amount == entry.amount
+        }
         .map { it to abs(ChronoUnit.DAYS.between(it.localDate(now.zone), date)) }
         .filter { it.second <= LOGGED_WINDOW_DAYS }
         .minByOrNull { it.second }
@@ -166,4 +179,6 @@ private val PUNCTUATION = Regex("[^\\p{L}\\p{N}]+")
 
 /** Lower-case words without punctuation or legal-form words; ע"ר and בע"מ become one word. */
 private fun String.words(): Set<String> =
-    lowercase().replace(QUOTES, "").split(PUNCTUATION).filter { it.isNotEmpty() && it !in NOISE_WORDS }.toSet()
+    lowercase().replace(QUOTES, "").split(PUNCTUATION).filter {
+        it.isNotEmpty() && it !in NOISE_WORDS
+    }.toSet()

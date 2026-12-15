@@ -14,7 +14,8 @@ class ReminderRulesTest {
 
     private val zone = ZoneId.of("Asia/Jerusalem")
 
-    private fun now(year: Int, month: Int, day: Int) = ZonedDateTime.of(year, month, day, 19, 0, 0, 0, zone)
+    private fun now(year: Int, month: Int, day: Int) =
+        ZonedDateTime.of(year, month, day, 19, 0, 0, 0, zone)
 
     private fun at(year: Int, month: Int, day: Int) =
         ZonedDateTime.of(year, month, day, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
@@ -68,13 +69,16 @@ class ReminderRulesTest {
     @Test
     fun `no monthly balance reminder after a recent donation or late in the month`() {
         val recent = History(timeStamp = at(2026, 10, 25), amount = 10F, isDonation = true)
-        assertTrue(computeReminders(input(now(2026, 11, 3), listOf(recent), balance = 500.0)).isEmpty())
+        assertTrue(
+            computeReminders(input(now(2026, 11, 3), listOf(recent), balance = 500.0)).isEmpty()
+        )
         assertTrue(computeReminders(input(now(2026, 11, 20), balance = 500.0)).isEmpty())
     }
 
     @Test
     fun `a recent tax-only donation doesn't hold back the monthly balance reminder`() {
-        val taxOnly = History(timeStamp = at(2026, 10, 25), amount = 10F, isDonation = true, isTaxOnly = true)
+        val taxOnly =
+            History(timeStamp = at(2026, 10, 25), amount = 10F, isDonation = true, isTaxOnly = true)
         val result = computeReminders(input(now(2026, 11, 3), listOf(taxOnly), balance = 500.0))
         assertEquals(listOf("balance|2026-11"), result.map { it.key })
     }
@@ -105,25 +109,30 @@ class ReminderRulesTest {
 
     @Test
     fun `already sent reminders are not repeated`() {
-        val result = computeReminders(input(now(2026, 12, 16), balance = 300.0, sent = setOf("balance-year|2026")))
+        val result =
+            computeReminders(
+                input(now(2026, 12, 16), balance = 300.0, sent = setOf("balance-year|2026"))
+            )
         assertTrue(result.isEmpty())
     }
 
     @Test
     fun `disabled types are skipped`() {
         val settings = on.copy(balance = false)
-        assertTrue(computeReminders(input(now(2026, 12, 16), balance = 300.0, settings = settings)).isEmpty())
+        assertTrue(
+            computeReminders(input(now(2026, 12, 16), balance = 300.0, settings = settings)).isEmpty()
+        )
     }
 
     @Test
     fun `old sent keys are pruned`() {
-        val keys = setOf("balance|2024-05", "balance|2025-11", "review|2026", "expected|i|salary|2026-11")
+        val keys =
+            setOf("balance|2024-05", "balance|2025-11", "review|2026", "expected|i|salary|2026-11")
         assertEquals(
             setOf("balance|2025-11", "review|2026", "expected|i|salary|2026-11"),
             pruneSentKeys(keys, LocalDate.of(2026, 11, 10))
         )
     }
-
 
     @Test
     fun `no balance reminder while some entries wait for an exchange rate`() {

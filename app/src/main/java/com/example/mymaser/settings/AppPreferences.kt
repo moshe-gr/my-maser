@@ -28,8 +28,13 @@ const val CHOMESH_PERCENTAGE = 20f
 val PRESET_MASER_PERCENTAGES = listOf(DEFAULT_MASER_PERCENTAGE, CHOMESH_PERCENTAGE)
 
 /** The rates one income can be counted at: the usual [rate] and chomesh, or maser when chomesh is usual. */
-fun incomeRateOptions(rate: Float): List<Float> =
-    if (rate == CHOMESH_PERCENTAGE) PRESET_MASER_PERCENTAGES else listOf(rate, CHOMESH_PERCENTAGE).sorted()
+fun incomeRateOptions(rate: Float): List<Float> = if (rate ==
+    CHOMESH_PERCENTAGE
+) {
+    PRESET_MASER_PERCENTAGES
+} else {
+    listOf(rate, CHOMESH_PERCENTAGE).sorted()
+}
 
 enum class ThemeMode(val key: String, val nightMode: Int) {
     System("system", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM),
@@ -81,10 +86,9 @@ data class Appearance(
 )
 
 /** The chosen display currency, else the one the old single-currency setting implied. */
-fun Preferences.displayCurrency(): String =
-    this[SettingsKeys.DISPLAY_CURRENCY]
-        ?: SupportedCurrency.fromSymbol(this[SettingsKeys.LEGACY_CURRENCY_SYMBOL])?.code
-        ?: DEFAULT_CURRENCY
+fun Preferences.displayCurrency(): String = this[SettingsKeys.DISPLAY_CURRENCY]
+    ?: SupportedCurrency.fromSymbol(this[SettingsKeys.LEGACY_CURRENCY_SYMBOL])?.code
+    ?: DEFAULT_CURRENCY
 
 fun Context.appearanceFlow(): Flow<Appearance> = dataStore.data
     .map {
@@ -99,7 +103,8 @@ fun Context.displayCurrencyFlow(): Flow<String> = appearanceFlow()
     .map { it.displayCurrency }
     .distinctUntilChanged()
 
-fun Preferences.maserPercentage(): Float = this[SettingsKeys.MASER_PERCENTAGE] ?: DEFAULT_MASER_PERCENTAGE
+fun Preferences.maserPercentage(): Float =
+    this[SettingsKeys.MASER_PERCENTAGE] ?: DEFAULT_MASER_PERCENTAGE
 
 fun Preferences.maserBasis(): MaserBasis = MaserBasis.fromKey(this[SettingsKeys.MASER_BASIS])
 
@@ -150,8 +155,9 @@ fun Preferences.gmailSettings(): GmailSettings = GmailSettings(
 
 private fun Preferences.gmailLastCheck(): GmailLastCheck? {
     val at = this[SettingsKeys.GMAIL_LAST_CHECK_AT] ?: return null
-    val outcome = GmailOutcome.entries.firstOrNull { it.name == this[SettingsKeys.GMAIL_LAST_OUTCOME] }
-        ?: return null
+    val outcome =
+        GmailOutcome.entries.firstOrNull { it.name == this[SettingsKeys.GMAIL_LAST_OUTCOME] }
+            ?: return null
     return GmailLastCheck(at, outcome, this[SettingsKeys.GMAIL_LAST_FOUND] ?: 0)
 }
 
@@ -207,7 +213,8 @@ fun Context.balanceSetupFlow(): Flow<BalanceSetup?> = dataStore.data
 /** Reminders are posted around this time of day unless the user picks another. */
 const val DEFAULT_REMINDER_MINUTE_OF_DAY = 19 * 60
 
-fun minuteOfDayToTime(minuteOfDay: Int): LocalTime = LocalTime.of(minuteOfDay / 60, minuteOfDay % 60)
+fun minuteOfDayToTime(minuteOfDay: Int): LocalTime =
+    LocalTime.of(minuteOfDay / 60, minuteOfDay % 60)
 
 fun LocalTime.toMinuteOfDay(): Int = hour * 60 + minute
 
@@ -249,7 +256,8 @@ fun Context.claimedTaxYearsFlow(): Flow<Set<Int>> = dataStore.data.map { prefs -
 suspend fun Context.setTaxYearClaimed(year: Int, claimed: Boolean) {
     dataStore.edit {
         val current = it[SettingsKeys.TAX_CLAIMED_YEARS].orEmpty()
-        it[SettingsKeys.TAX_CLAIMED_YEARS] = if (claimed) current + year.toString() else current - year.toString()
+        it[SettingsKeys.TAX_CLAIMED_YEARS] =
+            if (claimed) current + year.toString() else current - year.toString()
     }
 }
 

@@ -40,7 +40,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Once a day, reads new payslips and receipts from Gmail into entries waiting for review. */
-class GmailImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+class GmailImportWorker(context: Context, params: WorkerParameters) :
+    CoroutineWorker(context, params) {
 
     /** The daily and check-now runs can overlap; one at a time keeps each email read once. */
     override suspend fun doWork(): Result = runLock.withLock { importNewEmails() }
@@ -73,7 +74,9 @@ class GmailImportWorker(context: Context, params: WorkerParameters) : CoroutineW
         val waitingBefore = pendingImports.countPending()
         val importer = GmailImporter(
             pendingImports,
-            DocumentImporter(GeminiAiClient.getInstance(context)) { context.aiEnabledFlow().first() },
+            DocumentImporter(GeminiAiClient.getInstance(context)) {
+                context.aiEnabledFlow().first()
+            },
             unlock = LockedPdfOpener(context)::open,
             log = { Log.i(TAG, it) }
         )
@@ -111,7 +114,10 @@ class GmailImportWorker(context: Context, params: WorkerParameters) : CoroutineW
                 waiting > 0 -> GmailOutcome.Found
                 else -> GmailOutcome.NothingNew
             }
-            Log.i(TAG, "Check finished in ${System.currentTimeMillis() - started} ms: $outcome, found ${run.found}")
+            Log.i(
+                TAG,
+                "Check finished in ${System.currentTimeMillis() - started} ms: $outcome, found ${run.found}"
+            )
             record(context, outcome, waiting) { it[SettingsKeys.GMAIL_NEEDS_RECONNECT] = false }
             Result.success()
         } catch (e: GmailUnauthorizedException) {
@@ -135,7 +141,13 @@ class GmailImportWorker(context: Context, params: WorkerParameters) : CoroutineW
     private suspend fun failed(context: Context): Result {
         record(context, GmailOutcome.Failed, found = 0)
         val checkNow = GmailScheduler.NOW in tags
-        return if (checkNow && runAttemptCount + 1 >= MAX_CHECK_NOW_ATTEMPTS) Result.success() else Result.retry()
+        return if (checkNow &&
+            runAttemptCount + 1 >= MAX_CHECK_NOW_ATTEMPTS
+        ) {
+            Result.success()
+        } else {
+            Result.retry()
+        }
     }
 
     private suspend fun needsReconnect(context: Context): Result {
@@ -208,7 +220,8 @@ object GmailScheduler {
     /** Runs the daily check only while Gmail is connected and smart import is on. */
     suspend fun sync(context: Context) {
         val workManager = WorkManager.getInstance(context)
-        val wanted = context.gmailSettingsFlow().first().connected && context.aiEnabledFlow().first()
+        val wanted =
+            context.gmailSettingsFlow().first().connected && context.aiEnabledFlow().first()
         if (!wanted) {
             workManager.cancelUniqueWork(DAILY)
             workManager.cancelUniqueWork(NOW)

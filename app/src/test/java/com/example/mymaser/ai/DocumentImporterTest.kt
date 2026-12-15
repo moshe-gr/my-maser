@@ -13,6 +13,7 @@ class DocumentImporterTest {
     private class FakeClient(private val result: AiResult<String>) : AiClient {
         var called = false
         var sent: List<AiInput> = emptyList()
+
         override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
             called = true
             sent = inputs
@@ -46,7 +47,10 @@ class DocumentImporterTest {
     @Test
     fun `an unreadable reply is a failure, not an empty document`() {
         assertEquals(AiResult.Error(AiError.Failed), read(FakeClient(AiResult.Success("{\"entr"))))
-        assertEquals(AiResult.Success(emptyList<ExtractedEntry>()), read(FakeClient(AiResult.Success("""{"entries":[]}"""))))
+        assertEquals(
+            AiResult.Success(emptyList<ExtractedEntry>()),
+            read(FakeClient(AiResult.Success("""{"entries":[]}""")))
+        )
     }
 
     @Test

@@ -60,6 +60,7 @@ fun parseMessage(json: String, decode: (String) -> String): GmailMessage {
         ?.optString("value").orEmpty()
 
     val parts = mutableListOf<JSONObject>()
+
     fun collect(part: JSONObject) {
         parts += part
         part.optJSONArray("parts").objects().forEach(::collect)
@@ -73,7 +74,8 @@ fun parseMessage(json: String, decode: (String) -> String): GmailMessage {
 
     val text = bodyOf("text/plain").ifBlank { htmlToText(bodyOf("text/html")) }
     val pdfs = parts.filter { part ->
-        part.optString("mimeType") == MIME_PDF || part.optString("filename").endsWith(".pdf", ignoreCase = true)
+        part.optString("mimeType") == MIME_PDF ||
+            part.optString("filename").endsWith(".pdf", ignoreCase = true)
     }.mapNotNull { part ->
         val body = part.optJSONObject("body") ?: return@mapNotNull null
         GmailMessage.PdfRef(
@@ -106,7 +108,9 @@ class GmailApi(private val token: String) : GmailSource {
         parseMessageIds(get("messages?maxResults=$MAX_RESULTS&q=${Uri.encode(query)}"))
 
     override suspend fun message(id: String): GmailMessage =
-        parseMessage(get("messages/$id?format=full")) { String(decodeBase64Url(it), Charsets.UTF_8) }
+        parseMessage(get("messages/$id?format=full")) {
+            String(decodeBase64Url(it), Charsets.UTF_8)
+        }
 
     /** The PDF's bytes, or null when it's bigger than the AI can take. */
     override suspend fun pdf(messageId: String, ref: GmailMessage.PdfRef): ByteArray? {
@@ -124,10 +128,16 @@ class GmailApi(private val token: String) : GmailSource {
             connection.readTimeout = TIMEOUT_MS
             connection.setRequestProperty("Authorization", "Bearer $token")
             when (val code = connection.responseCode) {
-                HttpURLConnection.HTTP_OK -> connection.inputStream.bufferedReader().use { it.readText() }
+                HttpURLConnection.HTTP_OK -> connection.inputStream.bufferedReader().use {
+                    it.readText()
+                }
+
                 HttpURLConnection.HTTP_UNAUTHORIZED -> throw GmailUnauthorizedException()
+
                 else -> {
-                    val reason = connection.errorStream?.bufferedReader()?.use { it.readText() }?.take(ERROR_BODY_CHARS)
+                    val reason = connection.errorStream?.bufferedReader()?.use { it.readText() }?.take(
+                        ERROR_BODY_CHARS
+                    )
                     throw IOException("Gmail answered $code: $reason")
                 }
             }
@@ -138,6 +148,7 @@ class GmailApi(private val token: String) : GmailSource {
 
     private companion object {
         const val BASE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/"
+
         /** Ids are cheap; a wide window lets a backlog drain over a few daily runs. */
         const val MAX_RESULTS = 100
         const val TIMEOUT_MS = 20_000

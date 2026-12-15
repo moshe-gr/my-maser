@@ -71,7 +71,10 @@ fun HistoryItem(
                     Text(
                         text = stringResource(
                             R.string.originally_amount,
-                            formatCurrency(original.amount.toDouble(), currencyCode = original.currency)
+                            formatCurrency(
+                                original.amount.toDouble(),
+                                currencyCode = original.currency
+                            )
                         ),
                         style = MaterialTheme.typography.bodySmall.tabular,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

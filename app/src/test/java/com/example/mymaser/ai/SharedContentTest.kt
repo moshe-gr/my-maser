@@ -38,7 +38,6 @@ class SharedContentTest {
         assertEquals(5L, documentTimeStamp(null, zone, nowMillis = 5))
     }
 
-
     @Test
     fun `only content another app offers may be read from a share`() {
         val own = "com.example.mymaser"

@@ -56,7 +56,12 @@ fun toDisplay(
         if (entry.currency == displayCurrency) {
             entry
         } else {
-            rates.convert(entry.amount.toDouble(), entry.currency, displayCurrency, entry.epochDay(zone))
+            rates.convert(
+                entry.amount.toDouble(),
+                entry.currency,
+                displayCurrency,
+                entry.epochDay(zone)
+            )
                 ?.let { entry.copy(amount = it.toFloat(), currency = displayCurrency) }
                 ?: entry.also { unconverted++ }
         }

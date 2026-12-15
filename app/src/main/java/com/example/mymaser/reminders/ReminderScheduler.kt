@@ -52,6 +52,8 @@ object ReminderScheduler {
 
     /** Runs the reminder check once, right away. Used by the debug button in Settings. */
     fun runNow(context: Context) {
-        WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<ReminderWorker>().build())
+        WorkManager.getInstance(context).enqueue(
+            OneTimeWorkRequestBuilder<ReminderWorker>().build()
+        )
     }
 }

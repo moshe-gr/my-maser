@@ -31,11 +31,7 @@ import com.example.mymaser.reminders.needsNotificationPermission
  * notification permission only when they accept.
  */
 @Composable
-fun ReminderPromptCard(
-    sourceName: String,
-    onEnable: () -> Unit,
-    onDismiss: () -> Unit
-) {
+fun ReminderPromptCard(sourceName: String, onEnable: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -43,7 +39,9 @@ fun ReminderPromptCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
+        )
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

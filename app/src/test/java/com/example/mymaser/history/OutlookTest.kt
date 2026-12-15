@@ -20,16 +20,32 @@ class OutlookTest {
     private fun income(name: String, time: Long, amount: Float, percentage: Float = 10F) =
         History(timeStamp = time, name = name, amount = amount, maserPercentage = percentage)
 
-    private fun donation(name: String, time: Long, amount: Float, taxCredit: Boolean = false, taxOnly: Boolean = false) =
-        History(timeStamp = time, name = name, amount = amount, isDonation = true, taxCredit = taxCredit, isTaxOnly = taxOnly)
+    private fun donation(
+        name: String,
+        time: Long,
+        amount: Float,
+        taxCredit: Boolean = false,
+        taxOnly: Boolean = false
+    ) = History(
+        timeStamp = time,
+        name = name,
+        amount = amount,
+        isDonation = true,
+        taxCredit = taxCredit,
+        isTaxOnly = taxOnly
+    )
 
     private val salary = (6..10).map { income("Salary", at(2026, it, 20), 10000F) }
-    private val pledge = (6..10).map { donation("Pledge", at(2026, it, 25), 300F, taxCredit = true) }
+    private val pledge =
+        (6..10).map { donation("Pledge", at(2026, it, 25), 300F, taxCredit = true) }
 
     @Test
     fun `forecast months run to December and end at the balance`() {
         val forecast = forecastYearEnd(salary + pledge, 500.0, now)!!
-        assertEquals(listOf(YearMonth.of(2026, 11), YearMonth.of(2026, 12)), forecast.months.map { it.month })
+        assertEquals(
+            listOf(YearMonth.of(2026, 11), YearMonth.of(2026, 12)),
+            forecast.months.map { it.month }
+        )
         assertEquals(listOf(1200.0, 1900.0), forecast.months.map { it.balance })
         assertEquals(forecast.balance, forecast.months.last().balance, 0.001)
     }
@@ -37,7 +53,8 @@ class OutlookTest {
     @Test
     fun `forecast sources list remaining and skipped occurrences`() {
         val skipped = setOf(predictionKey("Pledge", true, YearMonth.of(2026, 12)))
-        val sources = forecastYearEnd(salary + pledge, 0.0, now, skipped)!!.sources.associateBy { it.name }
+        val sources =
+            forecastYearEnd(salary + pledge, 0.0, now, skipped)!!.sources.associateBy { it.name }
         assertEquals(2, sources.getValue("Salary").remaining)
         assertEquals(1000.0, sources.getValue("Salary").delta, 0.001)
         val pledgeSource = sources.getValue("Pledge")
@@ -84,7 +101,12 @@ class OutlookTest {
 
     @Test
     fun `nothing is credited at or below the yearly minimum`() {
-        val year = taxYearCredit(listOf(donation("Fund", at(2026, 3, 1), 207F, taxCredit = true)), 2026, now)
+        val year =
+            taxYearCredit(
+                listOf(donation("Fund", at(2026, 3, 1), 207F, taxCredit = true)),
+                2026,
+                now
+            )
         assertFalse(year.reachedMinimum)
         assertEquals(0.0, year.credit, 0.001)
     }
@@ -119,7 +141,11 @@ class OutlookTest {
         val projected = projectedTaxCredit(history, forecastYearEnd(history, 0.0, now), now)
         assertEquals(5 * 300.0 + 2 * 300.0, projected.eligible, 0.001)
         val withoutIncome = forecastYearEnd(pledge, 0.0, now, requireRecurringIncome = false)
-        assertEquals(projected.eligible, projectedTaxCredit(pledge, withoutIncome, now).eligible, 0.001)
+        assertEquals(
+            projected.eligible,
+            projectedTaxCredit(pledge, withoutIncome, now).eligible,
+            0.001
+        )
         assertNull(forecastYearEnd(pledge, 0.0, now))
     }
 

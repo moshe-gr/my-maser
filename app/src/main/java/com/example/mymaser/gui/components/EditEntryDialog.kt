@@ -3,8 +3,8 @@ package com.example.mymaser.gui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -76,7 +76,10 @@ fun EditEntryDialog(
                             Text(
                                 stringResource(
                                     R.string.adds_to_maser,
-                                    formatCurrency(maserDelta(amount, false, rate).toDouble(), currencyCode = entry.currency)
+                                    formatCurrency(
+                                        maserDelta(amount, false, rate).toDouble(),
+                                        currencyCode = entry.currency
+                                    )
                                 )
                             )
                         }

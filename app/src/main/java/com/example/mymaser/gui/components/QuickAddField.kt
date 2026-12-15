@@ -50,14 +50,22 @@ fun QuickAddField(onSubmit: (String) -> Unit, modifier: Modifier = Modifier) {
         text = ""
     }
 
-    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(::submit)
-    }
+    val speech =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+                result
+            ->
+            if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(
+                ::submit
+            )
+        }
 
     fun listen() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, hint)
         try {
@@ -81,11 +89,17 @@ fun QuickAddField(onSubmit: (String) -> Unit, modifier: Modifier = Modifier) {
             Row {
                 if (text.isNotBlank()) {
                     IconButton(onClick = { submit(text) }) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.quick_add_send))
+                        Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            contentDescription = stringResource(R.string.quick_add_send)
+                        )
                     }
                 } else if (canListen) {
                     IconButton(onClick = ::listen) {
-                        Icon(Icons.Filled.Mic, contentDescription = stringResource(R.string.quick_add_voice))
+                        Icon(
+                            Icons.Filled.Mic,
+                            contentDescription = stringResource(R.string.quick_add_voice)
+                        )
                     }
                 }
             }

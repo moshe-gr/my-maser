@@ -10,6 +10,7 @@ data class KnownNames(val incomes: List<String>, val donations: List<String>)
 /** Each kind's names, most recently used first. */
 fun knownNamesOf(history: List<History>): KnownNames {
     val recentFirst = history.sortedByDescending { it.timeStamp }
+
     fun names(isDonation: Boolean) =
         recentFirst.filter { it.isDonation == isDonation }.map { it.name.trim() }.distinct()
     return KnownNames(incomes = names(false), donations = names(true))
@@ -18,10 +19,7 @@ fun knownNamesOf(history: List<History>): KnownNames {
 private const val MAX_KNOWN_NAMES = 60
 
 /** Reads documents into entries for the user to review; nothing is saved here. */
-class DocumentImporter(
-    private val client: AiClient,
-    private val isEnabled: suspend () -> Boolean
-) {
+class DocumentImporter(private val client: AiClient, private val isEnabled: suspend () -> Boolean) {
 
     /** [sentOn] is the day the documents arrived, e.g. an email's, used for entries they leave undated. */
     suspend fun read(
@@ -36,7 +34,14 @@ class DocumentImporter(
         val request = listOfNotNull(knownNamesHint(knownNames)?.let { AiInput.Text(it) }) + inputs
         return when (val reply = client.extract(request)) {
             is AiResult.Error -> reply
-            is AiResult.Success -> parseExtraction(reply.value, basis, fallbackCurrency, today, sentOn)
+
+            is AiResult.Success -> parseExtraction(
+                reply.value,
+                basis,
+                fallbackCurrency,
+                today,
+                sentOn
+            )
                 ?.let { AiResult.Success(it) }
                 ?: AiResult.Error(AiError.Failed)
         }

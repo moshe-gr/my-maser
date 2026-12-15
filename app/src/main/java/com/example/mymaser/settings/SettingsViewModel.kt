@@ -56,10 +56,11 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private fun <T> set(key: Preferences.Key<T>, value: T, then: suspend () -> Unit = {}) = runChange {
-        app.setPreference(key, value)
-        then()
-    }
+    private fun <T> set(key: Preferences.Key<T>, value: T, then: suspend () -> Unit = {}) =
+        runChange {
+            app.setPreference(key, value)
+            then()
+        }
 
     /** Runs past ViewModel teardown, so leaving Settings right away still saves and reschedules. */
     private fun runChange(change: suspend () -> Unit) {
@@ -75,7 +76,11 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
     val rateStatus: StateFlow<RateStatus> = currencyRepository.status
 
     val gmailProgress: StateFlow<GmailProgress> = GmailScheduler.progress(app)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), GmailProgress.Idle)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            GmailProgress.Idle
+        )
 
     /** Switches what everything is shown in, then fetches any exchange rates that requires. */
     fun setDisplayCurrency(code: String) =
@@ -105,7 +110,11 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
         if (password.isEmpty()) return
         runChange {
             app.savePdfPassword(password)
-            if (state.value?.gmail?.connected == true) GmailScheduler.runNow(app, afterCurrent = true)
+            if (state.value?.gmail?.connected ==
+                true
+            ) {
+                GmailScheduler.runNow(app, afterCurrent = true)
+            }
         }
     }
 

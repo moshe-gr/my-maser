@@ -132,7 +132,9 @@ internal fun TimeFilterChip(
             if (level != TimeMenuLevel.Root) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.back)) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) },
+                    leadingIcon = {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    },
                     onClick = { level = TimeMenuLevel.Root }
                 )
             }
