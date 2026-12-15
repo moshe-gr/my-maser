@@ -1,0 +1,63 @@
+name: Gemini PR Review
+
+# Free, automatic, CodeRabbit-style review on every PR push:
+# summary + walkthrough, inline comments, one-click suggested fixes.
+# Uses the Gemini API free tier (Google AI Studio key in the GEMINI_API_KEY
+# secret, no billing). Exactly ONE model request per push so the small free
+# daily quota lasts. Optional repo variable GEMINI_MODEL pins a model
+# (default: gemini-flash-latest).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: gemini-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    # Skip drafts and fork PRs (forks can't read repo secrets).
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check for Gemini API key
+        id: key
+        env:
+          KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::GEMINI_API_KEY secret is not set, so the Gemini review was skipped."
+          fi
+
+      - if: steps.key.outputs.present == 'true'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Review with Gemini
+        if: steps.key.outputs.present == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MODEL: ${{ vars.GEMINI_MODEL || 'gemini-flash-latest' }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        # Runs the script from the base branch, so a PR can't change the reviewer it is reviewed by.
+        run: |
+          git show "origin/${BASE_REF}:.github/scripts/gemini_review.py" > "$RUNNER_TEMP/gemini_review.py" 2>/dev/null \
+            || cp .github/scripts/gemini_review.py "$RUNNER_TEMP/gemini_review.py"
+          python3 -I "$RUNNER_TEMP/gemini_review.py"
