@@ -73,7 +73,9 @@ fun prepareReview(
             if (entry.dateEstimated) usualDate(entry.date, name, sameKind, now) else entry.date
         val resolved =
             entry.copy(name = name, taxCredit = entry.taxCredit || lastTaxCredit, date = date)
-        val identity = listOf(entry.isDonation, nameKey(name), entry.amount, entry.currency, date)
+        // The document's own date: a guess moved to the usual day mustn't make two receipts one.
+        val identity =
+            listOf(entry.isDonation, nameKey(name), entry.amount, entry.currency, entry.date)
         ReviewEntry(
             entry = resolved,
             documentName = entry.name,

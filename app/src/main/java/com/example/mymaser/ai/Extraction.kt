@@ -227,13 +227,13 @@ private val YEAR_MONTH = Regex("(\\d{4})-(\\d{1,2})|(\\d{1,2})[/.-](\\d{4}|\\d{2
  * are read day first. A time after the date is ignored.
  */
 internal fun parseDate(text: String): LocalDate? {
-    val trimmed = text.trim()
+    val dateOnly = text.trim().substringBefore('T').substringBefore(' ')
     try {
-        return LocalDate.parse(trimmed.substringBefore('T'))
+        return LocalDate.parse(dateOnly)
     } catch (_: DateTimeParseException) {
         // Not ISO; maybe printed day first.
     }
-    val (day, month, year) = DAY_FIRST.matchEntire(trimmed)?.destructured ?: return null
+    val (day, month, year) = DAY_FIRST.matchEntire(dateOnly)?.destructured ?: return null
     return try {
         LocalDate.of(fullYear(year), month.toInt(), day.toInt())
     } catch (_: DateTimeException) {

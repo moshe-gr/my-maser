@@ -215,4 +215,14 @@ class NameMatchingTest {
             reviewDate(extracted("Acme", date = LocalDate.of(2026, 11, 8)), monthly("Acme", 9000F))
         )
     }
+
+    @Test
+    fun `a guessed date moved onto a printed one doesn't make the two entries repeats`() {
+        val printed = extracted("Acme", date = LocalDate.of(2026, 11, 10))
+        val guessed = estimated("Acme", LocalDate.of(2026, 11, 8))
+        val review =
+            prepareReview(listOf(printed, guessed), monthly("Acme", 9000F), emptyMap(), now)
+        assertEquals(LocalDate.of(2026, 11, 10), review[1].entry.date)
+        assertFalse(review[1].repeat)
+    }
 }
