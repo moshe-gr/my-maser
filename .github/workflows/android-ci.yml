@@ -44,20 +44,6 @@ jobs:
       # Inline review comments only work on PRs from this repo: PRs from forks
       # get a read-only token, so these steps are skipped there.
 
-      # 3. Inline Kotlin style comments (ktlint)
-      - name: ktlint (reviewdog)
-        if: >-
-          always() &&
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository
-        uses: ScaCap/action-ktlint@v1.9.0
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          reporter: github-pr-review
-          filter_mode: added
-          level: warning
-
-      # 4. Inline Android Lint warnings
       - name: Install reviewdog
         if: >-
           always() &&
@@ -66,6 +52,28 @@ jobs:
         uses: reviewdog/action-setup@v1.5.0
         with:
           reviewdog_version: latest
+
+      # 3. Inline Kotlin style comments (ktlint)
+      # Runs ktlint directly on the runner's JDK 17. ScaCap/action-ktlint's
+      # container is stuck on Java 11, which ktlint 2.x no longer supports.
+      - name: ktlint (reviewdog)
+        if: >-
+          always() &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          KTLINT_VERSION: 2.0.0
+          REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/ktlint" \
+            "https://github.com/ktlint/ktlint/releases/download/${KTLINT_VERSION}/ktlint"
+          chmod +x "$RUNNER_TEMP/ktlint"
+          { "$RUNNER_TEMP/ktlint" --reporter=checkstyle --relative \
+              '**/*.kt' '**/*.kts' '!**/build/**' || true; } \
+            | reviewdog -f=checkstyle -name=ktlint \
+                -reporter=github-pr-review -filter-mode=added -fail-level=none
+
+      # 4. Inline Android Lint warnings
 
       - name: Android Lint (reviewdog)
         if: >-
