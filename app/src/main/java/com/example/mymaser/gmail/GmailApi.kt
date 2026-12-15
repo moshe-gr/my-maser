@@ -15,12 +15,13 @@ import org.json.JSONObject
 /** The access token was rejected; the user has to connect Gmail again. */
 class GmailUnauthorizedException : IOException("Gmail rejected the access token")
 
-/** A message's subject and readable text, plus where its PDF attachments are. */
+/** A message's subject and readable text, plus where its PDF attachments are and when it arrived. */
 data class GmailMessage(
     val id: String,
     val subject: String,
     val text: String,
-    val pdfs: List<PdfRef>
+    val pdfs: List<PdfRef>,
+    val receivedMillis: Long? = null
 ) {
     /** [data] when the PDF came inline, otherwise fetched with [attachmentId]. */
     data class PdfRef(val attachmentId: String?, val data: String?, val size: Int)
@@ -50,7 +51,7 @@ fun parseMessageIds(json: String): List<String> {
         .filter { it.isNotEmpty() }
 }
 
-/** Reads a `format=full` message: the subject, the plain text (or HTML as text), and PDF parts. */
+/** Reads a `format=full` message: the subject, the plain text (or HTML as text), PDF parts and arrival time. */
 fun parseMessage(json: String, decode: (String) -> String): GmailMessage {
     val root = JSONObject(json)
     val payload = root.optJSONObject("payload") ?: JSONObject()
@@ -81,7 +82,9 @@ fun parseMessage(json: String, decode: (String) -> String): GmailMessage {
             size = body.optInt("size")
         )
     }
-    return GmailMessage(root.optString("id"), subject, text.take(MAX_TEXT_CHARS), pdfs)
+    // Gmail sends internalDate, epoch milliseconds, as a string.
+    val received = root.optString("internalDate").toLongOrNull()?.takeIf { it > 0 }
+    return GmailMessage(root.optString("id"), subject, text.take(MAX_TEXT_CHARS), pdfs, received)
 }
 
 /** HTML mail as plain text: drops style/script blocks and tags, decodes a few entities. */

@@ -14,6 +14,7 @@ import com.example.mymaser.ai.entriesToJson
 import com.example.mymaser.settings.MaserBasis
 import java.io.IOException
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -59,6 +60,37 @@ class GmailTest {
         assertEquals("תלוש שכר אוקטובר", message.subject)
         assertEquals("Net pay 9,000", message.text)
         assertEquals(listOf(GmailMessage.PdfRef("att1", null, 1234)), message.pdfs)
+        assertEquals(null, message.receivedMillis)
+    }
+
+    @Test
+    fun `message arrival time`() {
+        val json = """{"id":"m3","internalDate":"1796716057000","payload":{"mimeType":"text/plain"}}"""
+        assertEquals(1796716057000L, parseMessage(json, decode).receivedMillis)
+    }
+
+    @Test
+    fun `a payslip with no payment date printed gets the email's arrival day`() {
+        // 2026-12-08 07:47 UTC, already the 8th in Israel.
+        val arrived = 1796716057000L
+        val source = FakeSource(mapOf("1" to GmailMessage("1", "slip", "body", emptyList(), arrived)))
+        val store = FakeStore()
+        val client = ScriptedClient(
+            mapOf(
+                "slip" to AiResult.Success(
+                    """{"entries":[{"kind":"income","name":"Acme","amount":9000,"payMonth":"2026-11"},
+                    {"kind":"donation","name":"Yad","amount":180,"date":"2026-12-01"}]}"""
+                )
+            )
+        )
+        runBlocking {
+            GmailImporter(store, DocumentImporter(client) { true }, zone = ZoneId.of("Asia/Jerusalem"))
+                .run(source, "q", MaserBasis.Net, "ILS", KnownNames(emptyList(), emptyList()), nowMillis = 1)
+        }
+        assertEquals(
+            listOf(LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 1)),
+            entriesFromJson(store.items.getValue("1").entriesJson).map { it.date }
+        )
     }
 
     @Test

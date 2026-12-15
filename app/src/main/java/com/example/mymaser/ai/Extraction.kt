@@ -3,8 +3,10 @@ package com.example.mymaser.ai
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.history.nameKey
 import com.example.mymaser.settings.MaserBasis
+import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import org.json.JSONArray
@@ -81,10 +83,12 @@ Find every income and every donation in the document and return them as JSON.
   that name exactly as listed. Otherwise omit it. Still set name as the document writes it.
 - Text taken out of a PDF may show Hebrew words or lines in reverse order; read it accordingly.
 - Payslip (תלוש שכר): one income. name = employer. grossAmount = ברוטו, netAmount = נטו לתשלום,
-  amount = netAmount if known, else grossAmount. date = the day the payslip was paid or issued, as
-  printed on it, often at the bottom (תאריך תשלום, תאריך הפקה, בוצע בתאריך), usually early in the
-  month after the pay month. Never the employment start date (תחילת עבודה). Only when no such date
-  is printed, the pay month's last day.
+  amount = netAmount if known, else grossAmount. payMonth = the month the payslip is for
+  (תלוש שכר לחודש, e.g. נובמבר 2026 or 11/2026 → 2026-11); always set it. date = the day the
+  payslip was paid or issued, as printed on it, often at the bottom (תאריך תשלום, תאריך הפקה,
+  בוצע בתאריך), usually early in the month after the pay month. Never the employment start date
+  (תחילת עבודה) or the dates of an attendance or work period. If no such date is printed, omit
+  date; the app dates it by when the payslip was sent.
 - Donation receipt (קבלה, תרומה, section 46 / סעיף 46): one donation. name = the organisation.
   taxCredit = true only when the receipt says the donation is recognised under section 46
   (סעיף 46, מוכר לענין זיכוי מס); otherwise omit it.
@@ -96,7 +100,8 @@ Find every income and every donation in the document and return them as JSON.
 - A short note the user typed or said, e.g. "gave 180 to Yad Eliezer" or "קיבלתי בונוס 2000":
   one entry per amount mentioned. Omit the date unless the note gives one.
 - currency: ISO code (ILS for ₪/ש"ח/NIS, USD, EUR, GBP). Omit if unknown.
-- date: YYYY-MM-DD. Omit if unknown.
+- date: YYYY-MM-DD. Dates in Israeli documents are printed day first: 08/12/2026 is 2026-12-08.
+  Omit if unknown.
 - Ignore tax, pension and other deductions as separate entries.
 - If the document holds no income or donation, return an empty list.
 """
@@ -113,6 +118,7 @@ object ExtractionFields {
     const val NET = "netAmount"
     const val CURRENCY = "currency"
     const val DATE = "date"
+    const val PAY_MONTH = "payMonth"
     const val KNOWN_NAME = "knownName"
     const val TAX_CREDIT = "taxCredit"
 }
@@ -122,19 +128,24 @@ object ExtractionFields {
  * without a name or a positive amount are dropped, a currency the app doesn't support falls back
  * to [fallbackCurrency], and dates after [today] become [today]. Payslip income uses gross or net
  * per [basis] when the document shows both.
+ *
+ * An entry with no date printed is dated [sentOn], the day the document arrived (an email's), since
+ * payslips are mailed about when they're paid. A payslip whose [sentOn] is far from its pay month,
+ * e.g. forwarded later, or one with no [sentOn], takes the pay month's last day instead.
  */
 fun parseExtraction(
     json: String,
     basis: MaserBasis,
     fallbackCurrency: String,
-    today: LocalDate
+    today: LocalDate,
+    sentOn: LocalDate? = null
 ): List<ExtractedEntry>? {
     val entries = try {
         JSONObject(json.withoutCodeFence()).optJSONArray(ExtractionFields.ENTRIES)
     } catch (_: JSONException) {
         null
     } ?: return null
-    return entries.objects().mapNotNull { it.toEntry(basis, fallbackCurrency, today) }
+    return entries.objects().mapNotNull { it.toEntry(basis, fallbackCurrency, today, sentOn) }
 }
 
 private fun String.withoutCodeFence(): String {
@@ -146,7 +157,12 @@ private fun String.withoutCodeFence(): String {
 internal fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
-private fun JSONObject.toEntry(basis: MaserBasis, fallbackCurrency: String, today: LocalDate): ExtractedEntry? {
+private fun JSONObject.toEntry(
+    basis: MaserBasis,
+    fallbackCurrency: String,
+    today: LocalDate,
+    sentOn: LocalDate?
+): ExtractedEntry? {
     val f = ExtractionFields
     val isDonation = when (text(f.KIND)?.lowercase()) {
         f.KIND_DONATION -> true
@@ -164,7 +180,7 @@ private fun JSONObject.toEntry(basis: MaserBasis, fallbackCurrency: String, toda
         name = name,
         amount = amount.toFloat(),
         currency = normalizeCurrency(text(f.CURRENCY)) ?: fallbackCurrency,
-        date = text(f.DATE)?.let(::parseDate)?.let { minOf(it, today) },
+        date = dateOf(isDonation, sentOn)?.let { minOf(it, today) },
         knownName = text(f.KNOWN_NAME),
         taxCredit = isDonation && optBoolean(f.TAX_CREDIT)
     )
@@ -177,12 +193,54 @@ private fun JSONObject.text(key: String): String? =
 private fun JSONObject.positive(key: String): Double? =
     optDouble(key).takeIf { !it.isNaN() && it > 0 }
 
-private fun parseDate(text: String): LocalDate? =
+/** The printed date, else the day it was sent, else a payslip's pay month's last day; see [parseExtraction]. */
+private fun JSONObject.dateOf(isDonation: Boolean, sentOn: LocalDate?): LocalDate? {
+    text(ExtractionFields.DATE)?.let(::parseDate)?.let { return it }
+    val payMonth = if (isDonation) null else text(ExtractionFields.PAY_MONTH)?.let(::parseYearMonth)
+    if (sentOn != null && (payMonth == null || sentOn.couldPay(payMonth))) return sentOn
+    return payMonth?.atEndOfMonth()
+}
+
+/** Pay goes out during the pay month or the one after it. */
+private fun LocalDate.couldPay(payMonth: YearMonth): Boolean =
+    !isBefore(payMonth.atDay(1)) && !isAfter(payMonth.plusMonths(1).atEndOfMonth())
+
+/** `08/12/2026`, `8.12.26` or `08-12-2026`: day first, as Israeli documents print dates. */
+private val DAY_FIRST = Regex("(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4}|\\d{2})")
+
+/** `2026-11`, or `11/2026` and `11.26` as a payslip prints its month. */
+private val YEAR_MONTH = Regex("(\\d{4})-(\\d{1,2})|(\\d{1,2})[/.-](\\d{4}|\\d{2})")
+
+/**
+ * The model is asked for YYYY-MM-DD but sometimes copies a date as the document prints it; those
+ * are read day first. A time after the date is ignored.
+ */
+internal fun parseDate(text: String): LocalDate? {
+    val trimmed = text.trim()
     try {
-        LocalDate.parse(text.trim())
+        return LocalDate.parse(trimmed.substringBefore('T'))
     } catch (_: DateTimeParseException) {
+        // Not ISO; maybe printed day first.
+    }
+    val (day, month, year) = DAY_FIRST.matchEntire(trimmed)?.destructured ?: return null
+    return try {
+        LocalDate.of(fullYear(year), month.toInt(), day.toInt())
+    } catch (_: DateTimeException) {
         null
     }
+}
+
+internal fun parseYearMonth(text: String): YearMonth? {
+    val (isoYear, isoMonth, month, year) = YEAR_MONTH.matchEntire(text.trim())?.destructured ?: return null
+    return try {
+        if (isoYear.isNotEmpty()) YearMonth.of(isoYear.toInt(), isoMonth.toInt())
+        else YearMonth.of(fullYear(year), month.toInt())
+    } catch (_: DateTimeException) {
+        null
+    }
+}
+
+private fun fullYear(year: String): Int = if (year.length == 2) 2000 + year.toInt() else year.toInt()
 
 /** ISO code, symbol or a common local spelling, mapped to a supported currency code. */
 fun normalizeCurrency(raw: String?): String? {

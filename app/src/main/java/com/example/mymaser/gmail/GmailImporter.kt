@@ -11,6 +11,8 @@ import com.example.mymaser.ai.Unlocked
 import com.example.mymaser.ai.entriesToJson
 import com.example.mymaser.settings.MaserBasis
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
 
 /** Where mail comes from; [GmailApi] in the app, a fake in tests. */
 interface GmailSource {
@@ -43,13 +45,16 @@ data class GmailRun(
 /**
  * Reads new matching emails into [PendingImport]s. Each email is looked at once: what it holds is
  * kept for review, and emails with nothing to add are remembered so they're skipped next time.
+ * An entry the document gives no date is dated the day the email arrived in [zone] (see
+ * [parseExtraction][com.example.mymaser.ai.parseExtraction]), not the day it's reviewed.
  * [log] gets one line per step, with message ids but never mail content.
  */
 class GmailImporter(
     private val store: PendingImportStore,
     private val importer: DocumentImporter,
     private val unlock: suspend (List<AiInput>) -> Unlocked = { Unlocked(it, locked = 0, unreadable = 0) },
-    private val log: (String) -> Unit = {}
+    private val log: (String) -> Unit = {},
+    private val zone: ZoneId = ZoneId.systemDefault()
 ) {
     /**
      * Stops early, without failing, when the AI quota is used up or AI was turned off. A network
@@ -109,7 +114,8 @@ class GmailImporter(
                 continue
             }
             sentToAi++
-            when (val result = importer.read(inputs, basis, fallbackCurrency, knownNames)) {
+            val sentOn = message.receivedMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+            when (val result = importer.read(inputs, basis, fallbackCurrency, knownNames, sentOn = sentOn)) {
                 is AiResult.Success -> {
                     val status = if (result.value.isEmpty()) PendingImport.DONE else PendingImport.PENDING
                     log("$id: $parts, ${result.value.size} entr(ies), $status")

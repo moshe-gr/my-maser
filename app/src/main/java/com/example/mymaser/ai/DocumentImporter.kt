@@ -23,18 +23,20 @@ class DocumentImporter(
     private val isEnabled: suspend () -> Boolean
 ) {
 
+    /** [sentOn] is the day the documents arrived, e.g. an email's, used for entries they leave undated. */
     suspend fun read(
         inputs: List<AiInput>,
         basis: MaserBasis,
         fallbackCurrency: String,
         knownNames: KnownNames,
-        today: LocalDate = LocalDate.now()
+        today: LocalDate = LocalDate.now(),
+        sentOn: LocalDate? = null
     ): AiResult<List<ExtractedEntry>> {
         if (!isEnabled()) return AiResult.Error(AiError.Disabled)
         val request = listOfNotNull(knownNamesHint(knownNames)?.let { AiInput.Text(it) }) + inputs
         return when (val reply = client.extract(request)) {
             is AiResult.Error -> reply
-            is AiResult.Success -> parseExtraction(reply.value, basis, fallbackCurrency, today)
+            is AiResult.Success -> parseExtraction(reply.value, basis, fallbackCurrency, today, sentOn)
                 ?.let { AiResult.Success(it) }
                 ?: AiResult.Error(AiError.Failed)
         }
