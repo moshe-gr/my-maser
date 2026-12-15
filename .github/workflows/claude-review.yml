@@ -1,0 +1,74 @@
+name: Claude PR Review
+
+# Automatic AI review on every PR, using the repo's own
+# .claude/skills/my-maser-code-review skill (report-only).
+# Needs the CLAUDE_CODE_OAUTH_TOKEN repository secret (run `claude setup-token`).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Skip drafts and fork PRs (forks can't read repo secrets).
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      id-token: write
+    steps:
+      - name: Check for Claude token
+        id: token
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::CLAUDE_CODE_OAUTH_TOKEN secret is not set, so the Claude review was skipped."
+          fi
+
+      - if: steps.token.outputs.present == 'true'
+        uses: actions/checkout@v7
+        with:
+          # Full history so the skill can diff against origin/<base>.
+          fetch-depth: 0
+
+      - if: steps.token.outputs.present == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            BASE BRANCH: ${{ github.event.pull_request.base.ref }}
+
+            The PR branch is already checked out in the working directory.
+
+            Run the `my-maser-code-review` skill with these options:
+            report only, quick, agents only (CI already runs Android Lint
+            and unit tests), branch scope with --base origin/${{ github.event.pull_request.base.ref }}.
+            Do not edit, commit or push anything.
+
+            Then publish the result on the PR:
+            1. For each verified Critical or Warning finding, post one inline
+               comment on its line with
+               `mcp__github_inline_comment__create_inline_comment` (confirmed: true):
+               severity, title, the problem and a concrete suggested fix.
+            2. Post the skill's final report as a single PR comment with
+               `gh pr comment ${{ github.event.pull_request.number }} --body-file <file>`.
+               If there were no changes to review, post a one-line comment saying so.
+            Only post GitHub comments; don't put the review in chat messages.
+
+          claude_args: |
+            --allowedTools "Skill,Task,Agent,Read,Glob,Grep,Write,Bash(git:*),Bash(bash .claude/skills/my-maser-code-review/scripts/*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),mcp__github_inline_comment__create_inline_comment"
