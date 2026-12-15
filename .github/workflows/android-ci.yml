@@ -1,0 +1,81 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Cancel superseded runs on the same branch / PR.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history lets reviewdog resolve the PR diff locally.
+          fetch-depth: 0
+
+      # 1. JDK + Gradle caching
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6.5.0
+
+      # 2. Unit tests + Android Lint
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Run Android Lint
+        run: ./gradlew lintDebug
+
+      # Inline review comments only work on PRs from this repo: PRs from forks
+      # get a read-only token, so these steps are skipped there.
+
+      # 3. Inline Kotlin style comments (ktlint)
+      - name: ktlint (reviewdog)
+        if: >-
+          always() &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: ScaCap/action-ktlint@v1.9.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          reporter: github-pr-review
+          filter_mode: added
+          level: warning
+
+      # 4. Inline Android Lint warnings
+      - name: Install reviewdog
+        if: >-
+          always() &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: reviewdog/action-setup@v1.5.0
+        with:
+          reviewdog_version: latest
+
+      - name: Android Lint (reviewdog)
+        if: >-
+          always() &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          hashFiles('app/build/reports/lint-results-debug.xml') != ''
+        uses: ilyagulya/android-lint-action@v1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          lint_xml_file: app/build/reports/lint-results-debug.xml
+          reporter: github-pr-review
+          level: warning
