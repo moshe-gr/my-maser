@@ -578,4 +578,54 @@ class ReconciliationTest {
         assertEquals(listOf("Yad Sarah"), result.matched.map { it.record.name })
         assertEquals(listOf("Yad Sarah Haifa"), result.onlyInRecords.map { it.name })
     }
+
+    @Test
+    fun `the same receipt number decides which of several alike donations an item is`() {
+        val first = donation("Yad Eliezer", 100F, day(3, 1)).copy(receipt = "0071")
+        val second = donation("Yad Eliezer", 100F, day(3, 5))
+        val result = compare(
+            listOf(item("Yad Eliezer", 100.0, day(3, 5)).copy(reference = "71")),
+            listOf(second, first),
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(listOf(first), result.matched.map { it.record })
+        assertEquals(listOf(second), result.onlyInRecords)
+    }
+
+    @Test
+    fun `items with the same receipt number still show what differs`() {
+        val records = listOf(
+            donation("Yad Eliezer", 100F, day(3, 1)).copy(receipt = "71"),
+            donation("Yad Eliezer", 100F, day(5, 1)).copy(receipt = "72"),
+            donation("Yad Eliezer", 300F, day(7, 1), taxCredit = false).copy(receipt = "73")
+        )
+        val result = compare(
+            listOf(
+                item("Yad Eliezer", 120.0, day(3, 20)).copy(reference = "71"),
+                item("Yad Eliezer", 100.0, day(5, 25)).copy(reference = "72"),
+                item("Yad Eliezer", 300.0, day(7, 1)).copy(reference = "73")
+            ),
+            records
+        )
+        assertEquals(listOf(records[0]), result.amountDiffers.map { it.record })
+        assertEquals(listOf(records[1]), result.dateDiffers.map { it.record })
+        assertEquals(listOf(records[2]), result.notMarkedTaxCredit.map { it.record })
+    }
+
+    @Test
+    fun `another organisation's receipt number, or one from another year, means nothing`() {
+        val records = listOf(
+            donation("Kupat Ha'ir", 100F, day(3, 1)).copy(receipt = "12"),
+            donation("Yad Eliezer", 100F, day(9, 1)).copy(receipt = "12")
+        )
+        val result = compare(
+            listOf(item("Yad Eliezer", 100.0, day(3, 20)).copy(reference = "12")),
+            records,
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(1, result.onlyInDocument.size)
+        assertEquals(records, result.onlyInRecords)
+    }
 }

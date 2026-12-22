@@ -1,0 +1,48 @@
+package com.example.mymaser.gui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.example.mymaser.R
+import com.example.mymaser.gui.theme.MaserPreview
+import com.example.mymaser.gui.theme.ScreenPreviews
+
+/** Stays on Home while entries are marked to take care of; it can't be dismissed, so none is forgotten. */
+@Composable
+fun FollowUpCard(entries: Int, onShow: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(Icons.Outlined.Flag, contentDescription = null)
+            Text(
+                pluralStringResource(R.plurals.follow_up_card, entries, entries),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
+            FilledTonalButton(onClick = onShow) { Text(stringResource(R.string.follow_up_show)) }
+        }
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun FollowUpCardPreview() {
+    MaserPreview { FollowUpCard(entries = 3, onShow = {}) }
+}

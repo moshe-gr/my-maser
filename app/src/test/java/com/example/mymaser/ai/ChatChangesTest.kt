@@ -414,4 +414,144 @@ class ChatChangesTest {
         val replaced = notingReplaced(result, ChatProposal(deletes = setOf(1)))
         assertTrue("replaced_earlier_changes" in replaced)
     }
+
+    @Test
+    fun `receipt numbers from a tax report are saved on added and logged donations`() {
+        val data = chatData(
+            donation(1, "Yad Eliezer", 200F, 1, 14),
+            donation(2, "Bonei Olam", 100F, 9, 14).copy(receipt = "555"),
+            donation(3, "Vaad", 50F, 2, 1).copy(receipt = "0088"),
+            donation(4, "Shul", 60F, 4, 1)
+        )
+        val read = taxReport(
+            data,
+            item("Yad Eliezer", 200, "2026-01-14", "10234"),
+            item("Bonei Olam", 100, "2026-09-14", "556"),
+            item("Vaad", 50, "2026-02-01", "88"),
+            // Hidden in a locked PDF, so not a number to save.
+            item("Shul", 60, "2026-04-01", "•••"),
+            item("Ezrat Achim", 70, "2026-03-02", "901")
+        )
+        val fixes = "document_fixes" to listOf("add_missing", "save_receipt_numbers")
+        val [result, proposal] = propose(data, read, fixes)
+        val review = review(proposal, data.stored)
+        assertEquals("901", review.adds.single().entry.receipt)
+        assertEquals(data.stored[0].copy(receipt = "10234"), review.edits.single().after)
+        assertEquals(2, result["receipt_numbers_to_save_count"])
+        // The user's own number isn't replaced.
+        assertTrue("555" in result.reasons().single().toString())
+    }
+
+    @Test
+    fun `a bank statement's references aren't saved as receipt numbers`() {
+        val data = chatData(donation(1, "Yad Eliezer", 200F, 1, 14))
+        val items = listOf(
+            item("Yad Eliezer", 200, "2026-01-14", "777"),
+            item("Ezrat Achim", 70, "2026-01-20", "778"),
+            item("Ezrat Achim", 70, "2026-01-20", "779")
+        )
+        val [_, read] = runTool(
+            ChatTools.COMPARE,
+            args(
+                "document_name" to "Statement",
+                "document_type" to "report",
+                "record_set" to "all_donations",
+                "from" to "2026-01-01",
+                "to" to "2026-01-31",
+                "items" to items
+            ),
+            data,
+            emptyMap(),
+            files = 1
+        )
+        val [_, added] = propose(data, read, "document_fixes" to listOf("add_missing"))
+        assertEquals(listOf(null, null), added!!.adds.map { it.entry.receipt })
+        assertTrue(added.adds.none { it.repeat })
+        val receipts = "document_fixes" to listOf("save_receipt_numbers")
+        assertNotNull(propose(data, read, receipts).first["error"])
+    }
+
+    @Test
+    fun `records missing from a report are marked to take care of, keeping what they say`() {
+        val note = "Not in the 2026 report, ask the tax authority"
+        val data = chatData(
+            donation(1, "Yad Eliezer", 200F, 1, 14),
+            donation(2, "Bonei Olam", 100F, 9, 14),
+            donation(3, "Vaad", 50F, 2, 1).copy(note = "Paid in cash"),
+            donation(4, "Ezrat Achim", 70F, 3, 2).copy(note = note, followUp = true)
+        )
+        val read = taxReport(data, item("Yad Eliezer", 200, "2026-01-14"))
+        val [result, proposal] = propose(
+            data,
+            read,
+            "document_fixes" to listOf("follow_up_missing"),
+            "follow_up_note" to note
+        )
+        assertEquals(2, result["marked_to_take_care_of_count"])
+        assertEquals(
+            listOf(
+                data.stored[1].copy(note = note, followUp = true),
+                data.stored[2].copy(note = "Paid in cash\n$note", followUp = true)
+            ),
+            review(proposal, data.stored).edits.map { it.after }
+        )
+    }
+
+    @Test
+    fun `an entry marked to take care of is pointed out once it's in the document`() {
+        val marked = donation(1, "Yad Eliezer", 200F, 1, 14).copy(note = "Ask", followUp = true)
+        val data = chatData(marked)
+        val result = ChatTools.run(
+            ChatTools.COMPARE,
+            taxReport(data, item("Yad Eliezer", 200, "2026-01-14")).values.single(),
+            data
+        )
+        assertEquals(1, result["follow_up_now_in_document_count"])
+
+        val done = change(data, "action" to "edit", "id" to 1, "follow_up" to "no").second
+        assertEquals(marked.copy(followUp = false), review(done, data.stored).edits.single().after)
+    }
+
+    @Test
+    fun `a note, receipt number and mark can be set on single entries`() {
+        val income = History(id = 7, timeStamp = at(5, 1), name = "Acme", amount = 9000F)
+        val data = chatData(donation(1, "Vaad", 500F, 10, 12), income)
+        val fields = arrayOf("receipt_number" to "44", "note" to "Get a receipt")
+        val [_, edit] =
+            change(data, "action" to "edit", "id" to 1, "follow_up" to "yes", *fields)
+        assertEquals(
+            data.stored[0].copy(receipt = "44", note = "Get a receipt", followUp = true),
+            review(edit, data.stored).edits.single().after
+        )
+        val add = change(
+            data,
+            "action" to "add",
+            "kind" to "donation",
+            "name" to "Shul",
+            "amount" to 50,
+            "follow_up" to "yes",
+            *fields
+        ).second!!.adds.single()
+        assertEquals("44", add.entry.receipt)
+        assertEquals("Get a receipt", add.note)
+        assertTrue(add.followUp)
+        assertNull(change(data, "action" to "edit", "id" to 7, "receipt_number" to "44").second)
+    }
+
+    @Test
+    fun `entries are found by receipt number or by what's still to be done`() {
+        val data = chatData(
+            donation(1, "Yad Eliezer", 200F, 1, 14).copy(receipt = "0088", note = "Ask"),
+            donation(2, "Vaad", 50F, 2, 1).copy(followUp = true)
+        )
+
+        @Suppress("UNCHECKED_CAST")
+        fun found(vararg filter: Pair<String, Any?>) =
+            ChatTools.run(ChatTools.FIND, args(*filter), data)["rows"] as List<Map<String, Any?>>
+        val row = found("receipt_number" to "88").single()
+        assertEquals("0088", row["receipt_number"])
+        assertEquals("Ask", row["note"])
+        assertEquals(listOf(2), found("follow_up" to "yes").map { it["id"] })
+        assertFalse("note" in found("follow_up" to "yes").single())
+    }
 }

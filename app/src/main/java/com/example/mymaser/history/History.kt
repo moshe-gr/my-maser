@@ -28,7 +28,16 @@ data class History(
     val isTaxOnly: Boolean = false,
     /** A donation the user says counts for the section 46 tax credit. */
     @ColumnInfo(defaultValue = "0")
-    val taxCredit: Boolean = false
+    val taxCredit: Boolean = false,
+    /** The number on a donation's receipt, as printed; empty when it isn't known. */
+    @ColumnInfo(defaultValue = "")
+    val receipt: String = "",
+    /** Anything the user wants to remember about the entry. */
+    @ColumnInfo(defaultValue = "")
+    val note: String = "",
+    /** Something is still to be done about it, such as asking the tax authority why it's missing. */
+    @ColumnInfo(defaultValue = "0")
+    val followUp: Boolean = false
 )
 
 fun History.localDate(zone: ZoneId): LocalDate =

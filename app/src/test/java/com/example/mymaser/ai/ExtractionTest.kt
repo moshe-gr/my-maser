@@ -54,6 +54,18 @@ class ExtractionTest {
     }
 
     @Test
+    fun `a receipt number is read for donations only and survives storage`() {
+        val json =
+            """{"entries":[{"kind":"donation","name":"X","amount":5,"receiptNumber":"0012/26"},
+            {"kind":"donation","name":"X","amount":5,"receiptNumber":4567},
+            {"kind":"donation","name":"X","amount":5,"receiptNumber":"•••"},
+            {"kind":"income","name":"Y","amount":5,"receiptNumber":"9"}]}"""
+        val entries = parse(json)
+        assertEquals(listOf("0012/26", "4567", null, null), entries.map { it.receipt })
+        assertEquals(entries, entriesFromJson(entriesToJson(entries)))
+    }
+
+    @Test
     fun `unsupported or missing currency falls back`() {
         val json = """{"entries":[{"kind":"donation","name":"X","amount":5,"currency":"JPY"},
             {"kind":"donation","name":"Y","amount":5}]}"""

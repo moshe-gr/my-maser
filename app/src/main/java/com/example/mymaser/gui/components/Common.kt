@@ -193,11 +193,18 @@ fun EntryTypeBadge(isDonation: Boolean, size: Dp = 40.dp, iconSize: Dp = 20.dp) 
     }
 }
 
-/** The tax-only and tax-credit tags a donation carries, if any. */
+/** The tags an entry carries, if any: still to be taken care of, tax-only and tax credit. */
 @Composable
-fun DonationTags(history: History, modifier: Modifier = Modifier) {
-    if (!history.isTaxOnlyDonation && !history.isTaxCreditDonation) return
+fun EntryTags(history: History, modifier: Modifier = Modifier) {
+    if (!history.followUp && !history.isTaxOnlyDonation && !history.isTaxCreditDonation) return
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (history.followUp) {
+            SmallTag(
+                stringResource(R.string.follow_up_tag),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            )
+        }
         if (history.isTaxOnlyDonation) SmallTag(stringResource(R.string.tax_only_tag))
         if (history.isTaxCreditDonation) SmallTag(stringResource(R.string.tax_credit_tag))
     }

@@ -36,7 +36,16 @@ class PrefillTest {
         val income = History(id = 3, name = "Acme", amount = 1000F, maserPercentage = 10F)
         val edited =
             income.applyEdit(
-                EntryEdit("Acme Ltd", 1200F, isTaxOnly = true, taxCredit = true, rate = 20F)
+                EntryEdit(
+                    "Acme Ltd",
+                    1200F,
+                    isTaxOnly = true,
+                    taxCredit = true,
+                    rate = 20F,
+                    receipt = "17",
+                    note = "",
+                    followUp = false
+                )
             )
         assertEquals(
             History(id = 3, name = "Acme Ltd", amount = 1200F, maserPercentage = 20F),
@@ -50,11 +59,44 @@ class PrefillTest {
             History(id = 4, name = "Shul", amount = 50F, isDonation = true, maserPercentage = 10F)
         val edited =
             donation.applyEdit(
-                EntryEdit("Shul", 60F, isTaxOnly = true, taxCredit = true, rate = 20F)
+                EntryEdit(
+                    "Shul",
+                    60F,
+                    isTaxOnly = true,
+                    taxCredit = true,
+                    rate = 20F,
+                    receipt = " 10234 ",
+                    note = " Ask about it ",
+                    followUp = true
+                )
             )
         assertEquals(10F, edited.maserPercentage)
         assertEquals(60F, edited.amount)
+        assertEquals("10234", edited.receipt)
+        assertEquals("Ask about it", edited.note)
+        assertTrue(edited.followUp)
         assertTrue(edited.isTaxOnly)
         assertTrue(edited.taxCredit)
+    }
+
+    @Test
+    fun `marking an entry as taken care of changes nothing else`() {
+        val entry = History(
+            id = 5,
+            timeStamp = 7,
+            name = "Shul",
+            amount = 50F,
+            isDonation = true,
+            currency = "USD",
+            taxCredit = true,
+            receipt = "10234",
+            note = "Missing from the report",
+            followUp = true
+        )
+        assertEquals(entry, entry.applyEdit(entry.toEdit()))
+        assertEquals(
+            entry.copy(followUp = false),
+            entry.applyEdit(entry.toEdit().copy(followUp = false))
+        )
     }
 }

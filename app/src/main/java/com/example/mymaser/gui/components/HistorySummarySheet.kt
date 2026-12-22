@@ -20,10 +20,13 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -114,7 +117,8 @@ fun HistorySummarySheet(
     onShowAll: (SummaryPeriod) -> Unit,
     onDismiss: () -> Unit,
     originalOf: (History) -> History = { it },
-    onTaxCreditForName: (Boolean) -> Unit = {}
+    onTaxCreditForName: (Boolean) -> Unit = {},
+    onFollowedUp: () -> Unit = {}
 ) {
     val sheetState = rememberSheetState()
     val scope = rememberCoroutineScope()
@@ -171,6 +175,7 @@ fun HistorySummarySheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             SheetHeader(history, Modifier.padding(horizontal = 24.dp))
+            EntryNotes(history, onFollowedUp, Modifier.padding(horizontal = 24.dp))
 
             ChipRow(contentPadding = 24.dp) {
                 SummaryPeriod.entries.forEach { option ->
@@ -313,7 +318,34 @@ private fun SheetHeader(history: History, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodyMedium.tabular,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            DonationTags(history, Modifier.padding(top = 4.dp))
+            EntryTags(history, Modifier.padding(top = 4.dp))
+        }
+    }
+}
+
+/** What's kept on this one entry: its receipt number and note, and what's still to be done. */
+@Composable
+internal fun EntryNotes(history: History, onFollowedUp: () -> Unit, modifier: Modifier = Modifier) {
+    if (history.receipt.isBlank() && history.note.isBlank() && !history.followUp) return
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (history.receipt.isNotBlank()) {
+            InfoLine(
+                icon = Icons.Outlined.Receipt,
+                text = stringResource(
+                    R.string.labelled_value,
+                    stringResource(R.string.receipt_number),
+                    history.receipt
+                )
+            )
+        }
+        if (history.note.isNotBlank()) {
+            InfoLine(icon = Icons.Outlined.EditNote, text = history.note)
+        }
+        if (history.followUp) {
+            FilledTonalButton(onClick = onFollowedUp, shape = MaterialTheme.shapes.small) {
+                Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
+                Text(stringResource(R.string.follow_up_done), Modifier.padding(start = 8.dp))
+            }
         }
     }
 }

@@ -57,7 +57,8 @@ internal data class ReviewRow(
     val name: String = item.entry.name,
     val amountText: String = formatAmountInput(item.entry.amount),
     val isTaxOnly: Boolean = item.isTaxOnly,
-    val taxCredit: Boolean = item.entry.taxCredit
+    val taxCredit: Boolean = item.entry.taxCredit,
+    val receipt: String = item.entry.receipt.orEmpty()
 ) {
     val entry: ExtractedEntry get() = item.entry
 
@@ -72,7 +73,10 @@ internal data class ReviewRow(
             timeStamp = documentTimeStamp(entry.date, ZoneId.systemDefault(), nowMillis),
             isTaxOnly = entry.isDonation && isTaxOnly,
             documentName = item.documentName,
-            taxCredit = entry.isDonation && taxCredit
+            taxCredit = entry.isDonation && taxCredit,
+            receipt = receipt,
+            note = item.note,
+            followUp = item.followUp
         )
     }
 }
@@ -81,17 +85,28 @@ internal data class ReviewRow(
 internal fun reviewRowsSaver(items: List<ReviewEntry>) =
     listSaver<SnapshotStateList<ReviewRow>, List<Any>>(
         save = { rows ->
-            rows.map { listOf(it.selected, it.name, it.amountText, it.isTaxOnly, it.taxCredit) }
+            rows.map {
+                listOf(
+                    it.selected,
+                    it.name,
+                    it.amountText,
+                    it.isTaxOnly,
+                    it.taxCredit,
+                    it.receipt
+                )
+            }
         },
         restore = { saved ->
-            items.zip(saved) { item, [selected, name, amountText, isTaxOnly, taxCredit] ->
+            items.zip(saved) { item, values ->
+                val [selected, name, amountText, isTaxOnly, taxCredit] = values
                 ReviewRow(
                     item = item,
                     selected = selected as Boolean,
                     name = name as String,
                     amountText = amountText as String,
                     isTaxOnly = isTaxOnly as Boolean,
-                    taxCredit = taxCredit as Boolean
+                    taxCredit = taxCredit as Boolean,
+                    receipt = values.last() as String
                 )
             }.toMutableStateList()
         }
@@ -315,6 +330,32 @@ internal fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Re
                     TaxCreditSwitch(
                         checked = row.taxCredit,
                         onChange = { onChange(row.copy(taxCredit = it)) }
+                    )
+                    // Only when one was read, to check it: a yearly report can bring dozens of rows.
+                    if (row.entry.receipt != null) {
+                        OutlinedTextField(
+                            value = row.receipt,
+                            onValueChange = { onChange(row.copy(receipt = it)) },
+                            label = { Text(stringResource(R.string.receipt_number)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                if (row.item.note.isNotBlank()) {
+                    Text(
+                        stringResource(
+                            R.string.labelled_value,
+                            stringResource(R.string.note_label),
+                            row.item.note
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                if (row.item.followUp) {
+                    Text(
+                        stringResource(R.string.change_follow_up),
+                        style = MaterialTheme.typography.bodyMedium
                     )
                 }
                 if (row.item.documentName.trim() != row.name.trim()) {

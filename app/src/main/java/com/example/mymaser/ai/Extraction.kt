@@ -25,7 +25,9 @@ data class ExtractedEntry(
     /** A donation the document says counts for the section 46 tax credit. */
     val taxCredit: Boolean = false,
     /** [date] isn't printed on the document but guessed, e.g. from when its email arrived. */
-    val dateEstimated: Boolean = false
+    val dateEstimated: Boolean = false,
+    /** The number printed on a donation's receipt. */
+    val receipt: String? = null
 )
 
 /** Stores found entries until the user reviews them, e.g. from an email read in the background. */
@@ -40,6 +42,7 @@ fun entriesToJson(entries: List<ExtractedEntry>): String = JSONArray(
             .put("knownName", it.knownName ?: JSONObject.NULL)
             .put("taxCredit", it.taxCredit)
             .put("dateEstimated", it.dateEstimated)
+            .put("receipt", it.receipt ?: JSONObject.NULL)
     }
 ).toString()
 
@@ -53,7 +56,8 @@ fun entriesFromJson(json: String): List<ExtractedEntry> = try {
             date = it.text("date")?.let(::parseDate),
             knownName = it.text("knownName"),
             taxCredit = it.optBoolean("taxCredit"),
-            dateEstimated = it.optBoolean("dateEstimated")
+            dateEstimated = it.optBoolean("dateEstimated"),
+            receipt = it.text("receipt")
         )
     }
 } catch (_: JSONException) {
@@ -96,6 +100,8 @@ Find every income and every donation in the document and return them as JSON.
 - Donation receipt (קבלה, תרומה, section 46 / סעיף 46): one donation. name = the organisation.
   taxCredit = true only when the receipt says the donation is recognised under section 46
   (סעיף 46, מוכר לענין זיכוי מס); otherwise omit it.
+  receiptNumber = the receipt's own number (מספר קבלה, קבלה מס'), copied exactly. Never a card,
+  transaction, allocation (מספר הקצאה), ID or amuta number; omit it if there's no receipt number.
 - Bank or transfer confirmation: income if money came in, donation if it went to a charity.
 - Payment confirmation from a donation platform (נדרים פלוס, אישור ביצוע תשלום, עסקת אשראי,
   חיוב הוראת קבע), with or without a receipt attached: one donation of the amount charged
@@ -125,6 +131,7 @@ object ExtractionFields {
     const val PAY_MONTH = "payMonth"
     const val KNOWN_NAME = "knownName"
     const val TAX_CREDIT = "taxCredit"
+    const val RECEIPT = "receiptNumber"
 }
 
 /**
@@ -194,7 +201,8 @@ private fun JSONObject.toEntry(
         date = date?.let { minOf(it, today) },
         knownName = text(f.KNOWN_NAME),
         taxCredit = isDonation && optBoolean(f.TAX_CREDIT),
-        dateEstimated = printed == null && date != null
+        dateEstimated = printed == null && date != null,
+        receipt = if (isDonation) receiptNumber(text(f.RECEIPT)) else null
     )
 }
 

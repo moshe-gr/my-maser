@@ -55,6 +55,7 @@ import com.example.mymaser.gui.components.DueCards
 import com.example.mymaser.gui.components.EmailImportCard
 import com.example.mymaser.gui.components.EntryForm
 import com.example.mymaser.gui.components.EntryTypeSelector
+import com.example.mymaser.gui.components.FollowUpCard
 import com.example.mymaser.gui.components.ForecastCard
 import com.example.mymaser.gui.components.ForecastSheet
 import com.example.mymaser.gui.components.ImportButton
@@ -68,6 +69,7 @@ import com.example.mymaser.history.History
 import com.example.mymaser.history.HistoryViewModel
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.TaxCreditViewModel
+import com.example.mymaser.history.TypeFilter
 import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.toNewEntry
 import com.example.mymaser.history.toPrefill
@@ -294,6 +296,7 @@ fun MainScreen(
             }
             composable(ScreenTypes.History.route) {
                 val taxYears by taxViewModel.years.collectAsStateWithLifecycle()
+                val requestedType by navigationViewModel.historyFilter.collectAsStateWithLifecycle()
                 val claimedTaxYears by taxViewModel.claimedYears.collectAsStateWithLifecycle()
                 HistoryScreen(
                     history = history,
@@ -306,6 +309,8 @@ fun MainScreen(
                     onTaxYearClaimed = taxViewModel::setClaimed,
                     originalOf = viewModel::original,
                     maserPercentage = maserPercentage,
+                    requestedType = requestedType,
+                    onRequestedTypeShown = navigationViewModel::consumeHistoryFilter,
                     notice = ratesNotice
                 )
             }
@@ -415,7 +420,7 @@ private fun ForecastSummary(
     }
 }
 
-/** Emails to review, quick add, entries due around now and the invitation to turn on reminders. */
+/** Emails to review, entries to take care of, quick add, entries due around now and the invitation to turn on reminders. */
 @Composable
 private fun HomeActions(
     viewModel: HistoryViewModel,
@@ -424,6 +429,7 @@ private fun HomeActions(
     onSave: (NewEntry) -> Unit
 ) {
     val pendingEmails by importViewModel.pendingEmails.collectAsStateWithLifecycle()
+    val followUps by viewModel.followUps.collectAsStateWithLifecycle()
     val predictions by viewModel.predictions.collectAsStateWithLifecycle()
     val reminderPrompt by viewModel.reminderPrompt.collectAsStateWithLifecycle()
 
@@ -432,6 +438,12 @@ private fun HomeActions(
             emails = count,
             onReview = importViewModel::reviewEmails,
             onDismiss = importViewModel::dismissEmails
+        )
+    }
+    AnimatedPresence(followUps.takeIf { it > 0 }) { count ->
+        FollowUpCard(
+            entries = count,
+            onShow = { navigationViewModel.requestHistory(TypeFilter.FollowUp) }
         )
     }
     QuickAddField(onSubmit = importViewModel::quickAdd)

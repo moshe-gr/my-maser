@@ -25,7 +25,9 @@ data class ReviewEntry(
     /** The same entry appears earlier in this review. */
     val repeat: Boolean = false,
     /** Start out as kept only for tax receipts. */
-    val isTaxOnly: Boolean = false
+    val isTaxOnly: Boolean = false,
+    val note: String = "",
+    val followUp: Boolean = false
 )
 
 private const val LOGGED_WINDOW_DAYS = 3
@@ -204,6 +206,17 @@ internal fun findLogged(
         .minByOrNull { it.second }
         ?.first
 }
+
+/**
+ * [text] when it can be a receipt number. A locked PDF's long numbers are sent as •••, which the
+ * model may copy.
+ */
+internal fun receiptNumber(text: String?): String? =
+    text?.takeIf { '•' !in it && receiptKey(it).isNotEmpty() }
+
+/** The same for one receipt number written with or without separators or leading zeros. */
+internal fun receiptKey(receipt: String): String =
+    receipt.lowercase().replace(PUNCTUATION, "").trimStart('0')
 
 private val QUOTES = Regex("[\"'`״׳]")
 private val PUNCTUATION = Regex("[^\\p{L}\\p{N}]+")

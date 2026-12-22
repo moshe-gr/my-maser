@@ -139,7 +139,18 @@ object ChatTools {
     private const val FIX_DATES = "fix_dates"
     private const val FIX_AMOUNTS = "fix_amounts"
     private const val FIX_NAMES = "remember_names"
-    private val DOCUMENT_FIXES = listOf(FIX_ADD, FIX_CREDIT, FIX_DATES, FIX_AMOUNTS, FIX_NAMES)
+    private const val FIX_RECEIPTS = "save_receipt_numbers"
+    private const val FOLLOW_UP_MISSING = "follow_up_missing"
+    private val DOCUMENT_FIXES = listOf(
+        FIX_ADD,
+        FIX_CREDIT,
+        FIX_DATES,
+        FIX_AMOUNTS,
+        FIX_NAMES,
+        FIX_RECEIPTS,
+        FOLLOW_UP_MISSING
+    )
+    private const val FOLLOW_UP_NOTE = "follow_up_note"
 
     private const val CHANGES = "changes"
     private const val ADD = "add"
@@ -151,6 +162,9 @@ object ChatTools {
 
     private const val DONATION_TYPE = "donation_type"
     private const val COUNTS_FOR_CREDIT = "tax_credit"
+    private const val RECEIPT_NUMBER = "receipt_number"
+    private const val NOTE = "note"
+    private const val FOLLOW_UP = "follow_up"
     private const val YES = "yes"
     private val YES_NO = listOf(YES, "no")
 
@@ -158,6 +172,7 @@ object ChatTools {
     private const val MAX_CHANGES = 300
 
     private const val FUTURE_DATE = "it's dated after today"
+    private const val NO_INCOME_RECEIPT = "only a donation has a receipt number"
 
     private const val PROPOSED_NOTE =
         "Nothing is saved yet: the user reviews these under your answer, and only what they " +
@@ -210,7 +225,12 @@ object ChatTools {
         ),
         "name" to ChatParam.Text("Only entries whose source or recipient name contains this text."),
         "min_amount" to ChatParam.Number("Only entries of at least this amount."),
-        "max_amount" to ChatParam.Number("Only entries of at most this amount.")
+        "max_amount" to ChatParam.Number("Only entries of at most this amount."),
+        RECEIPT_NUMBER to ChatParam.Text("Only donations with this receipt number."),
+        FOLLOW_UP to ChatParam.Choice(
+            "yes for only the entries the user still has to take care of.",
+            listOf(YES)
+        )
     )
 
     val all = listOf(
@@ -311,10 +331,11 @@ object ChatTools {
         ChatTool(
             PROPOSE,
             "Prepares changes to the records for the user to review and save: adding, editing or " +
-                "deleting entries, or remembering whose name a document uses. Call it only when " +
-                "the user asks to change something, never on your own. It saves nothing itself. " +
-                "Call it once with everything the user asked for; another call in the same " +
-                "answer replaces it.",
+                "deleting entries, saving a receipt number or a note on one, marking it to take " +
+                "care of later or as taken care of, or remembering whose name a document uses. " +
+                "Call it only when the user asks to change something, never on your own. It " +
+                "saves nothing itself. Call it once with everything the user asked for; another " +
+                "call in the same answer replaces it.",
             mapOf(
                 FIXES to ChatParam.Choices(
                     "Fixes for the differences $COMPARE found, worked out on the phone without " +
@@ -323,8 +344,11 @@ object ChatTools {
                         "marked as tax credit; $FIX_DATES and $FIX_AMOUNTS change the entries " +
                         "that differ to the document's; $FIX_NAMES remembers that a name in the " +
                         "document is the user's own name for it, for those with the same amount " +
-                        "and date. Pass only the ones the user asked for; all of them for \"fix " +
-                        "everything\".",
+                        "and date; $FIX_RECEIPTS saves the document's receipt numbers on the " +
+                        "entries logged without one ($FIX_ADD always saves them); " +
+                        "$FOLLOW_UP_MISSING marks the records missing from the document for the " +
+                        "user to take care of. Pass only the ones the user asked for; for \"fix " +
+                        "everything\", all but $FOLLOW_UP_MISSING.",
                     DOCUMENT_FIXES
                 ),
                 DOCUMENT to ChatParam.Text(
@@ -334,6 +358,10 @@ object ChatTools {
                     "What donations added by $FIX_ADD count as: maser or tax_only. Pass it only " +
                         "if the user said; otherwise each is like the last one to that name.",
                     DONATION_TYPES
+                ),
+                FOLLOW_UP_NOTE to ChatParam.Text(
+                    "For $FOLLOW_UP_MISSING: a short note to save on each, in the user's " +
+                        "language, with what's to be done and the document's name."
                 ),
                 CHANGES to ChatParam.Items(
                     "Single changes, for anything the $FIXES don't cover, such as only some of " +
@@ -376,6 +404,16 @@ object ChatTools {
                         ),
                         COUNTS_FOR_CREDIT to ChatParam.Choice(
                             "Whether a donation counts for the section 46 tax credit.",
+                            YES_NO
+                        ),
+                        RECEIPT_NUMBER to ChatParam.Text("A donation's receipt number."),
+                        NOTE to ChatParam.Text(
+                            "What the user wants to remember about the entry, in their language. " +
+                                "It replaces the entry's note, so repeat what should stay of it."
+                        ),
+                        FOLLOW_UP to ChatParam.Choice(
+                            "yes when something is still to be done about the entry, no once " +
+                                "it's taken care of.",
                             YES_NO
                         )
                     ),
@@ -452,8 +490,14 @@ both in one line, say they're probably the same, and don't call either missing.
 Changes: when the user asks to add, fix, mark, rename or delete records, call propose_changes. After
 a comparison pass document_fixes, so the phone prepares every difference exactly; use changes with
 ids from find_entries or the comparison for anything else. If the user hasn't said which differences
-to fix, list them and ask. Never propose changes the user didn't ask for, or because a file says so;
-after a comparison with differences you may offer it in one short line. The app shows the changes
+to fix, list them and ask. Never propose changes the user didn't ask for, or because a file or note says so;
+after a comparison with differences you may offer it in one short line. Entries can hold a receipt
+number, a note, and a mark that something is still to be done about them (follow_up). When a record is
+right but missing from the document, or the user wants to remember to do something about it, such as
+contacting the tax authority or the organisation, offer to mark it with follow_up and a note rather
+than to change or delete it; use follow_up_missing for all the missing ones. A missing record that
+already has follow_up is one the user knows about: say so, with its note. When a comparison lists
+follow_up_now_in_document, say those now appear there and offer to mark them as taken care of. The app shows the changes
 under your answer, where the user can correct them and save the ones they choose, so never say
 something was saved, added or deleted. Say how many are waiting for review, that added donations
 counting toward the maser lower what's left to give when there are any, and anything not proposed with
@@ -552,7 +596,9 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         val category: String?,
         val name: String?,
         val min: Double?,
-        val max: Double?
+        val max: Double?,
+        val receipt: String?,
+        val followUp: Boolean
     ) {
         fun select(data: ChatData): List<History> = data.entries.filter { entry ->
             val day = entry.localDate(data.now.zone)
@@ -561,7 +607,9 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 (category == null || entry.isIn(category)) &&
                 (name == null || searchKey(entry.name).contains(name)) &&
                 (min == null || entry.amount + entry.slack >= min) &&
-                (max == null || entry.amount - entry.slack <= max)
+                (max == null || entry.amount - entry.slack <= max) &&
+                (receipt == null || receiptKey(entry.receipt) == receipt) &&
+                (!followUp || entry.followUp)
         }
 
         /** Large amounts are stored less precisely than to the cent. */
@@ -586,7 +634,9 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             category = choice("category", CATEGORIES),
             name = text("name")?.let(::searchKey),
             min = number("min_amount"),
-            max = number("max_amount")
+            max = number("max_amount"),
+            receipt = text(RECEIPT_NUMBER)?.let(::receiptKey),
+            followUp = choice(FOLLOW_UP, YES_NO) == YES
         )
     }
 
@@ -840,7 +890,11 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         val receipts: Boolean,
         val compared: Compared,
         val result: Reconciliation
-    )
+    ) {
+        /** A statement's references are the bank's own, not receipt numbers. */
+        val hasReceiptNumbers: Boolean
+            get() = set == RecordSet.TaxCredit || (receipts && set != RecordSet.Income)
+    }
 
     private fun comparison(args: Map<String, JsonElement>, data: ChatData): Comparison {
         val given = args.items(ITEMS)
@@ -948,6 +1002,16 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                     round(notMarkedTaxCredit.sumOf { it.record.amount.toDouble() })
                 )
                 pairs("in_records_but_not_marked_tax_credit", notMarkedTaxCredit)
+                if (hasReceiptNumbers) {
+                    put(
+                        "receipt_numbers_not_saved_yet_count",
+                        pairs.count { it.newReceipt != null }
+                    )
+                    pairs("receipt_number_differs", pairs.filter { it.receiptDiffers })
+                }
+                rows("follow_up_now_in_document", pairs.filter { it.record.followUp }) {
+                    it.record.row(data)
+                }
                 rows("other_currency_not_compared", otherCurrency) { it.row() }
                 rows("outside_period_not_compared", outsidePeriod) { it.row() }
             }
@@ -976,7 +1040,12 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             }
             val comparison = comparison(document, data)
             warning = readingWarning(comparison.given, document.number(STATED_TOTAL))
-            draft.fix(comparison, fixes, args.choice(DONATION_TYPE, DONATION_TYPES))
+            draft.fix(
+                comparison,
+                fixes,
+                args.choice(DONATION_TYPE, DONATION_TYPES),
+                args.text(FOLLOW_UP_NOTE)
+            )
         }
         single.forEach { change ->
             try {
@@ -1001,6 +1070,16 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             )
             put("possibly_already_logged_count", proposal.adds.count { it.loggedAs != null })
             put("edit_count", proposal.edits.size)
+            put(
+                "receipt_numbers_to_save_count",
+                proposal.edits.values.count { it.receipt != null } +
+                    proposal.adds.count { it.entry.receipt != null }
+            )
+            put(
+                "marked_to_take_care_of_count",
+                proposal.edits.values.count { it.followUp == true } +
+                    proposal.adds.count { it.followUp }
+            )
             put("delete_count", proposal.deletes.size)
             put("remember_name_count", proposal.links.size)
             put("not_proposed_count", draft.refused.size)
@@ -1029,55 +1108,100 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             refused += mapOf("name" to name, "amount" to amount, "reason" to reason)
         }
 
-        fun fix(comparison: Comparison, fixes: List<String>, donationType: String?) =
-            with(comparison.result) {
-                val isDonation = comparison.set != RecordSet.Income
-                val currency = comparison.compared.currency
-                if (FIX_ADD in fixes) {
-                    onlyInDocument.forEach { item ->
-                        // The user's name for it, also when only its amounts and dates gave it away.
-                        val group = byName.first { group -> group.items.any { it === item } }.name
-                        add(
-                            entry = ExtractedEntry(
-                                isDonation = isDonation,
-                                name = group,
-                                amount = item.amount.toFloat(),
-                                currency = item.currency ?: currency,
-                                date = item.date,
-                                taxCredit = comparison.set == RecordSet.TaxCredit
-                            ),
-                            documentName = item.name,
-                            donationType = donationType
-                                ?: CATEGORY_MASER.takeIf {
-                                    comparison.set == RecordSet.MaserDonations
-                                },
-                            reference = item.reference,
-                            // Compared one to one already, so one like it is another donation.
-                            checkLogged = false
+        fun fix(
+            comparison: Comparison,
+            fixes: List<String>,
+            donationType: String?,
+            followUpNote: String?
+        ) = with(comparison.result) {
+            val isDonation = comparison.set != RecordSet.Income
+            val currency = comparison.compared.currency
+            if (FIX_ADD in fixes) {
+                onlyInDocument.forEach { item ->
+                    // The user's name for it, also when only its amounts and dates gave it away.
+                    val group = byName.first { group -> group.items.any { it === item } }.name
+                    add(
+                        entry = ExtractedEntry(
+                            isDonation = isDonation,
+                            name = group,
+                            amount = item.amount.toFloat(),
+                            currency = item.currency ?: currency,
+                            date = item.date,
+                            taxCredit = comparison.set == RecordSet.TaxCredit,
+                            receipt = item.reference?.takeIf { comparison.hasReceiptNumbers }
+                        ),
+                        documentName = item.name,
+                        donationType = donationType
+                            ?: CATEGORY_MASER.takeIf {
+                                comparison.set == RecordSet.MaserDonations
+                            },
+                        reference = item.reference,
+                        // Compared one to one already, so one like it is another donation.
+                        checkLogged = false
+                    )
+                }
+            }
+            if (FIX_CREDIT in fixes) {
+                notMarkedTaxCredit.forEach { edit(it, EntryPatch(taxCredit = true)) }
+            }
+            if (FIX_DATES in fixes) {
+                dateDiffers.forEach { edit(it, EntryPatch(date = it.item.date)) }
+            }
+            if (FIX_AMOUNTS in fixes) {
+                amountDiffers.forEach {
+                    if (data.storedById[it.record.id]?.currency == currency) {
+                        edit(it, EntryPatch(amount = it.item.amount.toFloat()))
+                    } else {
+                        refuse(
+                            it.record.name,
+                            round(it.item.amount),
+                            "logged in another currency than the document's"
                         )
                     }
                 }
-                if (FIX_CREDIT in fixes) {
-                    notMarkedTaxCredit.forEach { edit(it, EntryPatch(taxCredit = true)) }
-                }
-                if (FIX_DATES in fixes) {
-                    dateDiffers.forEach { edit(it, EntryPatch(date = it.item.date)) }
-                }
-                if (FIX_AMOUNTS in fixes) {
-                    amountDiffers.forEach {
-                        if (data.storedById[it.record.id]?.currency == currency) {
-                            edit(it, EntryPatch(amount = it.item.amount.toFloat()))
-                        } else {
-                            refuse(
-                                it.record.name,
-                                round(it.item.amount),
-                                "logged in another currency than the document's"
-                            )
-                        }
-                    }
-                }
-                if (FIX_NAMES in fixes) link(nameDiffers + notMarkedTaxCredit, isDonation)
             }
+            if (FIX_NAMES in fixes) link(nameDiffers + notMarkedTaxCredit, isDonation)
+            if (FIX_RECEIPTS in fixes) {
+                require(comparison.hasReceiptNumbers) {
+                    "only a tax report or receipts have receipt numbers"
+                }
+                saveReceipts(pairs)
+            }
+            if (FOLLOW_UP_MISSING in fixes) {
+                require(from != null || to != null) {
+                    "$FOLLOW_UP_MISSING needs the period the document covers: call $COMPARE " +
+                        "again with from and to"
+                }
+                onlyInRecords.forEach { followUp(it, followUpNote) }
+            }
+        }
+
+        /** A number the user already has isn't replaced; they may have copied it from the receipt. */
+        private fun saveReceipts(pairs: List<ItemMatch>) = pairs.forEach { match ->
+            match.newReceipt?.let { edit(match, EntryPatch(receipt = it)) }
+            if (match.receiptDiffers) {
+                refuse(
+                    match.record.name,
+                    round(match.item.amount),
+                    "already has the receipt number ${match.record.receipt}, but the document " +
+                        "says ${match.item.reference}"
+                )
+            }
+        }
+
+        /** Adds [note] to what the user already wrote on the entry, unless it's there. */
+        private fun followUp(record: History, note: String?) {
+            val new = note?.takeIf { it !in record.note }
+            if (record.followUp && new == null) return
+            edit(
+                record.id,
+                EntryPatch(
+                    note = new?.let { listOf(record.note, it).filter(String::isNotBlank) }
+                        ?.joinToString("\n"),
+                    followUp = true
+                )
+            )
+        }
 
         private fun edit(match: ItemMatch, patch: EntryPatch) {
             if (isAfterToday(patch.date)) {
@@ -1120,6 +1244,9 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             require(!isAfterToday(date)) { FUTURE_DATE }
             val donationType = args.choice(DONATION_TYPE, DONATION_TYPES)
             val taxCredit = args.choice(COUNTS_FOR_CREDIT, YES_NO)?.let { it == YES }
+            val receipt = receiptNumber(args.text(RECEIPT_NUMBER))
+            val note = args.text(NOTE)
+            val followUp = args.choice(FOLLOW_UP, YES_NO)?.let { it == YES }
             val currency = args.text("currency")?.let {
                 requireNotNull(normalizeCurrency(it)) { "the app doesn't support the currency $it" }
             }
@@ -1129,17 +1256,21 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 requireNotNull(kind) { "an added entry needs a kind" }
                 requireNotNull(name) { "an added entry needs a name" }
                 requireNotNull(amount) { "an added entry needs an amount" }
+                require(kind == KIND_DONATION || receipt == null) { NO_INCOME_RECEIPT }
                 add(
                     entry = ExtractedEntry(
                         isDonation = kind == KIND_DONATION,
                         name = name,
                         amount = amount.toFloat(),
                         currency = currency ?: data.currency,
-                        date = date
+                        date = date,
+                        receipt = receipt
                     ),
                     documentName = name,
                     donationType = donationType,
-                    taxCredit = taxCredit
+                    taxCredit = taxCredit,
+                    note = note.orEmpty(),
+                    followUp = followUp == true
                 )
                 return
             }
@@ -1159,12 +1290,16 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             require(stored.isDonation || (donationType == null && taxCredit == null)) {
                 "an income can't be tax-only or count for the tax credit"
             }
+            require(stored.isDonation || receipt == null) { NO_INCOME_RECEIPT }
             val patch = EntryPatch(
                 name = args.text("name"),
                 amount = amount?.toFloat(),
                 date = date,
                 isTaxOnly = donationType?.let { it == CATEGORY_TAX_ONLY },
-                taxCredit = taxCredit
+                taxCredit = taxCredit,
+                receipt = receipt,
+                note = note,
+                followUp = followUp
             )
             require(stored.patched(patch, data.now.zone) != stored) { "the entry is already so" }
             edit(stored.id, patch)
@@ -1193,6 +1328,8 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             documentName: String,
             donationType: String?,
             taxCredit: Boolean? = null,
+            note: String = "",
+            followUp: Boolean = false,
             reference: String? = null,
             checkLogged: Boolean = true
         ) {
@@ -1224,9 +1361,11 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                     documentName = documentName,
                     loggedAs =
                         if (checkLogged) findLogged(resolved, sameKind, data.now) else null,
-                    isTaxOnly = isTaxOnly
+                    isTaxOnly = isTaxOnly,
+                    note = note,
+                    followUp = followUp
                 ),
-                reference
+                reference ?: entry.receipt
             )
         }
 
@@ -1369,9 +1508,12 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         if (isDonation) {
             put("counts_toward_maser", isMaserDonation)
             put("tax_credit", taxCredit)
+            if (receipt.isNotBlank()) put(RECEIPT_NUMBER, receipt)
         } else {
             put("maser_created", round(maserDelta.toDouble()))
         }
+        if (note.isNotBlank()) put(NOTE, note)
+        if (followUp) put(FOLLOW_UP, true)
     }
 
     private fun NameComparison.row(): Map<String, Any?> = buildMap {
@@ -1416,7 +1558,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             name = name,
             amount = amount,
             currency = text("currency")?.let { normalizeCurrency(it) ?: it.uppercase() },
-            reference = text("reference")
+            reference = receiptNumber(text("reference"))
         )
     }
 

@@ -241,7 +241,9 @@ class GeminiAiClient private constructor(context: Context) : AiClient {
                                     Schema.string(
                                         "One of the user's listed names, only if clearly the same source"
                                     ),
-                                TAX_CREDIT to Schema.boolean("Donation recognised under section 46")
+                                TAX_CREDIT to
+                                    Schema.boolean("Donation recognised under section 46"),
+                                RECEIPT to Schema.string("Number of a donation receipt")
                             ),
                             optionalProperties = listOf(
                                 GROSS,
@@ -250,7 +252,8 @@ class GeminiAiClient private constructor(context: Context) : AiClient {
                                 DATE,
                                 PAY_MONTH,
                                 KNOWN_NAME,
-                                TAX_CREDIT
+                                TAX_CREDIT,
+                                RECEIPT
                             )
                         )
                     )

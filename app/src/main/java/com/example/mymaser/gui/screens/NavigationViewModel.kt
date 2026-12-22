@@ -2,6 +2,7 @@ package com.example.mymaser.gui.screens
 
 import androidx.lifecycle.ViewModel
 import com.example.mymaser.history.Prefill
+import com.example.mymaser.history.TypeFilter
 import com.example.mymaser.reminders.AppDestination
 import com.example.mymaser.reminders.DeepLink
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +21,20 @@ class NavigationViewModel : ViewModel() {
 
     /** A screen a notification asked to open. */
     val destinationRequest: StateFlow<AppDestination?> = _destinationRequest.asStateFlow()
+
+    private val _historyFilter = MutableStateFlow<TypeFilter?>(null)
+
+    /** What History should open filtered by, from a card on Home. */
+    val historyFilter: StateFlow<TypeFilter?> = _historyFilter.asStateFlow()
+
+    fun requestHistory(filter: TypeFilter) {
+        _historyFilter.value = filter
+        _destinationRequest.value = AppDestination.History
+    }
+
+    fun consumeHistoryFilter() {
+        _historyFilter.value = null
+    }
 
     fun requestPrefill(prefill: Prefill) {
         _prefill.value = prefill

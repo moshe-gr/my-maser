@@ -175,6 +175,18 @@ class HistoryCalculationsTest {
     }
 
     @Test
+    fun `entries to take care of can be listed, and found by note or receipt number`() {
+        val [salary, charity] = filterSample
+        val marked = charity.copy(receipt = "10234", note = "Not in the report", followUp = true)
+
+        fun found(query: HistoryQuery) =
+            filterHistory(listOf(salary, marked), query, now, DayOfWeek.SUNDAY).map { it.id }
+        assertEquals(listOf(2), found(HistoryQuery(type = TypeFilter.FollowUp)))
+        assertEquals(listOf(2), found(HistoryQuery(text = "the REPORT")))
+        assertEquals(listOf(2), found(HistoryQuery(text = "1023")))
+    }
+
+    @Test
     fun `type and time filters combine`() {
         assertEquals(listOf(2, 3), ids(HistoryQuery(type = TypeFilter.Donations)))
         assertEquals(

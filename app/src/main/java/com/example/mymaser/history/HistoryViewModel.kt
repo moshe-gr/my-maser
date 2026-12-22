@@ -142,6 +142,11 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             predictDueEntries(list, dismissed, ZonedDateTime.now())
         }.stateIn(viewModelScope, WhileShown, emptyList())
 
+    /** How many entries the user marked to take care of. */
+    val followUps: StateFlow<Int> = originals.filterNotNull()
+        .map { all -> all.count { it.followUp } }
+        .stateIn(viewModelScope, WhileShown, 0)
+
     /**
      * A recurring source to mention when inviting the user to turn on reminders, or null when the
      * invitation shouldn't show (already on, dismissed, or nothing recurs yet).

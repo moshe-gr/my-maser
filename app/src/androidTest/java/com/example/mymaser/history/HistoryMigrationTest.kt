@@ -36,6 +36,26 @@ class HistoryMigrationTest {
         assertEquals(listOf("Salary" to 0, "Fund" to 0, "Hospital" to 1), flags)
     }
 
+    @Test
+    fun entriesKeepTheirDataAndStartWithoutReceiptNoteOrMarkAfterUpgrade() {
+        helper.createDatabase(DB, 8).use { db ->
+            db.execSQL(
+                "INSERT INTO History" +
+                    "(timeStamp, name, amount, isDonation, maserPercentage, currency, isTaxOnly, " +
+                    "taxCredit) VALUES (1, 'Fund', 100, 1, 20, 'USD', 1, 1)"
+            )
+        }
+        val db = helper.runMigrationsAndValidate(DB, 9, true)
+        val row = db.query(
+            "SELECT name, amount, maserPercentage, currency, isTaxOnly, taxCredit, receipt, " +
+                "note, followUp FROM History"
+        ).use { cursor ->
+            cursor.moveToFirst()
+            (0 until cursor.columnCount).map(cursor::getString)
+        }
+        assertEquals(listOf("Fund", "100.0", "20.0", "USD", "1", "1", "", "", "0"), row)
+    }
+
     private companion object {
         const val DB = "migration-test"
     }

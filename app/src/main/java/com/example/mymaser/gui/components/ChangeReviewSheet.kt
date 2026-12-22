@@ -209,7 +209,7 @@ private fun EntryDetails(entry: History) {
         "${isolated(entry.name)} · ${entry.formattedAmount()}",
         style = MaterialTheme.typography.bodyLarge
     )
-    DonationTags(entry)
+    EntryTags(entry)
 }
 
 @Composable
@@ -245,6 +245,34 @@ private fun EditDetails(change: EntryChange) {
                 } else {
                     R.string.change_not_tax_credit
                 }
+            )
+        )
+    }
+    if (after.receipt != before.receipt) {
+        ChangeText(
+            stringResource(
+                R.string.labelled_value,
+                stringResource(R.string.receipt_number),
+                after.receipt
+            )
+        )
+    }
+    if (after.note != before.note) {
+        ChangeText(
+            stringResource(
+                R.string.labelled_value,
+                stringResource(R.string.note_label),
+                after.note
+            )
+        )
+        if (before.note.isNotBlank() && before.note !in after.note) {
+            Note(stringResource(R.string.change_replaces_note, before.note))
+        }
+    }
+    if (after.followUp != before.followUp) {
+        ChangeText(
+            stringResource(
+                if (after.followUp) R.string.change_follow_up else R.string.change_followed_up
             )
         )
     }
@@ -294,8 +322,16 @@ private fun ChangeReviewPreview() {
                 edits = listOf(
                     EntryChange(
                         donation,
-                        donation.copy(amount = 250F, taxCredit = true),
+                        donation.copy(amount = 250F, taxCredit = true, receipt = "10234"),
                         documentName = "יד אליעזר (ע\"ר)"
+                    ),
+                    EntryChange(
+                        donation.copy(id = 3),
+                        donation.copy(
+                            id = 3,
+                            note = "Not in the 2026 tax report, ask the tax authority",
+                            followUp = true
+                        )
                     )
                 ),
                 deletes = listOf(donation.copy(id = 2)),

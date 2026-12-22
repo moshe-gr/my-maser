@@ -6,7 +6,8 @@ Read this before reviewing. It tells you what "correct" means in this codebase. 
 
 A personal **ma'aser** (Jewish tithe) tracker, in English and Hebrew.
 - **Income** adds `amount × maserPercentage%` to the maser balance (default 10%; **chomesh** = 20%; any 1–100%). The percentage in force is **stored on each entry** (`History.maserPercentage`) so later setting changes never rewrite history.
-- **Donations** subtract their amount. A **tax-only** donation (`isTaxOnly`) is kept for tax receipts but does **not** reduce the balance. `taxCredit` marks a donation that counts for the Israeli **section 46** tax credit.
+- **Donations** subtract their amount. A **tax-only** donation (`isTaxOnly`) is kept for tax receipts but does **not** reduce the balance. `taxCredit` marks a donation that counts for the Israeli **section 46** tax credit, and `receipt` is its receipt number.
+- Any entry can hold a `note` and a `followUp` mark ("To take care of"), shown on Home and as a History filter until the user clears it; neither affects any total.
 - **Multi-currency**: each entry keeps its own ISO 4217 `currency`; everything is shown in the user's display currency using ECB rates (frankfurter.dev) for the entry's **day** (`RateTable` floor lookup). Entries without a rate yet are counted in `unconverted` and **left out of totals**, never silently treated as 0 or as the display currency.
 - A one-off **balance adjustment** carries over the pre-multi-currency running total.
 - **Predictions / forecast / pace**: recurring income/donations are detected, due cards and reminders are shown, and the year-end balance is projected.
@@ -20,7 +21,7 @@ Money is the product. A wrong balance, a lost entry, or personal data leaving th
 Single module `:app`, package `com.example.mymaser`, no build flavors (variants: `debug`, `release` — release is R8-minified with resource shrinking).
 - Kotlin 2.5 via AGP 9.5 built-in Kotlin, JDK 17, KSP. `minSdk 30`, `targetSdk`/`compileSdk 37`.
 - Jetpack Compose + Material 3, Navigation Compose, `lifecycle-viewmodel-compose`, AppCompat (for per-app locales and night mode), SplashScreen.
-- Room 2.8 (`HistoryDb`, version 8, `AutoMigration`s, schemas exported to `app/schemas/`).
+- Room 2.8 (`HistoryDb`, version 9, `AutoMigration`s, schemas exported to `app/schemas/`).
 - DataStore Preferences (`Context.dataStore`, file `my_maser_prefs`), one SharedPreferences file (`theme_mirror`) for synchronous start-up reads.
 - WorkManager (`GmailImportWorker`, `ReminderWorker`), notifications, one `BroadcastReceiver`.
 - Firebase AI (Gemini, `GenerativeBackend.googleAI()`), Firebase App Check (debug provider in `src/debug`, Play Integrity in `src/release`). The app must build and run **without** `google-services.json` (AI then reports `AiError.NotConfigured`).

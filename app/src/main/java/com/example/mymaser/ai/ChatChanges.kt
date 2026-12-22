@@ -16,6 +16,9 @@ data class EntryPatch(
     val date: LocalDate? = null,
     val isTaxOnly: Boolean? = null,
     val taxCredit: Boolean? = null,
+    val receipt: String? = null,
+    val note: String? = null,
+    val followUp: Boolean? = null,
     /** How a compared document names the entry, to show beside it. */
     val documentName: String? = null
 ) {
@@ -26,6 +29,9 @@ data class EntryPatch(
         date = later.date ?: date,
         isTaxOnly = later.isTaxOnly ?: isTaxOnly,
         taxCredit = later.taxCredit ?: taxCredit,
+        receipt = later.receipt ?: receipt,
+        note = later.note ?: note,
+        followUp = later.followUp ?: followUp,
         documentName = later.documentName ?: documentName
     )
 }
@@ -40,7 +46,10 @@ fun History.patched(patch: EntryPatch, zone: ZoneId): History = copy(
     timeStamp = patch.date?.takeIf { it != localDate(zone) }
         ?.let { documentTimeStamp(it, zone, timeStamp) } ?: timeStamp,
     isTaxOnly = isDonation && (patch.isTaxOnly ?: isTaxOnly),
-    taxCredit = isDonation && (patch.taxCredit ?: (patch.isTaxOnly == true || taxCredit))
+    taxCredit = isDonation && (patch.taxCredit ?: (patch.isTaxOnly == true || taxCredit)),
+    receipt = patch.receipt?.takeIf { isDonation }?.trim() ?: receipt,
+    note = patch.note?.trim() ?: note,
+    followUp = patch.followUp ?: followUp
 )
 
 /** A document's name for a source that's the user's [name], to use for later documents too. */
