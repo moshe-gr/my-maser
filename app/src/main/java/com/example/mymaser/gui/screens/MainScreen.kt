@@ -170,7 +170,12 @@ fun MainScreen(
                 scope.launch { snackbarHostState.showSnackbar(namesNotSaved) }
                 return@applyChanges
             }
-            val message = resources.getQuantityString(R.plurals.changes_saved, count, count)
+            val changesSaved = resources.getQuantityString(R.plurals.changes_saved, count, count)
+            val message = if (applied.links == chosen.links.size) {
+                changesSaved
+            } else {
+                resources.getString(R.string.two_sentences, changesSaved, namesNotSaved)
+            }
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             offerUndo(message) {
                 viewModel.undoChanges(applied)

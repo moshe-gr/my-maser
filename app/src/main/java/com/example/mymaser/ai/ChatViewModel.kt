@@ -10,6 +10,7 @@ import com.example.mymaser.settings.dismissedPredictionsFlow
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.maserPercentageFlow
 import com.example.mymaser.settings.nameAliasesFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -93,6 +94,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** Suggested changes open for review, or null when none are. */
     val review: StateFlow<OpenReview?> = _review.asStateFlow()
 
+    /** The review being opened; dropped when another is, or once one is saved. */
+    private var opening: Job? = null
+
     private val busy get() = _thinking.value || _draft.value.reading
 
     /** Reads picked or scanned files on the phone; they're sent only with the next question. */
@@ -168,7 +172,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val answer = _messages.value.getOrNull(index) as? ChatMessage.Answer
         val proposal = answer?.proposal ?: return
         if (data == null || answer.saving) return
-        viewModelScope.launch {
+        opening?.cancel()
+        opening = viewModelScope.launch {
             val aliases = app.nameAliasesFlow().first()
             val review =
                 reviewChanges(proposal, data.stored, aliases, data.now, answer.savedAdds)
@@ -182,6 +187,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Closes the review to save it; false when it already was, so a double tap saves it once. */
     fun finishReview(): Boolean {
+        // From a double tap on the answer: it would offer what's being saved again.
+        opening?.cancel()
         val open = _review.getAndUpdate { null } ?: return false
         _messages.update { it.withAnswer(open.message) { answer -> answer.copy(saving = true) } }
         return true
