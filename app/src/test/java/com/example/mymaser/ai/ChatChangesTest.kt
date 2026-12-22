@@ -644,6 +644,10 @@ class ChatChangesTest {
         val both = propose(near, read, fixes("add_missing", "fix_amounts")).second!!
         assertEquals(500F, both.adds.single().entry.amount)
         assertEquals(500F, both.edits.getValue(1).amount)
+        // Reviewed as one, until either part of it is done.
+        assertEquals(1, review(both, near.stored).adds.single().splitOf)
+        val lowered = near.stored.map { it.copy(amount = 500F) }
+        assertNull(review(both, lowered).adds.single().splitOf)
         // Only half of it would leave 1500 or 500 logged.
         assertNull(propose(near, read, fixes("add_missing")).second)
         assertNull(propose(near, read, fixes("fix_amounts")).second)
@@ -653,6 +657,51 @@ class ChatChangesTest {
             propose(far, taxReport(far, *items), fixes("add_missing", "fix_amounts"))
         assertNull(proposal)
         assertEquals(2, result["not_proposed_count"])
+    }
+
+    @Test
+    fun `alike parts of a split are all added`() {
+        val data = chatData(donation(1, "Vaad", 1500F, 3, 5))
+        val part = item("Vaad", 500, "2026-03-05")
+        val proposal = propose(
+            data,
+            taxReport(data, part, part, part),
+            fixes("add_missing", "fix_amounts")
+        ).second!!
+        assertEquals(500F, proposal.edits.getValue(1).amount)
+        assertEquals(listOf(1, 1), proposal.adds.map { it.splitOf })
+        assertEquals(listOf(false, false), proposal.adds.map { it.repeat })
+    }
+
+    @Test
+    fun `a later change takes back an earlier one`() {
+        val data = chatData(donation(1, "Vaad", 500F, 10, 12))
+        val edit = mapOf("action" to "edit", "id" to 1)
+
+        fun edits(vararg changes: Pair<String, Any?>) =
+            propose(data, emptyMap(), "changes" to changes.map { edit + it })
+        val [cleared, nothing] = edits("note" to "Ask", "note" to "")
+        assertNull(nothing)
+        assertEquals(0, cleared["not_proposed_count"])
+        val kept = edits("note" to "Ask", "amount" to 550, "amount" to 500).second!!
+        assertEquals(
+            data.stored.single().copy(note = "Ask"),
+            review(kept, data.stored).edits.single().after
+        )
+        assertEquals(1, edits("amount" to 500).first["not_proposed_count"])
+    }
+
+    @Test
+    fun `an amount too small or large to store is refused`() {
+        val data = chatData(donation(1, "Vaad", 500F, 10, 12))
+        listOf(1e-50, 1e100).forEach { amount ->
+            val [result, none] =
+                change(data, "action" to "edit", "id" to 1, "amount" to amount)
+            assertNull(none)
+            assertEquals(1, result["not_proposed_count"])
+            val read = taxReport(data, item("Vaad", 500, "2026-10-12"), item("A", amount, null))
+            assertNull(propose(data, read, fixes("add_missing")).second)
+        }
     }
 
     @Test
@@ -964,6 +1013,11 @@ class ChatChangesTest {
         val stored = listOf(edits[0].after.copy(amount = 550F), edits[1].after)
         assertEquals(listOf(second), editsToUndo(applied, stored))
         assertEquals(emptyList<History>(), editsToUndo(applied, emptyList()))
+        // The same for added ones, which are deleted instead.
+        val added = applied.copy(added = listOf(first, second), edits = emptyList())
+        assertEquals(listOf(first, second), addsToUndo(added, listOf(first, second)))
+        val corrected = listOf(first.copy(amount = 550F), second)
+        assertEquals(listOf(second), addsToUndo(added, corrected))
     }
 
     @Test

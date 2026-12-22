@@ -27,7 +27,12 @@ data class ReviewEntry(
     /** Start out as kept only for tax receipts. */
     val isTaxOnly: Boolean = false,
     val note: String = "",
-    val followUp: Boolean = false
+    val followUp: Boolean = false,
+    /**
+     * The stored entry that was logged for this one too. Its amount is lowered as this is added, so
+     * only one of the two would change how much was given.
+     */
+    val splitOf: Int? = null
 )
 
 private const val LOGGED_WINDOW_DAYS = 3

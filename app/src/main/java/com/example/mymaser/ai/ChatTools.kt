@@ -903,9 +903,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         val compared: Compared,
         val result: Reconciliation
     ) {
-        /** A statement's references are the bank's own, not receipt numbers. */
-        val hasReceiptNumbers: Boolean
-            get() = set == RecordSet.TaxCredit || (receipts && set != RecordSet.Income)
+        val hasReceiptNumbers: Boolean get() = hasReceiptNumbers(set, receipts)
 
         /** Whether it lists everything in its period, so records it lacks mean something. */
         val isComplete: Boolean get() = !receipts && (result.from != null || result.to != null)
@@ -918,9 +916,14 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             aliases = data.aliases,
             isDonation = set != RecordSet.Income,
             zone = data.now.zone,
-            complete = isComplete
+            complete = isComplete,
+            receiptNumbers = hasReceiptNumbers
         )
     }
+
+    /** A statement's references are the bank's own, not receipt numbers. */
+    private fun hasReceiptNumbers(set: RecordSet, receipts: Boolean): Boolean =
+        set == RecordSet.TaxCredit || (receipts && set != RecordSet.Income)
 
     private fun comparison(args: Map<String, JsonElement>, data: ChatData): Comparison {
         val given = args.items(ITEMS)
@@ -961,7 +964,8 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             zone = data.now.zone,
             from = firstDay,
             to = lastDay,
-            receipts = receipts
+            receipts = receipts,
+            receiptNumbers = hasReceiptNumbers(set, receipts)
         )
         return Comparison(given, items, unusable, set, receipts, compared, result)
     }
@@ -1158,7 +1162,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             fun splitOf(item: DocumentItem) =
                 split[item]?.takeUnless { canSplit(it, comparison, fixes) }
 
-            if (FIX_ADD in fixes) addMissing(comparison, ::splitOf, donationType)
+            if (FIX_ADD in fixes) addMissing(comparison, split, ::splitOf, donationType)
             if (FIX_CREDIT in fixes) {
                 notMarkedTaxCredit.forEach { edit(it, EntryPatch(taxCredit = true)) }
             }
@@ -1190,6 +1194,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
 
         private fun addMissing(
             comparison: Comparison,
+            split: Map<DocumentItem, SplitMoney>,
             splitOf: (DocumentItem) -> SplitMoney?,
             donationType: String?
         ) = with(comparison.result) {
@@ -1228,6 +1233,8 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                     checkLogged = false,
                     // Separate receipts don't say what else was given, so the user decides.
                     maybeLoggedAs = logged?.records?.last(),
+                    // Only when it's being split, or it was refused or left to the user above.
+                    splitOf = split[item]?.takeIf { logged == null }?.records?.single()?.id,
                     estimatedDate = to?.takeIf { it.isBefore(today) } ?: today
                 )
             }
@@ -1388,7 +1395,9 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             val action = args.choice("action", ACTIONS)
             requireNotNull(action) { "action must be one of $ACTIONS" }
             val amount = args.number("amount")
-            require(amount == null || amount > 0) { "amount must be positive" }
+            require(amount == null || isUsableAmount(amount)) {
+                "amount must be positive, and not too large or small to save"
+            }
             val date = args.text("date")?.let { inRange(parseDate(it) ?: date(it)) }
             require(!isAfterToday(date)) { FUTURE_DATE }
             val donationType = args.choice(DONATION_TYPE, DONATION_TYPES)
@@ -1455,10 +1464,16 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 note = note ?: "".takeIf { args.isBlank(NOTE) },
                 followUp = followUp
             )
-            require(stored.patched(patch, data.now.zone) != stored) {
+            // Over what's already suggested for it, which this may take back.
+            val pending = edits[stored.id]
+            val merged = pending?.with(patch) ?: patch
+
+            fun after(change: EntryPatch?) =
+                change?.let { stored.patched(it, data.now.zone) } ?: stored
+            require(after(patch) != stored || after(merged) != after(pending)) {
                 unreadable ?: "the entry is already so"
             }
-            edit(stored.id, patch)
+            if (after(merged) == stored) edits -= stored.id else edits[stored.id] = merged
             unreadable?.let { refuse(stored.name, round(stored.amount.toDouble()), it) }
         }
 
@@ -1490,6 +1505,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             reference: String? = null,
             checkLogged: Boolean = true,
             maybeLoggedAs: History? = null,
+            splitOf: Int? = null,
             /** For an entry without a date. */
             estimatedDate: LocalDate = today
         ) {
@@ -1527,7 +1543,8 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                     },
                     isTaxOnly = isTaxOnly,
                     note = note,
-                    followUp = followUp
+                    followUp = followUp,
+                    splitOf = splitOf
                 ),
                 reference ?: entry.receipt
             )
@@ -1542,7 +1559,9 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                     val identity = with(added.review.entry) {
                         listOf(isDonation, nameKey(name), amount, currency, date, added.reference)
                     }
-                    added.review.copy(repeat = !seen.add(identity))
+                    // Each part of a split is money of its own, even when two are alike.
+                    val repeat = !seen.add(identity) && added.review.splitOf == null
+                    added.review.copy(repeat = repeat)
                 },
                 edits = edits.filterKeys { it !in deletes },
                 deletes = deletes.toSet(),
@@ -1712,11 +1731,15 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         reference?.let { put("reference", it) }
     }
 
+    /** Whether it's still an amount as entries store it: a tiny one becomes 0, a huge one infinite. */
+    private fun isUsableAmount(amount: Double): Boolean =
+        amount.toFloat().let { it > 0F && it.isFinite() }
+
     private fun JsonObject.toDocumentItem(): DocumentItem {
         val name = text("name")
         requireNotNull(name) { "every item needs a name" }
         val amount = number("amount")
-        require(amount != null && amount > 0) { "every item needs a positive amount" }
+        require(amount != null && isUsableAmount(amount)) { "every item needs a positive amount" }
         return DocumentItem(
             date = text("date")?.let { inRange(parseDate(it) ?: date(it)) },
             name = name,

@@ -7,10 +7,6 @@ class NameAliasesTest {
 
     private val full = (1..MAX_ALIASES).associate { "document $it" to "name $it" }
 
-    /** What [aliasesWith] lost of [before], as rememberNameAliases returns it. */
-    private fun lost(before: Map<String, String>, after: Map<String, String>) =
-        before.filter { [key, name] -> after[key] != name }
-
     @Test
     fun `undo brings back the names that new ones pushed out`() {
         val added = mapOf("new 1" to "a", "new 2" to "b")
@@ -18,18 +14,20 @@ class NameAliasesTest {
         assertEquals(MAX_ALIASES, after.size)
         assertEquals(setOf("document 1", "document 2"), full.keys - after.keys)
 
-        val restored = aliasesWithout(after, added.keys, lost(full, after))
+        val restored = aliasesWithout(after, added.keys, aliasesToRestore(full, added, after))
         // In the same order too, as the oldest go first the next time.
         assertEquals(full.toList(), restored.toList())
     }
 
     @Test
     fun `undo brings back a replaced name and forgets a new one`() {
-        val before = mapOf("x" to "old", "y" to "other")
-        val added = mapOf("x" to "changed", "z" to "new")
+        val before = mapOf("same" to "kept", "x" to "old", "y" to "other")
+        // One entry was saved under a name already remembered for it.
+        val added = mapOf("same" to "kept", "x" to "changed", "z" to "new")
         val after = aliasesWith(before, added)
-        assertEquals(mapOf("x" to "changed", "y" to "other", "z" to "new"), after)
-        assertEquals(before, aliasesWithout(after, added.keys, lost(before, after)))
+        assertEquals(before + added, after)
+        val previous = aliasesToRestore(before, added, after)
+        assertEquals(before, aliasesWithout(after, added.keys, previous))
     }
 
     @Test
@@ -37,8 +35,12 @@ class NameAliasesTest {
         val added = mapOf("new" to "a")
         val after = aliasesWith(full, added)
         val since = aliasesWith(after, mapOf("document 1" to "chosen since"))
-        val restored = aliasesWithout(since, added.keys, lost(full, after))
+        val restored = aliasesWithout(since, added.keys, aliasesToRestore(full, added, after))
         assertEquals("chosen since", restored["document 1"])
         assertEquals(null, restored["new"])
+        // As one of the newest, so the next ones push out others first.
+        val later = aliasesWith(restored, mapOf("later 1" to "b", "later 2" to "c"))
+        assertEquals("chosen since", later["document 1"])
+        assertEquals(null, later["document 3"])
     }
 }

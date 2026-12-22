@@ -63,6 +63,8 @@ enum class TimeFilter {
 
 data class HistoryQuery(
     val text: String = "",
+    /** Looks for [text] in names alone, for one source's entries rather than a search. */
+    val nameOnly: Boolean = false,
     val type: TypeFilter = TypeFilter.All,
     val time: TimeFilter = TimeFilter.AllTime,
     val month: YearMonth? = null,
@@ -100,12 +102,13 @@ fun filterHistory(
             TimeFilter.SpecificMonth -> query.month == null || YearMonth.from(date) == query.month
             TimeFilter.SpecificYear -> query.year == null || date.year == query.year
         }
-        matchesType && matchesTime && (text.isEmpty() || entry.mentions(text))
+        matchesType && matchesTime && (text.isEmpty() || entry.mentions(text, query.nameOnly))
     }
 }
 
-private fun History.mentions(text: String): Boolean =
-    listOf(name, receipt, note).any { it.contains(text, ignoreCase = true) }
+private fun History.mentions(text: String, nameOnly: Boolean): Boolean =
+    (if (nameOnly) listOf(name) else listOf(name, receipt, note))
+        .any { it.contains(text, ignoreCase = true) }
 
 data class HomeStats(
     val donatedThisMonth: Double = 0.0,

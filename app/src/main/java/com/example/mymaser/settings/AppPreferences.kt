@@ -170,20 +170,20 @@ fun Context.nameAliasesFlow(): Flow<Map<String, String>> = dataStore.data
     .map { decodeAliases(it[SettingsKeys.NAME_ALIASES]) }
     .distinctUntilChanged()
 
-/** Remembers [aliases], and returns the ones they replaced or pushed out, to undo it with. */
+/** Remembers [aliases], and returns what [restoreNameAliases] needs to undo it. */
 suspend fun Context.rememberNameAliases(aliases: Map<String, String>): Map<String, String> {
     if (aliases.isEmpty()) return emptyMap()
-    var lost = emptyMap<String, String>()
+    var previous = emptyMap<String, String>()
     dataStore.edit {
         val before = decodeAliases(it[SettingsKeys.NAME_ALIASES])
         val after = aliasesWith(before, aliases)
-        lost = before.filter { [key, name] -> after[key] != name }
+        previous = aliasesToRestore(before, aliases, after)
         it[SettingsKeys.NAME_ALIASES] = JSONObject(after).toString()
     }
-    return lost
+    return previous
 }
 
-/** Forgets [keys] and puts back the [previous] aliases that remembering them lost. */
+/** Forgets [keys] and puts back the [previous] aliases from before they were remembered. */
 suspend fun Context.restoreNameAliases(keys: Set<String>, previous: Map<String, String>) {
     if (keys.isEmpty()) return
     dataStore.edit {
@@ -200,6 +200,13 @@ internal fun aliasesWith(
     added: Map<String, String>
 ): Map<String, String> = (stored - added.keys + added).newest()
 
+/** What [before] held under the keys of [added], even when it's the same, and what they pushed out. */
+internal fun aliasesToRestore(
+    before: Map<String, String>,
+    added: Map<String, String>,
+    after: Map<String, String>
+): Map<String, String> = before.filterKeys { it in added || it !in after }
+
 /**
  * [stored] without [keys] and with [previous] back. Those pushed out were the oldest, so they go
  * first again, unless they were remembered anew since.
@@ -209,7 +216,7 @@ internal fun aliasesWithout(
     keys: Set<String>,
     previous: Map<String, String>
 ): Map<String, String> = (
-    (previous - keys) + (stored - keys) + previous.filterKeys { it in keys }
+    (previous - keys - stored.keys) + (stored - keys) + previous.filterKeys { it in keys }
     ).newest()
 
 private fun Map<String, String>.newest(): Map<String, String> =

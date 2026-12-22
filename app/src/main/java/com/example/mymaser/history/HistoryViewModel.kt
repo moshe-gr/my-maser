@@ -1,6 +1,7 @@
 package com.example.mymaser.history
 
 import android.app.Application
+import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,6 +9,7 @@ import androidx.room.withTransaction
 import com.example.mymaser.ai.AppliedChanges
 import com.example.mymaser.ai.ChatData
 import com.example.mymaser.ai.ChosenChanges
+import com.example.mymaser.ai.addsToUndo
 import com.example.mymaser.ai.aliasesFrom
 import com.example.mymaser.ai.editsToUndo
 import com.example.mymaser.currency.CurrencyRepository
@@ -32,6 +34,7 @@ import com.example.mymaser.settings.rememberNameAliases
 import com.example.mymaser.settings.reminderSettingsFlow
 import com.example.mymaser.settings.restoreNameAliases
 import com.example.mymaser.settings.setPreference
+import java.io.IOException
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.NonCancellable
@@ -149,9 +152,9 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         .map { all -> all.count { it.followUp } }
         .stateIn(viewModelScope, WhileShown, 0)
 
-    /** True until known, so Home doesn't offer reminders the user already has. */
-    val remindersOn: StateFlow<Boolean> = app.reminderSettingsFlow()
-        .map { it.enabled }
+    /** About marked entries. True until known, so Home doesn't offer what the user already has. */
+    val followUpRemindersOn: StateFlow<Boolean> = app.reminderSettingsFlow()
+        .map { it.enabled && it.followUps }
         .stateIn(viewModelScope, WhileShown, true)
 
     /**
@@ -286,8 +289,16 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             repository.deleteAll(chosen.deletes)
             repository.insertAll(added)
         }
-        val aliases = aliasesFrom(chosen, app.nameAliasesFlow().first())
-        val previousAliases = app.rememberNameAliases(aliases)
+        var aliases = emptyMap<String, String>()
+        var previousAliases = emptyMap<String, String>()
+        try {
+            val renames = aliasesFrom(chosen, app.nameAliasesFlow().first())
+            previousAliases = app.rememberNameAliases(renames)
+            aliases = renames
+        } catch (e: IOException) {
+            // The entries are saved by now, so the user still gets to see that and undo it.
+            Log.w(TAG, "Couldn't remember the names of saved changes", e)
+        }
         onSaved(
             AppliedChanges(
                 added = added.zip(ids) { entry, id -> entry.copy(id = id) },
@@ -305,8 +316,9 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
      */
     fun undoChanges(applied: AppliedChanges) = runChange {
         db.withTransaction {
-            repository.updateAll(editsToUndo(applied, repository.getAll()))
-            repository.deleteAll(applied.added)
+            val stored = repository.getAll()
+            repository.updateAll(editsToUndo(applied, stored))
+            repository.deleteAll(addsToUndo(applied, stored))
             repository.insertAll(applied.deleted)
         }
         app.restoreNameAliases(applied.aliases.keys, applied.previousAliases)
@@ -341,6 +353,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
+        const val TAG = "MyMaserHistory"
         val WhileShown = SharingStarted.WhileSubscribed(5_000)
     }
 }

@@ -94,6 +94,7 @@ fun HistoryScreen(
     if (history == null) return
 
     var searchText by rememberSaveable { mutableStateOf("") }
+    var nameOnly by rememberSaveable { mutableStateOf(false) }
     var typeFilter by rememberSaveable { mutableStateOf(TypeFilter.All) }
     var timeFilter by rememberSaveable { mutableStateOf(TimeFilter.AllTime) }
     var monthText by rememberSaveable { mutableStateOf<String?>(null) }
@@ -108,6 +109,7 @@ fun HistoryScreen(
 
     val query = HistoryQuery(
         text = searchText,
+        nameOnly = nameOnly,
         type = typeFilter,
         time = timeFilter,
         month = monthText?.let(YearMonth::parse),
@@ -116,14 +118,16 @@ fun HistoryScreen(
 
     fun clearFilters() {
         searchText = ""
+        nameOnly = false
         typeFilter = TypeFilter.All
         timeFilter = TimeFilter.AllTime
         monthText = null
         year = null
     }
 
-    LaunchedEffect(requestedType) {
-        if (requestedType == null) return@LaunchedEffect
+    // Waits for an open edit, as closing it would lose what was typed.
+    LaunchedEffect(requestedType, editing == null) {
+        if (requestedType == null || editing != null) return@LaunchedEffect
         clearFilters()
         selectedId = null
         showOverview = false
@@ -167,7 +171,13 @@ fun HistoryScreen(
                 .widthIn(max = ContentMaxWidth)
                 .fillMaxWidth()
         ) {
-            SearchField(value = searchText, onValueChange = { searchText = it })
+            SearchField(
+                value = searchText,
+                onValueChange = {
+                    searchText = it
+                    nameOnly = false
+                }
+            )
             Box(Modifier.padding(horizontal = 16.dp)) { notice() }
 
             ChipRow(contentPadding = 16.dp) {
@@ -267,6 +277,7 @@ fun HistoryScreen(
                 selectedId = null
                 clearFilters()
                 searchText = entry.name.trim()
+                nameOnly = true
                 typeFilter = if (entry.isDonation) TypeFilter.Donations else TypeFilter.Income
                 timeFilter = period.toTimeFilter()
             },

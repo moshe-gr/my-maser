@@ -323,6 +323,7 @@
     <string name="change_now_maser">Will reduce your maser balance</string>
     <string name="change_follow_up">Will be marked to take care of</string>
     <string name="change_followed_up">Will be marked as taken care of</string>
+    <string name="change_split">One entry is split between several receipts, so its parts are chosen together</string>
     <string name="change_replaces_note">Replaces the note: %1$s</string>
     <string name="change_removes_note">Will remove the note: %1$s</string>
     <string name="change_removes_receipt">Will remove the receipt number: %1$s</string>

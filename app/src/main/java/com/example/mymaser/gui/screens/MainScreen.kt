@@ -434,7 +434,7 @@ private fun HomeActions(
 ) {
     val pendingEmails by importViewModel.pendingEmails.collectAsStateWithLifecycle()
     val followUps by viewModel.followUps.collectAsStateWithLifecycle()
-    val remindersOn by viewModel.remindersOn.collectAsStateWithLifecycle()
+    val followUpRemindersOn by viewModel.followUpRemindersOn.collectAsStateWithLifecycle()
     val predictions by viewModel.predictions.collectAsStateWithLifecycle()
     val reminderPrompt by viewModel.reminderPrompt.collectAsStateWithLifecycle()
 
@@ -449,7 +449,7 @@ private fun HomeActions(
         FollowUpCard(
             entries = count,
             onShow = { navigationViewModel.requestHistory(TypeFilter.FollowUp) },
-            onRemind = if (remindersOn) null else viewModel::enableFollowUpReminders
+            onRemind = if (followUpRemindersOn) null else viewModel::enableFollowUpReminders
         )
     }
     QuickAddField(onSubmit = importViewModel::quickAdd)

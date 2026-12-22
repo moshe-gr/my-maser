@@ -4,10 +4,12 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.toMutableStateList
 import com.example.mymaser.ai.ChangeReview
+import com.example.mymaser.ai.EntryChange
 import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.gui.components.ReviewRow
 import com.example.mymaser.gui.components.reviewRowsSaver
+import com.example.mymaser.gui.components.selectSplit
 import com.example.mymaser.gui.components.selectionSaver
 import com.example.mymaser.history.History
 import org.junit.Assert.assertEquals
@@ -44,5 +46,20 @@ class ReviewSaversTest {
         val saved = reviewRowsSaver(items).saved(rows.toMutableStateList())
         assertEquals(rows, reviewRowsSaver(items).restore(saved)?.toList())
         assertNull(reviewRowsSaver(listOf(added("Kollel"))).restore(saved))
+    }
+
+    @Test
+    fun `the parts of a split are chosen together, and nothing else with them`() {
+        val changes = listOf(1, 2).map { EntryChange(History(it), History(it, amount = 5F)) }
+        val items = listOf(added("Vaad").copy(splitOf = 1), added("Shul"))
+        val review = ChangeReview(items, changes, emptyList(), emptyList())
+        val edits = mutableListOf(true, true)
+        val adds = items.map { ReviewRow(it) }.toMutableList()
+        selectSplit(1, false, review, edits, adds)
+        assertEquals(listOf(false, true), edits)
+        assertEquals(listOf(false, true), adds.map { it.selected })
+        selectSplit(1, true, review, edits, adds)
+        assertEquals(listOf(true, true), edits)
+        assertEquals(listOf(true, true), adds.map { it.selected })
     }
 }

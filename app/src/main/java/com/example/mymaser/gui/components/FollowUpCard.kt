@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.mymaser.R
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
+import com.example.mymaser.reminders.canPostNotifications
 import com.example.mymaser.reminders.needsNotificationPermission
 import com.example.mymaser.reminders.openNotificationSettings
 
@@ -41,7 +42,7 @@ fun FollowUpCard(entries: Int, onShow: () -> Unit, onRemind: (() -> Unit)? = nul
     var blocked by rememberSaveable { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         // Back from the settings, where notifications may have been allowed.
-        if (!needsNotificationPermission(context)) blocked = false
+        if (canPostNotifications(context)) blocked = false
         onPauseOrDispose {}
     }
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -70,7 +71,11 @@ fun FollowUpCard(entries: Int, onShow: () -> Unit, onRemind: (() -> Unit)? = nul
                             Text(stringResource(R.string.open_settings))
                         }
                     } else {
-                        TextButton(onClick = remind) {
+                        // Before Android 13 there's no permission to ask for, only the settings.
+                        val canAsk = {
+                            canPostNotifications(context) || needsNotificationPermission(context)
+                        }
+                        TextButton(onClick = { if (canAsk()) remind() else blocked = true }) {
                             Text(stringResource(R.string.follow_up_remind))
                         }
                     }

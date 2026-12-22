@@ -331,6 +331,7 @@
     <string name="change_now_maser">תפחית מיתרת המעשר</string>
     <string name="change_follow_up">תסומן לטיפול</string>
     <string name="change_followed_up">תסומן כטופלה</string>
+    <string name="change_split">רשומה אחת מתחלקת בין כמה קבלות, ולכן כל חלקיה נבחרים יחד</string>
     <string name="change_replaces_note">במקום ההערה: %1$s</string>
     <string name="change_removes_note">ההערה תוסר: %1$s</string>
     <string name="change_removes_receipt">מספר הקבלה יוסר: %1$s</string>

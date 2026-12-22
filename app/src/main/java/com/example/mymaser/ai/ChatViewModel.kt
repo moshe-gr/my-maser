@@ -76,6 +76,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** Suggested changes open for review, or null when none are. */
     val review: StateFlow<OpenReview?> = _review.asStateFlow()
 
+    /** The answer whose changes are being saved; until they are, they'd be offered again. */
+    private var saving: Int? = null
+
     private val busy get() = _thinking.value || _draft.value.reading
 
     /** Reads picked or scanned files on the phone; they're sent only with the next question. */
@@ -150,7 +153,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun openReview(index: Int, data: ChatData?) {
         val answer = _messages.value.getOrNull(index) as? ChatMessage.Answer
         val proposal = answer?.proposal ?: return
-        data ?: return
+        if (data == null || index == saving) return
         viewModelScope.launch {
             val aliases = app.nameAliasesFlow().first()
             val review =
@@ -164,27 +167,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Closes the review to save it; false when it already was, so a double tap saves it once. */
-    fun finishReview(): Boolean = _review.getAndUpdate { null } != null
+    fun finishReview(): Boolean {
+        val open = _review.getAndUpdate { null } ?: return false
+        saving = open.message
+        return true
+    }
 
     /**
      * Remembers what was saved from the answer at [index], and returns that answer as it was before,
      * for [undoSaved].
      */
     fun markSaved(index: Int, chosen: ChosenChanges, applied: AppliedChanges): ChatMessage.Answer? {
+        saving = null
         val before = _messages.value.getOrNull(index) as? ChatMessage.Answer ?: return null
-        setSaved(index, chosen.size, before.savedAdds + savedAdds(chosen, applied))
+        setSaved(index, chosen.size, savedAdds(chosen, applied))
         return before
     }
 
-    /** Goes back to what was saved [before], as an earlier part of the answer may still be. */
-    fun undoSaved(index: Int, before: ChatMessage.Answer) =
-        setSaved(index, before.saved, before.savedAdds)
+    /**
+     * Goes back to what was saved [before], as an earlier part of the answer may still be. The ids of
+     * added entries stay known: one the user edited since is kept, and one that's gone is offered
+     * again anyway.
+     */
+    fun undoSaved(index: Int, before: ChatMessage.Answer) = setSaved(index, before.saved)
 
-    private fun setSaved(index: Int, count: Int, adds: Map<Int, Int>) =
+    private fun setSaved(index: Int, count: Int, adds: Map<Int, Int> = emptyMap()) =
         _messages.update { messages ->
             messages.mapIndexed { i, message ->
                 val answer = (message as? ChatMessage.Answer)?.takeIf { i == index }
-                answer?.copy(saved = count, savedAdds = adds) ?: message
+                answer?.copy(saved = count, savedAdds = answer.savedAdds + adds) ?: message
             }
         }
 

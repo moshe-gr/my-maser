@@ -374,6 +374,7 @@ internal fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Re
                         )
                     )
                 }
+                if (row.item.splitOf != null) Note(stringResource(R.string.change_split))
                 if (row.item.repeat) Note(stringResource(R.string.import_repeat))
                 if (row.selected && warning != null) WarningText(warning)
             }

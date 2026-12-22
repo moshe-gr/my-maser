@@ -118,6 +118,12 @@ fun editsToUndo(applied: AppliedChanges, stored: List<History>): List<History> {
     return applied.edits.filter { byId[it.after.id] == it.after }.map { it.before }
 }
 
+/** The added entries to delete when [applied] is undone: as with edits, only unchanged ones. */
+fun addsToUndo(applied: AppliedChanges, stored: List<History>): List<History> {
+    val byId = stored.associateBy { it.id }
+    return applied.added.filter { byId[it.id] == it }
+}
+
 /**
  * Checks [proposal] against what's stored by now, as it can be opened again after some of it was
  * saved or the entries were edited: changes already made and entries since deleted are left out, and
@@ -134,6 +140,12 @@ fun reviewChanges(
     val byId = stored.associateBy { it.id }
     val saved = savedAdds.values.toSet()
     val new = stored.filter { it.id !in proposal.knownIds && it.id !in saved }.toMutableList()
+    val edits = proposal.edits.mapNotNull { [id, patch] ->
+        val before = byId[id] ?: return@mapNotNull null
+        val after = before.patched(patch, now.zone)
+        EntryChange(before, after, patch.documentName).takeIf { after != before }
+    }.sortedByDescending { it.before.timeStamp }
+    val lowered = edits.filter { it.after.amount < it.before.amount }.map { it.before.id }.toSet()
     return ChangeReview(
         adds = proposal.adds.mapIndexed { index, add ->
             val logged = savedAdds[index]?.let { byId[it] }
@@ -141,13 +153,11 @@ fun reviewChanges(
                 // One stored entry can't be two of the added ones.
                 ?: findLogged(add.entry, new.filter { it.isDonation == add.entry.isDonation }, now)
                     ?.also { new.remove(it) }
-            add.copy(loggedAs = logged)
+            // Once either part is done, the other stands on its own.
+            val splitOf = add.splitOf?.takeIf { logged == null && it in lowered }
+            add.copy(loggedAs = logged, splitOf = splitOf)
         },
-        edits = proposal.edits.mapNotNull { [id, patch] ->
-            val before = byId[id] ?: return@mapNotNull null
-            val after = before.patched(patch, now.zone)
-            EntryChange(before, after, patch.documentName).takeIf { after != before }
-        }.sortedByDescending { it.before.timeStamp },
+        edits = edits,
         deletes = proposal.deletes.mapNotNull { byId[it] }.sortedByDescending { it.timeStamp },
         links = proposal.links.filter { link ->
             aliases[aliasKey(link.isDonation, link.documentName)]?.let(::nameKey) !=

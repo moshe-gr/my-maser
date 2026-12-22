@@ -184,6 +184,9 @@ class HistoryCalculationsTest {
         assertEquals(listOf(2), found(HistoryQuery(type = TypeFilter.FollowUp)))
         assertEquals(listOf(2), found(HistoryQuery(text = "the REPORT")))
         assertEquals(listOf(2), found(HistoryQuery(text = "1023")))
+        // One name's entries, not what others say about it.
+        assertEquals(emptyList<Int>(), found(HistoryQuery(text = "the REPORT", nameOnly = true)))
+        assertEquals(listOf(2), found(HistoryQuery(text = charity.name, nameOnly = true)))
     }
 
     @Test

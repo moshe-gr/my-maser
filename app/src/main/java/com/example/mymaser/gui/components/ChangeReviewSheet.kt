@@ -79,6 +79,25 @@ private fun rememberSelection(review: ChangeReview, size: Int): SnapshotStateLis
         List(size) { true }.toMutableStateList()
     }
 
+/**
+ * Chooses every part of the split of the stored entry [id], or none: lowering its amount without
+ * adding the rest, or the other way round, would change how much was given.
+ */
+internal fun selectSplit(
+    id: Int,
+    selected: Boolean,
+    review: ChangeReview,
+    edits: MutableList<Boolean>,
+    adds: MutableList<ReviewRow>
+) {
+    review.edits.forEachIndexed { index, change ->
+        if (change.before.id == id) edits[index] = selected
+    }
+    adds.forEachIndexed { index, row ->
+        if (row.item.splitOf == id) adds[index] = row.copy(selected = selected)
+    }
+}
+
 @Composable
 private fun ChangeReviewContent(
     review: ChangeReview,
@@ -133,7 +152,21 @@ private fun ChangeReviewContent(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             section(R.string.changes_edit, review.edits) { index, change ->
-                ChangeCard(edits[index], { edits[index] = it }) { EditDetails(change) }
+                val id = change.before.id
+                val isSplit = review.adds.any { it.splitOf == id }
+                ChangeCard(
+                    selected = edits[index],
+                    onSelect = {
+                        if (isSplit) {
+                            selectSplit(id, it, review, edits, adds)
+                        } else {
+                            edits[index] = it
+                        }
+                    }
+                ) {
+                    EditDetails(change)
+                    if (isSplit) Note(stringResource(R.string.change_split))
+                }
             }
             section(R.string.changes_delete, review.deletes) { index, entry ->
                 ChangeCard(deletes[index], { deletes[index] = it }) { EntryDetails(entry) }
@@ -155,7 +188,11 @@ private fun ChangeReviewContent(
                     row = row,
                     warning = entries[index]?.takeIf { row.item.loggedAs == null }
                         ?.let(::warningFor),
-                    onChange = { adds[index] = it }
+                    onChange = { changed ->
+                        adds[index] = changed
+                        changed.item.splitOf?.takeIf { changed.selected != row.selected }
+                            ?.let { selectSplit(it, changed.selected, review, edits, adds) }
+                    }
                 )
             }
         }

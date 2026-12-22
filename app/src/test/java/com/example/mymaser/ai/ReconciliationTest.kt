@@ -40,8 +40,20 @@ class ReconciliationTest {
         aliases: Map<String, String> = emptyMap(),
         from: LocalDate? = null,
         to: LocalDate? = null,
-        receipts: Boolean = false
-    ) = reconcile(items, records, set, "ILS", aliases, zone, from, to, receipts)
+        receipts: Boolean = false,
+        receiptNumbers: Boolean = true
+    ) = reconcile(
+        items,
+        records,
+        set,
+        "ILS",
+        aliases,
+        zone,
+        from,
+        to,
+        receipts,
+        receiptNumbers
+    )
 
     @Test
     fun `the same donation a few days apart matches`() {
@@ -656,5 +668,47 @@ class ReconciliationTest {
         )
         assertEquals(1, result.onlyInDocument.size)
         assertEquals(records, result.onlyInRecords)
+    }
+
+    @Test
+    fun `a bank's own reference isn't taken for a receipt number`() {
+        val items = listOf(item("Shul", 100.0, day(3, 5)).copy(reference = "71"))
+        val other = donation("Shul", 500F, day(3, 1)).copy(receipt = "71")
+        val same = donation("Shul", 100F, day(3, 5))
+        val statement = compare(
+            items,
+            listOf(other, same),
+            set = RecordSet.AllDonations,
+            from = day(1, 1),
+            to = day(12, 31),
+            receiptNumbers = false
+        )
+        assertEquals(listOf(same), statement.matched.map { it.record })
+        assertEquals(listOf(other), statement.onlyInRecords)
+        // On a report it's the surest sign, even with another amount.
+        val report = compare(items, listOf(other, same))
+        assertEquals(listOf(other), report.amountDiffers.map { it.record })
+    }
+
+    @Test
+    fun `the same entries never cover donations under two names`() {
+        val records = listOf(
+            donation("Chabad", 600F, day(1, 1)),
+            donation("Chabad", 400F, day(2, 1)),
+            donation("Chabad Haifa", 50F, day(5, 1)),
+            donation("Chabad Tel Aviv", 60F, day(6, 1))
+        )
+        val result = compare(
+            listOf(
+                item("Chabad Haifa", 1000.0, day(12, 20)),
+                item("Chabad Tel Aviv", 1000.0, day(12, 20))
+            ),
+            records,
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(2, result.onlyInDocument.size)
+        val split = result.splitMoney(records, emptyMap(), true, zone, complete = true)
+        assertEquals(records.take(2), split.values.single().records)
     }
 }
