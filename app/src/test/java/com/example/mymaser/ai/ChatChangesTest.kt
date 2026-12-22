@@ -423,11 +423,17 @@ class ChatChangesTest {
     }
 
     @Test
-    fun `changes proposed twice in one answer say the first were replaced`() {
+    fun `changes proposed twice in one answer say what became of the first`() {
         val result = mapOf<String, Any?>("waiting_for_review" to 1)
-        assertEquals(result, notingReplaced(result, null))
-        val replaced = notingReplaced(result, ChatProposal(deletes = setOf(1)))
-        assertTrue("replaced_earlier_changes" in replaced)
+        val earlier = ChatProposal(deletes = setOf(1))
+        val proposed = ChatProposal(deletes = setOf(2))
+        assertEquals(result, notingEarlier(result, proposed, null))
+        assertEquals(result, notingEarlier(result, null, null))
+
+        val replaced = notingEarlier(result, proposed, earlier)
+        assertEquals(setOf("replaced_earlier_changes"), replaced.keys - result.keys)
+        val kept = notingEarlier(result, null, earlier)
+        assertEquals(setOf("earlier_changes_still_waiting"), kept.keys - result.keys)
     }
 
     @Test

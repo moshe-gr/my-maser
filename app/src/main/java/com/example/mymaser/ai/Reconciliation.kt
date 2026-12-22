@@ -486,11 +486,13 @@ private class Matcher(
         records.forEach { record ->
             receiptKey(record.receipt).takeIf { it.isNotEmpty() }?.let { keys[record] = it }
         }
+        val itemKeys = IdentityHashMap<DocumentItem, String>()
+        left.forEach { item -> item.reference?.let { itemKeys[item] = receiptKey(it) } }
         return pairClosest(records.filter { it in keys }) { item, record ->
             val days = item.date?.let { daysBetween(it, dayOf.getValue(record)) } ?: 0L
             days.takeIf {
                 it <= DATE_DIFFERS_DAYS &&
-                    item.reference?.let(::receiptKey) == keys[record] && sameName(item, record)
+                    itemKeys[item] == keys[record] && sameName(item, record)
             }
         }
     }

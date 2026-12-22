@@ -114,18 +114,26 @@ internal fun runTool(
 }
 
 /**
- * [result] of a tool that prepared changes, telling the model when they took the place of the
- * [replaced] ones from the same answer, so none are lost without it knowing.
+ * [result] of a call for changes, telling the model what became of the [earlier] ones from the same
+ * answer: the [proposed] ones took their place, or they still wait when this call prepared none.
  */
-internal fun notingReplaced(result: Map<String, Any?>, replaced: ChatProposal?): Map<String, Any?> =
-    if (replaced == null) {
-        result
-    } else {
-        result + (
-            "replaced_earlier_changes" to "These took the place of the ${replaced.size} proposed " +
-                "before in this answer. If the user needs both, call again once with all of them."
-            )
-    }
+internal fun notingEarlier(
+    result: Map<String, Any?>,
+    proposed: ChatProposal?,
+    earlier: ChatProposal?
+): Map<String, Any?> = when {
+    earlier == null -> result
+
+    proposed != null -> result + (
+        "replaced_earlier_changes" to "These took the place of the ${earlier.size} proposed " +
+            "before in this answer. If the user needs both, call again once with all of them."
+        )
+
+    else -> result + (
+        "earlier_changes_still_waiting" to "This call prepared nothing, so the ${earlier.size} " +
+            "proposed before in this answer are still waiting for the user's review."
+        )
+}
 
 /** What a part adds to a request besides files; tool results stay in the conversation too. */
 private fun Part.textSize(): Int = when (this) {
@@ -218,8 +226,11 @@ class GeminiChat(context: Context) : AiChat {
                         val [returned, known, proposed] =
                             runTool(call.name, call.args, data, read, inConversation)
                         read = known
-                        val result =
-                            if (proposed == null) returned else notingReplaced(returned, proposal)
+                        val result = if (call.name == ChatTools.PROPOSE) {
+                            notingEarlier(returned, proposed, proposal)
+                        } else {
+                            returned
+                        }
                         proposal = proposed ?: proposal
                         // Not the error itself, which can quote the document.
                         Log.d(

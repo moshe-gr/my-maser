@@ -1126,6 +1126,15 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
     private class ProposalDraft(private val data: ChatData) {
         private class Added(val review: ReviewEntry, val reference: String?)
 
+        /** The stored entries of one kind, looked through once however many are added. */
+        private class Known(val entries: List<History>) {
+            val names = entries.map { it.name.trim() }.distinct()
+            val latest = entries.groupBy { nameKey(it.name) }
+                .mapValues { [_, sameName] -> sameName.maxBy { it.timeStamp } }
+        }
+
+        private val known = mutableMapOf<Boolean, Known>()
+
         private val today = data.now.toLocalDate()
         private val adds = mutableListOf<Added>()
         private val edits = mutableMapOf<Int, EntryPatch>()
@@ -1488,15 +1497,16 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 refuse(documentName ?: entry.name, round(entry.amount.toDouble()), FUTURE_DATE)
                 return
             }
-            val sameKind = data.stored.filter { it.isDonation == entry.isDonation }
+            val sameKind = known.getOrPut(entry.isDonation) {
+                Known(data.stored.filter { it.isDonation == entry.isDonation })
+            }
             val name = knownNameFor(
                 entry.name,
                 entry.isDonation,
-                sameKind.map { it.name.trim() }.distinct(),
+                sameKind.names,
                 data.aliases
             ) ?: entry.name.trim()
-            val last = sameKind.filter { nameKey(it.name) == nameKey(name) }
-                .maxByOrNull { it.timeStamp }
+            val last = sameKind.latest[nameKey(name)]
             val isTaxOnly = entry.isDonation &&
                 (donationType?.let { it == CATEGORY_TAX_ONLY } ?: (last?.isTaxOnly == true))
             val resolved = entry.copy(
@@ -1511,7 +1521,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                     entry = resolved,
                     documentName = documentName,
                     loggedAs = if (checkLogged) {
-                        findLogged(resolved, sameKind, data.now)
+                        findLogged(resolved, sameKind.entries, data.now)
                     } else {
                         maybeLoggedAs?.let { data.storedById[it.id] }
                     },

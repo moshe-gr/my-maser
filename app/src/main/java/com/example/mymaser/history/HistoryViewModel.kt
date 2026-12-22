@@ -286,16 +286,15 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             repository.deleteAll(chosen.deletes)
             repository.insertAll(added)
         }
-        val known = app.nameAliasesFlow().first()
-        val aliases = aliasesFrom(chosen, known)
-        app.rememberNameAliases(aliases)
+        val aliases = aliasesFrom(chosen, app.nameAliasesFlow().first())
+        val previousAliases = app.rememberNameAliases(aliases)
         onSaved(
             AppliedChanges(
                 added = added.zip(ids) { entry, id -> entry.copy(id = id) },
                 edits = chosen.edits,
                 deleted = chosen.deletes,
                 aliases = aliases,
-                previousAliases = known.filterKeys { it in aliases }
+                previousAliases = previousAliases
             )
         )
     }
