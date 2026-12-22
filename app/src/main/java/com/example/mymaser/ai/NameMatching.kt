@@ -199,6 +199,10 @@ private val PUNCTUATION = Regex("[^\\p{L}\\p{N}]+")
 /** [nameKey] without quote marks, for searching: ״ and " are typed for the same name. */
 internal fun searchKey(name: String): String = nameKey(name).replace(QUOTES, "")
 
+/** The same for spellings that differ only in punctuation, word order or legal-form words. */
+internal fun spellingKey(name: String): String =
+    name.words().ifEmpty { setOf(searchKey(name)) }.sorted().joinToString(" ")
+
 /** Lower-case words without punctuation or legal-form words; ע"ר and בע"מ become one word. */
 private fun String.words(): Set<String> =
     lowercase().replace(QUOTES, "").split(PUNCTUATION).filter {

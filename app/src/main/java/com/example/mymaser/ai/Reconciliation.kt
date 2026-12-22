@@ -206,8 +206,10 @@ fun reconcile(
 }
 
 /**
- * Groups both sides by name. A document's name goes with the user's name it matches, else with the
- * one most of its items were paired with, as for names in another script, else stands alone.
+ * Groups both sides by name, a name's spellings together. An item goes with the record it was paired
+ * with by name and amount, so both land in one group. Otherwise it goes with the user's name that its
+ * own name matches, else with the one most of the items under its name were paired with, as for names
+ * in another script, else its name stands alone.
  */
 private fun compareNames(
     items: List<DocumentItem>,
@@ -217,26 +219,42 @@ private fun compareNames(
     aliases: Map<String, String>,
     isDonation: Boolean
 ): List<NameComparison> {
-    val known = (records + unmarked).sortedByDescending { it.timeStamp }
-        .distinctBy { nameKey(it.name) }
-        .associate { nameKey(it.name) to it.name.trim() }
-    val pairedNames = pairs.groupBy({ nameKey(it.item.name) }, { nameKey(it.record.name) })
+    val keys = mutableMapOf<String, String>()
 
-    fun keyFor(name: String): String {
-        val key = nameKey(name)
-        if (key in known) return key
-        aliases[aliasKey(isDonation, name)]?.let(::nameKey)?.takeIf { it in known }
-            ?.let { return it }
-        byContainment(name, known.values.toList())?.let { return nameKey(it) }
-        return pairedNames[key]?.groupingBy { it }?.eachCount()
-            ?.maxByOrNull { it.value }?.key ?: key
+    fun keyOf(name: String) = keys.getOrPut(name) { spellingKey(name) }
+
+    val known = (records + unmarked + pairs.map { it.record }).sortedByDescending { it.timeStamp }
+        .distinctBy { keyOf(it.name) }
+        .associate { keyOf(it.name) to it.name.trim() }
+    val recordOf = pairs.associateTo(IdentityHashMap()) { it.item to it.record }
+
+    fun knownKey(name: String): String? =
+        listOfNotNull(name, aliases[aliasKey(isDonation, name)]).map(::keyOf)
+            .firstOrNull { it in known }
+            ?: byContainment(name, known.values.toList())?.let(::keyOf)
+
+    val itemsByName = items.groupBy { keyOf(it.name) }
+    val knownKeys = itemsByName.mapValues { [_, listed] ->
+        listed.map { it.name }.distinct().firstNotNullOfOrNull(::knownKey)
     }
 
-    val itemsByKey = items.groupBy { nameKey(it.name) }.entries
-        .groupBy({ keyFor(it.value.first().name) }, { it.value })
-        .mapValues { it.value.flatten() }
-    val recordsByKey = records.groupBy { nameKey(it.name) }
-    val unmarkedByKey = unmarked.groupBy { nameKey(it.name) }
+    /** Never a name the document has itself, whose items would then hide this one's. */
+    fun mostPairedKey(listed: List<DocumentItem>): String? =
+        listed.mapNotNull { recordOf[it] }.groupingBy { keyOf(it.name) }.eachCount()
+            .filter { it.value * 2 > listed.size }.keys.singleOrNull()
+            ?.takeIf { it !in knownKeys.values }
+
+    val itemsByKey = itemsByName.flatMap { [name, listed] ->
+        val key = knownKeys[name] ?: mostPairedKey(listed) ?: name
+        listed.map { item ->
+            val record = recordOf[item]?.takeIf {
+                sameAmount(item, it) && sameSource(item.name, it.name, isDonation, aliases)
+            }
+            (record?.let { keyOf(it.name) } ?: key) to item
+        }
+    }.groupBy({ it.first }, { it.second })
+    val recordsByKey = records.groupBy { keyOf(it.name) }
+    val unmarkedByKey = unmarked.groupBy { keyOf(it.name) }
     return (itemsByKey.keys + recordsByKey.keys).map { key ->
         val listed = itemsByKey[key].orEmpty()
         NameComparison(

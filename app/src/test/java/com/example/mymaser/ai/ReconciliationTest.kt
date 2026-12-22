@@ -362,6 +362,114 @@ class ReconciliationTest {
         assertEquals(result.recordsTotal, result.byName.sumOf { it.recordsTotal }, 0.0)
     }
 
+    /** Each name's document and app totals. */
+    private fun Reconciliation.totals() =
+        byName.map { Triple(it.name, it.documentTotal, it.recordsTotal) }
+
+    @Test
+    fun `one donation of the same amount doesn't move a whole name to another`() {
+        val dates = listOf(day(3, 1), day(5, 1), day(7, 1))
+        val result = compare(
+            dates.zip(listOf(100.0, 250.0, 300.0)) { date, amount ->
+                item("Hatzalah", amount, date)
+            },
+            listOf(donation("Shul", 100F, day(3, 2)))
+        )
+        assertEquals(1, result.nameDiffers.size)
+        assertEquals(
+            listOf(Triple("Hatzalah", 650.0, 0.0), Triple("Shul", 0.0, 100.0)),
+            result.totals()
+        )
+    }
+
+    @Test
+    fun `a name the document has itself doesn't take in another one`() {
+        val result = compare(
+            listOf(item("Shul", 1200.0, day(1, 5)), item("Hatzalah", 100.0, day(3, 1))),
+            listOf(donation("Shul", 1200F, day(1, 5)), donation("Shul", 100F, day(3, 2)))
+        )
+        assertEquals(
+            listOf(Triple("Shul", 1200.0, 1300.0), Triple("Hatzalah", 100.0, 0.0)),
+            result.totals()
+        )
+    }
+
+    @Test
+    fun `a forgotten month goes with the name in another script its other months have`() {
+        val result = compare(
+            (1..3).map { item("עזר מציון", 180.0, day(it, 7)) },
+            (1..2).map { donation("Ezer Mizion", 180F, day(it, 7)) }
+        )
+        assertEquals(listOf(Triple("Ezer Mizion", 540.0, 360.0)), result.totals())
+    }
+
+    @Test
+    fun `items go with the record they were paired with when the name fits two`() {
+        val result = compare(
+            listOf(item("Chabad", 500.0, day(3, 1)), item("Chabad", 500.0, day(5, 1))),
+            listOf(
+                donation("Chabad Haifa", 500F, day(3, 1)),
+                donation("Chabad Tel Aviv", 500F, day(5, 1))
+            )
+        )
+        assertEquals(2, result.matched.size)
+        assertEquals(
+            setOf(Triple("Chabad Haifa", 500.0, 500.0), Triple("Chabad Tel Aviv", 500.0, 500.0)),
+            result.totals().toSet()
+        )
+    }
+
+    @Test
+    fun `spellings of one name in the app are compared together`() {
+        listOf("חב\"ד" to "חב״ד", "שחר טוב" to "עמותת שחר טוב").forEach { [name, other] ->
+            val result = compare(
+                listOf(item(name, 1000.0, day(12, 31))),
+                listOf(donation(name, 600F, day(1, 10)), donation(other, 600F, day(5, 10))),
+                from = day(1, 1),
+                to = day(12, 31)
+            )
+            assertEquals(listOf(Triple(other, 1000.0, 1200.0)), result.totals())
+        }
+    }
+
+    @Test
+    fun `a rename joins a name's totals even when nothing pairs`() {
+        val result = compare(
+            listOf(item("Jerusalem Charity Fund", 1300.0, day(12, 31))),
+            listOf(donation("Kupat", 600F, day(1, 10)), donation("Kupat", 600F, day(5, 10))),
+            aliases = mapOf(aliasKey(true, "Jerusalem Charity Fund") to "Kupat"),
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(0, result.matched.size)
+        assertEquals(listOf(Triple("Kupat", 1300.0, 1200.0)), result.totals())
+    }
+
+    @Test
+    fun `names of records that aren't compared are left out`() {
+        val records = listOf(
+            donation("Shul", 100F, day(3, 5)),
+            donation("Shul", 70F, day(8, 5), taxCredit = false),
+            donation("Kollel", 40F, day(3, 6)),
+            donation("Gemach", 30F, day(3, 6), taxCredit = false)
+        )
+        val receipt = compare(listOf(item("Shul", 100.0, day(3, 5))), records)
+        assertEquals(listOf(Triple("Shul", 100.0, 100.0)), receipt.totals())
+        assertEquals(0, receipt.byName.single().notMarkedTaxCredit.size)
+
+        val march = compare(
+            listOf(item("Shul", 100.0, day(3, 5))),
+            records,
+            from = day(3, 1),
+            to = day(3, 31)
+        )
+        assertEquals(
+            listOf(Triple("Kollel", 0.0, 40.0), Triple("Shul", 100.0, 100.0)),
+            march.totals()
+        )
+        assertEquals(listOf(0, 0), march.byName.map { it.notMarkedTaxCredit.size })
+    }
+
     @Test
     fun `a payslip is found among the income, never the donations`() {
         val result = compare(

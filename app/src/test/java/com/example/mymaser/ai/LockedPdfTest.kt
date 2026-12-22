@@ -71,6 +71,27 @@ class LockedPdfTest {
     }
 
     @Test
+    fun `an opened PDF's text is cut at the length asked for`() {
+        val unlocker = PdfUnlocker { _, _ -> PdfOpen.Text("Shul 100\nGemach 2500") }
+        val locked = listOf(AiInput.File(byteArrayOf(1), MIME_PDF))
+
+        fun text(maxChars: Int) =
+            (unlockPdfs(locked, unlocker, emptyList(), maxChars).inputs.single() as AiInput.Text)
+                .text
+        assertTrue(text(maxChars = 12).endsWith("\nShul 100$PDF_TEXT_CUT"))
+        assertTrue(text(maxChars = 20).endsWith("Gemach 2500"))
+    }
+
+    @Test
+    fun `mobile numbers with spaces are removed, rows of amounts stay`() {
+        listOf("052 123 4567", "052-123 4567", "+972 52 123 4567").forEach {
+            assertEquals("נייד: ••• דוא\"ל", redact("נייד: $it דוא\"ל"))
+        }
+        listOf("050 182 9000.50", "050 182 9000 1200", "1050 182 9000", "1000 2000 3000 4000")
+            .forEach { assertEquals(it, redact(it)) }
+    }
+
+    @Test
     fun `glyph numbers are told apart from real text`() {
         assertTrue(isGarbled("\u0014\u0015\u000F\u001B\u001B\u0013\u0011\u0018\u0013 ʭʥʬʹʺʬ"))
         assertFalse(isGarbled("נטו לתשלום 12,880.50\r\n\r\n\t\t\n\u0002 ברוטו"))

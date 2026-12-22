@@ -62,8 +62,8 @@ Tests: `app/src/test` — plain JUnit 4 on the JVM (no Robolectric), fakes for `
 
 **AI & privacy**
 - Nothing is sent to Gemini unless `AI_ENABLED` is on — `DocumentImporter.read` checks it, the chat checks it, the Gmail worker and scheduler check it.
-- The chat sends **what `ChatTools` returns** (totals, and the entries a question asks about or a document comparison turns up, at most `MAX_ROWS` in a list) and the files the user attached to a question (locked PDFs as redacted text), never all the entries unasked.
-- Locked PDFs: only text from `redactPdfText` (password, long numbers, bank details, street addresses, ID/address lines removed) is sent; garbled text is never sent.
+- The chat sends **what `ChatTools` returns** (totals, and the entries a question asks about or a document comparison turns up, at most `MAX_ROWS` entries or `MAX_GROUPS` totals by name, month or year in a list; a group of one entry shows its name, amount and date) and the files the user attached to a question (locked PDFs as redacted text), never all the entries unasked.
+- Locked PDFs: only text from `redactPdfText` (password, long numbers, bank details, street addresses, ID/address lines removed) is sent, cut at a whole line with a note: `MAX_PDF_TEXT_CHARS` (20,000) for imports and Gmail, `MAX_CHAT_PDF_TEXT_CHARS` (200,000) for the chat; garbled text is never sent.
 - Gmail: read-only scope; email subjects are not stored; logs carry ids, counts and timings — **never** mail content, document text, names with amounts, tokens or passwords. Log tags: `MyMaserAi`, `MyMaserGmail`.
 - Model output is untrusted JSON: parse defensively (`org.json` `opt*`, nulls = missing), clamp future dates, never save without the user's review.
 - Gemini models: `DOCUMENT_MODELS = [flash, flash-lite]`, chat leads with flash-lite; fall back on `Busy`/`QuotaExceeded` only. Gmail runs cap AI reads per run (`MAX_READ_PER_RUN`) to stay inside the free quota.

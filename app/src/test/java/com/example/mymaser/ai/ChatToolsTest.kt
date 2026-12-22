@@ -204,6 +204,89 @@ class ChatToolsTest {
     }
 
     @Test
+    fun `grouped totals keep names with equal totals apart, and order names inside a month`() {
+        val equal = data.copy(
+            entries = listOf("A" to 1, "B" to 2, "A" to 3, "B" to 4).map { [name, month] ->
+                donation(name, 50F, at(2026, month, 1))
+            } + donation("C", 70F, at(2026, 1, 5))
+        )
+
+        fun groups(first: String, second: String) = ChatTools
+            .run(ChatTools.GROUPED, args("group_by" to first, "then_by" to second), equal)
+            .rows("groups").map { "${it["name"]} ${it["month"]}" }
+        assertEquals(
+            listOf("A 2026-01", "A 2026-03", "B 2026-02", "B 2026-04", "C 2026-01"),
+            groups("name", "month")
+        )
+        assertEquals(
+            listOf("C 2026-01", "A 2026-01", "B 2026-02", "A 2026-03", "B 2026-04"),
+            groups("month", "name")
+        )
+    }
+
+    @Test
+    fun `names are counted once whatever quote marks they have, apart when paying and receiving`() {
+        val names = data.copy(
+            entries = listOf(
+                donation("חב\"ד", 50F, at(2026, 5, 5)),
+                donation("חב״ד", 20F, at(2026, 6, 5)),
+                donation("Acme", 5F, at(2026, 6, 6)),
+                entries.first()
+            )
+        )
+        val totals = ChatTools.run(ChatTools.TOTALS, args(), names)
+        assertEquals(1, totals["income_sources_count"])
+        assertEquals(2, totals["donation_recipients_count"])
+        assertEquals(
+            listOf(70.0, 5.0),
+            totals.rows("top_donation_recipients").map { it["total"] }
+        )
+        assertNull(totals["note"])
+        val groups = ChatTools.run(ChatTools.GROUPED, args("group_by" to "name"), names)
+        assertEquals(
+            listOf(null, 70.0, 5.0),
+            groups.rows("groups").map { it["donations_total"] }
+        )
+    }
+
+    @Test
+    fun `lists of more than 200 names are cut and say so`() {
+        val many = (1..201).map {
+            donation("Org $it", it.toFloat(), at(2026, 6, 1), taxCredit = true)
+        }
+        val all = data.copy(entries = many, shekelEntries = many)
+        val grouped = ChatTools.run(ChatTools.GROUPED, args("group_by" to "name"), all)
+        assertEquals(201, grouped["groups_count"])
+        assertEquals(200, grouped.rows("groups").size)
+        assertEquals(true, grouped["note"].toString().startsWith("Partial: only 200 of 201"))
+        assertNotNull(ChatTools.run(ChatTools.TOTALS, args(), all)["note"])
+
+        val items = many.map {
+            mapOf("name" to it.name, "amount" to it.amount, "date" to "2026-06-01")
+        }
+        val compared = compare(items, "tax_credit", all)
+        assertEquals(201, compared["by_name_count"])
+        assertEquals(200, compared.rows("by_name").size)
+        assertEquals(listOf("by_name"), compared["truncated_lists"])
+    }
+
+    @Test
+    fun `a comparison by name says which side is higher, as a plain amount`() {
+        val items = listOf("Yad Eliezer" to 300, "Kupat Ha'ir" to 300).map { [name, amount] ->
+            mapOf("name" to name, "amount" to amount)
+        }
+        val period = arrayOf("from" to "2026-01-01", "to" to "2026-12-31")
+        val names = compare(items, "all_donations", data, *period).rows("by_name")
+        assertEquals(
+            listOf(
+                Triple("Yad Eliezer", 200.0, "app"),
+                Triple("Kupat Ha'ir", 0.0, "equal")
+            ),
+            names.map { Triple(it["name"], it["difference"], it["higher_side"]) }
+        )
+    }
+
+    @Test
     fun `a partial list says so`() {
         val cut = ChatTools.run(ChatTools.FIND, args("limit" to 2), data)
         assertEquals(true, cut["note"].toString().startsWith("Partial: only 2 of 5"))
@@ -237,6 +320,12 @@ class ChatToolsTest {
         assertEquals("document", yad["higher_side"])
     }
 
+    private fun report(name: String, vararg amounts: Int) = args(
+        "document_name" to name,
+        "record_set" to "all_donations",
+        "items" to amounts.map { mapOf("name" to "Yad Eliezer", "amount" to it) }
+    )
+
     @Test
     fun `a later comparison uses the items read before, unless it passes its own`() {
         val items = listOf(mapOf("date" to "2026-02-15", "name" to "Yad Eliezer", "amount" to 500))
@@ -251,14 +340,83 @@ class ChatToolsTest {
         // The only document so far, so another name for it still finds it.
         val followUp = ChatTools.withDocument(
             args("document_name" to "report", "record_set" to "all_donations"),
-            read
+            read,
+            files = 1
         )
         val result = ChatTools.run(ChatTools.COMPARE, followUp, data)
         assertEquals(1, result["document_items"])
         assertEquals("all_donations", result["compared_with"])
 
         val own = args("record_set" to "income", "items" to listOf(mapOf("name" to "Acme")))
-        assertEquals(own, ChatTools.withDocument(own, read))
+        assertEquals(own, ChatTools.withDocument(own, read, files = 1))
+    }
+
+    @Test
+    fun `another file's items are never used for one that wasn't compared`() {
+        val read = ChatTools.remember(report("Report 2026", 500), emptyMap())
+        val older = args("document_name" to "Report 2025", "record_set" to "all_donations")
+        val asked = ChatTools.withDocument(older, read, files = 2)
+        assertEquals(older, asked)
+        assertNotNull(ChatTools.run(ChatTools.COMPARE, asked, data)["error"])
+    }
+
+    @Test
+    fun `items found by another name keep the document's own`() {
+        val read = ChatTools.remember(report("Report 2026", 500), emptyMap())
+        val [result, known] = runTool(
+            ChatTools.COMPARE,
+            args("document_name" to "the file", "record_set" to "all_donations"),
+            data,
+            read,
+            files = 1
+        )
+        assertEquals("Report 2026", result["document_name"])
+        assertEquals(read, known)
+    }
+
+    @Test
+    fun `the printed total is remembered with the items, unless another is passed`() {
+        val read = ChatTools.remember(
+            report("Report", 500) + args("document_stated_total" to 800),
+            emptyMap()
+        )
+
+        fun warning(vararg more: Pair<String, Any?>): Any? {
+            val asked =
+                args("document_name" to "Report", "record_set" to "all_donations", *more)
+            return runTool(ChatTools.COMPARE, asked, data, read, files = 1).first["reading_warning"]
+        }
+        assertNotNull(warning())
+        assertNotNull(warning("document_stated_total" to null))
+        assertNull(warning("document_stated_total" to 500))
+    }
+
+    @Test
+    fun `some of a document's items don't replace all of them, a better reading does`() {
+        fun remembered(read: DocumentReads, vararg amounts: Int): DocumentReads =
+            runTool(ChatTools.COMPARE, report("Report", *amounts), data, read, files = 1).second
+
+        val total = args("document_stated_total" to 800)
+        val full = ChatTools.remember(report("Report", 500, 300) + total, emptyMap())
+        assertEquals(full, remembered(full, 500))
+        val subset = runTool(ChatTools.COMPARE, report("Report", 500), data, full, files = 1).first
+        assertNotNull(subset["reading_warning"])
+
+        val misread = ChatTools.remember(report("Report", 500) + total, emptyMap())
+        assertEquals(full, remembered(misread, 500, 300))
+    }
+
+    @Test
+    fun `only a comparison that worked is remembered`() {
+        val failed = args("document_name" to "Report", "record_set" to "all_donations")
+        assertEquals(
+            emptyMap<String, Any>(),
+            runTool(ChatTools.COMPARE, failed, data, emptyMap(), files = 1).second
+        )
+        val read = ChatTools.remember(report("Report", 500), emptyMap())
+        val [balance, known] = runTool(ChatTools.BALANCE, args(), data, read, files = 1)
+        assertEquals(1200.0, balance["maser_left_to_give"])
+        assertEquals(read, known)
     }
 
     @Test
@@ -274,10 +432,10 @@ class ChatToolsTest {
         )
         assertEquals(
             report["items"],
-            ChatTools.withDocument(args("document_name" to "tax report"), read)["items"]
+            ChatTools.withDocument(args("document_name" to "tax report"), read, files = 2)["items"]
         )
         val unclear = args("document_name" to "the file", "record_set" to "all_donations")
-        val asked = ChatTools.withDocument(unclear, read)
+        val asked = ChatTools.withDocument(unclear, read, files = 2)
         assertEquals(unclear, asked)
         assertNotNull(ChatTools.run(ChatTools.COMPARE, asked, data)["error"])
     }

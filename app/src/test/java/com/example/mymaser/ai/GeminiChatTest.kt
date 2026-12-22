@@ -104,6 +104,23 @@ class GeminiChatTest {
     }
 
     @Test
+    fun `documents read before are kept until a file is added or the conversation is dropped`() {
+        val earlier = listOf(question("first", 10))
+        val read: DocumentReads = mapOf("report" to emptyMap())
+        assertEquals(read, documentsFor(added = 0, earlier, read))
+        assertEquals(emptyMap<String, Any>(), documentsFor(added = 1, earlier, read))
+        assertEquals(emptyMap<String, Any>(), documentsFor(added = 0, emptyList(), read))
+    }
+
+    @Test
+    fun `files are counted over the whole conversation`() {
+        val earlier = listOf(question("first", 10))
+        assertEquals(1, filesInConversation(added = 1, emptyList(), before = 0))
+        assertEquals(3, filesInConversation(added = 1, earlier, before = 2))
+        assertEquals(0, filesInConversation(added = 0, emptyList(), before = 2))
+    }
+
+    @Test
     fun `new files that take all the room leave none for earlier ones`() {
         assertEquals(
             listOf(listOf(DROPPED_FILE, "first")),

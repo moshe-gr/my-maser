@@ -63,16 +63,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _draft.update { it.copy(reading = true, skipped = 0, locked = 0) }
         viewModelScope.launch {
             uris.forEach { uri ->
-                val used = _draft.value.attachments.sumOf { it.input.sentBytes }
-                val read = readFiles(app, listOf(uri), limit = MAX_FILE_BYTES - used)
+                val left = MAX_FILE_BYTES - _draft.value.attachments.sumOf { it.input.sentBytes }
+                val read = readFiles(app, listOf(uri), limit = left)
                 val opened = lockedPdfs.open(read.inputs)
+                // A locked PDF's text can be larger than the PDF itself.
+                val [kept, tooLong] = opened.inputs.partition { it.sentBytes <= left }
                 val isPdf = read.inputs.any { it is AiInput.File && it.mimeType == MIME_PDF }
                 val file = ChatFile(displayName(app, uri), isPdf)
                 _draft.update { draft ->
                     draft.copy(
                         attachments =
-                            draft.attachments + opened.inputs.map { ChatAttachment(file, it) },
-                        skipped = draft.skipped + read.skipped + opened.unreadable,
+                            draft.attachments + kept.map { ChatAttachment(file, it) },
+                        skipped =
+                            draft.skipped + read.skipped + opened.unreadable + tooLong.size,
                         locked = draft.locked + opened.locked
                     )
                 }

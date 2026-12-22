@@ -8,7 +8,7 @@ Mission: make sure the user's financial and personal data only leaves the phone 
 | Destination | Allowed | Gate |
 |---|---|---|
 | frankfurter.dev | currency codes and date ranges only | always |
-| Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; Gmail message text + PDFs matching the keywords; **redacted text** of locked PDFs; known names hint; chat tool results from `ChatTools` (totals and the entries a question is about, at most `MAX_ROWS` in a list); files the user attaches to a chat question | `AI_ENABLED` on (and Gmail connected for email) |
+| Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; Gmail message text + PDFs matching the keywords; **redacted text** of locked PDFs; known names hint; chat tool results from `ChatTools` (totals and the entries a question is about, at most `MAX_ROWS` entries or `MAX_GROUPS` totals in a list); files the user attaches to a chat question | `AI_ENABLED` on (and Gmail connected for email) |
 | Gmail API | read-only search/read with the user's token | user connected Gmail |
 | Google backup | DB, DataStore, locale file, theme mirror (no Firebase/Google ids) | Android backup |
 
@@ -19,7 +19,7 @@ Never: entries a chat question isn't about, unredacted locked-PDF text or files,
 **Data egress**
 - A new or changed path that sends data to Gemini without checking `AI_ENABLED` (via `DocumentImporter`'s `isEnabled`, `aiEnabledFlow().first()`), or that keeps sending after the user turns AI off mid-run (Gmail worker checks per email via the importer).
 - Chat tools returning more than the question needs: uncapped lists, entries unrelated to the attached document (e.g. a whole year's for one receipt), exact timestamps or ids — `ChatData` holds all entries, only tool outputs may be sent.
-- Locked PDFs: anything other than `redactPdfText(...)` output sent; redaction weakened (patterns removed, `MIN_PASSWORD_LENGTH_TO_REDACT` raised, `MAX_PDF_TEXT_CHARS` removed, garbled check skipped); new identifier formats not covered (Israeli ID 9 digits, bank `12-345-678901`, IBAN `IL…`, phone `05x-xxxxxxx`, email addresses).
+- Locked PDFs: anything other than `redactPdfText(...)` output sent; redaction weakened (patterns removed, `MIN_PASSWORD_LENGTH_TO_REDACT` raised, `MAX_PDF_TEXT_CHARS` for imports or `MAX_CHAT_PDF_TEXT_CHARS` for the chat removed, garbled check skipped); new identifier formats not covered (Israeli ID 9 digits, bank `12-345-678901`, IBAN `IL…`, phone `05x-xxxxxxx`, email addresses).
 - Gmail: scope widened beyond `gmail.readonly`; subjects/bodies persisted (`PendingImport.subject` must stay empty); search window/keywords sending unrelated mail; attachments other than PDFs sent.
 - New third-party endpoints, analytics, crash reporting or SDKs that receive user data.
 - The privacy explanation strings (Settings AI/Gmail sections) no longer matching what is actually sent.

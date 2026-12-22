@@ -31,13 +31,14 @@ fun interface PdfUnlocker {
 /** Inputs ready to send, with locked PDFs replaced by their redacted text or left out. */
 data class Unlocked(val inputs: List<AiInput>, val locked: Int, val unreadable: Int)
 
+/** For imports and the Gmail check, whose payslips and receipts are short. */
 const val MAX_PDF_TEXT_CHARS = 20_000
 
 /** The chat compares whole documents, such as a year's statement, so far more of one is kept. */
 const val MAX_CHAT_PDF_TEXT_CHARS = 200_000
 
 internal const val PDF_TEXT_CUT =
-    "\n(This PDF's text is too long; the rest is missing here. Tell the user if it matters.)"
+    "\n(This PDF's text is too long; the rest of it is missing here.)"
 private const val MIN_PASSWORD_LENGTH_TO_REDACT = 4
 
 /** Labels as written and as PDF text reverses them. */
@@ -67,6 +68,13 @@ private fun String.withoutBankDetails(): String =
 
 /** Seven or more digits, maybe dash-separated: ID, bank account and phone numbers, never amounts. */
 private val LONG_NUMBER = Regex("\\d(?:-?\\d){6,}")
+
+/**
+ * Mobile numbers printed with spaces, `052 123 4567` or `+972 52 123 4567`, standing alone so a row
+ * of amounts isn't taken for one.
+ */
+private val SPACED_MOBILE =
+    Regex("(?<!\\d[ .,/-]?)(?:\\+972[ -]?|0)5\\d[ -]?\\d{3}[ -]?\\d{4}(?![ .,/-]?\\d)")
 
 /** Street and house number before a town, e.g. `הרצל 5, ירושלים`; often on the employer's line, with no label. */
 private val STREET_AND_NUMBER = Regex("[\\p{L}\"'׳״.-]+ +\\d{1,3}(?=, *\\p{L})")
@@ -99,7 +107,8 @@ fun redactPdfText(
     val redacted = result.lines()
         .filterNot { SENSITIVE_LABEL.containsMatchIn(it) }
         .joinToString("\n") { line ->
-            line.replace(EMAIL, "•••").replace(IBAN, "•••").withoutBankDetails()
+            line.replace(EMAIL, "•••").replace(IBAN, "•••").replace(SPACED_MOBILE, "•••")
+                .withoutBankDetails()
                 .replace(LONG_NUMBER, "•••")
                 .replace(STREET_AND_NUMBER, "•••")
                 .replace(STREET_AND_NUMBER_REVERSED, "•••")

@@ -52,6 +52,37 @@ internal fun keepLatestFiles(history: List<Content>, limit: Int): List<Content> 
     }.asReversed()
 }
 
+/**
+ * How many files the conversation is about, with [added] ones attached to this question. One since
+ * dropped from [earlier] still counts, as the user may ask about it.
+ */
+internal fun filesInConversation(added: Int, earlier: List<Content>, before: Int): Int =
+    added + if (earlier.isEmpty()) 0 else before
+
+/**
+ * The [documents] a question can use without reading them again. None beside an [added] file, which
+ * is read afresh so its answers can't come from the one before, or without the [earlier] conversation.
+ */
+internal fun documentsFor(
+    added: Int,
+    earlier: List<Content>,
+    documents: DocumentReads
+): DocumentReads = if (added == 0 && earlier.isNotEmpty()) documents else emptyMap()
+
+/** A tool's result, and the documents to remember after it: [read] unless it compared one. */
+internal fun runTool(
+    name: String,
+    args: Map<String, JsonElement>,
+    data: ChatData,
+    read: DocumentReads,
+    files: Int
+): Pair<Map<String, Any?>, DocumentReads> {
+    if (name != ChatTools.COMPARE) return ChatTools.run(name, args, data) to read
+    val completed = ChatTools.withDocument(args, read, files)
+    val result = ChatTools.run(name, completed, data)
+    return result to if ("error" in result) read else ChatTools.remember(completed, read)
+}
+
 /** What a part adds to a request besides files; tool results stay in the conversation too. */
 private fun Part.textSize(): Int = when (this) {
     is TextPart -> text.utf8Size()
@@ -62,16 +93,16 @@ private fun Part.textSize(): Int = when (this) {
 
 /**
  * Gemini answers by calling [ChatTools] on the phone, so only the totals it asks for, the entries a
- * question is about, at most 100 in a list, and the files the user attached are sent. The
- * conversation lives only as long as this object.
+ * question is about, in capped lists (100 entries, or 200 totals by name, month or year), and the
+ * files the user attached are sent. The conversation lives only as long as this object.
  */
 class GeminiChat(context: Context) : AiChat {
 
     private val appContext = context.applicationContext
     private val history = mutableListOf<Content>()
 
-    /** Whether a file is part of [history]; later questions may still be about it. */
-    private var hasFiles = false
+    /** Files attached in [history]; later questions may still be about them. */
+    private var fileCount = 0
 
     private var documents: DocumentReads = emptyMap()
 
@@ -99,8 +130,8 @@ class GeminiChat(context: Context) : AiChat {
         val framed = ChatTools.framedQuestion(question, data.now.toLocalDate(), files.size)
         val asking = files.sumOf { it.sentBytes } + framed.utf8Size()
         val earlier = keepLatestFiles(history, MAX_FILE_BYTES - asking)
-        val withFiles = files.isNotEmpty() || (hasFiles && earlier.isNotEmpty())
-        val chosen = if (withFiles) documentModels else models
+        val inConversation = filesInConversation(files.size, earlier, fileCount)
+        val chosen = if (inConversation > 0) documentModels else models
         if (chosen.isEmpty()) return AiResult.Error(AiError.NotConfigured)
         return geminiWithFallback(chosen) { model ->
             val turn = mutableListOf(
@@ -109,8 +140,7 @@ class GeminiChat(context: Context) : AiChat {
                     text(framed)
                 }
             )
-            // A new file is read afresh, so its answers can't come from the one before.
-            var read = if (files.isEmpty() && earlier.isNotEmpty()) documents else emptyMap()
+            var read = documentsFor(files.size, earlier, documents)
             repeat(MAX_TOOL_ROUNDS) { round ->
                 val started = System.currentTimeMillis()
                 val response = model.generateContent(earlier + turn)
@@ -134,17 +164,15 @@ class GeminiChat(context: Context) : AiChat {
                     }
                     history.clear()
                     history += earlier + turn
-                    hasFiles = withFiles
+                    fileCount = inConversation
                     documents = read
                     return@geminiWithFallback AiResult.Success(answer)
                 }
                 val results = withContext(Dispatchers.Default) {
                     calls.map { call ->
-                        val compares = call.name == ChatTools.COMPARE
-                        val args =
-                            if (compares) ChatTools.withDocument(call.args, read) else call.args
-                        val result = ChatTools.run(call.name, args, data)
-                        if (compares && "error" !in result) read = ChatTools.remember(args, read)
+                        val [result, known] =
+                            runTool(call.name, call.args, data, read, inConversation)
+                        read = known
                         // Not the error itself, which can quote the document.
                         Log.d(
                             AI_LOG_TAG,
