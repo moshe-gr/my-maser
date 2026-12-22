@@ -12,6 +12,7 @@ import com.example.mymaser.ai.ChosenChanges
 import com.example.mymaser.ai.addsToUndo
 import com.example.mymaser.ai.aliasesFrom
 import com.example.mymaser.ai.editsToUndo
+import com.example.mymaser.ai.splitsOf
 import com.example.mymaser.currency.CurrencyRepository
 import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.currency.DisplayHistory
@@ -291,28 +292,33 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         var aliases = emptyMap<String, String>()
         var previousAliases = emptyMap<String, String>()
+        var links = 0
         try {
             val renames = aliasesFrom(chosen, app.nameAliasesFlow().first())
             previousAliases = app.rememberNameAliases(renames)
             aliases = renames
+            links = chosen.links.size
         } catch (e: IOException) {
             // The entries are saved by now, so the user still gets to see that and undo it.
             Log.w(TAG, "Couldn't remember the names of saved changes", e)
         }
+        val saved = added.zip(ids) { entry, id -> entry.copy(id = id) }
         onSaved(
             AppliedChanges(
-                added = added.zip(ids) { entry, id -> entry.copy(id = id) },
+                added = saved,
                 edits = chosen.edits,
                 deleted = chosen.deletes,
                 aliases = aliases,
-                previousAliases = previousAliases
+                previousAliases = previousAliases,
+                links = links,
+                splits = splitsOf(chosen, saved)
             )
         )
     }
 
     /**
      * Undoes [applyChanges], putting every entry and remembered name back as it was, except an entry
-     * the user edited again since.
+     * the user edited again since, along with the rest of a split it's part of.
      */
     fun undoChanges(applied: AppliedChanges) = runChange {
         db.withTransaction {
@@ -321,7 +327,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             repository.deleteAll(addsToUndo(applied, stored))
             repository.insertAll(applied.deleted)
         }
-        app.restoreNameAliases(applied.aliases.keys, applied.previousAliases)
+        app.restoreNameAliases(applied.aliases, applied.previousAliases)
     }
 
     fun editEntry(entry: History, edit: EntryEdit) {

@@ -90,7 +90,9 @@ data class ChosenChanges(
     val deletes: List<History> = emptyList(),
     val links: List<NameLink> = emptyList(),
     /** Which of [ChangeReview.adds] each of [adds] is, as the user may have corrected it. */
-    val addIndexes: List<Int> = emptyList()
+    val addIndexes: List<Int> = emptyList(),
+    /** The edited entry each of [adds] is split from, null for the others. */
+    val addSplits: List<Int?> = emptyList()
 ) {
     val size: Int get() = adds.size + edits.size + deletes.size + links.size
 }
@@ -102,12 +104,31 @@ data class AppliedChanges(
     val deleted: List<History>,
     /** The names remembered, by [aliasKey], and what those keys held before. */
     val aliases: Map<String, String>,
-    val previousAliases: Map<String, String>
-)
+    val previousAliases: Map<String, String>,
+    /** How many name links were saved: none when the names couldn't be stored. */
+    val links: Int = 0,
+    /** The edited entry that each part added by a split came from, by its id. */
+    val splits: Map<Int, Int> = emptyMap()
+) {
+    val size: Int get() = added.size + edits.size + deleted.size + links
+}
 
 /** The ids that [chosen]'s added entries were stored under, by their place in the proposal. */
 fun savedAdds(chosen: ChosenChanges, applied: AppliedChanges): Map<Int, Int> =
     chosen.addIndexes.zip(applied.added) { index, entry -> index to entry.id }.toMap()
+
+/** Which entry each of the [added] parts was split from, for [AppliedChanges.splits]. */
+fun splitsOf(chosen: ChosenChanges, added: List<History>): Map<Int, Int> =
+    chosen.addSplits.zip(added) { source, entry -> source?.let { entry.id to it } }
+        .filterNotNull().toMap()
+
+/**
+ * The split entries to leave as they are when [applied] is undone, as a part of each was changed
+ * since: undoing only the other parts would change how much was given.
+ */
+private fun splitsToKeep(applied: AppliedChanges, byId: Map<Int, History>): Set<Int> =
+    applied.edits.filter { byId[it.after.id] != it.after }.map { it.after.id }.toSet() +
+        applied.added.filter { byId[it.id] != it }.mapNotNull { applied.splits[it.id] }
 
 /**
  * The edits to take back when [applied] is undone, given what's [stored] now: an entry the user
@@ -115,13 +136,16 @@ fun savedAdds(chosen: ChosenChanges, applied: AppliedChanges): Map<Int, Int> =
  */
 fun editsToUndo(applied: AppliedChanges, stored: List<History>): List<History> {
     val byId = stored.associateBy { it.id }
-    return applied.edits.filter { byId[it.after.id] == it.after }.map { it.before }
+    val kept = splitsToKeep(applied, byId)
+    return applied.edits.filter { byId[it.after.id] == it.after && it.after.id !in kept }
+        .map { it.before }
 }
 
 /** The added entries to delete when [applied] is undone: as with edits, only unchanged ones. */
 fun addsToUndo(applied: AppliedChanges, stored: List<History>): List<History> {
     val byId = stored.associateBy { it.id }
-    return applied.added.filter { byId[it.id] == it }
+    val kept = splitsToKeep(applied, byId)
+    return applied.added.filter { byId[it.id] == it && applied.splits[it.id] !in kept }
 }
 
 /**
@@ -145,7 +169,7 @@ fun reviewChanges(
         val after = before.patched(patch, now.zone)
         EntryChange(before, after, patch.documentName).takeIf { after != before }
     }.sortedByDescending { it.before.timeStamp }
-    val lowered = edits.filter { it.after.amount < it.before.amount }.map { it.before.id }.toSet()
+    val resized = edits.filter { it.after.amount != it.before.amount }.map { it.before.id }.toSet()
     return ChangeReview(
         adds = proposal.adds.mapIndexed { index, add ->
             val logged = savedAdds[index]?.let { byId[it] }
@@ -154,7 +178,7 @@ fun reviewChanges(
                 ?: findLogged(add.entry, new.filter { it.isDonation == add.entry.isDonation }, now)
                     ?.also { new.remove(it) }
             // Once either part is done, the other stands on its own.
-            val splitOf = add.splitOf?.takeIf { logged == null && it in lowered }
+            val splitOf = add.splitOf?.takeIf { logged == null && it in resized }
             add.copy(loggedAs = logged, splitOf = splitOf)
         },
         edits = edits,

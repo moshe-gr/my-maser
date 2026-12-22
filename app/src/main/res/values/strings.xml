@@ -308,6 +308,7 @@
         <item quantity="one">%d change saved</item>
         <item quantity="other">%d changes saved</item>
     </plurals>
+    <string name="names_not_saved">The names couldn\'t be saved. Try again.</string>
     <string name="changes_title">Suggested changes</string>
     <string name="changes_none">Nothing is left to change here. These changes were already made, or the entries were deleted.</string>
     <string name="changes_add">Add</string>

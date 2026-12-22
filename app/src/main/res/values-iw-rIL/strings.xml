@@ -316,6 +316,7 @@
         <item quantity="two">נשמרו %d שינויים</item>
         <item quantity="other">נשמרו %d שינויים</item>
     </plurals>
+    <string name="names_not_saved">לא ניתן היה לשמור את השמות. נסו שוב.</string>
     <string name="changes_title">שינויים מוצעים</string>
     <string name="changes_none">לא נשאר כאן מה לשנות. השינויים כבר נעשו, או שהרשומות נמחקו.</string>
     <string name="changes_add">הוספה</string>

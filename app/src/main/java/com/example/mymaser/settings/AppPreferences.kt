@@ -183,11 +183,11 @@ suspend fun Context.rememberNameAliases(aliases: Map<String, String>): Map<Strin
     return previous
 }
 
-/** Forgets [keys] and puts back the [previous] aliases from before they were remembered. */
-suspend fun Context.restoreNameAliases(keys: Set<String>, previous: Map<String, String>) {
-    if (keys.isEmpty()) return
+/** Forgets the [added] aliases and puts back the [previous] ones from before they were remembered. */
+suspend fun Context.restoreNameAliases(added: Map<String, String>, previous: Map<String, String>) {
+    if (added.isEmpty()) return
     dataStore.edit {
-        val restored = aliasesWithout(decodeAliases(it[SettingsKeys.NAME_ALIASES]), keys, previous)
+        val restored = aliasesWithout(decodeAliases(it[SettingsKeys.NAME_ALIASES]), added, previous)
         it[SettingsKeys.NAME_ALIASES] = JSONObject(restored).toString()
     }
 }
@@ -208,16 +208,18 @@ internal fun aliasesToRestore(
 ): Map<String, String> = before.filterKeys { it in added || it !in after }
 
 /**
- * [stored] without [keys] and with [previous] back. Those pushed out were the oldest, so they go
- * first again, unless they were remembered anew since.
+ * [stored] without [added] and with [previous] back, except for names remembered anew since. Those
+ * pushed out were the oldest, so they go first again.
  */
 internal fun aliasesWithout(
     stored: Map<String, String>,
-    keys: Set<String>,
+    added: Map<String, String>,
     previous: Map<String, String>
-): Map<String, String> = (
-    (previous - keys - stored.keys) + (stored - keys) + previous.filterKeys { it in keys }
-    ).newest()
+): Map<String, String> {
+    val undone = added.filter { [key, name] -> stored.getOrDefault(key, name) == name }.keys
+    val pushedOut = previous - added.keys - stored.keys
+    return (pushedOut + (stored - undone) + previous.filterKeys { it in undone }).newest()
+}
 
 private fun Map<String, String>.newest(): Map<String, String> =
     entries.toList().takeLast(MAX_ALIASES).associate { it.toPair() }

@@ -354,7 +354,8 @@ object ChatTools {
                         "entries logged without one ($FIX_ADD always saves them); " +
                         "$FOLLOW_UP_MISSING marks the records missing from the document for the " +
                         "user to take care of. Pass only the ones the user asked for; for \"fix " +
-                        "everything\", all but $FOLLOW_UP_MISSING.",
+                        "everything\", all but $FOLLOW_UP_MISSING, and for a $STATEMENT also not " +
+                        "$FIX_RECEIPTS.",
                     DOCUMENT_FIXES
                 ),
                 DOCUMENT to ChatParam.Text(
@@ -1185,10 +1186,12 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             }
             if (FIX_NAMES in fixes) link(nameDiffers + notMarkedTaxCredit, isDonation)
             if (FIX_RECEIPTS in fixes) {
-                require(comparison.hasReceiptNumbers) {
-                    "only a tax report or receipts have receipt numbers"
+                if (comparison.hasReceiptNumbers) {
+                    saveReceipts(pairs)
+                } else {
+                    // Not an error, which would drop the other fixes asked for with it.
+                    refuse(null, null, "only a tax report or receipts have receipt numbers")
                 }
-                saveReceipts(pairs)
             }
             if (FOLLOW_UP_MISSING in fixes) {
                 require(from != null || to != null) {

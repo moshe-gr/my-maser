@@ -128,7 +128,8 @@ private fun ChangeReviewContent(
         edits = review.edits.filterIndexed { index, _ -> edits[index] },
         deletes = review.deletes.filterIndexed { index, _ -> deletes[index] },
         links = review.links.filterIndexed { index, _ -> links[index] },
-        addIndexes = addIndexes
+        addIndexes = addIndexes,
+        addSplits = addIndexes.map { adds[it].item.splitOf }
     )
 
     Column(

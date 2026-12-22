@@ -488,8 +488,10 @@ class ChatChangesTest {
         val [_, added] = propose(data, read, "document_fixes" to listOf("add_missing"))
         assertEquals(listOf(null, null), added!!.adds.map { it.entry.receipt })
         assertTrue(added.adds.none { it.repeat })
-        val receipts = "document_fixes" to listOf("save_receipt_numbers")
-        assertNotNull(propose(data, read, receipts).first["error"])
+        // Asked for with the rest, it doesn't stop them.
+        val [result, all] = propose(data, read, fixes("add_missing", "save_receipt_numbers"))
+        assertEquals(added.adds, all!!.adds)
+        assertTrue("receipt numbers" in result.reasons().single().toString())
     }
 
     @Test
@@ -648,6 +650,9 @@ class ChatChangesTest {
         assertEquals(1, review(both, near.stored).adds.single().splitOf)
         val lowered = near.stored.map { it.copy(amount = 500F) }
         assertNull(review(both, lowered).adds.single().splitOf)
+        // Changed by the user to less, so the edit raises it, and still belongs with the rest.
+        val less = near.stored.map { it.copy(amount = 400F) }
+        assertEquals(1, review(both, less).adds.single().splitOf)
         // Only half of it would leave 1500 or 500 logged.
         assertNull(propose(near, read, fixes("add_missing")).second)
         assertNull(propose(near, read, fixes("fix_amounts")).second)
@@ -676,8 +681,7 @@ class ChatChangesTest {
             "items" to listOf(listed)
         )
         assertNull(propose(data, read("statement"), fixes("fix_amounts")).second)
-        val [refused, _] = propose(data, read("statement"), fixes("save_receipt_numbers"))
-        assertTrue("receipt numbers" in refused["error"].toString())
+        assertNull(propose(data, read("statement"), fixes("save_receipt_numbers")).second)
         val report = propose(data, read("report"), fixes("fix_amounts")).second!!
         assertEquals(setOf(1), report.edits.keys)
     }
@@ -1041,6 +1045,46 @@ class ChatChangesTest {
         assertEquals(listOf(first, second), addsToUndo(added, listOf(first, second)))
         val corrected = listOf(first.copy(amount = 550F), second)
         assertEquals(listOf(second), addsToUndo(added, corrected))
+    }
+
+    @Test
+    fun `undo takes back a whole split or none of it`() {
+        val before = donation(1, "Vaad", 1000F, 3, 5)
+        val source = before.copy(amount = 500F)
+        val part = donation(2, "Vaad", 500F, 3, 20)
+        val other = donation(3, "Shul", 70F, 11, 1)
+        val chosen = ChosenChanges(addSplits = listOf(1, null))
+        val applied = AppliedChanges(
+            added = listOf(part, other),
+            edits = listOf(EntryChange(before, source)),
+            deleted = emptyList(),
+            aliases = emptyMap(),
+            previousAliases = emptyMap(),
+            splits = splitsOf(chosen, listOf(part, other))
+        )
+
+        fun undone(vararg stored: History) = editsToUndo(applied, stored.toList()) to
+            addsToUndo(applied, stored.toList())
+        assertEquals(listOf(before) to listOf(part, other), undone(source, part, other))
+        // Either part edited since keeps both, and what's unrelated is still undone.
+        val none = emptyList<History>()
+        assertEquals(none to listOf(other), undone(source, part.copy(note = "Ask"), other))
+        assertEquals(none to listOf(other), undone(source.copy(note = "Ask"), part, other))
+    }
+
+    @Test
+    fun `answers saved at the same time don't unlock each other`() {
+        val chosen = ChosenChanges(links = listOf(NameLink("Formal", "Shul", true)))
+        val answer = ChatMessage.Answer("Text", saved = 2)
+        val both = listOf(answer, answer).withAnswer(0) { it.copy(saving = true) }
+            .withAnswer(1) { it.copy(saving = true) }
+        val applied =
+            AppliedChanges(emptyList(), emptyList(), emptyList(), emptyMap(), emptyMap(), links = 1)
+        val one = both.withAnswer(1) { it.withSaved(chosen, applied) }
+        assertEquals(listOf(answer.copy(saving = true), answer.copy(saved = 1)), one)
+        // Nothing was saved when the names couldn't be stored.
+        val failed = both.withAnswer(0) { it.withSaved(chosen, applied.copy(links = 0)) }
+        assertEquals(answer, failed.first())
     }
 
     @Test

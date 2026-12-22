@@ -122,6 +122,7 @@ fun MainScreen(
     val undoLabel = stringResource(R.string.undo)
     val savedMessage = stringResource(R.string.information_saved_successfully)
     val deletedMessage = stringResource(R.string.entry_deleted)
+    val namesNotSaved = stringResource(R.string.names_not_saved)
 
     fun openSettings() = context.startActivity(Intent(context, SettingsActivity::class.java))
 
@@ -162,10 +163,14 @@ fun MainScreen(
 
     fun saveChanges(answer: Int, chosen: ChosenChanges) {
         if (!chatViewModel.finishReview()) return
-        val count = chosen.size
-        val message = resources.getQuantityString(R.plurals.changes_saved, count, count)
         viewModel.applyChanges(chosen) { applied ->
             val before = chatViewModel.markSaved(answer, chosen, applied)
+            val count = applied.size
+            if (count == 0) {
+                scope.launch { snackbarHostState.showSnackbar(namesNotSaved) }
+                return@applyChanges
+            }
+            val message = resources.getQuantityString(R.plurals.changes_saved, count, count)
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             offerUndo(message) {
                 viewModel.undoChanges(applied)
