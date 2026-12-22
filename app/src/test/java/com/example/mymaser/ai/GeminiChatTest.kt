@@ -54,6 +54,14 @@ class GeminiChatTest {
     }
 
     @Test
+    fun `a conversation too long to send beside new files is left out`() {
+        val fits = listOf(question("a".repeat(TEXT_ROOM_BYTES)))
+        assertEquals(fits.summary(), keepLatestFiles(fits, limit = 0).summary())
+        val tooLong = listOf(question("a".repeat(TEXT_ROOM_BYTES + 1)))
+        assertEquals(emptyList<Content>(), keepLatestFiles(tooLong, limit = 0))
+    }
+
+    @Test
     fun `a locked PDF's text counts toward the limit`() {
         assertEquals(30, AiInput.Text("א".repeat(15)).sentBytes)
         assertEquals(10, AiInput.File(ByteArray(10), MIME_PDF).sentBytes)

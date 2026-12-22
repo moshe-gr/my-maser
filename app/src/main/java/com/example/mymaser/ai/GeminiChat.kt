@@ -28,11 +28,13 @@ internal const val DROPPED_FILE = "(A file attached here earlier is no longer av
 
 /**
  * The conversation with only the latest attached files that fit in [limit] bytes beside its text,
- * since every request sends all of it again and Gemini caps a request's size.
+ * since every request sends all of it again and Gemini caps a request's size. Empty when even the
+ * text is too long, so the question can still be answered.
  */
 internal fun keepLatestFiles(history: List<Content>, limit: Int): List<Content> {
     val text = history.flatMap { it.parts }.filterIsInstance<TextPart>()
     var left = limit - text.sumOf { it.text.utf8Size() }
+    if (left < -TEXT_ROOM_BYTES) return emptyList()
     return history.asReversed().map { message ->
         val parts = message.parts.asReversed().map { part ->
             if (part !is InlineDataPart) return@map part
