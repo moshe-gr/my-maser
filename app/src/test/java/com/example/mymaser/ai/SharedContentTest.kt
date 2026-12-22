@@ -54,4 +54,11 @@ class SharedContentTest {
         assertNull(scannedMimeType("content"))
         assertNull(scannedMimeType(null))
     }
+
+    @Test
+    fun `the most files allowed still fit Gemini's request limit once encoded`() {
+        val encoded = (MAX_FILE_BYTES + 2) / 3 * 4
+        val roomForText = 256 * 1024
+        assertTrue("$encoded", encoded + roomForText <= 20_000_000)
+    }
 }

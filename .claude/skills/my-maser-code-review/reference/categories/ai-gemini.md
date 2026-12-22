@@ -12,7 +12,7 @@ Mission: make the AI features correct and robust — Firebase AI calls, model fa
 - `DocumentImporter.read` checks the AI opt-in **before** sending and prepends `knownNamesHint` (≤ `MAX_KNOWN_NAMES` per kind, labeled as not part of the document).
 - Chat (`GeminiChat`): function calling with `ChatTools` (`get_totals`, `get_balance`, `get_monthly`, `get_recurring`), ≤ `MAX_TOOL_ROUNDS` rounds, conversation `history` kept per `GeminiChat` instance, thought parts filtered, Markdown cleaned (`cleanAnswer`), language chosen by Hebrew characters in the question.
 - Gmail: `GmailImporter` caps model reads per run (`MAX_READ_PER_RUN`) and stops on quota/busy/disabled; `AiError.Failed` → one retry on the next run, then given up.
-- Inputs: `AiInput.Text` / `AiInput.File(bytes, mimeType)`; total inline bytes capped by `MAX_FILE_BYTES` (15 MB, Gemini's inline limit is 20 MB).
+- Inputs: `AiInput.Text` / `AiInput.File(bytes, mimeType)`; total inline bytes capped by `MAX_FILE_BYTES` (14 MB, since Gemini's inline limit of 20 MB counts the Base64-encoded size).
 
 ## Checklist
 

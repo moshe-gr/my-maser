@@ -337,9 +337,9 @@
     <string name="pdf_password_saved">סיסמה שמורה</string>
     <string name="pdf_password_remove">הסר</string>
     <plurals name="import_skipped">
-        <item quantity="one">קובץ אחד דולג: לא תמונה או PDF, או מעל 15MB.</item>
-        <item quantity="two">%d קבצים דולגו: לא תמונה או PDF, או מעל 15MB.</item>
-        <item quantity="other">%d קבצים דולגו: לא תמונה או PDF, או מעל 15MB.</item>
+        <item quantity="one">קובץ אחד דולג: לא תמונה או PDF, או שהקבצים יחד מעל 14MB.</item>
+        <item quantity="two">%d קבצים דולגו: לא תמונה או PDF, או שהקבצים יחד מעל 14MB.</item>
+        <item quantity="other">%d קבצים דולגו: לא תמונה או PDF, או שהקבצים יחד מעל 14MB.</item>
     </plurals>
     <plurals name="import_saved">
         <item quantity="one">נוספה רשומה אחת</item>

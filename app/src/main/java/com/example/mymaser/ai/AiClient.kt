@@ -36,7 +36,7 @@ sealed interface AiInput {
     class File(val bytes: ByteArray, val mimeType: String) : AiInput
 }
 
-/** How much of [MAX_FILE_BYTES] this takes. */
+/** How much of [MAX_FILE_BYTES] this takes; text is short enough for the room left beside it. */
 internal val AiInput.fileBytes: Int
     get() = when (this) {
         is AiInput.Text -> 0

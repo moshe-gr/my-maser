@@ -12,8 +12,11 @@ import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Gemini accepts up to 20 MB inline per request, so this caps all files sent together. */
-const val MAX_FILE_BYTES = 15 * 1024 * 1024
+/**
+ * Caps all files sent together. Gemini accepts up to 20 MB inline per request, and files grow by a
+ * third when encoded for it; the rest is room for the text sent with them.
+ */
+const val MAX_FILE_BYTES = 14 * 1024 * 1024
 
 /** What could be read from a share or a picker, and how many items were left out. */
 data class ReadDocuments(val inputs: List<AiInput>, val skipped: Int)

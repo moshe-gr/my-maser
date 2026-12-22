@@ -330,8 +330,8 @@
     <string name="pdf_password_saved">A password is saved</string>
     <string name="pdf_password_remove">Remove</string>
     <plurals name="import_skipped">
-        <item quantity="one">%d file was skipped: not a photo or PDF, or over 15 MB.</item>
-        <item quantity="other">%d files were skipped: not a photo or PDF, or over 15 MB.</item>
+        <item quantity="one">%d file was skipped: not a photo or PDF, or the files are over 14 MB together.</item>
+        <item quantity="other">%d files were skipped: not photos or PDFs, or the files are over 14 MB together.</item>
     </plurals>
     <plurals name="import_saved">
         <item quantity="one">Added %d entry</item>

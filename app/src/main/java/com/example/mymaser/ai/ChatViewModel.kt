@@ -91,26 +91,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun ask(question: String, data: ChatData?) {
         val text = question.trim()
         if (text.isEmpty() || busy) return
-        val attachments = _draft.value.attachments
+        val sent = _draft.value
         _draft.value = ChatDraft()
-        _messages.update { it + ChatMessage.Question(text, attachments.map { sent -> sent.file }) }
-        send(text, attachments, data)
+        _messages.update { it + ChatMessage.Question(text, sent.attachments.map { a -> a.file }) }
+        send(text, sent, data)
     }
 
-    private fun send(text: String, attachments: List<ChatAttachment>, data: ChatData?) {
+    private fun send(text: String, sent: ChatDraft, data: ChatData?) {
         _thinking.value = true
         viewModelScope.launch {
             val result = when {
                 !app.aiEnabledFlow().first() -> AiResult.Error(AiError.Disabled)
                 data == null -> AiResult.Error(AiError.Failed)
-                else -> chat.send(text, attachments.map { it.input }, data)
+                else -> chat.send(text, sent.attachments.map { it.input }, data)
             }
             val reply = when (result) {
                 is AiResult.Success -> ChatMessage.Answer(result.value)
                 is AiResult.Error -> ChatMessage.Problem(result.reason)
             }
             // The files weren't answered about, so they stay for a retry or a reworded question.
-            if (result is AiResult.Error) _draft.value = ChatDraft(attachments)
+            if (result is AiResult.Error) _draft.value = sent
             _messages.update { it + reply }
             _thinking.value = false
         }
