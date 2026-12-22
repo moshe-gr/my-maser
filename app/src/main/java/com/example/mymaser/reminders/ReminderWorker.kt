@@ -52,7 +52,8 @@ class ReminderWorker(context: Context, params: WorkerParameters) :
             settings = settings,
             alreadySent = prefs[SettingsKeys.SENT_REMINDERS].orEmpty(),
             now = now,
-            unconverted = display.unconverted
+            unconverted = display.unconverted,
+            followUps = originals.count { it.followUp }
         )
 
         createNotificationChannels(context)

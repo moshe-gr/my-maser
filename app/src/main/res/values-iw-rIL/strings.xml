@@ -148,11 +148,11 @@
     <string name="reminder_time">שעת תזכורת</string>
     <string name="change">שנה</string>
     <string name="reminder_prompt_title">להזכיר לך כשצפוי %1$s?</string>
-    <string name="reminder_prompt_body">המעשר שלי יכול להזכיר לך על רשומות קבועות שלא נרשמו ועל מעשר שנותר לתת.</string>
+    <string name="reminder_prompt_body">המעשר שלי יכול להזכיר לך על רשומות קבועות שלא נרשמו, על מעשר שנותר לתת ועל רשומות לטיפול.</string>
     <string name="not_now">לא עכשיו</string>
     <string name="turn_on">הפעל</string>
     <string name="channel_reminders">תזכורות</string>
-    <string name="channel_reminders_description">רשומות צפויות ומעשר שנותר לתת</string>
+    <string name="channel_reminders_description">רשומות צפויות, מעשר שנותר לתת ורשומות לטיפול</string>
     <string name="channel_summaries">סיכומים</string>
     <string name="channel_summaries_description">הסיכום השנתי שלך</string>
     <string name="notify_expected_income">מגיע בדרך כלל סביב ה־%1$d. לרשום %2$s?</string>
@@ -343,6 +343,9 @@
         <item quantity="two">%d רשומות לטיפול</item>
         <item quantity="other">%d רשומות לטיפול</item>
     </plurals>
+    <string name="follow_up_remind">הזכר לי</string>
+    <string name="reminder_follow_ups_title">רשומות לטיפול, פעם בחודש</string>
+    <string name="notify_follow_up_text">הקש כדי לראות אותן, וסמן כל אחת כשטופלה.</string>
     <string name="follow_up_show">הצג</string>
     <string name="change_name_link">%1$s במסמכים הוא %2$s אצלך</string>
     <string name="chat_suggestion_year">כמה תרמתי השנה?</string>

@@ -146,6 +146,17 @@ fun postReminder(context: Context, reminder: Reminder): Boolean {
                 .setContentIntent(context.openIntent(DeepLink.Open(AppDestination.Donation), id))
         }
 
+        is Reminder.FollowUps -> NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setContentTitle(
+                context.resources.getQuantityString(
+                    R.plurals.follow_up_card,
+                    reminder.count,
+                    reminder.count
+                )
+            )
+            .setContentText(context.getString(R.string.notify_follow_up_text))
+            .setContentIntent(context.openIntent(DeepLink.Open(AppDestination.FollowUps), id))
+
         is Reminder.YearInReview -> {
             val total = formatCurrency(reminder.total, true, reminder.currency)
             val text = if (reminder.previousTotal > 0) {

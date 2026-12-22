@@ -26,16 +26,29 @@ import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.reminders.needsNotificationPermission
 
+/** Turns reminders on with [onEnable], first asking for the notification permission if needed. */
+@Composable
+internal fun rememberEnableReminders(onEnable: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> if (granted) onEnable() }
+    return {
+        if (needsNotificationPermission(context)) {
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            onEnable()
+        }
+    }
+}
+
 /**
  * Invites the user to turn on reminders once a recurring source exists, asking for the
  * notification permission only when they accept.
  */
 @Composable
 fun ReminderPromptCard(sourceName: String, onEnable: () -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val permission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) onEnable() }
+    val enable = rememberEnableReminders(onEnable)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -66,13 +79,7 @@ fun ReminderPromptCard(sourceName: String, onEnable: () -> Unit, onDismiss: () -
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.not_now)) }
-                FilledTonalButton(onClick = {
-                    if (needsNotificationPermission(context)) {
-                        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        onEnable()
-                    }
-                }) { Text(stringResource(R.string.turn_on)) }
+                FilledTonalButton(onClick = enable) { Text(stringResource(R.string.turn_on)) }
             }
         }
     }

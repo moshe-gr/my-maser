@@ -147,6 +147,11 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         .map { all -> all.count { it.followUp } }
         .stateIn(viewModelScope, WhileShown, 0)
 
+    /** True until known, so Home doesn't offer reminders the user already has. */
+    val remindersOn: StateFlow<Boolean> = app.reminderSettingsFlow()
+        .map { it.enabled }
+        .stateIn(viewModelScope, WhileShown, true)
+
     /**
      * A recurring source to mention when inviting the user to turn on reminders, or null when the
      * invitation shouldn't show (already on, dismissed, or nothing recurs yet).

@@ -47,7 +47,12 @@ class NavigationViewModel : ViewModel() {
     fun openLink(link: DeepLink) {
         when (link) {
             is DeepLink.OpenForm -> requestPrefill(link.prefill)
-            is DeepLink.Open -> _destinationRequest.value = link.destination
+
+            is DeepLink.Open -> if (link.destination == AppDestination.FollowUps) {
+                requestHistory(TypeFilter.FollowUp)
+            } else {
+                _destinationRequest.value = link.destination
+            }
         }
     }
 

@@ -231,7 +231,8 @@ fun Preferences.reminderSettings(): ReminderSettings = ReminderSettings(
     enabled = this[SettingsKeys.REMINDERS_ENABLED] ?: false,
     expectedEntries = this[SettingsKeys.REMINDER_EXPECTED] ?: true,
     balance = this[SettingsKeys.REMINDER_BALANCE] ?: true,
-    yearInReview = this[SettingsKeys.REMINDER_REVIEW] ?: true
+    yearInReview = this[SettingsKeys.REMINDER_REVIEW] ?: true,
+    followUps = this[SettingsKeys.REMINDER_FOLLOW_UPS] ?: true
 )
 
 fun Preferences.reminderMinuteOfDay(): Int =

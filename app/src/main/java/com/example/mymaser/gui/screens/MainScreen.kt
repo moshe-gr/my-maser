@@ -386,7 +386,7 @@ private fun NavigationRequests(
     LaunchedEffect(requested) {
         when (requested) {
             AppDestination.Home -> onOpenTab(ScreenTypes.Home)
-            AppDestination.History -> onOpenTab(ScreenTypes.History)
+            AppDestination.History, AppDestination.FollowUps -> onOpenTab(ScreenTypes.History)
             AppDestination.Donation -> onOpenForm(true)
             null -> return@LaunchedEffect
         }
@@ -430,6 +430,7 @@ private fun HomeActions(
 ) {
     val pendingEmails by importViewModel.pendingEmails.collectAsStateWithLifecycle()
     val followUps by viewModel.followUps.collectAsStateWithLifecycle()
+    val remindersOn by viewModel.remindersOn.collectAsStateWithLifecycle()
     val predictions by viewModel.predictions.collectAsStateWithLifecycle()
     val reminderPrompt by viewModel.reminderPrompt.collectAsStateWithLifecycle()
 
@@ -443,7 +444,8 @@ private fun HomeActions(
     AnimatedPresence(followUps.takeIf { it > 0 }) { count ->
         FollowUpCard(
             entries = count,
-            onShow = { navigationViewModel.requestHistory(TypeFilter.FollowUp) }
+            onShow = { navigationViewModel.requestHistory(TypeFilter.FollowUp) },
+            onRemind = if (remindersOn) null else viewModel::enableReminders
         )
     }
     QuickAddField(onSubmit = importViewModel::quickAdd)

@@ -150,11 +150,11 @@
     <string name="change">Change</string>
     <string name="run_reminders_now" translatable="false">Run reminders now (debug)</string>
     <string name="reminder_prompt_title">Get reminded when %1$s is due?</string>
-    <string name="reminder_prompt_body">My Maser can remind you about recurring entries you haven\'t logged and maser left to give.</string>
+    <string name="reminder_prompt_body">My Maser can remind you about recurring entries you haven\'t logged, maser left to give and entries to take care of.</string>
     <string name="not_now">Not now</string>
     <string name="turn_on">Turn on</string>
     <string name="channel_reminders">Reminders</string>
-    <string name="channel_reminders_description">Expected entries and maser left to give</string>
+    <string name="channel_reminders_description">Expected entries, maser left to give and entries to take care of</string>
     <string name="channel_summaries">Summaries</string>
     <string name="channel_summaries_description">Your year in review</string>
     <string name="notify_expected_income">Usually arrives around the %1$d. Log %2$s?</string>
@@ -334,6 +334,9 @@
         <item quantity="one">%d entry to take care of</item>
         <item quantity="other">%d entries to take care of</item>
     </plurals>
+    <string name="follow_up_remind">Remind me</string>
+    <string name="reminder_follow_ups_title">Entries to take care of, monthly</string>
+    <string name="notify_follow_up_text">Tap to see them, and mark each one once it\'s taken care of.</string>
     <string name="follow_up_show">Show</string>
     <string name="change_name_link">%1$s in documents is your %2$s</string>
     <string name="chat_suggestion_year">How much did I give this year?</string>

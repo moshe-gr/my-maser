@@ -12,7 +12,7 @@ A personal **ma'aser** (Jewish tithe) tracker, in English and Hebrew.
 - A one-off **balance adjustment** carries over the pre-multi-currency running total.
 - **Predictions / forecast / pace**: recurring income/donations are detected, due cards and reminders are shown, and the year-end balance is projected.
 - **AI (opt-in)**: documents shared into the app, scanned (ML Kit) or picked, and a daily **Gmail** check (read-only scope) are read by **Gemini** (Firebase AI) into entries the user reviews before saving. Locked payslip PDFs are opened **on the phone** with a Keystore-encrypted password and only **redacted text** is sent. A **chat** answers questions by calling on-device tools that return totals, comparisons and **only the entries a question is about**, in capped lists. When the user asks, it also **proposes** adding, editing or deleting entries (`propose_changes` → `ChatProposal`), which are saved only from `ChangeReviewSheet`, with undo.
-- **Reminders**: daily WorkManager job → notifications with deep links into a prefilled form.
+- **Reminders**: daily WorkManager job → notifications with deep links into a prefilled form. Entries marked to take care of are brought up once a month, in its first week.
 
 Money is the product. A wrong balance, a lost entry, or personal data leaving the phone is the worst outcome.
 
