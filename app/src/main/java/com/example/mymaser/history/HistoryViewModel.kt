@@ -4,7 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
+import com.example.mymaser.ai.AppliedChanges
 import com.example.mymaser.ai.ChatData
+import com.example.mymaser.ai.ChosenChanges
+import com.example.mymaser.ai.aliasesFrom
 import com.example.mymaser.currency.CurrencyRepository
 import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.currency.DisplayHistory
@@ -22,7 +25,10 @@ import com.example.mymaser.settings.dismissPrediction
 import com.example.mymaser.settings.dismissedPredictionsFlow
 import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserPercentageFlow
+import com.example.mymaser.settings.nameAliasesFlow
+import com.example.mymaser.settings.rememberNameAliases
 import com.example.mymaser.settings.reminderSettingsFlow
+import com.example.mymaser.settings.restoreNameAliases
 import com.example.mymaser.settings.setPreference
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -197,6 +203,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             forecast.value,
             ZonedDateTime.now(),
             shekelEntries = inShekels.countable(shekels),
+            stored = stored,
             inCurrency = { toDisplay(stored, it, table, zone) },
             waitingForRates = shown.unconverted,
             shekelsWaitingForRates = inShekels.unconverted
@@ -247,6 +254,39 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             repository.deleteAll(saved)
             if (emailIds.isNotEmpty()) pendingImports.markPending(emailIds)
         }
+    }
+
+    /** Saves the changes the user chose from a chat answer, all of them or none. */
+    fun applyChanges(chosen: ChosenChanges, onSaved: (AppliedChanges) -> Unit) = runChange {
+        val percentage = percentageFlow.first()
+        val added = chosen.adds.map { it.toHistory(percentage) }
+        val ids = db.withTransaction {
+            repository.updateAll(chosen.edits.map { it.after })
+            repository.deleteAll(chosen.deletes)
+            repository.insertAll(added)
+        }
+        val known = app.nameAliasesFlow().first()
+        val aliases = aliasesFrom(chosen, known)
+        app.rememberNameAliases(aliases)
+        onSaved(
+            AppliedChanges(
+                added = added.zip(ids) { entry, id -> entry.copy(id = id) },
+                edits = chosen.edits,
+                deleted = chosen.deletes,
+                aliases = aliases,
+                previousAliases = known.filterKeys { it in aliases }
+            )
+        )
+    }
+
+    /** Undoes [applyChanges], putting every entry and remembered name back as it was. */
+    fun undoChanges(applied: AppliedChanges) = runChange {
+        db.withTransaction {
+            repository.deleteAll(applied.added)
+            repository.insertAll(applied.deleted)
+            repository.updateAll(applied.edits.map { it.before })
+        }
+        app.restoreNameAliases(applied.aliases.keys, applied.previousAliases)
     }
 
     fun editEntry(entry: History, edit: EntryEdit) {

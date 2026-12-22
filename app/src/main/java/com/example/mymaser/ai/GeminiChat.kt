@@ -21,10 +21,13 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
+/** An answer, with the changes it suggests for the user to review when they asked for any. */
+data class ChatAnswer(val text: String, val proposal: ChatProposal? = null)
+
 /** A conversation about the user's records; [ChatData] is read fresh for every question. */
 interface AiChat {
     /** [files] were attached to this question; later questions can refer to them too. */
-    suspend fun send(question: String, files: List<AiInput>, data: ChatData): AiResult<String>
+    suspend fun send(question: String, files: List<AiInput>, data: ChatData): AiResult<ChatAnswer>
 }
 
 internal const val DROPPED_FILE = "(A file attached here earlier is no longer available.)"
@@ -88,19 +91,41 @@ internal fun documentsFor(
     documents: DocumentReads
 ): DocumentReads = if (added == 0 && earlier.isNotEmpty()) documents else emptyMap()
 
-/** A tool's result, and the documents to remember after it: [read] unless it compared one. */
+/**
+ * A tool's result, the documents to remember after it ([read] unless it compared one), and the
+ * changes it prepared, if any.
+ */
 internal fun runTool(
     name: String,
     args: Map<String, JsonElement>,
     data: ChatData,
     read: DocumentReads,
     files: Int
-): Pair<Map<String, Any?>, DocumentReads> {
-    if (name != ChatTools.COMPARE) return ChatTools.run(name, args, data) to read
+): Triple<Map<String, Any?>, DocumentReads, ChatProposal?> {
+    if (name == ChatTools.PROPOSE) {
+        val [result, proposal] = ChatTools.propose(args, data, read, files)
+        return Triple(result, read, proposal)
+    }
+    if (name != ChatTools.COMPARE) return Triple(ChatTools.run(name, args, data), read, null)
     val completed = ChatTools.withDocument(args, read, files)
     val result = ChatTools.run(name, completed, data)
-    return result to if ("error" in result) read else ChatTools.remember(completed, read)
+    val known = if ("error" in result) read else ChatTools.remember(completed, read)
+    return Triple(result, known, null)
 }
+
+/**
+ * [result] of a tool that prepared changes, telling the model when they took the place of the
+ * [replaced] ones from the same answer, so none are lost without it knowing.
+ */
+internal fun notingReplaced(result: Map<String, Any?>, replaced: ChatProposal?): Map<String, Any?> =
+    if (replaced == null) {
+        result
+    } else {
+        result + (
+            "replaced_earlier_changes" to "These took the place of the ${replaced.size} proposed " +
+                "before in this answer. If the user needs both, call again once with all of them."
+            )
+    }
 
 /** What a part adds to a request besides files; tool results stay in the conversation too. */
 private fun Part.textSize(): Int = when (this) {
@@ -145,7 +170,7 @@ class GeminiChat(context: Context) : AiChat {
         question: String,
         files: List<AiInput>,
         data: ChatData
-    ): AiResult<String> {
+    ): AiResult<ChatAnswer> {
         val framed = ChatTools.framedQuestion(question, data.now.toLocalDate(), files.size)
         val asking = files.sumOf { it.sentBytes } + framed.utf8Size()
         val earlier = keepLatestFiles(history, MAX_FILE_BYTES - asking, pdfTextLeft(files))
@@ -160,6 +185,7 @@ class GeminiChat(context: Context) : AiChat {
                 }
             )
             var read = documentsFor(files.size, earlier, documents)
+            var proposal: ChatProposal? = null
             repeat(MAX_TOOL_ROUNDS) { round ->
                 val started = System.currentTimeMillis()
                 val response = model.generateContent(earlier + turn)
@@ -185,13 +211,16 @@ class GeminiChat(context: Context) : AiChat {
                     history += earlier + turn
                     fileCount = inConversation
                     documents = read
-                    return@geminiWithFallback AiResult.Success(answer)
+                    return@geminiWithFallback AiResult.Success(ChatAnswer(answer, proposal))
                 }
                 val results = withContext(Dispatchers.Default) {
                     calls.map { call ->
-                        val [result, known] =
+                        val [returned, known, proposed] =
                             runTool(call.name, call.args, data, read, inConversation)
                         read = known
+                        val result =
+                            if (proposed == null) returned else notingReplaced(returned, proposal)
+                        proposal = proposed ?: proposal
                         // Not the error itself, which can quote the document.
                         Log.d(
                             AI_LOG_TAG,
@@ -231,6 +260,9 @@ class GeminiChat(context: Context) : AiChat {
             is ChatParam.Number -> Schema.double(description)
 
             is ChatParam.Choice -> Schema.enumeration(values, description)
+
+            is ChatParam.Choices ->
+                Schema.array(Schema.enumeration(values), description)
 
             is ChatParam.Items -> Schema.array(
                 Schema.obj(

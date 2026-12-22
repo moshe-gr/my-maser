@@ -46,9 +46,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.mymaser.R
 import com.example.mymaser.ai.ChatViewModel
+import com.example.mymaser.ai.ChosenChanges
 import com.example.mymaser.ai.ImportViewModel
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.AnimatedPresence
+import com.example.mymaser.gui.components.ChangeReviewSheet
 import com.example.mymaser.gui.components.DueCards
 import com.example.mymaser.gui.components.EmailImportCard
 import com.example.mymaser.gui.components.EntryForm
@@ -156,6 +158,20 @@ fun MainScreen(
         )
     }
 
+    fun saveChanges(answer: Int, chosen: ChosenChanges) {
+        chatViewModel.closeReview()
+        val count = chosen.size
+        val message = resources.getQuantityString(R.plurals.changes_saved, count, count)
+        viewModel.applyChanges(chosen) { applied ->
+            chatViewModel.setSaved(answer, count)
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            offerUndo(message) {
+                viewModel.undoChanges(applied)
+                chatViewModel.setSaved(answer, 0)
+            }
+        }
+    }
+
     fun deleteEntry(entry: History) {
         val removed = viewModel.deleteEntry(entry)
         offerUndo(deletedMessage) { viewModel.restoreEntry(removed) }
@@ -179,6 +195,16 @@ fun MainScreen(
         },
         onDismiss = importViewModel::dismiss
     )
+
+    val openReview by chatViewModel.review.collectAsStateWithLifecycle()
+    openReview?.let { open ->
+        ChangeReviewSheet(
+            review = open.review,
+            onCheck = viewModel::checkNewEntry,
+            onConfirm = { saveChanges(open.message, it) },
+            onDismiss = chatViewModel::closeReview
+        )
+    }
 
     val ratesNotice: @Composable () -> Unit = {
         val unconverted by viewModel.unconvertedCount.collectAsStateWithLifecycle()
@@ -295,6 +321,7 @@ fun MainScreen(
                     onRemoveAttachment = chatViewModel::removeAttachment,
                     onAsk = { chatViewModel.ask(it, viewModel.chatData()) },
                     onRetry = { chatViewModel.retry(viewModel.chatData()) },
+                    onReview = { chatViewModel.openReview(it, viewModel.chatData()) },
                     onOpenSettings = ::openSettings,
                     enabled = aiEnabled
                 )

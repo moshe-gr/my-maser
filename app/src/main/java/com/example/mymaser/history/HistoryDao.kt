@@ -23,6 +23,9 @@ interface HistoryDao {
     @Update
     suspend fun update(history: History)
 
+    @Update
+    suspend fun updateAll(entries: List<History>)
+
     @Query("SELECT * FROM History ORDER BY timeStamp DESC")
     fun observeAll(): Flow<List<History>>
 

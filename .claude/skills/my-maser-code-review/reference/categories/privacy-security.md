@@ -18,7 +18,7 @@ Never: entries a chat question isn't about, unredacted locked-PDF text or files,
 
 **Data egress**
 - A new or changed path that sends data to Gemini without checking `AI_ENABLED` (via `DocumentImporter`'s `isEnabled`, `aiEnabledFlow().first()`), or that keeps sending after the user turns AI off mid-run (Gmail worker checks per email via the importer).
-- Chat tools returning more than the question needs: uncapped lists, entries unrelated to the attached document (e.g. a whole year's for one receipt), exact timestamps or ids — `ChatData` holds all entries, only tool outputs may be sent.
+- Chat tools returning more than the question needs: uncapped lists, entries unrelated to the attached document (e.g. a whole year's for one receipt), exact timestamps or ids (except an entry's own `id` in its row, which `propose_changes` needs to edit or delete it) — `ChatData` holds all entries, only tool outputs may be sent.
 - Locked PDFs: anything other than `redactPdfText(...)` output sent; redaction weakened (patterns removed, `MIN_PASSWORD_LENGTH_TO_REDACT` raised, `MAX_PDF_TEXT_CHARS` for imports or `MAX_CHAT_PDF_TEXT_CHARS` for the chat removed, garbled check skipped); new identifier formats not covered (Israeli ID 9 digits, bank `12-345-678901`, IBAN `IL…`, phone `05x-xxxxxxx`, email addresses).
 - Gmail: scope widened beyond `gmail.readonly`; subjects/bodies persisted (`PendingImport.subject` must stay empty); search window/keywords sending unrelated mail; attachments other than PDFs sent.
 - New third-party endpoints, analytics, crash reporting or SDKs that receive user data.

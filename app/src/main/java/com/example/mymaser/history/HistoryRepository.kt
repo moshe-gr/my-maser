@@ -12,6 +12,8 @@ class HistoryRepository(private val dao: HistoryDao) {
 
     suspend fun update(history: History) = dao.update(history)
 
+    suspend fun updateAll(entries: List<History>) = dao.updateAll(entries)
+
     suspend fun delete(history: History) = dao.delete(history)
 
     suspend fun deleteAll(entries: List<History>) = dao.deleteAll(entries)

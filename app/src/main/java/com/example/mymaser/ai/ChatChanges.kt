@@ -1,0 +1,131 @@
+package com.example.mymaser.ai
+
+import com.example.mymaser.history.History
+import com.example.mymaser.history.NewEntry
+import com.example.mymaser.history.localDate
+import com.example.mymaser.history.nameKey
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+/** What to change on a stored entry; null leaves a field as it is. */
+data class EntryPatch(
+    val name: String? = null,
+    /** In the entry's own currency. */
+    val amount: Float? = null,
+    val date: LocalDate? = null,
+    val isTaxOnly: Boolean? = null,
+    val taxCredit: Boolean? = null,
+    /** How a compared document names the entry, to show beside it. */
+    val documentName: String? = null
+) {
+    /** Both together; where they disagree, [later] wins. */
+    fun with(later: EntryPatch) = EntryPatch(
+        name = later.name ?: name,
+        amount = later.amount ?: amount,
+        date = later.date ?: date,
+        isTaxOnly = later.isTaxOnly ?: isTaxOnly,
+        taxCredit = later.taxCredit ?: taxCredit,
+        documentName = later.documentName ?: documentName
+    )
+}
+
+/**
+ * The entry with [patch] applied. As in the edit dialog, a donation that becomes tax-only counts for
+ * the tax credit unless told otherwise, and income is never either.
+ */
+fun History.patched(patch: EntryPatch, zone: ZoneId): History = copy(
+    name = patch.name ?: name,
+    amount = patch.amount ?: amount,
+    timeStamp = patch.date?.takeIf { it != localDate(zone) }
+        ?.let { documentTimeStamp(it, zone, timeStamp) } ?: timeStamp,
+    isTaxOnly = isDonation && (patch.isTaxOnly ?: isTaxOnly),
+    taxCredit = isDonation && (patch.taxCredit ?: (patch.isTaxOnly == true || taxCredit))
+)
+
+/** A document's name for a source that's the user's [name], to use for later documents too. */
+data class NameLink(val documentName: String, val name: String, val isDonation: Boolean)
+
+/** Changes the chat suggests. Nothing is saved until the user has reviewed them. */
+data class ChatProposal(
+    val adds: List<ReviewEntry> = emptyList(),
+    /** By entry id. */
+    val edits: Map<Int, EntryPatch> = emptyMap(),
+    val deletes: Set<Int> = emptySet(),
+    val links: List<NameLink> = emptyList(),
+    /** The entries stored when this was suggested; [adds] were already checked against them. */
+    val knownIds: Set<Int> = emptySet()
+) {
+    val size: Int get() = adds.size + edits.size + deletes.size + links.size
+}
+
+data class EntryChange(val before: History, val after: History, val documentName: String? = null)
+
+/** A [ChatProposal] against what's stored now, for the review sheet. */
+data class ChangeReview(
+    val adds: List<ReviewEntry>,
+    val edits: List<EntryChange>,
+    val deletes: List<History>,
+    val links: List<NameLink>
+) {
+    val isEmpty: Boolean
+        get() = adds.isEmpty() && edits.isEmpty() && deletes.isEmpty() && links.isEmpty()
+}
+
+/** What the user chose to save from a [ChangeReview]. */
+data class ChosenChanges(
+    val adds: List<NewEntry> = emptyList(),
+    val edits: List<EntryChange> = emptyList(),
+    val deletes: List<History> = emptyList(),
+    val links: List<NameLink> = emptyList()
+) {
+    val size: Int get() = adds.size + edits.size + deletes.size + links.size
+}
+
+/** What saving [ChosenChanges] did, to undo it exactly. */
+data class AppliedChanges(
+    val added: List<History>,
+    val edits: List<EntryChange>,
+    val deleted: List<History>,
+    /** The names remembered, by [aliasKey], and what those keys held before. */
+    val aliases: Map<String, String>,
+    val previousAliases: Map<String, String>
+)
+
+/**
+ * Checks [proposal] against what's stored by now, as it can be opened again after some of it was
+ * saved or the entries were edited: changes already made and entries since deleted are left out, and
+ * an added entry is marked as logged.
+ */
+fun reviewChanges(
+    proposal: ChatProposal,
+    stored: List<History>,
+    aliases: Map<String, String>,
+    now: ZonedDateTime
+): ChangeReview {
+    val byId = stored.associateBy { it.id }
+    val new = stored.filter { it.id !in proposal.knownIds }.toMutableList()
+    return ChangeReview(
+        adds = proposal.adds.map { add ->
+            val logged = add.loggedAs?.let { byId[it.id] }
+                // One stored entry can't be two of the added ones.
+                ?: findLogged(add.entry, new, now)?.also { new.remove(it) }
+            add.copy(loggedAs = logged)
+        },
+        edits = proposal.edits.mapNotNull { [id, patch] ->
+            val before = byId[id] ?: return@mapNotNull null
+            val after = before.patched(patch, now.zone)
+            EntryChange(before, after, patch.documentName).takeIf { after != before }
+        }.sortedByDescending { it.before.timeStamp },
+        deletes = proposal.deletes.mapNotNull { byId[it] }.sortedByDescending { it.timeStamp },
+        links = proposal.links.filter { link ->
+            aliases[aliasKey(link.isDonation, link.documentName)]?.let(::nameKey) !=
+                nameKey(link.name)
+        }
+    )
+}
+
+/** The renames to remember from [chosen]; one confirmed on its own wins over an added entry's. */
+fun aliasesFrom(chosen: ChosenChanges, existing: Map<String, String>): Map<String, String> =
+    aliasesFrom(chosen.adds, existing) +
+        chosen.links.associate { aliasKey(it.isDonation, it.documentName) to it.name }

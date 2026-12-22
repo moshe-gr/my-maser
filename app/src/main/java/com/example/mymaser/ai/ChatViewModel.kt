@@ -20,7 +20,9 @@ import kotlinx.coroutines.launch
 sealed interface ChatMessage {
     data class Question(val text: String, val files: List<ChatFile> = emptyList()) : ChatMessage
 
-    data class Answer(val text: String) : ChatMessage
+    /** [saved] counts the changes of [proposal] the user saved the last time they reviewed it. */
+    data class Answer(val text: String, val proposal: ChatProposal? = null, val saved: Int = 0) :
+        ChatMessage
 
     data class Problem(val error: AiError) : ChatMessage
 }
@@ -39,7 +41,13 @@ data class ChatDraft(
     val locked: Int = 0
 )
 
-/** Questions about the user's own records and files they attach; nothing here is saved. */
+/** The changes suggested by the answer at [message] in the conversation, open for review. */
+data class OpenReview(val message: Int, val review: ChangeReview)
+
+/**
+ * Questions about the user's own records and files they attach. The conversation isn't saved, and
+ * the changes an answer suggests only once the user has reviewed them.
+ */
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application
@@ -54,6 +62,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _draft = MutableStateFlow(ChatDraft())
     val draft: StateFlow<ChatDraft> = _draft.asStateFlow()
+
+    private val _review = MutableStateFlow<OpenReview?>(null)
+
+    /** Suggested changes open for review, or null when none are. */
+    val review: StateFlow<OpenReview?> = _review.asStateFlow()
 
     private val busy get() = _thinking.value || _draft.value.reading
 
@@ -115,13 +128,37 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 else -> chat.send(text, sent.attachments.map { it.input }, withSettings(data))
             }
             val reply = when (result) {
-                is AiResult.Success -> ChatMessage.Answer(result.value)
+                is AiResult.Success -> with(result.value) { ChatMessage.Answer(text, proposal) }
                 is AiResult.Error -> ChatMessage.Problem(result.reason)
             }
             // The files weren't answered about, so they stay for a retry or a reworded question.
             if (result is AiResult.Error) _draft.value = sent
             _messages.update { it + reply }
             _thinking.value = false
+        }
+    }
+
+    /** Opens the changes the answer at [index] suggests, checked against the records as they are. */
+    fun openReview(index: Int, data: ChatData?) {
+        val answer = _messages.value.getOrNull(index) as? ChatMessage.Answer
+        val proposal = answer?.proposal ?: return
+        data ?: return
+        viewModelScope.launch {
+            val aliases = app.nameAliasesFlow().first()
+            _review.value =
+                OpenReview(index, reviewChanges(proposal, data.stored, aliases, data.now))
+        }
+    }
+
+    fun closeReview() {
+        _review.value = null
+    }
+
+    /** Shows how many changes of the answer at [index] were saved, 0 once that's undone. */
+    fun setSaved(index: Int, count: Int) = _messages.update { messages ->
+        messages.mapIndexed { i, message ->
+            val answer = (message as? ChatMessage.Answer)?.takeIf { i == index }
+            answer?.copy(saved = count) ?: message
         }
     }
 

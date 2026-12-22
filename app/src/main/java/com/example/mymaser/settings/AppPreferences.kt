@@ -179,6 +179,15 @@ suspend fun Context.rememberNameAliases(aliases: Map<String, String>) {
     }
 }
 
+/** Puts back what [keys] held in [previous], and forgets those it didn't have. */
+suspend fun Context.restoreNameAliases(keys: Set<String>, previous: Map<String, String>) {
+    if (keys.isEmpty()) return
+    dataStore.edit {
+        val restored = decodeAliases(it[SettingsKeys.NAME_ALIASES]) - keys + previous
+        it[SettingsKeys.NAME_ALIASES] = JSONObject(restored).toString()
+    }
+}
+
 private const val MAX_ALIASES = 300
 
 private fun decodeAliases(json: String?): Map<String, String> {

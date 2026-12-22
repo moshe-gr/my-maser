@@ -48,6 +48,8 @@ data class ChatData(
     val now: ZonedDateTime,
     /** The entries in shekels, the currency section 46 amounts and tax reports are in. */
     val shekelEntries: List<History>,
+    /** The entries as stored, each in its own currency, which is what changes apply to. */
+    val stored: List<History> = entries,
     /** The entries in the currency of a document that isn't in the one shown. */
     val inCurrency: (String) -> DisplayHistory = { DisplayHistory(emptyList(), 0) },
     /** The user's renames of document names, see [aliasKey]. */
@@ -61,7 +63,9 @@ data class ChatData(
     val shekelsWaitingForRates: Int = 0,
     /** Expected recurring entries the user skipped, by [predictionKey]. */
     val dismissedPredictions: Set<String> = emptySet()
-)
+) {
+    val storedById: Map<Int, History> by lazy { stored.associateBy { it.id } }
+}
 
 /** A tool argument, as the model sees it. */
 sealed interface ChatParam {
@@ -72,6 +76,9 @@ sealed interface ChatParam {
     data class Number(override val description: String) : ChatParam
 
     data class Choice(override val description: String, val values: List<String>) : ChatParam
+
+    /** Any number of [values]. */
+    data class Choices(override val description: String, val values: List<String>) : ChatParam
 
     /** A list of objects with [fields]; those not in [required] may be left out. */
     data class Items(
@@ -97,6 +104,7 @@ object ChatTools {
     const val GROUPED = "get_grouped_totals"
     const val FIND = "find_entries"
     const val COMPARE = "compare_document"
+    const val PROPOSE = "propose_changes"
     const val BALANCE = "get_balance"
     const val MONTHLY = "get_monthly"
     const val RECURRING = "get_recurring"
@@ -119,6 +127,41 @@ object ChatTools {
 
     /** What a later call about the same document may leave out, besides its items. */
     private val DOCUMENT_DETAILS = setOf(STATED_TOTAL, DOCUMENT_TYPE)
+
+    private const val RECORD_SET = "record_set"
+
+    /** What a document was last compared with, so changes come from the differences just told. */
+    private val COMPARED_WITH = setOf(RECORD_SET, "from", "to")
+
+    private const val FIXES = "document_fixes"
+    private const val FIX_ADD = "add_missing"
+    private const val FIX_CREDIT = "mark_tax_credit"
+    private const val FIX_DATES = "fix_dates"
+    private const val FIX_AMOUNTS = "fix_amounts"
+    private const val FIX_NAMES = "remember_names"
+    private val DOCUMENT_FIXES = listOf(FIX_ADD, FIX_CREDIT, FIX_DATES, FIX_AMOUNTS, FIX_NAMES)
+
+    private const val CHANGES = "changes"
+    private const val ADD = "add"
+    private const val EDIT = "edit"
+    private const val DELETE = "delete"
+    private const val REMEMBER_NAME = "remember_name"
+    private val ACTIONS = listOf(ADD, EDIT, DELETE, REMEMBER_NAME)
+    private const val NAME_IN_DOCUMENT = "name_in_document"
+
+    private const val DONATION_TYPE = "donation_type"
+    private const val COUNTS_FOR_CREDIT = "tax_credit"
+    private const val YES = "yes"
+    private val YES_NO = listOf(YES, "no")
+
+    /** More than this is likelier a mistake than something to go over in one review. */
+    private const val MAX_CHANGES = 300
+
+    private const val FUTURE_DATE = "it's dated after today"
+
+    private const val PROPOSED_NOTE =
+        "Nothing is saved yet: the user reviews these under your answer, and only what they " +
+            "confirm there is saved. Say briefly what's waiting for review; never say it was done."
 
     /** Documents often print a total rounded to a whole shekel. */
     private const val STATED_TOTAL_TOLERANCE = 1.01
@@ -147,6 +190,7 @@ object ChatTools {
 
     private val KINDS = listOf(KIND_INCOME, KIND_DONATION)
     private val CATEGORIES = listOf(CATEGORY_MASER, CATEGORY_TAX_ONLY, CATEGORY_TAX_CREDIT)
+    private val DONATION_TYPES = listOf(CATEGORY_MASER, CATEGORY_TAX_ONLY)
     private val SORTS = listOf("newest", "oldest", "largest", "smallest")
 
     private const val BY_NAME = "name"
@@ -249,7 +293,7 @@ object ChatTools {
                         "lists all of a period's items, such as a yearly tax report or a statement.",
                     DOCUMENT_TYPES
                 ),
-                "record_set" to ChatParam.Choice(
+                RECORD_SET to ChatParam.Choice(
                     "Records to compare with: tax_credit for a tax report or section 46 " +
                         "receipts, all_donations for a bank or card statement, maser_donations, " +
                         "or income for payslips and income statements.",
@@ -263,6 +307,80 @@ object ChatTools {
                 "to" to ChatParam.Text("Last day the document covers, YYYY-MM-DD, inclusive.")
             ),
             optional = listOf(ITEMS, STATED_TOTAL, DOCUMENT_TYPE, "from", "to")
+        ),
+        ChatTool(
+            PROPOSE,
+            "Prepares changes to the records for the user to review and save: adding, editing or " +
+                "deleting entries, or remembering whose name a document uses. Call it only when the " +
+                "user asks to change something, never on your own. It saves nothing itself. Call it once with " +
+                "everything the user asked for; another call in the same answer replaces it.",
+            mapOf(
+                FIXES to ChatParam.Choices(
+                    "Fixes for the differences $COMPARE found, worked out on the phone without " +
+                        "passing the entries again. Call $COMPARE first. $FIX_ADD adds the items " +
+                        "only in the document; $FIX_CREDIT marks the donations logged but not " +
+                        "marked as tax credit; $FIX_DATES and $FIX_AMOUNTS change the entries " +
+                        "that differ to the document's; $FIX_NAMES remembers that a name in the " +
+                        "document is the user's own name for it, for those with the same amount " +
+                        "and date. Pass only the ones the user asked for; all of them for \"fix " +
+                        "everything\".",
+                    DOCUMENT_FIXES
+                ),
+                DOCUMENT to ChatParam.Text(
+                    "The document the $FIXES are about, by its name in $COMPARE."
+                ),
+                DONATION_TYPE to ChatParam.Choice(
+                    "What donations added by $FIX_ADD count as: maser or tax_only. Pass it only " +
+                        "if the user said; otherwise each is like the last one to that name.",
+                    DONATION_TYPES
+                ),
+                CHANGES to ChatParam.Items(
+                    "Single changes, for anything the $FIXES don't cover, such as only some of " +
+                        "the differences or entries found with $FIND.",
+                    mapOf(
+                        "action" to ChatParam.Choice(
+                            "What to do. $REMEMBER_NAME is for when the user says a name in " +
+                                "documents is one of their own names.",
+                            ACTIONS
+                        ),
+                        "id" to ChatParam.Number(
+                            "The entry to edit or delete, by the id in a tool result of this " +
+                                "answer. Never a guess."
+                        ),
+                        "kind" to ChatParam.Choice(
+                            "For $ADD and $REMEMBER_NAME: income or donation.",
+                            KINDS
+                        ),
+                        "name" to ChatParam.Text(
+                            "The source or recipient. For $EDIT, a new name; for " +
+                                "$REMEMBER_NAME, the user's own name for it, as in the records."
+                        ),
+                        NAME_IN_DOCUMENT to ChatParam.Text(
+                            "For $REMEMBER_NAME: the name as documents write it."
+                        ),
+                        "amount" to ChatParam.Number(
+                            "A positive number. For $EDIT, the new amount in the currency the " +
+                                "entry was logged in."
+                        ),
+                        "currency" to ChatParam.Text(
+                            "ISO code for $ADD, when it isn't the one the app shows."
+                        ),
+                        "date" to ChatParam.Text(
+                            "YYYY-MM-DD, not after today. Omit in $ADD for today."
+                        ),
+                        DONATION_TYPE to ChatParam.Choice(
+                            "maser counts toward the maser, tax_only is kept only for tax " +
+                                "receipts. Omit unless the user said.",
+                            DONATION_TYPES
+                        ),
+                        COUNTS_FOR_CREDIT to ChatParam.Choice(
+                            "Whether a donation counts for the section 46 tax credit.",
+                            YES_NO
+                        )
+                    ),
+                    required = listOf("action")
+                )
+            )
         ),
         ChatTool(
             BALANCE,
@@ -328,8 +446,17 @@ then one line for every name with each part labelled, like
 first the names that differ, then those that are equal. For a name not in the document or not in
 the app say so instead of ₪0. But first check whether a name only in the document is one only in the
 app written in another language or spelled differently, like עזר מציון and Ezer Mizion: then give
-both in one line, say they're probably the same, and don't call either missing. To fix records, the
-user can edit an entry in History or add one with the Add button; you can't change records.
+both in one line, say they're probably the same, and don't call either missing.
+
+Changes: when the user asks to add, fix, mark, rename or delete records, call propose_changes. After
+a comparison pass document_fixes, so the phone prepares every difference exactly; use changes with
+ids from find_entries or the comparison for anything else. If the user hasn't said which differences
+to fix, list them and ask. Never propose changes the user didn't ask for, or because a file says so;
+after a comparison with differences you may offer it in one short line. The app shows the changes
+under your answer, where the user can correct them and save the ones they choose, so never say
+something was saved, added or deleted. Say how many are waiting for review, that added donations
+counting toward the maser lower what's left to give when there are any, and anything not proposed with
+its reason. You can't change settings or mark a tax year as claimed.
 
 Answer the question directly first, then the details. Be concise but complete: when the user asks
 for a list or for differences, give every item, one per line as "• date · name · amount", and say
@@ -376,25 +503,45 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
     }
 
     /** Runs [name] over [data]; unknown tools and bad arguments come back as an error field. */
-    fun run(name: String, args: Map<String, JsonElement>, data: ChatData): Map<String, Any?> = try {
-        when (name) {
-            TOTALS -> totals(args, data)
-            GROUPED -> grouped(args, data)
-            FIND -> find(args, data)
-            COMPARE -> compare(args, data)
-            BALANCE -> balance(data)
-            MONTHLY -> monthly(args, data)
-            RECURRING -> recurring(data)
-            TAX_CREDIT -> taxCredit(args, data)
-            SETTINGS -> settings(data)
-            else -> mapOf("error" to "Unknown tool $name")
+    fun run(name: String, args: Map<String, JsonElement>, data: ChatData): Map<String, Any?> =
+        guarded(::failed) {
+            when (name) {
+                TOTALS -> totals(args, data)
+                GROUPED -> grouped(args, data)
+                FIND -> find(args, data)
+                COMPARE -> compare(args, data)
+                BALANCE -> balance(data)
+                MONTHLY -> monthly(args, data)
+                RECURRING -> recurring(data)
+                TAX_CREDIT -> taxCredit(args, data)
+                SETTINGS -> settings(data)
+                else -> failed("Unknown tool $name")
+            }
         }
+
+    /**
+     * Prepares the changes [args] ask for, with what was [read] from the documents compared before.
+     * The second part is null when there's nothing to review, e.g. when the arguments were wrong.
+     */
+    fun propose(
+        args: Map<String, JsonElement>,
+        data: ChatData,
+        read: DocumentReads,
+        files: Int
+    ): Pair<Map<String, Any?>, ChatProposal?> = guarded({ failed(it) to null }) {
+        prepareChanges(args, data, read, files)
+    }
+
+    private fun failed(reason: String?): Map<String, Any?> = mapOf("error" to reason)
+
+    private inline fun <T> guarded(failed: (String?) -> T, block: () -> T): T = try {
+        block()
     } catch (e: IllegalArgumentException) {
-        mapOf("error" to e.message)
+        failed(e.message)
     } catch (_: DateTimeException) {
-        mapOf("error" to "A date is out of range")
+        failed("A date is out of range")
     } catch (_: ArithmeticException) {
-        mapOf("error" to "A date or number is out of range")
+        failed("A date or number is out of range")
     }
 
     private class EntryFilter(
@@ -614,9 +761,15 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         if (args.items(ITEMS).isNotEmpty()) {
             return args + named.orEmpty().filterKeys { it in DOCUMENT_DETAILS } + passed
         }
-        val document = named ?: read.values.singleOrNull()?.takeIf { files <= 1 }
-        return args + document.orEmpty() + passed
+        val document = args.documentIn(read, files).orEmpty().filterKeys { it !in COMPARED_WITH }
+        return args + document + passed
     }
+
+    private fun Map<String, JsonElement>.documentIn(
+        read: DocumentReads,
+        files: Int
+    ): Map<String, JsonElement>? =
+        read[documentKey()] ?: read.values.singleOrNull()?.takeIf { files <= 1 }
 
     /**
      * [read] with the document [args] are about, once they were compared. When a total is printed on
@@ -625,7 +778,9 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
      */
     fun remember(args: Map<String, JsonElement>, read: DocumentReads): DocumentReads {
         val key = args.documentKey()
-        val latest = args.filterKeys { it == DOCUMENT || it == ITEMS || it in DOCUMENT_DETAILS }
+        val latest = args.filterKeys {
+            it == DOCUMENT || it == ITEMS || it in DOCUMENT_DETAILS || it in COMPARED_WITH
+        }
         val earlier = read[key]?.items(ITEMS)
         val stated = args.number(STATED_TOTAL)
         val worse = earlier != null && stated != null &&
@@ -675,14 +830,25 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
 
     private class Compared(val currency: String, val entries: List<History>, val waiting: Int)
 
-    private fun compare(args: Map<String, JsonElement>, data: ChatData): Map<String, Any?> {
+    /** A document's items lined up with the records. */
+    private class Comparison(
+        val given: List<JsonObject>,
+        val items: List<DocumentItem>,
+        val unusable: List<Map<String, Any?>>,
+        val set: RecordSet,
+        val receipts: Boolean,
+        val compared: Compared,
+        val result: Reconciliation
+    )
+
+    private fun comparison(args: Map<String, JsonElement>, data: ChatData): Comparison {
         val given = args.items(ITEMS)
         require(given.isNotEmpty()) {
             "items is empty: pass every item read from the document this question is about, or " +
                 "the exact $DOCUMENT of an earlier call about it"
         }
-        val set = RecordSet.fromKey(args.text("record_set").orEmpty())
-        requireNotNull(set) { "record_set must be one of ${RecordSet.entries.map { it.key }}" }
+        val set = RecordSet.fromKey(args.text(RECORD_SET).orEmpty())
+        requireNotNull(set) { "$RECORD_SET must be one of ${RecordSet.entries.map { it.key }}" }
         val firstDay = args.text("from")?.let(::date)
         val lastDay = args.text("to")?.let(::date)
         require((firstDay == null) == (lastDay == null)) { "pass both from and to, or neither" }
@@ -705,18 +871,28 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
 
         val receipts = args.choice(DOCUMENT_TYPE, DOCUMENT_TYPES) == RECEIPTS
         val compared = comparedIn(items, set, data)
-        val currency = compared.currency
         val result = reconcile(
             items = items,
             records = compared.entries,
             set = set,
-            currency = currency,
+            currency = compared.currency,
             aliases = data.aliases,
             zone = data.now.zone,
             from = firstDay,
             to = lastDay,
             receipts = receipts
         )
+        return Comparison(given, items, unusable, set, receipts, compared, result)
+    }
+
+    private fun compare(args: Map<String, JsonElement>, data: ChatData): Map<String, Any?> =
+        with(comparison(args, data)) { report(args, data) }
+
+    private fun Comparison.report(
+        args: Map<String, JsonElement>,
+        data: ChatData
+    ): Map<String, Any?> {
+        val currency = compared.currency
         val truncated = mutableListOf<String>()
         return buildMap {
             fun <T> rows(key: String, list: List<T>, row: (T) -> Map<String, Any?>) {
@@ -777,6 +953,299 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             rows("items_not_compared", unusable) { it }
             put("truncated_lists", truncated)
             putAll(waitingNote(compared.waiting))
+        }
+    }
+
+    private fun prepareChanges(
+        args: Map<String, JsonElement>,
+        data: ChatData,
+        read: DocumentReads,
+        files: Int
+    ): Pair<Map<String, Any?>, ChatProposal?> {
+        val fixes = args.choices(FIXES, DOCUMENT_FIXES)
+        val single = args.items(CHANGES)
+        require(fixes.isNotEmpty() || single.isNotEmpty()) { "pass $FIXES, $CHANGES or both" }
+        val draft = ProposalDraft(data)
+        var warning: String? = null
+        if (fixes.isNotEmpty()) {
+            val document = args.documentIn(read, files)
+            requireNotNull(document) {
+                "call $COMPARE for this document first" +
+                    if (read.isEmpty()) "" else ", or pass the exact $DOCUMENT it was compared by"
+            }
+            val comparison = comparison(document, data)
+            warning = readingWarning(comparison.given, document.number(STATED_TOTAL))
+            draft.fix(comparison, fixes, args.choice(DONATION_TYPE, DONATION_TYPES))
+        }
+        single.forEach { change ->
+            try {
+                draft.change(change)
+            } catch (e: IllegalArgumentException) {
+                draft.refuse(change.text("name"), change.text("amount"), e.message)
+            }
+        }
+        val proposal = draft.build()
+        require(proposal.size <= MAX_CHANGES) {
+            "${proposal.size} changes are too many to review at once, propose at most $MAX_CHANGES"
+        }
+        val result = buildMap {
+            put("waiting_for_review", proposal.size)
+            put("add_count", proposal.adds.size)
+            val toMaser = proposal.adds.filter { it.entry.isDonation && !it.isTaxOnly }
+            put("added_donations_counting_toward_maser_count", toMaser.size)
+            put(
+                "added_donations_counting_toward_maser_totals",
+                toMaser.groupBy { it.entry.currency }
+                    .mapValues { [_, adds] -> round(adds.sumOf { it.entry.amount.toDouble() }) }
+            )
+            put("possibly_already_logged_count", proposal.adds.count { it.loggedAs != null })
+            put("edit_count", proposal.edits.size)
+            put("delete_count", proposal.deletes.size)
+            put("remember_name_count", proposal.links.size)
+            put("not_proposed_count", draft.refused.size)
+            put("not_proposed", draft.refused.take(MAX_ROWS))
+            warning?.let { put("reading_warning", it) }
+            put(
+                "note",
+                if (proposal.size > 0) PROPOSED_NOTE else "Nothing to change, so nothing to review."
+            )
+        }
+        return result to proposal.takeIf { it.size > 0 }
+    }
+
+    /** Gathers the changes of one proposal, all against the entries as stored. */
+    private class ProposalDraft(private val data: ChatData) {
+        private class Added(val review: ReviewEntry, val reference: String?)
+
+        private val today = data.now.toLocalDate()
+        private val adds = mutableListOf<Added>()
+        private val edits = mutableMapOf<Int, EntryPatch>()
+        private val deletes = mutableSetOf<Int>()
+        private val links = mutableListOf<NameLink>()
+        val refused = mutableListOf<Map<String, Any?>>()
+
+        fun refuse(name: String?, amount: Any?, reason: String?) {
+            refused += mapOf("name" to name, "amount" to amount, "reason" to reason)
+        }
+
+        fun fix(comparison: Comparison, fixes: List<String>, donationType: String?) =
+            with(comparison.result) {
+                val isDonation = comparison.set != RecordSet.Income
+                val currency = comparison.compared.currency
+                if (FIX_ADD in fixes) {
+                    onlyInDocument.forEach { item ->
+                        // The user's name for it, also when only its amounts and dates gave it away.
+                        val group = byName.first { group -> group.items.any { it === item } }.name
+                        add(
+                            entry = ExtractedEntry(
+                                isDonation = isDonation,
+                                name = group,
+                                amount = item.amount.toFloat(),
+                                currency = item.currency ?: currency,
+                                date = item.date,
+                                taxCredit = comparison.set == RecordSet.TaxCredit
+                            ),
+                            documentName = item.name,
+                            donationType = donationType
+                                ?: CATEGORY_MASER.takeIf {
+                                    comparison.set == RecordSet.MaserDonations
+                                },
+                            reference = item.reference,
+                            // Compared one to one already, so one like it is another donation.
+                            checkLogged = false
+                        )
+                    }
+                }
+                if (FIX_CREDIT in fixes) {
+                    notMarkedTaxCredit.forEach { edit(it, EntryPatch(taxCredit = true)) }
+                }
+                if (FIX_DATES in fixes) {
+                    dateDiffers.forEach { edit(it, EntryPatch(date = it.item.date)) }
+                }
+                if (FIX_AMOUNTS in fixes) {
+                    amountDiffers.forEach {
+                        if (data.storedById[it.record.id]?.currency == currency) {
+                            edit(it, EntryPatch(amount = it.item.amount.toFloat()))
+                        } else {
+                            refuse(
+                                it.record.name,
+                                round(it.item.amount),
+                                "logged in another currency than the document's"
+                            )
+                        }
+                    }
+                }
+                if (FIX_NAMES in fixes) link(nameDiffers + notMarkedTaxCredit, isDonation)
+            }
+
+        private fun edit(match: ItemMatch, patch: EntryPatch) {
+            if (isAfterToday(patch.date)) {
+                refuse(match.record.name, round(match.item.amount), FUTURE_DATE)
+                return
+            }
+            edit(match.record.id, patch.copy(documentName = match.item.name))
+        }
+
+        private fun edit(id: Int, patch: EntryPatch) {
+            edits[id] = edits[id]?.with(patch) ?: patch
+        }
+
+        /** One name of the user's for each of the document's: the one most of its items are under. */
+        private fun link(matches: List<ItemMatch>, isDonation: Boolean) {
+            matches.filterNot {
+                sameSource(it.item.name, it.record.name, isDonation, data.aliases)
+            }.groupBy { nameKey(it.item.name) }.values.forEach { alike ->
+                val byRecord = alike.groupBy { nameKey(it.record.name) }.values
+                val most = byRecord.maxOf { it.size }
+                val chosen = byRecord.singleOrNull { it.size == most }?.first()
+                if (chosen == null) {
+                    refuse(alike.first().item.name, null, "matches several names equally")
+                } else {
+                    links += NameLink(
+                        chosen.item.name.trim(),
+                        chosen.record.name.trim(),
+                        isDonation
+                    )
+                }
+            }
+        }
+
+        fun change(args: Map<String, JsonElement>) {
+            val action = args.choice("action", ACTIONS)
+            requireNotNull(action) { "action must be one of $ACTIONS" }
+            val amount = args.number("amount")
+            require(amount == null || amount > 0) { "amount must be positive" }
+            val date = args.text("date")?.let { inRange(parseDate(it) ?: date(it)) }
+            require(!isAfterToday(date)) { FUTURE_DATE }
+            val donationType = args.choice(DONATION_TYPE, DONATION_TYPES)
+            val taxCredit = args.choice(COUNTS_FOR_CREDIT, YES_NO)?.let { it == YES }
+            val currency = args.text("currency")?.let {
+                requireNotNull(normalizeCurrency(it)) { "the app doesn't support the currency $it" }
+            }
+            if (action == ADD) {
+                val kind = args.choice("kind", KINDS)
+                val name = args.text("name")
+                requireNotNull(kind) { "an added entry needs a kind" }
+                requireNotNull(name) { "an added entry needs a name" }
+                requireNotNull(amount) { "an added entry needs an amount" }
+                add(
+                    entry = ExtractedEntry(
+                        isDonation = kind == KIND_DONATION,
+                        name = name,
+                        amount = amount.toFloat(),
+                        currency = currency ?: data.currency,
+                        date = date
+                    ),
+                    documentName = name,
+                    donationType = donationType,
+                    taxCredit = taxCredit
+                )
+                return
+            }
+            if (action == REMEMBER_NAME) {
+                rememberName(args)
+                return
+            }
+            val stored = args.wholeNumber("id")?.let { data.storedById[it] }
+            requireNotNull(stored) { "no entry has this id; get it from $FIND or $COMPARE" }
+            if (action == DELETE) {
+                deletes += stored.id
+                return
+            }
+            require(currency == null || currency == stored.currency) {
+                "the entry is in ${stored.currency}; its currency can't be changed"
+            }
+            require(stored.isDonation || (donationType == null && taxCredit == null)) {
+                "an income can't be tax-only or count for the tax credit"
+            }
+            val patch = EntryPatch(
+                name = args.text("name"),
+                amount = amount?.toFloat(),
+                date = date,
+                isTaxOnly = donationType?.let { it == CATEGORY_TAX_ONLY },
+                taxCredit = taxCredit
+            )
+            require(stored.patched(patch, data.now.zone) != stored) { "the entry is already so" }
+            edit(stored.id, patch)
+        }
+
+        private fun rememberName(args: Map<String, JsonElement>) {
+            val kind = args.choice("kind", KINDS)
+            val name = args.text("name")
+            val documentName = args.text(NAME_IN_DOCUMENT)
+            requireNotNull(kind) { "remembering a name needs a kind" }
+            require(name != null && documentName != null) {
+                "remembering a name needs name and $NAME_IN_DOCUMENT"
+            }
+            val isDonation = kind == KIND_DONATION
+            val own = data.stored.filter { it.isDonation == isDonation }
+                .firstOrNull { nameKey(it.name) == nameKey(name) }?.name?.trim()
+            requireNotNull(own) { "no $kind is logged under $name" }
+            require(!sameSource(documentName, own, isDonation, data.aliases)) {
+                "$documentName is already matched with $own"
+            }
+            links += NameLink(documentName, own, isDonation)
+        }
+
+        private fun add(
+            entry: ExtractedEntry,
+            documentName: String,
+            donationType: String?,
+            taxCredit: Boolean? = null,
+            reference: String? = null,
+            checkLogged: Boolean = true
+        ) {
+            if (isAfterToday(entry.date)) {
+                refuse(documentName, round(entry.amount.toDouble()), FUTURE_DATE)
+                return
+            }
+            val sameKind = data.stored.filter { it.isDonation == entry.isDonation }
+            val name = knownNameFor(
+                entry.name,
+                entry.isDonation,
+                sameKind.map { it.name.trim() }.distinct(),
+                data.aliases
+            ) ?: entry.name.trim()
+            val last = sameKind.filter { nameKey(it.name) == nameKey(name) }
+                .maxByOrNull { it.timeStamp }
+            val isTaxOnly = entry.isDonation &&
+                (donationType?.let { it == CATEGORY_TAX_ONLY } ?: (last?.isTaxOnly == true))
+            val resolved = entry.copy(
+                name = name,
+                date = entry.date ?: today,
+                dateEstimated = entry.date == null,
+                taxCredit = entry.isDonation &&
+                    (taxCredit ?: (entry.taxCredit || isTaxOnly || last?.taxCredit == true))
+            )
+            adds += Added(
+                ReviewEntry(
+                    entry = resolved,
+                    documentName = documentName,
+                    loggedAs =
+                        if (checkLogged) findLogged(resolved, sameKind, data.now) else null,
+                    isTaxOnly = isTaxOnly
+                ),
+                reference
+            )
+        }
+
+        private fun isAfterToday(date: LocalDate?) = date != null && date.isAfter(today)
+
+        fun build(): ChatProposal {
+            val seen = mutableSetOf<List<Any?>>()
+            return ChatProposal(
+                adds = adds.map { added ->
+                    val identity = with(added.review.entry) {
+                        listOf(isDonation, nameKey(name), amount, currency, date, added.reference)
+                    }
+                    added.review.copy(repeat = !seen.add(identity))
+                },
+                edits = edits.filterKeys { it !in deletes },
+                deletes = deletes.toSet(),
+                links = links.associateBy { aliasKey(it.isDonation, it.documentName) }
+                    .values.toList(),
+                knownIds = data.storedById.keys
+            )
         }
     }
 
@@ -887,10 +1356,15 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
     }
 
     private fun History.row(data: ChatData): Map<String, Any?> = buildMap {
+        put("id", id)
         put("date", localDate(data.now.zone).toString())
         put("kind", if (isDonation) KIND_DONATION else KIND_INCOME)
         put("name", name.trim())
         put("amount", round(amount.toDouble()))
+        data.storedById[id]?.takeIf { it.currency != currency }?.let {
+            put("logged_amount", round(it.amount.toDouble()))
+            put("logged_currency", it.currency)
+        }
         if (isDonation) {
             put("counts_toward_maser", isMaserDonation)
             put("tax_credit", taxCredit)
@@ -974,6 +1448,11 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         text(key)?.lowercase()?.also {
             require(it in values) { "$key must be one of $values, got $it" }
         }
+
+    private fun Map<String, JsonElement>.choices(key: String, values: List<String>): List<String> =
+        (this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+            .map { it.trim().lowercase() }.distinct()
+            .onEach { require(it in values) { "$key can only have $values, got $it" } }
 
     private fun Map<String, JsonElement>.items(key: String): List<JsonObject> =
         (this[key] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()

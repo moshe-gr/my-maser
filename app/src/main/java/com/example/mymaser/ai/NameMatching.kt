@@ -23,7 +23,9 @@ data class ReviewEntry(
     /** A stored entry this one most likely already is. */
     val loggedAs: History? = null,
     /** The same entry appears earlier in this review. */
-    val repeat: Boolean = false
+    val repeat: Boolean = false,
+    /** Start out as kept only for tax receipts. */
+    val isTaxOnly: Boolean = false
 )
 
 private const val LOGGED_WINDOW_DAYS = 3
@@ -96,15 +98,25 @@ internal fun resolveName(
     aliases: Map<String, String>,
     now: ZonedDateTime
 ): String {
-    aliases[aliasKey(entry.isDonation, entry.name)]?.let { return it }
     val names = sameKind.map { it.name.trim() }.distinct()
-    val key = nameKey(entry.name)
-    names.firstOrNull { nameKey(it) == key }?.let { return it }
-    byContainment(entry.name, names)?.let { return it }
+    knownNameFor(entry.name, entry.isDonation, names, aliases)?.let { return it }
     byPattern(entry, sameKind, now)?.let { return it }
     entry.knownName?.let(::nameKey)?.let { pick -> names.firstOrNull { nameKey(it) == pick } }
         ?.let { return it }
     return entry.name.trim()
+}
+
+/** The user's name for [documentName] going by the name alone; null when none of [names] fits. */
+internal fun knownNameFor(
+    documentName: String,
+    isDonation: Boolean,
+    names: List<String>,
+    aliases: Map<String, String>
+): String? {
+    val key = nameKey(documentName)
+    return aliases[aliasKey(isDonation, documentName)]
+        ?: names.firstOrNull { nameKey(it) == key }
+        ?: byContainment(documentName, names)
 }
 
 /**
@@ -176,7 +188,7 @@ internal fun usualDate(
     return minOf(nearest, now.toLocalDate())
 }
 
-private fun findLogged(
+internal fun findLogged(
     entry: ExtractedEntry,
     sameKind: List<History>,
     now: ZonedDateTime

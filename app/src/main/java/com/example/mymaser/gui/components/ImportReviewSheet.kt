@@ -50,12 +50,13 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Date
 
-private data class ReviewRow(
+/** An entry to add as the user has it now, starting from what was read or suggested. */
+internal data class ReviewRow(
     val item: ReviewEntry,
     val selected: Boolean = item.loggedAs == null && !item.repeat,
     val name: String = item.entry.name,
     val amountText: String = formatAmountInput(item.entry.amount),
-    val isTaxOnly: Boolean = false,
+    val isTaxOnly: Boolean = item.isTaxOnly,
     val taxCredit: Boolean = item.entry.taxCredit
 ) {
     val entry: ExtractedEntry get() = item.entry
@@ -77,7 +78,7 @@ private data class ReviewRow(
 }
 
 /** Keeps the user's changes when the screen is rebuilt, e.g. on rotation; [items] come from the state again. */
-private fun reviewRowsSaver(items: List<ReviewEntry>) =
+internal fun reviewRowsSaver(items: List<ReviewEntry>) =
     listSaver<SnapshotStateList<ReviewRow>, List<Any>>(
         save = { rows ->
             rows.map { listOf(it.selected, it.name, it.amountText, it.isTaxOnly, it.taxCredit) }
@@ -253,7 +254,7 @@ private fun ColumnScope.Review(
 }
 
 @Composable
-private fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (ReviewRow) -> Unit) {
+internal fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (ReviewRow) -> Unit) {
     val dateText = row.entry.date
         ?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
         ?.let {
