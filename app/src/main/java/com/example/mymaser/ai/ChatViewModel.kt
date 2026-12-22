@@ -44,7 +44,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application
     private val chat: AiChat = GeminiChat(application)
-    private val lockedPdfs = LockedPdfOpener(application, MAX_CHAT_PDF_TEXT_CHARS)
+    private val lockedPdfs = LockedPdfOpener(application)
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
@@ -63,9 +63,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _draft.update { it.copy(reading = true, skipped = 0, locked = 0) }
         viewModelScope.launch {
             uris.forEach { uri ->
-                val left = MAX_FILE_BYTES - _draft.value.attachments.sumOf { it.input.sentBytes }
+                val attached = _draft.value.attachments.map { it.input }
+                val left = MAX_FILE_BYTES - attached.sumOf { it.sentBytes }
                 val read = readFiles(app, listOf(uri), limit = left)
-                val opened = lockedPdfs.open(read.inputs)
+                val opened = lockedPdfs.open(read.inputs, maxChars = pdfTextLeft(attached))
                 // A locked PDF's text can be larger than the PDF itself.
                 val [kept, tooLong] = opened.inputs.partition { it.sentBytes <= left }
                 val isPdf = read.inputs.any { it is AiInput.File && it.mimeType == MIME_PDF }

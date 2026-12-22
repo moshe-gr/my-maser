@@ -31,26 +31,45 @@ internal const val DROPPED_FILE = "(A file attached here earlier is no longer av
 
 /**
  * The conversation with only the latest attached files that fit in [limit] bytes beside its text,
- * since every request sends all of it again and Gemini caps a request's size. Empty when even the
- * text is too long, so the question can still be answered.
+ * since every request sends all of it again and Gemini caps a request's size. A locked PDF's text is
+ * a file too, and [pdfChars] of it are kept, as Gemini also limits how much text is sent a minute.
+ * Empty when even the text is too long, so the question can still be answered.
  */
-internal fun keepLatestFiles(history: List<Content>, limit: Int): List<Content> {
-    var left = limit - history.flatMap { it.parts }.sumOf { it.textSize() }
+internal fun keepLatestFiles(
+    history: List<Content>,
+    limit: Int,
+    pdfChars: Int = MAX_CHAT_PDF_TEXT_CHARS
+): List<Content> {
+    var left = limit - history.flatMap { it.parts }
+        .filter { it.pdfChars() == null }.sumOf { it.textSize() }
+    var charsLeft = pdfChars
     if (left < -TEXT_ROOM_BYTES) return emptyList()
     return history.asReversed().map { message ->
         val parts = message.parts.asReversed().map { part ->
-            if (part !is InlineDataPart) return@map part
-            if (part.inlineData.size <= left) {
-                left -= part.inlineData.size
+            val chars = part.pdfChars()
+            val size = when {
+                part is InlineDataPart -> part.inlineData.size
+                chars != null -> part.textSize()
+                else -> return@map part
+            }
+            if (size <= left && (chars ?: 0) <= charsLeft) {
+                left -= size
+                charsLeft -= chars ?: 0
                 part
             } else {
-                left = 0
+                if (size > left) left = 0 else charsLeft = 0
                 TextPart(DROPPED_FILE)
             }
         }
         message.copy(parts = parts.asReversed())
     }.asReversed()
 }
+
+/** How much more text of locked PDFs a question with [files] can take. */
+internal fun pdfTextLeft(files: List<AiInput>): Int = MAX_CHAT_PDF_TEXT_CHARS -
+    files.filterIsInstance<AiInput.Text>().sumOf { lockedPdfChars(it.text) ?: 0 }
+
+private fun Part.pdfChars(): Int? = (this as? TextPart)?.let { lockedPdfChars(it.text) }
 
 /**
  * How many files the conversation is about, with [added] ones attached to this question. One since
@@ -129,7 +148,7 @@ class GeminiChat(context: Context) : AiChat {
     ): AiResult<String> {
         val framed = ChatTools.framedQuestion(question, data.now.toLocalDate(), files.size)
         val asking = files.sumOf { it.sentBytes } + framed.utf8Size()
-        val earlier = keepLatestFiles(history, MAX_FILE_BYTES - asking)
+        val earlier = keepLatestFiles(history, MAX_FILE_BYTES - asking, pdfTextLeft(files))
         val inConversation = filesInConversation(files.size, earlier, fileCount)
         val chosen = if (inConversation > 0) documentModels else models
         if (chosen.isEmpty()) return AiResult.Error(AiError.NotConfigured)

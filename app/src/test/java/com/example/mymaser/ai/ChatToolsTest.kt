@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.currency.DisplayHistory
 import com.example.mymaser.history.History
 import com.example.mymaser.settings.MaserBasis
 import java.time.ZoneId
@@ -247,6 +248,30 @@ class ChatToolsTest {
             listOf(null, 70.0, 5.0),
             groups.rows("groups").map { it["donations_total"] }
         )
+    }
+
+    @Test
+    fun `legal forms of one name are totalled together, with the other spellings given`() {
+        val names = data.copy(
+            entries = listOf(
+                donation("עמותת שחר טוב", 50F, at(2026, 5, 5)),
+                donation("שחר טוב", 20F, at(2026, 6, 5)),
+                donation("Chabad Haifa", 5F, at(2026, 6, 6)),
+                donation("Chabad Tel Aviv", 4F, at(2026, 6, 6))
+            )
+        )
+        val groups = ChatTools.run(ChatTools.GROUPED, args("group_by" to "name"), names)
+        assertEquals(
+            listOf(
+                Triple("שחר טוב", 70.0, listOf("עמותת שחר טוב")),
+                Triple("Chabad Haifa", 5.0, null),
+                Triple("Chabad Tel Aviv", 4.0, null)
+            ),
+            groups.rows("groups")
+                .map { Triple(it["name"], it["donations_total"], it["also_logged_as"]) }
+        )
+        val totals = ChatTools.run(ChatTools.TOTALS, args(), names)
+        assertEquals(3, totals["donation_recipients_count"])
     }
 
     @Test
@@ -900,5 +925,82 @@ class ChatToolsTest {
             compare(receipt, "all_donations", data, "from" to "2026-04-01", "to" to "2026-03-01")
                 ["error"]
         )
+    }
+
+    @Test
+    fun `a document in another currency is compared in its own`() {
+        fun income(amount: Float, currency: String) = History(
+            timeStamp = at(2026, 3, 9),
+            name = "Acme",
+            amount = amount,
+            maserPercentage = 10F,
+            currency = currency
+        )
+        val dollars = data.copy(
+            entries = listOf(income(2700F, "USD")),
+            currency = "USD",
+            inCurrency = {
+                if (it == "ILS") {
+                    DisplayHistory(listOf(income(10_000F, "ILS"), income(5F, "GBP")), 1)
+                } else {
+                    DisplayHistory(listOf(income(2700F, "USD")), 1)
+                }
+            }
+        )
+
+        fun payslip(vararg currencies: String?) = compare(
+            currencies.map {
+                mapOf(
+                    "name" to "Acme",
+                    "amount" to 10_000,
+                    "date" to "2026-03-09",
+                    "currency" to it
+                )
+            },
+            "income",
+            dollars
+        )
+        val shekels = payslip("ILS", "ILS", "USD")
+        assertEquals("ILS", shekels["currency"])
+        assertEquals(1, shekels["matched_count"])
+        assertEquals(10_000.0, shekels["records_total"])
+        assertEquals(1, shekels["other_currency_not_compared_count"])
+        assertEquals(1, shekels["entries_left_out_waiting_for_exchange_rates"])
+
+        assertEquals("USD", payslip(null)["currency"])
+        // No rates for euros yet, so the item is reported rather than compared with nothing.
+        val euros = payslip("EUR")
+        assertEquals("USD", euros["currency"])
+        assertEquals(1, euros["other_currency_not_compared_count"])
+    }
+
+    @Test
+    fun `separate receipts don't bring in other organisations' donations, in follow-ups too`() {
+        val records = listOf(
+            donation("Yad Eliezer", 500F, at(2026, 2, 15), taxCredit = true),
+            donation("Kupat Ha'ir", 300F, at(2026, 3, 1), taxCredit = true),
+            donation("Shul", 40F, at(2026, 4, 1), taxCredit = true)
+        )
+        val all = data.copy(entries = records, shekelEntries = records)
+        val items = listOf(
+            mapOf("name" to "Yad Eliezer", "amount" to 500, "date" to "2026-02-15"),
+            mapOf("name" to "Kupat Ha'ir", "amount" to 300, "date" to "2026-03-01")
+        )
+        val report = compare(items, "tax_credit", all)
+        assertEquals(listOf("Shul"), report.rows("only_in_records").map { it["name"] })
+
+        val call = args(
+            "document_name" to "Receipts",
+            "document_type" to "receipts",
+            "record_set" to "tax_credit",
+            "items" to items
+        )
+        val [receipts, read] = runTool(ChatTools.COMPARE, call, all, emptyMap(), files = 2)
+        assertEquals(0, receipts["only_in_records_count"])
+        assertNotNull(receipts["note"])
+        val later = args("document_name" to "Receipts", "record_set" to "tax_credit")
+        val followUp = runTool(ChatTools.COMPARE, later, all, read, files = 2).first
+        assertEquals(0, followUp["only_in_records_count"])
+        assertEquals(800.0, followUp["records_total"])
     }
 }

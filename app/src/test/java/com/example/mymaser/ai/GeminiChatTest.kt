@@ -127,4 +127,51 @@ class GeminiChatTest {
             keepLatestFiles(listOf(question("first", 10)), limit = 0).summary()
         )
     }
+
+    private fun lockedPdf(chars: Int): AiInput = unlockPdfs(
+        listOf(AiInput.File(byteArrayOf(1), MIME_PDF)),
+        { _, _ -> PdfOpen.Text("Shul 10.0\n".repeat(chars / 10)) },
+        emptyList(),
+        maxChars = chars
+    ).inputs.single()
+
+    @Test
+    fun `locked PDFs' text is kept up to its own limit, the latest first`() {
+        val history = listOf(10, 20, 30).map { chars ->
+            content {
+                addInputs(listOf(lockedPdf(chars)))
+                text("q$chars")
+            }
+        }
+
+        fun kept(pdfChars: Int) = keepLatestFiles(history, limit = 1000, pdfChars)
+            .map { message -> lockedPdfChars((message.parts[0] as TextPart).text) }
+        assertEquals(listOf(10, 20, 30), kept(pdfChars = 60))
+        assertEquals(listOf(null, 20, 30), kept(pdfChars = 59))
+        assertEquals(listOf(null, null, 30), kept(pdfChars = 49))
+        val dropped = keepLatestFiles(history, limit = 1000, pdfChars = 0).summary()
+        assertEquals(listOf(DROPPED_FILE, "q10"), dropped[0])
+    }
+
+    @Test
+    fun `a long locked PDF beside new files is dropped, not the conversation`() {
+        val history = listOf(
+            content {
+                addInputs(listOf(lockedPdf(TEXT_ROOM_BYTES * 2)))
+                text("q")
+            }
+        )
+        assertEquals(
+            listOf(listOf(DROPPED_FILE, "q")),
+            keepLatestFiles(history, limit = 0, pdfChars = TEXT_ROOM_BYTES * 2).summary()
+        )
+    }
+
+    @Test
+    fun `locked PDFs attached together share one limit`() {
+        assertEquals(MAX_CHAT_PDF_TEXT_CHARS, pdfTextLeft(emptyList()))
+        val files = listOf(lockedPdf(100), AiInput.File(ByteArray(10), MIME_PDF), lockedPdf(50))
+        assertEquals(MAX_CHAT_PDF_TEXT_CHARS - 150, pdfTextLeft(files))
+        assertEquals(0, pdfTextLeft(listOf(lockedPdf(MAX_CHAT_PDF_TEXT_CHARS))))
+    }
 }

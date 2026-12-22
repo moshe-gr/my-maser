@@ -187,7 +187,9 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         val balance = totalMaser.value?.toDouble() ?: return null
         val currency = displayCurrency.value
         val shekels = SupportedCurrency.ILS.code
-        val inShekels = toDisplay(stored, shekels, rates.value, ZoneId.systemDefault())
+        val table = rates.value
+        val zone = ZoneId.systemDefault()
+        val inShekels = toDisplay(stored, shekels, table, zone)
         return ChatData(
             shown.countable(currency),
             currency,
@@ -195,6 +197,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             forecast.value,
             ZonedDateTime.now(),
             shekelEntries = inShekels.countable(shekels),
+            inCurrency = { toDisplay(stored, it, table, zone) },
             waitingForRates = shown.unconverted,
             shekelsWaitingForRates = inShekels.unconverted
         )

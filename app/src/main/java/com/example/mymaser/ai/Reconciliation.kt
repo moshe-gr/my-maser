@@ -92,7 +92,7 @@ internal const val MATCH_DAYS = 7L
 internal const val NAME_DIFFERS_DAYS = 3L
 internal const val DATE_DIFFERS_DAYS = 45L
 
-/** A monthly donation further off than this is likelier to be the next month's. */
+/** A monthly donation further off than this, in another month, is likelier to be that month's. */
 internal const val REPEATING_DATE_DIFFERS_DAYS = 15L
 
 /** Two months: how far around an item to look for the same donation in other months. */
@@ -103,7 +103,9 @@ private const val AMOUNT_TOLERANCE = 0.5
  * Pairs each of [items] with at most one of [records], strictest rule first, so repeated
  * identical donations pair up one to one. [from] and [to] are the period the document covers. Without
  * them, a tax credit document with several dates covers the whole calendar years they fall in, and
- * any other has no period. [records] must already be in [currency].
+ * any other has no period. Separate [receipts] say nothing about other organisations, so only
+ * records under the names on them are looked for in the period. [records] must already be in
+ * [currency].
  */
 fun reconcile(
     items: List<DocumentItem>,
@@ -113,7 +115,8 @@ fun reconcile(
     aliases: Map<String, String>,
     zone: ZoneId,
     from: LocalDate? = null,
-    to: LocalDate? = null
+    to: LocalDate? = null,
+    receipts: Boolean = false
 ): Reconciliation {
     val dates = items.mapNotNull { it.date }
     val yearly = set == RecordSet.TaxCredit && dates.size > 1
@@ -148,16 +151,14 @@ fun reconcile(
             sameAmount(item, record) && sameName(item, record)
         }
         val dateDiffers = pair(candidates, DATE_DIFFERS_DAYS) { item, record, days ->
-            sameAmount(item, record) && sameName(item, record) &&
-                (days <= REPEATING_DATE_DIFFERS_DAYS || !repeats(item))
+            sameAmount(item, record) && sameName(item, record) && isSameOne(item, record, days)
         }
         val undated = pairUndated(candidates.filter { within(dayOf.getValue(it)) })
         val amountDiffers = pair(candidates, MATCH_DAYS) { item, record, _ ->
             sameName(item, record)
         }
         val farUnmarked = pair(unmarked, DATE_DIFFERS_DAYS) { item, record, days ->
-            sameAmount(item, record) && sameName(item, record) &&
-                (days <= REPEATING_DATE_DIFFERS_DAYS || !repeats(item))
+            sameAmount(item, record) && sameName(item, record) && isSameOne(item, record, days)
         }
         val undatedUnmarked = pairUndated(unmarked)
         val nameDiffers = pair(candidates, NAME_DIFFERS_DAYS) { item, record, _ ->
@@ -167,8 +168,11 @@ fun reconcile(
             sameAmount(item, record)
         }
         val matched = (exact + undated).byDate()
+
+        fun inScope(record: History) = within(dayOf.getValue(record)) &&
+            (!receipts || record in used || comparable.any { sameName(it, record) })
         val compared = if (hasPeriod) {
-            candidates.filter { within(dayOf.getValue(it)) }
+            candidates.filter(::inScope)
         } else {
             (matched + dateDiffers + amountDiffers + nameDiffers).map { it.record }
         }
@@ -193,7 +197,7 @@ fun reconcile(
                 items = comparable,
                 records = compared,
                 unmarked = if (hasPeriod) {
-                    unmarked.filter { within(dayOf.getValue(it)) }
+                    unmarked.filter(::inScope)
                 } else {
                     notMarked.map { it.record }
                 },
@@ -294,8 +298,14 @@ private class Matcher(
             sameSource(item.name, record.name, isDonation, aliases)
         }
 
+    /** Whether [record], [days] away from [item], is that donation and not another month's. */
+    fun isSameOne(item: DocumentItem, record: History, days: Long): Boolean =
+        days <= REPEATING_DATE_DIFFERS_DAYS ||
+            item.date?.let(YearMonth::from) == YearMonth.from(dayOf.getValue(record)) ||
+            !repeats(item)
+
     /** Whether [item] also comes in other months around it, by the document or by the records. */
-    fun repeats(item: DocumentItem): Boolean {
+    private fun repeats(item: DocumentItem): Boolean {
         val date = item.date ?: return false
 
         fun isNear(day: LocalDate) = abs(ChronoUnit.DAYS.between(date, day)) <= REPEAT_WINDOW_DAYS

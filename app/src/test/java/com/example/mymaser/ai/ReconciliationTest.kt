@@ -39,8 +39,9 @@ class ReconciliationTest {
         set: RecordSet = RecordSet.TaxCredit,
         aliases: Map<String, String> = emptyMap(),
         from: LocalDate? = null,
-        to: LocalDate? = null
-    ) = reconcile(items, records, set, "ILS", aliases, zone, from, to)
+        to: LocalDate? = null,
+        receipts: Boolean = false
+    ) = reconcile(items, records, set, "ILS", aliases, zone, from, to, receipts)
 
     @Test
     fun `the same donation a few days apart matches`() {
@@ -482,5 +483,43 @@ class ReconciliationTest {
         )
         assertEquals(listOf(false), result.matched.map { it.record.isDonation })
         assertEquals(0, result.notMarkedTaxCredit.size)
+    }
+
+    @Test
+    fun `a monthly donation logged at the end of its own month is a date difference`() {
+        listOf(true, false).forEach { marked ->
+            val result = compare(
+                (1..3).map { item("Shul", 100.0, day(it, 2)) },
+                listOf(
+                    donation("Shul", 100F, day(1, 2)),
+                    donation("Shul", 100F, day(2, 27), taxCredit = marked),
+                    donation("Shul", 100F, day(3, 2))
+                )
+            )
+            val late = if (marked) result.dateDiffers else result.notMarkedTaxCredit
+            assertEquals(listOf(day(2, 2)), late.map { it.item.date })
+            assertEquals(emptyList<DocumentItem>(), result.onlyInDocument)
+        }
+    }
+
+    @Test
+    fun `separate receipts are compared only with the organisations on them`() {
+        val items = listOf(item("Shul", 100.0, day(1, 5)), item("Gemach", 1200.0, day(12, 31)))
+        val records = listOf(
+            donation("Shul", 100F, day(1, 5)),
+            donation("Shul", 70F, day(6, 5)),
+            donation("Gemach", 600F, day(2, 5)),
+            donation("Gemach", 600F, day(8, 5)),
+            donation("Kollel", 40F, day(3, 6)),
+            donation("Lev Echad", 60F, day(3, 6), taxCredit = false)
+        )
+        val receipts = compare(items, records, receipts = true)
+        assertEquals(
+            listOf(Triple("Shul", 100.0, 170.0), Triple("Gemach", 1200.0, 1200.0)),
+            receipts.totals()
+        )
+        assertEquals(1370.0, receipts.recordsTotal, 0.0)
+        assertEquals(setOf("Shul", "Gemach"), receipts.onlyInRecords.map { it.name }.toSet())
+        assertEquals(1410.0, compare(items, records).recordsTotal, 0.0)
     }
 }
