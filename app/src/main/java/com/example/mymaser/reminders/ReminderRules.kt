@@ -13,7 +13,8 @@ data class ReminderSettings(
     val enabled: Boolean = false,
     val expectedEntries: Boolean = true,
     val balance: Boolean = true,
-    val yearInReview: Boolean = true
+    val yearInReview: Boolean = true,
+    val followUps: Boolean = true
 )
 
 /** Something worth a notification. [key] makes sure each one is sent once. */
@@ -41,11 +42,17 @@ sealed interface Reminder {
     ) : Reminder {
         override val key = "review|$year"
     }
+
+    /** How many entries the user marked to take care of and hasn't finished with. */
+    data class FollowUps(val count: Int, val month: YearMonth) : Reminder {
+        override val key = "follow-up|$month"
+    }
 }
 
 /**
  * Everything the rules look at; [history] is already in [displayCurrency] and convertible.
- * [unconverted] entries still wait for an exchange rate and are missing from [balance].
+ * [unconverted] entries still wait for an exchange rate and are missing from [balance], but
+ * [followUps] counts every marked entry.
  */
 data class ReminderInput(
     val history: List<History>,
@@ -55,7 +62,8 @@ data class ReminderInput(
     val settings: ReminderSettings,
     val alreadySent: Set<String>,
     val now: ZonedDateTime,
-    val unconverted: Int = 0
+    val unconverted: Int = 0,
+    val followUps: Int = 0
 )
 
 private const val MIN_BALANCE = 0.5
@@ -99,6 +107,10 @@ fun computeReminders(input: ReminderInput): List<Reminder> {
                 reminders += Reminder.Balance(input.balance, input.displayCurrency, false, month)
             }
         }
+    }
+
+    if (settings.followUps && input.followUps > 0 && today.dayOfMonth in MONTHLY_WINDOW) {
+        reminders += Reminder.FollowUps(input.followUps, YearMonth.from(today))
     }
 
     if (settings.yearInReview && today.monthValue == 1 && today.dayOfMonth in REVIEW_WINDOW) {

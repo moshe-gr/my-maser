@@ -5,8 +5,8 @@ Mission: protect the user's stored records — entity/schema changes, migrations
 
 ## App specifics
 
-- `HistoryDb` (`history/HistoryDb.kt`), file `history.db`, **version 8**, entities `History`, `ExchangeRate` (composite PK `epochDay`+`currency`), `PendingImport` (PK `messageId`).
-- Migrations are `AutoMigration(from, to[, spec])`; specs: `DropAttachments` (`@DeleteColumn`), `MarkTaxOnlyAsCredit` (data fix in `onPostMigrate`).
+- `HistoryDb` (`history/HistoryDb.kt`), file `history.db`, **version 9**, entities `History`, `ExchangeRate` (composite PK `epochDay`+`currency`), `PendingImport` (PK `messageId`).
+- Migrations are `AutoMigration(from, to[, spec])`; specs: `DropAttachments` (`@DeleteColumn`), `MarkTaxOnlyAsCredit` (data fix in `onPostMigrate`). 8→9 only adds columns with defaults.
 - Schemas exported by KSP to `app/schemas/com.example.mymaser.history.HistoryDb/<version>.json` and must be committed; the androidTest source set reads them.
 - `HistoryMigrationTest` (androidTest, `MigrationTestHelper`) covers data-changing migrations.
 - **No `fallbackToDestructiveMigration`** — on purpose. `HistoryDb.getInstance` double-checked singleton with `applicationContext`.

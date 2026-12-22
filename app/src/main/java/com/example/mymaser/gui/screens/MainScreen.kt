@@ -46,13 +46,16 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.mymaser.R
 import com.example.mymaser.ai.ChatViewModel
+import com.example.mymaser.ai.ChosenChanges
 import com.example.mymaser.ai.ImportViewModel
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.AnimatedPresence
+import com.example.mymaser.gui.components.ChangeReviewSheet
 import com.example.mymaser.gui.components.DueCards
 import com.example.mymaser.gui.components.EmailImportCard
 import com.example.mymaser.gui.components.EntryForm
 import com.example.mymaser.gui.components.EntryTypeSelector
+import com.example.mymaser.gui.components.FollowUpCard
 import com.example.mymaser.gui.components.ForecastCard
 import com.example.mymaser.gui.components.ForecastSheet
 import com.example.mymaser.gui.components.ImportButton
@@ -66,6 +69,7 @@ import com.example.mymaser.history.History
 import com.example.mymaser.history.HistoryViewModel
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.TaxCreditViewModel
+import com.example.mymaser.history.TypeFilter
 import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.toNewEntry
 import com.example.mymaser.history.toPrefill
@@ -118,6 +122,7 @@ fun MainScreen(
     val undoLabel = stringResource(R.string.undo)
     val savedMessage = stringResource(R.string.information_saved_successfully)
     val deletedMessage = stringResource(R.string.entry_deleted)
+    val namesNotSaved = stringResource(R.string.names_not_saved)
 
     fun openSettings() = context.startActivity(Intent(context, SettingsActivity::class.java))
 
@@ -156,6 +161,29 @@ fun MainScreen(
         )
     }
 
+    fun saveChanges(answer: Int, chosen: ChosenChanges) {
+        if (!chatViewModel.finishReview()) return
+        viewModel.applyChanges(chosen) { applied ->
+            val before = chatViewModel.markSaved(answer, chosen, applied)
+            val count = applied.size
+            if (count == 0) {
+                scope.launch { snackbarHostState.showSnackbar(namesNotSaved) }
+                return@applyChanges
+            }
+            val changesSaved = resources.getQuantityString(R.plurals.changes_saved, count, count)
+            val message = if (applied.links == chosen.links.size) {
+                changesSaved
+            } else {
+                resources.getString(R.string.two_sentences, changesSaved, namesNotSaved)
+            }
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            offerUndo(message) {
+                viewModel.undoChanges(applied)
+                before?.let { chatViewModel.undoSaved(answer, it) }
+            }
+        }
+    }
+
     fun deleteEntry(entry: History) {
         val removed = viewModel.deleteEntry(entry)
         offerUndo(deletedMessage) { viewModel.restoreEntry(removed) }
@@ -165,7 +193,11 @@ fun MainScreen(
         navigationViewModel = navigationViewModel,
         importViewModel = importViewModel,
         onOpenForm = ::openForm,
-        onOpenTab = navController::openTab
+        onOpenTab = {
+            // Otherwise History would come back with the form it had open still on top.
+            if (it == ScreenTypes.History) navController.popBackStack(ADD_ROUTE, inclusive = true)
+            navController.openTab(it)
+        }
     )
 
     ImportReviewSheet(
@@ -179,6 +211,16 @@ fun MainScreen(
         },
         onDismiss = importViewModel::dismiss
     )
+
+    val openReview by chatViewModel.review.collectAsStateWithLifecycle()
+    openReview?.let { open ->
+        ChangeReviewSheet(
+            review = open.review,
+            onCheck = viewModel::checkNewEntry,
+            onConfirm = { saveChanges(open.message, it) },
+            onDismiss = chatViewModel::closeReview
+        )
+    }
 
     val ratesNotice: @Composable () -> Unit = {
         val unconverted by viewModel.unconvertedCount.collectAsStateWithLifecycle()
@@ -268,6 +310,7 @@ fun MainScreen(
             }
             composable(ScreenTypes.History.route) {
                 val taxYears by taxViewModel.years.collectAsStateWithLifecycle()
+                val requestedType by navigationViewModel.historyFilter.collectAsStateWithLifecycle()
                 val claimedTaxYears by taxViewModel.claimedYears.collectAsStateWithLifecycle()
                 HistoryScreen(
                     history = history,
@@ -280,6 +323,8 @@ fun MainScreen(
                     onTaxYearClaimed = taxViewModel::setClaimed,
                     originalOf = viewModel::original,
                     maserPercentage = maserPercentage,
+                    requestedType = requestedType,
+                    onRequestedTypeShown = navigationViewModel::consumeHistoryFilter,
                     notice = ratesNotice
                 )
             }
@@ -295,6 +340,7 @@ fun MainScreen(
                     onRemoveAttachment = chatViewModel::removeAttachment,
                     onAsk = { chatViewModel.ask(it, viewModel.chatData()) },
                     onRetry = { chatViewModel.retry(viewModel.chatData()) },
+                    onReview = { chatViewModel.openReview(it, viewModel.chatData()) },
                     onOpenSettings = ::openSettings,
                     enabled = aiEnabled
                 )
@@ -354,7 +400,7 @@ private fun NavigationRequests(
     LaunchedEffect(requested) {
         when (requested) {
             AppDestination.Home -> onOpenTab(ScreenTypes.Home)
-            AppDestination.History -> onOpenTab(ScreenTypes.History)
+            AppDestination.History, AppDestination.FollowUps -> onOpenTab(ScreenTypes.History)
             AppDestination.Donation -> onOpenForm(true)
             null -> return@LaunchedEffect
         }
@@ -388,7 +434,7 @@ private fun ForecastSummary(
     }
 }
 
-/** Emails to review, quick add, entries due around now and the invitation to turn on reminders. */
+/** Emails to review, entries to take care of, quick add, entries due around now and the invitation to turn on reminders. */
 @Composable
 private fun HomeActions(
     viewModel: HistoryViewModel,
@@ -397,6 +443,8 @@ private fun HomeActions(
     onSave: (NewEntry) -> Unit
 ) {
     val pendingEmails by importViewModel.pendingEmails.collectAsStateWithLifecycle()
+    val followUps by viewModel.followUps.collectAsStateWithLifecycle()
+    val followUpRemindersOn by viewModel.followUpRemindersOn.collectAsStateWithLifecycle()
     val predictions by viewModel.predictions.collectAsStateWithLifecycle()
     val reminderPrompt by viewModel.reminderPrompt.collectAsStateWithLifecycle()
 
@@ -405,6 +453,13 @@ private fun HomeActions(
             emails = count,
             onReview = importViewModel::reviewEmails,
             onDismiss = importViewModel::dismissEmails
+        )
+    }
+    AnimatedPresence(followUps.takeIf { it > 0 }) { count ->
+        FollowUpCard(
+            entries = count,
+            onShow = { navigationViewModel.requestHistory(TypeFilter.FollowUp) },
+            onRemind = if (followUpRemindersOn) null else viewModel::enableFollowUpReminders
         )
     }
     QuickAddField(onSubmit = importViewModel::quickAdd)

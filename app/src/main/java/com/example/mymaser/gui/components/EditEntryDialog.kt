@@ -2,6 +2,7 @@ package com.example.mymaser.gui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +44,9 @@ fun EditEntryDialog(
     var isTaxOnly by rememberSaveable(entry.id) { mutableStateOf(entry.isTaxOnly) }
     var taxCredit by rememberSaveable(entry.id) { mutableStateOf(entry.taxCredit) }
     var rate by rememberSaveable(entry.id) { mutableFloatStateOf(entry.maserPercentage) }
+    var receipt by rememberSaveable(entry.id) { mutableStateOf(entry.receipt) }
+    var note by rememberSaveable(entry.id) { mutableStateOf(entry.note) }
+    var followUp by rememberSaveable(entry.id) { mutableStateOf(entry.followUp) }
     val amount = amountText.toFloatOrNull() ?: 0F
     val isValid = amount > 0F && name.isNotBlank()
 
@@ -99,12 +103,34 @@ fun EditEntryDialog(
                         }
                     )
                     TaxCreditSwitch(checked = taxCredit, onChange = { taxCredit = it })
+                    OutlinedTextField(
+                        value = receipt,
+                        onValueChange = { receipt = it },
+                        label = { Text(stringResource(R.string.receipt_number)) },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.small
+                    )
                 }
+                NoteField(note, onChange = { note = it }, Modifier.fillMaxWidth())
+                FollowUpSwitch(followUp, onChange = { followUp = it })
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(EntryEdit(name.trim(), amount, isTaxOnly, taxCredit, rate)) },
+                onClick = {
+                    onConfirm(
+                        EntryEdit(
+                            name = name.trim(),
+                            amount = amount,
+                            isTaxOnly = isTaxOnly,
+                            taxCredit = taxCredit,
+                            rate = rate,
+                            receipt = receipt,
+                            note = note,
+                            followUp = followUp
+                        )
+                    )
+                },
                 enabled = isValid
             ) {
                 Text(stringResource(R.string.save))

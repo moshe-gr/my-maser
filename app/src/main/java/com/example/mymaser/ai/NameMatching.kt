@@ -15,15 +15,24 @@ import kotlin.math.abs
 
 /**
  * An imported entry as the review shows it. [entry] carries the name to save, the user's own when
- * one matched; [documentName] is how the document wrote it.
+ * one matched; [documentName] is how the document wrote it, null when it's from the user's own words.
  */
 data class ReviewEntry(
     val entry: ExtractedEntry,
-    val documentName: String,
+    val documentName: String?,
     /** A stored entry this one most likely already is. */
     val loggedAs: History? = null,
     /** The same entry appears earlier in this review. */
-    val repeat: Boolean = false
+    val repeat: Boolean = false,
+    /** Start out as kept only for tax receipts. */
+    val isTaxOnly: Boolean = false,
+    val note: String = "",
+    val followUp: Boolean = false,
+    /**
+     * The stored entry that was logged for this one too. Its amount is lowered as this is added, so
+     * only one of the two would change how much was given.
+     */
+    val splitOf: Int? = null
 )
 
 private const val LOGGED_WINDOW_DAYS = 3
@@ -96,15 +105,25 @@ internal fun resolveName(
     aliases: Map<String, String>,
     now: ZonedDateTime
 ): String {
-    aliases[aliasKey(entry.isDonation, entry.name)]?.let { return it }
     val names = sameKind.map { it.name.trim() }.distinct()
-    val key = nameKey(entry.name)
-    names.firstOrNull { nameKey(it) == key }?.let { return it }
-    byContainment(entry.name, names)?.let { return it }
+    knownNameFor(entry.name, entry.isDonation, names, aliases)?.let { return it }
     byPattern(entry, sameKind, now)?.let { return it }
     entry.knownName?.let(::nameKey)?.let { pick -> names.firstOrNull { nameKey(it) == pick } }
         ?.let { return it }
     return entry.name.trim()
+}
+
+/** The user's name for [documentName] going by the name alone; null when none of [names] fits. */
+internal fun knownNameFor(
+    documentName: String,
+    isDonation: Boolean,
+    names: List<String>,
+    aliases: Map<String, String>
+): String? {
+    val key = nameKey(documentName)
+    return aliases[aliasKey(isDonation, documentName)]
+        ?: names.firstOrNull { nameKey(it) == key }
+        ?: byContainment(documentName, names)
 }
 
 /**
@@ -176,7 +195,7 @@ internal fun usualDate(
     return minOf(nearest, now.toLocalDate())
 }
 
-private fun findLogged(
+internal fun findLogged(
     entry: ExtractedEntry,
     sameKind: List<History>,
     now: ZonedDateTime
@@ -192,6 +211,17 @@ private fun findLogged(
         .minByOrNull { it.second }
         ?.first
 }
+
+/**
+ * [text] when it can be a receipt number. A locked PDF's long numbers are sent as •••, which the
+ * model may copy.
+ */
+internal fun receiptNumber(text: String?): String? =
+    text?.takeIf { '•' !in it && receiptKey(it).isNotEmpty() }
+
+/** The same for one receipt number written with or without separators or leading zeros. */
+internal fun receiptKey(receipt: String): String =
+    receipt.lowercase().replace(PUNCTUATION, "").trimStart('0')
 
 private val QUOTES = Regex("[\"'`״׳]")
 private val PUNCTUATION = Regex("[^\\p{L}\\p{N}]+")

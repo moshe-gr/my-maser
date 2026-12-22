@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,10 +59,13 @@ import com.example.mymaser.ai.ChatAttachment
 import com.example.mymaser.ai.ChatDraft
 import com.example.mymaser.ai.ChatFile
 import com.example.mymaser.ai.ChatMessage
+import com.example.mymaser.ai.ChatProposal
+import com.example.mymaser.ai.NameLink
 import com.example.mymaser.ai.canRetry
 import com.example.mymaser.gui.components.DocumentMenu
 import com.example.mymaser.gui.components.EmptyState
 import com.example.mymaser.gui.components.LockedNote
+import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.SkippedNote
 import com.example.mymaser.gui.components.messageRes
 import com.example.mymaser.gui.theme.MaserPreview
@@ -80,6 +84,7 @@ fun ChatScreen(
     onRemoveAttachment: (ChatAttachment) -> Unit,
     onAsk: (String) -> Unit,
     onRetry: () -> Unit,
+    onReview: (message: Int) -> Unit,
     onOpenSettings: () -> Unit,
     enabled: Boolean = true
 ) {
@@ -127,7 +132,14 @@ fun ChatScreen(
                     when (message) {
                         is ChatMessage.Question -> Bubble(message.text, mine = true, message.files)
 
-                        is ChatMessage.Answer -> Bubble(message.text, mine = false)
+                        is ChatMessage.Answer -> Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Bubble(message.text, mine = false)
+                            message.proposal?.let { proposal ->
+                                Proposal(proposal, message.saved, onReview = { onReview(index) })
+                            }
+                        }
 
                         is ChatMessage.Problem -> Problem(
                             error = message.error,
@@ -312,6 +324,15 @@ private fun Bubble(text: String, mine: Boolean, files: List<ChatFile> = emptyLis
     }
 }
 
+/** Opens the changes an answer suggests; they can be reviewed again after saving some. */
+@Composable
+private fun Proposal(proposal: ChatProposal, saved: Int, onReview: () -> Unit) {
+    FilledTonalButton(onClick = onReview) {
+        Text(pluralStringResource(R.plurals.chat_review_changes, proposal.size, proposal.size))
+    }
+    if (saved > 0) Note(pluralStringResource(R.plurals.changes_saved, saved, saved))
+}
+
 @Composable
 private fun Problem(
     error: AiError,
@@ -341,7 +362,13 @@ private fun ChatScreenPreview() {
         ChatScreen(
             messages = listOf(
                 ChatMessage.Question("How much maser is due on this payslip?", listOf(payslip)),
-                ChatMessage.Answer("The payslip shows ₪12,880 net, so ₪1,288 at 10%.")
+                ChatMessage.Answer("The payslip shows ₪12,880 net, so ₪1,288 at 10%."),
+                ChatMessage.Question("Remember that Ezer Mizion is עזר מציון"),
+                ChatMessage.Answer(
+                    "One change is waiting for your review.",
+                    ChatProposal(links = listOf(NameLink("עזר מציון", "Ezer Mizion", true))),
+                    saved = 1
+                )
             ),
             thinking = false,
             draft = ChatDraft(
@@ -355,6 +382,7 @@ private fun ChatScreenPreview() {
             onRemoveAttachment = {},
             onAsk = {},
             onRetry = {},
+            onReview = {},
             onOpenSettings = {}
         )
     }

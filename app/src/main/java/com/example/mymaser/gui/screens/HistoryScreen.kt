@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +57,7 @@ import com.example.mymaser.history.TypeFilter
 import com.example.mymaser.history.filterHistory
 import com.example.mymaser.history.groupByPeriod
 import com.example.mymaser.history.localDate
+import com.example.mymaser.history.toEdit
 import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
 import java.time.YearMonth
 import java.time.ZonedDateTime
@@ -85,11 +87,14 @@ fun HistoryScreen(
     onTaxYearClaimed: (year: Int, claimed: Boolean) -> Unit = { _, _ -> },
     originalOf: (History) -> History = { it },
     maserPercentage: Float = DEFAULT_MASER_PERCENTAGE,
+    requestedType: TypeFilter? = null,
+    onRequestedTypeShown: () -> Unit = {},
     notice: @Composable () -> Unit = {}
 ) {
     if (history == null) return
 
     var searchText by rememberSaveable { mutableStateOf("") }
+    var nameOnly by rememberSaveable { mutableStateOf(false) }
     var typeFilter by rememberSaveable { mutableStateOf(TypeFilter.All) }
     var timeFilter by rememberSaveable { mutableStateOf(TimeFilter.AllTime) }
     var monthText by rememberSaveable { mutableStateOf<String?>(null) }
@@ -104,6 +109,7 @@ fun HistoryScreen(
 
     val query = HistoryQuery(
         text = searchText,
+        nameOnly = nameOnly,
         type = typeFilter,
         time = timeFilter,
         month = monthText?.let(YearMonth::parse),
@@ -112,10 +118,22 @@ fun HistoryScreen(
 
     fun clearFilters() {
         searchText = ""
+        nameOnly = false
         typeFilter = TypeFilter.All
         timeFilter = TimeFilter.AllTime
         monthText = null
         year = null
+    }
+
+    // Waits for an open edit, as closing it would lose what was typed.
+    LaunchedEffect(requestedType, editing == null) {
+        if (requestedType == null || editing != null) return@LaunchedEffect
+        clearFilters()
+        selectedId = null
+        showOverview = false
+        showTaxCredit = false
+        typeFilter = requestedType
+        onRequestedTypeShown()
     }
 
     val now = remember(history, rememberToday()) { ZonedDateTime.now() }
@@ -153,7 +171,13 @@ fun HistoryScreen(
                 .widthIn(max = ContentMaxWidth)
                 .fillMaxWidth()
         ) {
-            SearchField(value = searchText, onValueChange = { searchText = it })
+            SearchField(
+                value = searchText,
+                onValueChange = {
+                    searchText = it
+                    nameOnly = false
+                }
+            )
             Box(Modifier.padding(horizontal = 16.dp)) { notice() }
 
             ChipRow(contentPadding = 16.dp) {
@@ -167,7 +191,10 @@ fun HistoryScreen(
                         year = selectedYear
                     }
                 )
-                TypeFilter.entries.forEach { option ->
+                val hasFollowUps = remember(history) { history.any { it.followUp } }
+                TypeFilter.entries.filter {
+                    it != TypeFilter.FollowUp || hasFollowUps || typeFilter == it
+                }.forEach { option ->
                     FilterChip(
                         selected = typeFilter == option,
                         onClick = { typeFilter = option },
@@ -241,6 +268,7 @@ fun HistoryScreen(
             originalOf = originalOf,
             onEdit = { editingId = entry.id },
             onTaxCreditForName = { onTaxCreditForName(entry.name, it) },
+            onFollowedUp = { onEdit(entry, originalOf(entry).toEdit().copy(followUp = false)) },
             onDelete = {
                 selectedId = null
                 onDelete(entry)
@@ -249,6 +277,7 @@ fun HistoryScreen(
                 selectedId = null
                 clearFilters()
                 searchText = entry.name.trim()
+                nameOnly = true
                 typeFilter = if (entry.isDonation) TypeFilter.Donations else TypeFilter.Income
                 timeFilter = period.toTimeFilter()
             },
@@ -328,8 +357,25 @@ private fun periodLabel(period: HistoryPeriod): String = when (period) {
 
 private val sampleHistory = listOf(
     History(1, System.currentTimeMillis(), "Salary", 12000F, false),
-    History(2, System.currentTimeMillis(), "Local charity", 180F, true),
-    History(3, System.currentTimeMillis(), "Hospital fund", 250F, true, isTaxOnly = true)
+    History(
+        id = 2,
+        timeStamp = System.currentTimeMillis(),
+        name = "Local charity",
+        amount = 180F,
+        isDonation = true,
+        note = "Not in the 2026 tax report",
+        followUp = true
+    ),
+    History(
+        id = 3,
+        timeStamp = System.currentTimeMillis(),
+        name = "Hospital fund",
+        amount = 250F,
+        isDonation = true,
+        isTaxOnly = true,
+        taxCredit = true,
+        followUp = true
+    )
 )
 
 @ScreenPreviews

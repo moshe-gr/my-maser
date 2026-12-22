@@ -41,7 +41,16 @@ enum class RecordSet(val key: String) {
     }
 }
 
-data class ItemMatch(val item: DocumentItem, val record: History)
+data class ItemMatch(val item: DocumentItem, val record: History) {
+    /** The document's receipt number, when the record has none yet. */
+    val newReceipt: String? get() = item.reference?.takeIf { record.receipt.isBlank() }
+
+    val receiptDiffers: Boolean
+        get() = item.reference != null && record.receipt.isNotBlank() &&
+            receiptKey(item.reference) != receiptKey(record.receipt)
+
+    val amountsDiffer: Boolean get() = !sameAmount(item, record)
+}
 
 /** One organisation's or payer's part of [Reconciliation]'s two totals. */
 data class NameComparison(
@@ -82,10 +91,25 @@ data class Reconciliation(
     /** Both totals split by name, the biggest differences first. */
     val byName: List<NameComparison>
 ) {
+    val pairs: List<ItemMatch>
+        get() = matched + dateDiffers + amountDiffers + nameDiffers + notMarkedTaxCredit
+
     /** Whether [day] is in the period; every day is when there's none. */
     fun covers(day: LocalDate): Boolean =
         (from == null || !day.isBefore(from)) && (to == null || !day.isAfter(to))
+
+    /** Whether [match]'s record is dated well away from its item, or outside the period. */
+    fun datesDiffer(match: ItemMatch, zone: ZoneId): Boolean {
+        val day = match.record.localDate(zone)
+        return !covers(day) || (match.item.date?.let { daysBetween(it, day) } ?: 0L) > MATCH_DAYS
+    }
 }
+
+/**
+ * The same money on both sides, split differently: one receipt for several [records], or one record
+ * for several [items]. Adding or changing entries item by item would count it twice.
+ */
+internal data class SplitMoney(val items: List<DocumentItem>, val records: List<History>)
 
 internal const val MATCH_DAYS = 7L
 internal const val NAME_DIFFERS_DAYS = 3L
@@ -98,13 +122,16 @@ internal const val REPEATING_DATE_DIFFERS_DAYS = 15L
 private const val REPEAT_WINDOW_DAYS = 62L
 private const val AMOUNT_TOLERANCE = 0.5
 
+/** How far into the next year a receipt may still be for the year before. */
+private const val YEARLY_RECEIPT_MONTHS = 3L
+
 /**
  * Pairs each of [items] with at most one of [records], strictest rule first, so repeated
  * identical donations pair up one to one. [from] and [to] are the period the document covers. Without
  * them, a tax credit document with several dates covers the whole calendar years they fall in, and
  * any other has no period. Separate [receipts] say nothing about other organisations, so only
- * records under the names on them are looked for in the period. [records] must already be in
- * [currency].
+ * records under the names on them are looked for in the period. The items' references pair them only
+ * when they're [receiptNumbers], not a bank's own. [records] must already be in [currency].
  */
 fun reconcile(
     items: List<DocumentItem>,
@@ -115,7 +142,8 @@ fun reconcile(
     zone: ZoneId,
     from: LocalDate? = null,
     to: LocalDate? = null,
-    receipts: Boolean = false
+    receipts: Boolean = false,
+    receiptNumbers: Boolean = true
 ): Reconciliation {
     val dates = items.mapNotNull { it.date }
     val yearly = set == RecordSet.TaxCredit && dates.size > 1
@@ -140,20 +168,32 @@ fun reconcile(
     } else {
         emptyList()
     }
+    val candidateSet = Collections.newSetFromMap(IdentityHashMap<History, Boolean>())
+        .apply { addAll(candidates) }
     val matcher = Matcher(comparable, dayOf, aliases, isDonation = set != RecordSet.Income)
     with(matcher) {
-        val exact = pair(candidates, MATCH_DAYS) { item, record, _ ->
+        // The surest sign, so a same-sized donation from another week doesn't take the item.
+        val byReceipt = if (receiptNumbers) pairByReceipt(candidates + unmarked) else emptyList()
+        val [receiptUnmarked, receiptMarked] = byReceipt.partition { it.record !in candidateSet }
+        val [receiptSameAmount, receiptAmountDiffers] =
+            receiptMarked.partition { sameAmount(it.item, it.record) }
+        val [receiptExact, receiptDateDiffers] = receiptSameAmount.partition {
+            val day = dayOf.getValue(it.record)
+            within(day) && (it.item.date == null || daysBetween(it.item.date, day) <= MATCH_DAYS)
+        }
+        val exact = receiptExact + pair(candidates, MATCH_DAYS) { item, record, _ ->
             within(dayOf.getValue(record)) && sameAmount(item, record) && sameName(item, record)
         }
         // Before the looser rules, so another marked donation doesn't take the item.
         val exactUnmarked = pair(unmarked, MATCH_DAYS) { item, record, _ ->
             sameAmount(item, record) && sameName(item, record)
         }
-        val dateDiffers = pair(candidates, DATE_DIFFERS_DAYS) { item, record, days ->
-            sameAmount(item, record) && sameName(item, record) && isSameOne(item, record, days)
-        }
+        val dateDiffers =
+            receiptDateDiffers + pair(candidates, DATE_DIFFERS_DAYS) { item, record, days ->
+                sameAmount(item, record) && sameName(item, record) && isSameOne(item, record, days)
+            }
         val undated = pairUndated(candidates.filter { within(dayOf.getValue(it)) })
-        val amountDiffers = pair(candidates, MATCH_DAYS) { item, record, _ ->
+        val amountDiffers = receiptAmountDiffers + pair(candidates, MATCH_DAYS) { item, record, _ ->
             sameName(item, record)
         }
         val farUnmarked = pair(unmarked, DATE_DIFFERS_DAYS) { item, record, days ->
@@ -176,7 +216,8 @@ fun reconcile(
             (matched + dateDiffers + amountDiffers + nameDiffers).map { it.record }
         }
         val notMarked =
-            (exactUnmarked + farUnmarked + undatedUnmarked + unmarkedByAmount).byDate()
+            (receiptUnmarked + exactUnmarked + farUnmarked + undatedUnmarked + unmarkedByAmount)
+                .byDate()
         val pairs = matched + dateDiffers + amountDiffers + nameDiffers + notMarked
         return Reconciliation(
             from = start,
@@ -184,8 +225,8 @@ fun reconcile(
             documentTotal = comparable.sumOf { it.amount },
             recordsTotal = compared.sumOf { it.amount.toDouble() },
             matched = matched,
-            dateDiffers = dateDiffers,
-            amountDiffers = amountDiffers,
+            dateDiffers = dateDiffers.byDate(),
+            amountDiffers = amountDiffers.byDate(),
             nameDiffers = nameDiffers,
             notMarkedTaxCredit = notMarked,
             onlyInDocument = unpaired(),
@@ -272,10 +313,128 @@ private fun compareNames(
     )
 }
 
+/**
+ * The [SplitMoney] of each item that isn't paired, or is paired with another amount. [records] are
+ * all those the items were compared with, since without a period [Reconciliation.byName] has only
+ * the paired ones. Only neighbouring entries of one year count, so a chance sum of a few unrelated
+ * ones doesn't hide a donation that's really missing. When the document is [complete], listing
+ * everything in its period, a name whose totals agree is split too. Each record covers the items of
+ * one name only, though several names may match it.
+ */
+internal fun Reconciliation.splitMoney(
+    records: List<History>,
+    aliases: Map<String, String>,
+    isDonation: Boolean,
+    zone: ZoneId,
+    complete: Boolean,
+    receiptNumbers: Boolean = true
+): Map<DocumentItem, SplitMoney> {
+    val found = IdentityHashMap<DocumentItem, SplitMoney>()
+    val recordOf = pairs.filter { it.amountsDiffer }
+        .associateTo(IdentityHashMap()) { it.item to it.record }
+    val open = Collections.newSetFromMap(IdentityHashMap<DocumentItem, Boolean>())
+        .apply { addAll(onlyInDocument + recordOf.keys) }
+    val paired = pairs.map { it.record.id }.toSet()
+    val dayOf = records.associate { it.id to it.localDate(zone) }
+    val unpaired = records.filter { it.id !in paired && covers(dayOf.getValue(it.id)) }
+        .groupBy { it.name }
+    val taken = mutableSetOf<Int>()
+
+    fun dayOf(record: History) = dayOf[record.id] ?: record.localDate(zone)
+
+    byName.forEach { group ->
+        val items = group.items.filter { it in open }.sortedWith(compareBy(nullsLast()) { it.date })
+        if (items.isEmpty()) return@forEach
+        val names = (items.map { it.name } + group.name).distinct()
+        val free = unpaired.filterKeys { name ->
+            names.any { sameSource(it, name, isDonation, aliases) }
+        }.values.flatten().filter { it.id !in taken }.sortedBy { it.timeStamp }.toMutableList()
+
+        fun take(records: List<History>) {
+            taken += records.map { it.id }
+            free -= records.toSet()
+        }
+
+        fun splitInto(item: DocumentItem, split: List<History>) {
+            found[item] = SplitMoney(listOf(item), split)
+            take(split)
+        }
+
+        // Those with a record of their own first, as only a sum with that one will do.
+        items.sortedBy { it !in recordOf }.forEach { item ->
+            val own = recordOf[item]
+            val number = item.reference?.takeIf { receiptNumbers }?.let(::receiptKey)
+            val sameReceipt = free.filter {
+                own != null && number != null && receiptKey(it.receipt) == number &&
+                    daysBetween(dayOf(it), dayOf(own)) <= DATE_DIFFERS_DAYS
+            }
+            val inTime = free.filter { item.date == null || dayOf(it) in item.date.coveredDays() }
+            val split = if (sameReceipt.isEmpty()) {
+                (inTime + listOfNotNull(own)).sortedBy { it.timeStamp }
+                    .groupBy { dayOf(it).year }.values
+                    .firstNotNullOfOrNull { year ->
+                        year.neighboursOf(item.amount, own) { it.amount.toDouble() }
+                    }
+            } else {
+                sameReceipt + listOfNotNull(own)
+            }
+            split?.let { splitInto(item, it) }
+        }
+
+        val owned = items.mapNotNull { item -> recordOf[item]?.let { it to item } }
+        (free.map { it to null } + owned).forEach { [record, own] ->
+            items.filter {
+                it !in found && (it === own || it !in recordOf) &&
+                    (it.date == null || it.date.year == dayOf(record).year)
+            }.neighboursOf(record.amount.toDouble(), own) { it.amount }?.let { together ->
+                together.forEach { found[it] = SplitMoney(together, listOf(record)) }
+                take(listOf(record))
+            }
+        }
+
+        val left = items.filter { it !in found }
+        val logged = free + left.mapNotNull { recordOf[it] }
+        val sameTotals =
+            abs(left.sumOf { it.amount } - logged.sumOf { it.amount.toDouble() }) <=
+                AMOUNT_TOLERANCE
+        if (complete && sameTotals && logged.size > left.size) {
+            left.forEach { found[it] = SplitMoney(left, logged) }
+            take(logged)
+        }
+    }
+    return found
+}
+
+/** A receipt of this day is for donations before it, of the same year or of the one just over. */
+private fun LocalDate.coveredDays() =
+    minusMonths(YEARLY_RECEIPT_MONTHS).withDayOfYear(1)..plusDays(MATCH_DAYS)
+
+/** Two or more neighbours that add up to [total], with [own] among them when there's one. */
+private fun <T : Any> List<T>.neighboursOf(
+    total: Double,
+    own: T?,
+    amount: (T) -> Double
+): List<T>? {
+    indices.forEach { start ->
+        var sum = amount(this[start])
+        for (end in start + 1..lastIndex) {
+            sum += amount(this[end])
+            if (sum > total + AMOUNT_TOLERANCE) break
+            val neighbours = subList(start, end + 1)
+            if (sum >= total - AMOUNT_TOLERANCE && (own == null || neighbours.any { it === own })) {
+                return neighbours.toList()
+            }
+        }
+    }
+    return null
+}
+
 private fun List<ItemMatch>.byDate() = sortedWith(compareBy(nullsLast()) { it.item.date })
 
 private fun sameAmount(item: DocumentItem, record: History): Boolean =
     abs(item.amount - record.amount) <= AMOUNT_TOLERANCE
+
+private fun daysBetween(a: LocalDate, b: LocalDate): Long = abs(ChronoUnit.DAYS.between(a, b))
 
 private class Matcher(
     private val items: List<DocumentItem>,
@@ -307,7 +466,7 @@ private class Matcher(
     private fun repeats(item: DocumentItem): Boolean {
         val date = item.date ?: return false
 
-        fun isNear(day: LocalDate) = abs(ChronoUnit.DAYS.between(date, day)) <= REPEAT_WINDOW_DAYS
+        fun isNear(day: LocalDate) = daysBetween(date, day) <= REPEAT_WINDOW_DAYS
 
         val listed = items.mapNotNull { other ->
             other.date?.takeIf {
@@ -327,8 +486,25 @@ private class Matcher(
         maxDays: Long,
         rule: (DocumentItem, History, days: Long) -> Boolean
     ): List<ItemMatch> = pairClosest(records) { item, record ->
-        item.date?.let { abs(ChronoUnit.DAYS.between(it, dayOf.getValue(record))) }
+        item.date?.let { daysBetween(it, dayOf.getValue(record)) }
             ?.takeIf { it <= maxDays && rule(item, record, it) }
+    }
+
+    /** By name too, since each organisation numbers its own; and near, as numbers can start over. */
+    fun pairByReceipt(records: List<History>): List<ItemMatch> {
+        val keys = IdentityHashMap<History, String>()
+        records.forEach { record ->
+            receiptKey(record.receipt).takeIf { it.isNotEmpty() }?.let { keys[record] = it }
+        }
+        val itemKeys = IdentityHashMap<DocumentItem, String>()
+        left.forEach { item -> item.reference?.let { itemKeys[item] = receiptKey(it) } }
+        return pairClosest(records.filter { it in keys }) { item, record ->
+            val days = item.date?.let { daysBetween(it, dayOf.getValue(record)) } ?: 0L
+            days.takeIf {
+                it <= DATE_DIFFERS_DAYS &&
+                    itemKeys[item] == keys[record] && sameName(item, record)
+            }
+        }
     }
 
     /**

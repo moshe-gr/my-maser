@@ -1,10 +1,18 @@
 package com.example.mymaser.history
 
 import android.app.Application
+import android.util.Log
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
+import com.example.mymaser.ai.AppliedChanges
 import com.example.mymaser.ai.ChatData
+import com.example.mymaser.ai.ChosenChanges
+import com.example.mymaser.ai.addsToUndo
+import com.example.mymaser.ai.aliasesFrom
+import com.example.mymaser.ai.editsToUndo
+import com.example.mymaser.ai.splitsOf
 import com.example.mymaser.currency.CurrencyRepository
 import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.currency.DisplayHistory
@@ -22,8 +30,12 @@ import com.example.mymaser.settings.dismissPrediction
 import com.example.mymaser.settings.dismissedPredictionsFlow
 import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserPercentageFlow
+import com.example.mymaser.settings.nameAliasesFlow
+import com.example.mymaser.settings.rememberNameAliases
 import com.example.mymaser.settings.reminderSettingsFlow
+import com.example.mymaser.settings.restoreNameAliases
 import com.example.mymaser.settings.setPreference
+import java.io.IOException
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.NonCancellable
@@ -136,6 +148,16 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             predictDueEntries(list, dismissed, ZonedDateTime.now())
         }.stateIn(viewModelScope, WhileShown, emptyList())
 
+    /** How many entries the user marked to take care of. */
+    val followUps: StateFlow<Int> = originals.filterNotNull()
+        .map { all -> all.count { it.followUp } }
+        .stateIn(viewModelScope, WhileShown, 0)
+
+    /** About marked entries. True until known, so Home doesn't offer what the user already has. */
+    val followUpRemindersOn: StateFlow<Boolean> = app.reminderSettingsFlow()
+        .map { it.enabled && it.followUps }
+        .stateIn(viewModelScope, WhileShown, true)
+
     /**
      * A recurring source to mention when inviting the user to turn on reminders, or null when the
      * invitation shouldn't show (already on, dismissed, or nothing recurs yet).
@@ -173,6 +195,15 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         ReminderScheduler.sync(app)
     }
 
+    /** Turns on the reminder about marked entries too, which may have been turned off on its own. */
+    fun enableFollowUpReminders() = runChange {
+        app.dataStore.edit {
+            it[SettingsKeys.REMINDERS_ENABLED] = true
+            it[SettingsKeys.REMINDER_FOLLOW_UPS] = true
+        }
+        ReminderScheduler.sync(app)
+    }
+
     fun dismissReminderPrompt() = runChange {
         app.setPreference(SettingsKeys.REMINDER_PROMPT_DISMISSED, true)
     }
@@ -197,6 +228,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             forecast.value,
             ZonedDateTime.now(),
             shekelEntries = inShekels.countable(shekels),
+            stored = stored,
             inCurrency = { toDisplay(stored, it, table, zone) },
             waitingForRates = shown.unconverted,
             shekelsWaitingForRates = inShekels.unconverted
@@ -249,6 +281,55 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Saves the changes the user chose from a chat answer, all of them or none. */
+    fun applyChanges(chosen: ChosenChanges, onSaved: (AppliedChanges) -> Unit) = runChange {
+        val percentage = percentageFlow.first()
+        val added = chosen.adds.map { it.toHistory(percentage) }
+        val ids = db.withTransaction {
+            repository.updateAll(chosen.edits.map { it.after })
+            repository.deleteAll(chosen.deletes)
+            repository.insertAll(added)
+        }
+        var aliases = emptyMap<String, String>()
+        var previousAliases = emptyMap<String, String>()
+        var links = 0
+        try {
+            val renames = aliasesFrom(chosen, app.nameAliasesFlow().first())
+            previousAliases = app.rememberNameAliases(renames)
+            aliases = renames
+            links = chosen.links.size
+        } catch (e: IOException) {
+            // The entries are saved by now, so the user still gets to see that and undo it.
+            Log.w(TAG, "Couldn't remember the names of saved changes", e)
+        }
+        val saved = added.zip(ids) { entry, id -> entry.copy(id = id) }
+        onSaved(
+            AppliedChanges(
+                added = saved,
+                edits = chosen.edits,
+                deleted = chosen.deletes,
+                aliases = aliases,
+                previousAliases = previousAliases,
+                links = links,
+                splits = splitsOf(chosen, saved)
+            )
+        )
+    }
+
+    /**
+     * Undoes [applyChanges], putting every entry and remembered name back as it was, except an entry
+     * the user edited again since, along with the rest of a split it's part of.
+     */
+    fun undoChanges(applied: AppliedChanges) = runChange {
+        db.withTransaction {
+            val stored = repository.getAll()
+            repository.updateAll(editsToUndo(applied, stored))
+            repository.deleteAll(addsToUndo(applied, stored))
+            repository.insertAll(applied.deleted)
+        }
+        app.restoreNameAliases(applied.aliases, applied.previousAliases)
+    }
+
     fun editEntry(entry: History, edit: EntryEdit) {
         val stored = original(entry)
         runChange { repository.update(stored.applyEdit(edit)) }
@@ -278,6 +359,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
+        const val TAG = "MyMaserHistory"
         val WhileShown = SharingStarted.WhileSubscribed(5_000)
     }
 }

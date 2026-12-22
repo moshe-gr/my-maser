@@ -50,13 +50,15 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Date
 
-private data class ReviewRow(
+/** An entry to add as the user has it now, starting from what was read or suggested. */
+internal data class ReviewRow(
     val item: ReviewEntry,
     val selected: Boolean = item.loggedAs == null && !item.repeat,
     val name: String = item.entry.name,
     val amountText: String = formatAmountInput(item.entry.amount),
-    val isTaxOnly: Boolean = false,
-    val taxCredit: Boolean = item.entry.taxCredit
+    val isTaxOnly: Boolean = item.isTaxOnly,
+    val taxCredit: Boolean = item.entry.taxCredit,
+    val receipt: String = item.entry.receipt.orEmpty()
 ) {
     val entry: ExtractedEntry get() = item.entry
 
@@ -71,26 +73,44 @@ private data class ReviewRow(
             timeStamp = documentTimeStamp(entry.date, ZoneId.systemDefault(), nowMillis),
             isTaxOnly = entry.isDonation && isTaxOnly,
             documentName = item.documentName,
-            taxCredit = entry.isDonation && taxCredit
+            taxCredit = entry.isDonation && taxCredit,
+            receipt = receipt,
+            note = item.note,
+            followUp = item.followUp
         )
     }
 }
 
-/** Keeps the user's changes when the screen is rebuilt, e.g. on rotation; [items] come from the state again. */
-private fun reviewRowsSaver(items: List<ReviewEntry>) =
+/**
+ * Keeps the user's changes when the screen is rebuilt, e.g. on rotation; [items] come from the state
+ * again, and what was saved for other ones is dropped.
+ */
+internal fun reviewRowsSaver(items: List<ReviewEntry>) =
     listSaver<SnapshotStateList<ReviewRow>, List<Any>>(
         save = { rows ->
-            rows.map { listOf(it.selected, it.name, it.amountText, it.isTaxOnly, it.taxCredit) }
+            listOf(listOf<Any>(items.hashCode())) + rows.map {
+                listOf(
+                    it.selected,
+                    it.name,
+                    it.amountText,
+                    it.isTaxOnly,
+                    it.taxCredit,
+                    it.receipt
+                )
+            }
         },
         restore = { saved ->
-            items.zip(saved) { item, [selected, name, amountText, isTaxOnly, taxCredit] ->
+            if (saved.first().single() != items.hashCode()) return@listSaver null
+            items.zip(saved.drop(1)) { item, values ->
+                val [selected, name, amountText, isTaxOnly, taxCredit] = values
                 ReviewRow(
                     item = item,
                     selected = selected as Boolean,
                     name = name as String,
                     amountText = amountText as String,
                     isTaxOnly = isTaxOnly as Boolean,
-                    taxCredit = taxCredit as Boolean
+                    taxCredit = taxCredit as Boolean,
+                    receipt = values.last() as String
                 )
             }.toMutableStateList()
         }
@@ -253,7 +273,7 @@ private fun ColumnScope.Review(
 }
 
 @Composable
-private fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (ReviewRow) -> Unit) {
+internal fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (ReviewRow) -> Unit) {
     val dateText = row.entry.date
         ?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
         ?.let {
@@ -315,9 +335,35 @@ private fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Rev
                         checked = row.taxCredit,
                         onChange = { onChange(row.copy(taxCredit = it)) }
                     )
+                    // Only when one was read, to check it: a yearly report can bring dozens of rows.
+                    if (row.entry.receipt != null) {
+                        OutlinedTextField(
+                            value = row.receipt,
+                            onValueChange = { onChange(row.copy(receipt = it)) },
+                            label = { Text(stringResource(R.string.receipt_number)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
-                if (row.item.documentName.trim() != row.name.trim()) {
-                    Note(stringResource(R.string.import_document_name, row.item.documentName))
+                if (row.item.note.isNotBlank()) {
+                    Text(
+                        stringResource(
+                            R.string.labelled_value,
+                            stringResource(R.string.note_label),
+                            isolated(row.item.note)
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                if (row.item.followUp) {
+                    Text(
+                        stringResource(R.string.change_follow_up),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                row.item.documentName?.takeIf { it.trim() != row.name.trim() }?.let {
+                    Note(stringResource(R.string.import_document_name, isolated(it)))
                 }
                 row.item.loggedAs?.let { logged ->
                     Note(
@@ -328,6 +374,7 @@ private fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Rev
                         )
                     )
                 }
+                if (row.item.splitOf != null) Note(stringResource(R.string.change_split))
                 if (row.item.repeat) Note(stringResource(R.string.import_repeat))
                 if (row.selected && warning != null) WarningText(warning)
             }

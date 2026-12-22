@@ -48,7 +48,7 @@ val History.isTaxOnlyDonation: Boolean get() = isDonation && isTaxOnly
 
 val History.isTaxCreditDonation: Boolean get() = isDonation && taxCredit
 
-enum class TypeFilter { All, Income, Donations, TaxOnly }
+enum class TypeFilter { All, FollowUp, Income, Donations, TaxOnly }
 
 enum class TimeFilter {
     AllTime,
@@ -63,6 +63,8 @@ enum class TimeFilter {
 
 data class HistoryQuery(
     val text: String = "",
+    /** Looks for [text] in names alone, for one source's entries rather than a search. */
+    val nameOnly: Boolean = false,
     val type: TypeFilter = TypeFilter.All,
     val time: TimeFilter = TimeFilter.AllTime,
     val month: YearMonth? = null,
@@ -88,6 +90,7 @@ fun filterHistory(
             TypeFilter.Income -> !entry.isDonation
             TypeFilter.Donations -> entry.isDonation
             TypeFilter.TaxOnly -> entry.isTaxOnlyDonation
+            TypeFilter.FollowUp -> entry.followUp
         }
         val matchesTime = when (query.time) {
             TimeFilter.AllTime -> true
@@ -99,10 +102,13 @@ fun filterHistory(
             TimeFilter.SpecificMonth -> query.month == null || YearMonth.from(date) == query.month
             TimeFilter.SpecificYear -> query.year == null || date.year == query.year
         }
-        matchesType && matchesTime &&
-            (text.isEmpty() || entry.name.contains(text, ignoreCase = true))
+        matchesType && matchesTime && (text.isEmpty() || entry.mentions(text, query.nameOnly))
     }
 }
+
+private fun History.mentions(text: String, nameOnly: Boolean): Boolean =
+    (if (nameOnly) listOf(name) else listOf(name, receipt, note))
+        .any { it.contains(text, ignoreCase = true) }
 
 data class HomeStats(
     val donatedThisMonth: Double = 0.0,

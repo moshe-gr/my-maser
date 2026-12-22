@@ -40,8 +40,20 @@ class ReconciliationTest {
         aliases: Map<String, String> = emptyMap(),
         from: LocalDate? = null,
         to: LocalDate? = null,
-        receipts: Boolean = false
-    ) = reconcile(items, records, set, "ILS", aliases, zone, from, to, receipts)
+        receipts: Boolean = false,
+        receiptNumbers: Boolean = true
+    ) = reconcile(
+        items,
+        records,
+        set,
+        "ILS",
+        aliases,
+        zone,
+        from,
+        to,
+        receipts,
+        receiptNumbers
+    )
 
     @Test
     fun `the same donation a few days apart matches`() {
@@ -577,5 +589,126 @@ class ReconciliationTest {
         )
         assertEquals(listOf("Yad Sarah"), result.matched.map { it.record.name })
         assertEquals(listOf("Yad Sarah Haifa"), result.onlyInRecords.map { it.name })
+    }
+
+    @Test
+    fun `the same receipt number decides which of several alike donations an item is`() {
+        val first = donation("Yad Eliezer", 100F, day(3, 1)).copy(receipt = "0071")
+        val second = donation("Yad Eliezer", 100F, day(3, 5))
+        val result = compare(
+            listOf(item("Yad Eliezer", 100.0, day(3, 5)).copy(reference = "71")),
+            listOf(second, first),
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(listOf(first), result.matched.map { it.record })
+        assertEquals(listOf(second), result.onlyInRecords)
+    }
+
+    @Test
+    fun `a receipt number finds its donation even when that one isn't marked`() {
+        val marked = donation("Yad Eliezer", 100F, day(3, 5))
+        val unmarked =
+            donation("Yad Eliezer", 100F, day(3, 1), taxCredit = false).copy(receipt = "71")
+        val result = compare(
+            listOf(item("Yad Eliezer", 100.0, day(3, 5)).copy(reference = "71")),
+            listOf(marked, unmarked),
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(listOf(unmarked), result.notMarkedTaxCredit.map { it.record })
+        assertEquals(emptyList<ItemMatch>(), result.matched)
+        assertEquals(listOf(marked), result.onlyInRecords)
+    }
+
+    @Test
+    fun `a receipt number finds an undated item's donation, not the latest one like it`() {
+        val older = donation("Yad Eliezer", 100F, day(3, 1)).copy(receipt = "71")
+        val latest = donation("Yad Eliezer", 100F, day(6, 1))
+        val result = compare(
+            listOf(item("Yad Eliezer", 100.0, null).copy(reference = "71")),
+            listOf(latest, older),
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(listOf(older), result.matched.map { it.record })
+    }
+
+    @Test
+    fun `items with the same receipt number still show what differs`() {
+        val records = listOf(
+            donation("Yad Eliezer", 100F, day(3, 1)).copy(receipt = "71"),
+            donation("Yad Eliezer", 100F, day(5, 1)).copy(receipt = "72"),
+            donation("Yad Eliezer", 300F, day(7, 1), taxCredit = false).copy(receipt = "73")
+        )
+        val result = compare(
+            listOf(
+                item("Yad Eliezer", 120.0, day(3, 20)).copy(reference = "71"),
+                item("Yad Eliezer", 100.0, day(5, 25)).copy(reference = "72"),
+                item("Yad Eliezer", 300.0, day(7, 1)).copy(reference = "73")
+            ),
+            records
+        )
+        assertEquals(listOf(records[0]), result.amountDiffers.map { it.record })
+        assertEquals(listOf(records[1]), result.dateDiffers.map { it.record })
+        assertEquals(listOf(records[2]), result.notMarkedTaxCredit.map { it.record })
+    }
+
+    @Test
+    fun `another organisation's receipt number, or one from another year, means nothing`() {
+        val records = listOf(
+            donation("Kupat Ha'ir", 100F, day(3, 1)).copy(receipt = "12"),
+            donation("Yad Eliezer", 100F, day(9, 1)).copy(receipt = "12")
+        )
+        val result = compare(
+            listOf(item("Yad Eliezer", 100.0, day(3, 20)).copy(reference = "12")),
+            records,
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(1, result.onlyInDocument.size)
+        assertEquals(records, result.onlyInRecords)
+    }
+
+    @Test
+    fun `a bank's own reference isn't taken for a receipt number`() {
+        val items = listOf(item("Shul", 100.0, day(3, 5)).copy(reference = "71"))
+        val other = donation("Shul", 500F, day(3, 1)).copy(receipt = "71")
+        val same = donation("Shul", 100F, day(3, 5))
+        val statement = compare(
+            items,
+            listOf(other, same),
+            set = RecordSet.AllDonations,
+            from = day(1, 1),
+            to = day(12, 31),
+            receiptNumbers = false
+        )
+        assertEquals(listOf(same), statement.matched.map { it.record })
+        assertEquals(listOf(other), statement.onlyInRecords)
+        // On a report it's the surest sign, even with another amount.
+        val report = compare(items, listOf(other, same))
+        assertEquals(listOf(other), report.amountDiffers.map { it.record })
+    }
+
+    @Test
+    fun `the same entries never cover donations under two names`() {
+        val records = listOf(
+            donation("Chabad", 600F, day(1, 1)),
+            donation("Chabad", 400F, day(2, 1)),
+            donation("Chabad Haifa", 50F, day(5, 1)),
+            donation("Chabad Tel Aviv", 60F, day(6, 1))
+        )
+        val result = compare(
+            listOf(
+                item("Chabad Haifa", 1000.0, day(12, 20)),
+                item("Chabad Tel Aviv", 1000.0, day(12, 20))
+            ),
+            records,
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(2, result.onlyInDocument.size)
+        val split = result.splitMoney(records, emptyMap(), true, zone, complete = true)
+        assertEquals(records.take(2), split.values.single().records)
     }
 }

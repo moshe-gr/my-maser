@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class ReminderToggle { Master, Expected, Balance, Review }
+enum class ReminderToggle { Master, Expected, Balance, FollowUps, Review }
 
 /** Every stored value the settings screen shows, read from one preferences snapshot. */
 data class SettingsState(
@@ -127,6 +127,7 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
             ReminderToggle.Master -> SettingsKeys.REMINDERS_ENABLED
             ReminderToggle.Expected -> SettingsKeys.REMINDER_EXPECTED
             ReminderToggle.Balance -> SettingsKeys.REMINDER_BALANCE
+            ReminderToggle.FollowUps -> SettingsKeys.REMINDER_FOLLOW_UPS
             ReminderToggle.Review -> SettingsKeys.REMINDER_REVIEW
         }
         set(key, on) { if (toggle == ReminderToggle.Master) ReminderScheduler.sync(app) }

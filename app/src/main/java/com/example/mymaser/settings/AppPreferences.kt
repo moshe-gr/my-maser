@@ -170,16 +170,59 @@ fun Context.nameAliasesFlow(): Flow<Map<String, String>> = dataStore.data
     .map { decodeAliases(it[SettingsKeys.NAME_ALIASES]) }
     .distinctUntilChanged()
 
-suspend fun Context.rememberNameAliases(aliases: Map<String, String>) {
-    if (aliases.isEmpty()) return
+/** Remembers [aliases], and returns what [restoreNameAliases] needs to undo it. */
+suspend fun Context.rememberNameAliases(aliases: Map<String, String>): Map<String, String> {
+    if (aliases.isEmpty()) return emptyMap()
+    var previous = emptyMap<String, String>()
     dataStore.edit {
-        val merged = decodeAliases(it[SettingsKeys.NAME_ALIASES]) - aliases.keys + aliases
-        val newest = merged.entries.toList().takeLast(MAX_ALIASES).associate { e -> e.toPair() }
-        it[SettingsKeys.NAME_ALIASES] = JSONObject(newest).toString()
+        val before = decodeAliases(it[SettingsKeys.NAME_ALIASES])
+        val after = aliasesWith(before, aliases)
+        previous = aliasesToRestore(before, aliases, after)
+        it[SettingsKeys.NAME_ALIASES] = JSONObject(after).toString()
+    }
+    return previous
+}
+
+/** Forgets the [added] aliases and puts back the [previous] ones from before they were remembered. */
+suspend fun Context.restoreNameAliases(added: Map<String, String>, previous: Map<String, String>) {
+    if (added.isEmpty()) return
+    dataStore.edit {
+        val restored = aliasesWithout(decodeAliases(it[SettingsKeys.NAME_ALIASES]), added, previous)
+        it[SettingsKeys.NAME_ALIASES] = JSONObject(restored).toString()
     }
 }
 
-private const val MAX_ALIASES = 300
+internal const val MAX_ALIASES = 300
+
+/** [stored] with [added] as the newest; past [MAX_ALIASES] the oldest are dropped. */
+internal fun aliasesWith(
+    stored: Map<String, String>,
+    added: Map<String, String>
+): Map<String, String> = (stored - added.keys + added).newest()
+
+/** What [before] held under the keys of [added], even when it's the same, and what they pushed out. */
+internal fun aliasesToRestore(
+    before: Map<String, String>,
+    added: Map<String, String>,
+    after: Map<String, String>
+): Map<String, String> = before.filterKeys { it in added || it !in after }
+
+/**
+ * [stored] without [added] and with [previous] back, except for names remembered anew since. Those
+ * pushed out were the oldest, so they go first again.
+ */
+internal fun aliasesWithout(
+    stored: Map<String, String>,
+    added: Map<String, String>,
+    previous: Map<String, String>
+): Map<String, String> {
+    val undone = added.filter { [key, name] -> stored.getOrDefault(key, name) == name }.keys
+    val pushedOut = previous - added.keys - stored.keys
+    return (pushedOut + (stored - undone) + previous.filterKeys { it in undone }).newest()
+}
+
+private fun Map<String, String>.newest(): Map<String, String> =
+    entries.toList().takeLast(MAX_ALIASES).associate { it.toPair() }
 
 private fun decodeAliases(json: String?): Map<String, String> {
     if (json.isNullOrEmpty()) return emptyMap()
@@ -222,7 +265,8 @@ fun Preferences.reminderSettings(): ReminderSettings = ReminderSettings(
     enabled = this[SettingsKeys.REMINDERS_ENABLED] ?: false,
     expectedEntries = this[SettingsKeys.REMINDER_EXPECTED] ?: true,
     balance = this[SettingsKeys.REMINDER_BALANCE] ?: true,
-    yearInReview = this[SettingsKeys.REMINDER_REVIEW] ?: true
+    yearInReview = this[SettingsKeys.REMINDER_REVIEW] ?: true,
+    followUps = this[SettingsKeys.REMINDER_FOLLOW_UPS] ?: true
 )
 
 fun Preferences.reminderMinuteOfDay(): Int =

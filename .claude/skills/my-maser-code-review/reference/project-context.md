@@ -6,12 +6,13 @@ Read this before reviewing. It tells you what "correct" means in this codebase. 
 
 A personal **ma'aser** (Jewish tithe) tracker, in English and Hebrew.
 - **Income** adds `amount × maserPercentage%` to the maser balance (default 10%; **chomesh** = 20%; any 1–100%). The percentage in force is **stored on each entry** (`History.maserPercentage`) so later setting changes never rewrite history.
-- **Donations** subtract their amount. A **tax-only** donation (`isTaxOnly`) is kept for tax receipts but does **not** reduce the balance. `taxCredit` marks a donation that counts for the Israeli **section 46** tax credit.
+- **Donations** subtract their amount. A **tax-only** donation (`isTaxOnly`) is kept for tax receipts but does **not** reduce the balance. `taxCredit` marks a donation that counts for the Israeli **section 46** tax credit, and `receipt` is its receipt number.
+- Any entry can hold a `note` and a `followUp` mark ("To take care of"), shown on Home and as a History filter until the user clears it; neither affects any total.
 - **Multi-currency**: each entry keeps its own ISO 4217 `currency`; everything is shown in the user's display currency using ECB rates (frankfurter.dev) for the entry's **day** (`RateTable` floor lookup). Entries without a rate yet are counted in `unconverted` and **left out of totals**, never silently treated as 0 or as the display currency.
 - A one-off **balance adjustment** carries over the pre-multi-currency running total.
 - **Predictions / forecast / pace**: recurring income/donations are detected, due cards and reminders are shown, and the year-end balance is projected.
-- **AI (opt-in)**: documents shared into the app, scanned (ML Kit) or picked, and a daily **Gmail** check (read-only scope) are read by **Gemini** (Firebase AI) into entries the user reviews before saving. Locked payslip PDFs are opened **on the phone** with a Keystore-encrypted password and only **redacted text** is sent. A **chat** answers questions by calling on-device tools that return totals, comparisons and **only the entries a question is about**, in capped lists.
-- **Reminders**: daily WorkManager job → notifications with deep links into a prefilled form.
+- **AI (opt-in)**: documents shared into the app, scanned (ML Kit) or picked, and a daily **Gmail** check (read-only scope) are read by **Gemini** (Firebase AI) into entries the user reviews before saving. Locked payslip PDFs are opened **on the phone** with a Keystore-encrypted password and only **redacted text** is sent. A **chat** answers questions by calling on-device tools that return totals, comparisons and **only the entries a question is about**, in capped lists. When the user asks, it also **proposes** adding, editing or deleting entries (`propose_changes` → `ChatProposal`), which are saved only from `ChangeReviewSheet`, with undo.
+- **Reminders**: daily WorkManager job → notifications with deep links into a prefilled form. Entries marked to take care of are brought up once a month, in its first week.
 
 Money is the product. A wrong balance, a lost entry, or personal data leaving the phone is the worst outcome.
 
@@ -20,7 +21,7 @@ Money is the product. A wrong balance, a lost entry, or personal data leaving th
 Single module `:app`, package `com.example.mymaser`, no build flavors (variants: `debug`, `release` — release is R8-minified with resource shrinking).
 - Kotlin 2.5 via AGP 9.5 built-in Kotlin, JDK 17, KSP. `minSdk 30`, `targetSdk`/`compileSdk 37`.
 - Jetpack Compose + Material 3, Navigation Compose, `lifecycle-viewmodel-compose`, AppCompat (for per-app locales and night mode), SplashScreen.
-- Room 2.8 (`HistoryDb`, version 8, `AutoMigration`s, schemas exported to `app/schemas/`).
+- Room 2.8 (`HistoryDb`, version 9, `AutoMigration`s, schemas exported to `app/schemas/`).
 - DataStore Preferences (`Context.dataStore`, file `my_maser_prefs`), one SharedPreferences file (`theme_mirror`) for synchronous start-up reads.
 - WorkManager (`GmailImportWorker`, `ReminderWorker`), notifications, one `BroadcastReceiver`.
 - Firebase AI (Gemini, `GenerativeBackend.googleAI()`), Firebase App Check (debug provider in `src/debug`, Play Integrity in `src/release`). The app must build and run **without** `google-services.json` (AI then reports `AiError.NotConfigured`).
@@ -35,7 +36,7 @@ Single module `:app`, package `com.example.mymaser`, no build flavors (variants:
 | root | `MainActivity` (singleTop; share target; deep links via `onNewIntent`), `MaserApplication`, `AppDataStore.kt` |
 | `history/` | `History` entity, `HistoryDb`/`HistoryDao`/`HistoryRepository`, `HistoryViewModel`, `TaxCreditViewModel`, and **pure** domain logic: `HistoryCalculations`, `Predictions`, `Forecast`, `Pace`, `Suggestions`, `NameAnalytics`, `Overview`, `TaxCredit`, `EntryChecks`, `Prefill`, `MultiCurrencyMigration` |
 | `currency/` | `ExchangeRate` entity/DAO, `CurrencyRepository` (singleton, download + cache, `Mutex`), `Conversion` (`RateTable`, `toDisplay`, `maserBalance`, `parseRates`), `SupportedCurrency` |
-| `ai/` | `AiClient`/`GeminiAiClient` (singleton), `geminiCall`/`geminiWithFallback`, `Extraction` (schema, prompt, JSON parse), `DocumentImporter` (checks AI opt-in), `SharedContent` (reads shares/picks, `MAX_FILE_BYTES` budget), `LockedPdf` (PDFBox + redaction), `QuickAdd` (offline parser), `NameMatching`, `ChatTools` + `GeminiChat` + `ChatViewModel`, `ImportViewModel` |
+| `ai/` | `AiClient`/`GeminiAiClient` (singleton), `geminiCall`/`geminiWithFallback`, `Extraction` (schema, prompt, JSON parse), `DocumentImporter` (checks AI opt-in), `SharedContent` (reads shares/picks, `MAX_FILE_BYTES` budget), `LockedPdf` (PDFBox + redaction), `QuickAdd` (offline parser), `NameMatching`, `ChatTools` + `GeminiChat` + `ChatViewModel`, `ChatChanges` (proposed changes, checked again with `reviewChanges` whenever a review opens), `ImportViewModel` |
 | `gmail/` | `GmailAuth` (silent token, clear token), `GmailApi` (REST), `GmailImporter` (pure-ish, testable via `GmailSource`/`PendingImportStore` fakes), `GmailImportWorker` + `GmailScheduler`, `PendingImport` entity/DAO |
 | `reminders/` | `ReminderRules` (pure), `ReminderScheduler`, `ReminderWorker`, `Notifications`, `ReminderReceiver`, `DeepLink` |
 | `settings/` | `SettingsKeys`, `AppPreferences` (typed reads/flows/writes), `PdfPasswords` (Keystore AES-GCM), `SettingsViewModel`, `SettingsActivity`, `settings/gui/**` |

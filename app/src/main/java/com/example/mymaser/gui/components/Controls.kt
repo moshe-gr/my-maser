@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -173,6 +174,32 @@ fun SwitchRow(
     ) {
         Switch(checked = checked, onCheckedChange = null)
     }
+}
+
+/** Free text to remember about an entry; it can run over a few lines. */
+@Composable
+fun NoteField(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(stringResource(R.string.note_label)) },
+        maxLines = NOTE_LINES,
+        shape = MaterialTheme.shapes.small,
+        modifier = modifier
+    )
+}
+
+private const val NOTE_LINES = 4
+
+/** Marks an entry as one the user still has something to do about. */
+@Composable
+fun FollowUpSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    SwitchRow(
+        title = stringResource(R.string.follow_up_tag),
+        subtitle = stringResource(R.string.follow_up_hint),
+        checked = checked,
+        onCheckedChange = onChange
+    )
 }
 
 /** Whether a donation counts for the section 46 tax credit. */

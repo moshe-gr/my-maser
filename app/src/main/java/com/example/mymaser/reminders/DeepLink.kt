@@ -5,7 +5,14 @@ import android.content.Intent
 import com.example.mymaser.MainActivity
 import com.example.mymaser.history.Prefill
 
-enum class AppDestination { Home, Donation, History }
+enum class AppDestination {
+    Home,
+    Donation,
+    History,
+
+    /** History, showing only what's marked to take care of. */
+    FollowUps
+}
 
 /** Where a notification takes the user inside the app. */
 sealed interface DeepLink {

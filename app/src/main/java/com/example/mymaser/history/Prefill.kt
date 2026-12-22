@@ -24,7 +24,10 @@ data class NewEntry(
     val documentName: String? = null,
     val taxCredit: Boolean = false,
     /** The maser percentage for this income, or null for the usual one. */
-    val rate: Float? = null
+    val rate: Float? = null,
+    val receipt: String = "",
+    val note: String = "",
+    val followUp: Boolean = false
 )
 
 fun Prediction.toNewEntry() =
@@ -38,7 +41,10 @@ fun NewEntry.toHistory(usualPercentage: Float) = History(
     maserPercentage = rate ?: usualPercentage,
     currency = currency,
     isTaxOnly = isDonation && isTaxOnly,
-    taxCredit = isDonation && taxCredit
+    taxCredit = isDonation && taxCredit,
+    receipt = if (isDonation) receipt.trim() else "",
+    note = note.trim(),
+    followUp = followUp
 )
 
 /** What the edit dialog can change on a stored entry. */
@@ -47,14 +53,27 @@ data class EntryEdit(
     val amount: Float,
     val isTaxOnly: Boolean,
     val taxCredit: Boolean,
-    val rate: Float
+    val rate: Float,
+    val receipt: String,
+    val note: String,
+    val followUp: Boolean
 )
 
-/** The entry with [edit] applied; a donation keeps its stored rate, and income is never tax-only or a credit. */
+/** The entry as it is, to change only some of it. */
+fun History.toEdit() =
+    EntryEdit(name, amount, isTaxOnly, taxCredit, maserPercentage, receipt, note, followUp)
+
+/**
+ * The entry with [edit] applied; a donation keeps its stored rate, and income is never tax-only or a
+ * credit and has no receipt number.
+ */
 fun History.applyEdit(edit: EntryEdit): History = copy(
     name = edit.name,
     amount = edit.amount,
     maserPercentage = if (isDonation) maserPercentage else edit.rate,
     isTaxOnly = isDonation && edit.isTaxOnly,
-    taxCredit = isDonation && edit.taxCredit
+    taxCredit = isDonation && edit.taxCredit,
+    receipt = if (isDonation) edit.receipt.trim() else "",
+    note = edit.note.trim(),
+    followUp = edit.followUp
 )

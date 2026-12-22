@@ -4,6 +4,7 @@ import com.example.mymaser.history.DueStatus
 import com.example.mymaser.history.History
 import com.example.mymaser.history.Prediction
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
@@ -139,5 +140,28 @@ class ReminderRulesTest {
     fun `no balance reminder while some entries wait for an exchange rate`() {
         val waiting = input(now(2026, 12, 16), balance = 300.0).copy(unconverted = 1)
         assertTrue(computeReminders(waiting).isEmpty())
+    }
+
+    @Test
+    fun `entries to take care of are brought up once at the start of each month`() {
+        val marked = input(now(2027, 1, 3)).copy(followUps = 2)
+        val reminder = computeReminders(marked).single()
+        assertEquals(Reminder.FollowUps(2, YearMonth.of(2027, 1)), reminder)
+
+        // Not again this month, even when their number changes, but again the next.
+        val sent = setOf(reminder.key)
+        assertTrue(computeReminders(marked.copy(followUps = 3, alreadySent = sent)).isEmpty())
+        val next = marked.copy(now = now(2027, 2, 1), alreadySent = sent)
+        assertEquals(listOf("follow-up|2027-02"), computeReminders(next).map { it.key })
+    }
+
+    @Test
+    fun `no reminder of entries to take care of when there are none, late in the month or off`() {
+        val marked = input(now(2027, 2, 3)).copy(followUps = 2)
+        assertTrue(computeReminders(marked.copy(followUps = 0)).isEmpty())
+        assertTrue(computeReminders(marked.copy(now = now(2027, 2, 8))).isEmpty())
+        assertTrue(
+            computeReminders(marked.copy(settings = on.copy(followUps = false))).isEmpty()
+        )
     }
 }

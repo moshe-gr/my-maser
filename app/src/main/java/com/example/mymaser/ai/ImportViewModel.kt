@@ -182,9 +182,10 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 knownNames = knownNamesOf(history.observeHistory().first())
             )
             val found = (result as? AiResult.Success)?.value?.let { prepare(it) }.orEmpty()
-            // The form saves entries as of now, so one from another day goes to the review instead.
+            // The form saves entries as of now and without a receipt number, so one from another day
+            // or with a number goes to the review instead.
             val single = found.singleOrNull()?.entry?.takeIf {
-                it.date == null || it.date == LocalDate.now()
+                (it.date == null || it.date == LocalDate.now()) && it.receipt == null
             }
             if (singleToForm && single != null) {
                 _state.value = ImportState.Idle

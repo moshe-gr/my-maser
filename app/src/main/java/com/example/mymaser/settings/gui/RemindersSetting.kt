@@ -1,8 +1,6 @@
 package com.example.mymaser.settings.gui
 
 import android.Manifest
-import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -35,6 +33,7 @@ import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.reminders.ReminderSettings
 import com.example.mymaser.reminders.canPostNotifications
 import com.example.mymaser.reminders.needsNotificationPermission
+import com.example.mymaser.reminders.openNotificationSettings
 import com.example.mymaser.settings.ReminderToggle
 import com.example.mymaser.settings.minuteOfDayToTime
 import com.example.mymaser.settings.toMinuteOfDay
@@ -88,12 +87,9 @@ fun RemindersSetting(
         exit = MaserMotion.collapse
     ) {
         ControlRow(title = stringResource(R.string.notifications_blocked)) {
-            TextButton(onClick = {
-                context.startActivity(
-                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                )
-            }) { Text(stringResource(R.string.open_settings)) }
+            TextButton(onClick = { openNotificationSettings(context) }) {
+                Text(stringResource(R.string.open_settings))
+            }
         }
     }
 
@@ -111,6 +107,11 @@ fun RemindersSetting(
                     settings.expectedEntries
                 ),
                 Triple(ReminderToggle.Balance, R.string.reminder_balance_title, settings.balance),
+                Triple(
+                    ReminderToggle.FollowUps,
+                    R.string.reminder_follow_ups_title,
+                    settings.followUps
+                ),
                 Triple(ReminderToggle.Review, R.string.reminder_review_title, settings.yearInReview)
             ).forEach { [toggle, title, checked] ->
                 SwitchRow(

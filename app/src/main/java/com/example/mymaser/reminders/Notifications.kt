@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -58,6 +59,12 @@ fun canPostNotifications(context: Context): Boolean {
 /** Whether turning reminders on should first ask for the Android 13+ notification permission. */
 fun needsNotificationPermission(context: Context): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !canPostNotifications(context)
+
+/** Opens the system's notification settings for the app, once Android no longer asks by itself. */
+fun openNotificationSettings(context: Context) = context.startActivity(
+    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+)
 
 private const val EMAIL_IMPORT_NOTIFICATION_ID = 0x6d61696c
 
@@ -145,6 +152,22 @@ fun postReminder(context: Context, reminder: Reminder): Boolean {
                 )
                 .setContentIntent(context.openIntent(DeepLink.Open(AppDestination.Donation), id))
         }
+
+        is Reminder.FollowUps -> NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setContentTitle(
+                context.resources.getQuantityString(
+                    R.plurals.follow_up_card,
+                    reminder.count,
+                    reminder.count
+                )
+            )
+            .setContentText(
+                context.resources.getQuantityString(
+                    R.plurals.notify_follow_up_text,
+                    reminder.count
+                )
+            )
+            .setContentIntent(context.openIntent(DeepLink.Open(AppDestination.FollowUps), id))
 
         is Reminder.YearInReview -> {
             val total = formatCurrency(reminder.total, true, reminder.currency)

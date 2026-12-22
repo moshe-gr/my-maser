@@ -52,6 +52,7 @@ object SettingsKeys {
     val REMINDER_EXPECTED = booleanPreferencesKey("reminder_expected")
     val REMINDER_BALANCE = booleanPreferencesKey("reminder_balance")
     val REMINDER_REVIEW = booleanPreferencesKey("reminder_review")
+    val REMINDER_FOLLOW_UPS = booleanPreferencesKey("reminder_follow_ups")
     val REMINDER_MINUTE_OF_DAY = intPreferencesKey("reminder_minute_of_day")
     val SENT_REMINDERS = stringSetPreferencesKey("sent_reminders")
     val REMINDER_PROMPT_DISMISSED = booleanPreferencesKey("reminder_prompt_dismissed")

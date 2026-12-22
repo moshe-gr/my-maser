@@ -43,7 +43,7 @@
     <string name="name_label">שם</string>
     <string name="filter_all">הכל</string>
     <string name="back">חזרה</string>
-    <string name="search_hint">חיפוש לפי שם</string>
+    <string name="search_hint">חיפוש שם, הערה או קבלה</string>
     <string name="clear_search">נקה חיפוש</string>
     <string name="filter_all_time">כל הזמנים</string>
     <string name="filter_last_year">שנה שעברה</string>
@@ -133,7 +133,7 @@
     <string name="settings_reminders">תזכורות</string>
     <string name="settings_ai">ייבוא חכם</string>
     <string name="ai_enabled">קריאת מסמכים עם AI</string>
-    <string name="ai_privacy_note">תלושים, קבלות וטקסט שתבחר נשלחים ל־Google Gemini לקריאה, יחד עם שמות ההכנסות והתרומות ששמרת, כדי לזהות אותם. אם תחבר את Gmail, גם מיילים מתאימים יישלחו. שאלות שתשאל בלשונית \"שאל\" נשלחות יחד עם הקבצים שתצרף ועם הסיכומים והרשומות שנחוצים לתשובה, כולל שמות, תאריכים וסכומים. Google עשויה להשתמש בכל אלה לשיפור שירותיה. שום דבר לא נוסף לרשומות שלך עד שתאשר.</string>
+    <string name="ai_privacy_note">תלושים, קבלות וטקסט שתבחר נשלחים ל־Google Gemini לקריאה, יחד עם שמות ההכנסות והתרומות ששמרת, כדי לזהות אותם. אם תחבר את Gmail, גם מיילים מתאימים יישלחו. שאלות שתשאל בלשונית \"שאל\" נשלחות יחד עם הקבצים שתצרף ועם הסיכומים והרשומות שנחוצים לתשובה, כולל שמות, תאריכים, סכומים, מספרי קבלות והערות. Google עשויה להשתמש בכל אלה לשיפור שירותיה. שום דבר ברשומות שלך לא נוסף ולא משתנה עד שתאשר.</string>
     <string name="maser_basis_title">חישוב הכנסה מתלוש לפי</string>
     <string name="maser_basis_net">נטו</string>
     <string name="maser_basis_gross">ברוטו</string>
@@ -148,11 +148,11 @@
     <string name="reminder_time">שעת תזכורת</string>
     <string name="change">שנה</string>
     <string name="reminder_prompt_title">להזכיר לך כשצפוי %1$s?</string>
-    <string name="reminder_prompt_body">המעשר שלי יכול להזכיר לך על רשומות קבועות שלא נרשמו ועל מעשר שנותר לתת.</string>
+    <string name="reminder_prompt_body">המעשר שלי יכול להזכיר לך על רשומות קבועות שלא נרשמו, על מעשר שנותר לתת ועל רשומות לטיפול.</string>
     <string name="not_now">לא עכשיו</string>
     <string name="turn_on">הפעל</string>
     <string name="channel_reminders">תזכורות</string>
-    <string name="channel_reminders_description">רשומות צפויות ומעשר שנותר לתת</string>
+    <string name="channel_reminders_description">רשומות צפויות, מעשר שנותר לתת ורשומות לטיפול</string>
     <string name="channel_summaries">סיכומים</string>
     <string name="channel_summaries_description">הסיכום השנתי שלך</string>
     <string name="notify_expected_income">מגיע בדרך כלל סביב ה־%1$d. לרשום %2$s?</string>
@@ -296,7 +296,7 @@
     <string name="chat_tab">שאל</string>
     <string name="chat_needs_ai">התשובות מחושבות עם Google Gemini, לכן צריך להפעיל ייבוא חכם בהגדרות.</string>
     <string name="add_entry">הוספה</string>
-    <string name="chat_intro">אפשר לשאול כל דבר על ההכנסות, התרומות והמעשר שלך. אפשר גם לצרף תמונה או PDF, שיישלחו ל-Google Gemini עם השאלה. החישובים וההשוואה לרשומות שלך נעשים בטלפון, ול-Gemini נשלחים רק הסכומים והרשומות שהשאלה עוסקת בהן. השיחה לא נשמרת.</string>
+    <string name="chat_intro">אפשר לשאול כל דבר על ההכנסות, התרומות והמעשר שלך. אפשר גם לצרף תמונה או PDF, שיישלחו ל-Google Gemini עם השאלה. החישובים וההשוואה לרשומות שלך נעשים בטלפון, ול-Gemini נשלחים רק הסכומים והרשומות שהשאלה עוסקת בהן. אפשר גם לבקש להוסיף, לתקן או למחוק רשומות, לשמור מספרי קבלות או לרשום במה לטפל בהמשך, ולעבור על השינויים לפני שהם נשמרים. השיחה לא נשמרת.</string>
     <string name="chat_hint">כתוב שאלה</string>
     <string name="chat_send">שלח</string>
     <string name="chat_attach">צירוף תמונה או PDF</string>
@@ -306,6 +306,55 @@
     <string name="ai_error_busy">Gemini עמוס כרגע. נסה שוב בעוד דקה.</string>
     <string name="ai_error_unavailable">אי אפשר להשתמש ב-Gemini כרגע. נסה שוב מאוחר יותר.</string>
     <string name="chat_error_failed">לא הצלחתי לענות על זה. נסה לשאול אחרת.</string>
+    <plurals name="chat_review_changes">
+        <item quantity="one">מעבר על שינוי אחד</item>
+        <item quantity="two">מעבר על %d שינויים</item>
+        <item quantity="other">מעבר על %d שינויים</item>
+    </plurals>
+    <plurals name="changes_saved">
+        <item quantity="one">נשמר שינוי אחד</item>
+        <item quantity="two">נשמרו %d שינויים</item>
+        <item quantity="other">נשמרו %d שינויים</item>
+    </plurals>
+    <string name="names_not_saved">לא ניתן היה לשמור את השמות. נסו שוב.</string>
+    <string name="changes_title">שינויים מוצעים</string>
+    <string name="changes_none">לא נשאר כאן מה לשנות. השינויים כבר נעשו, או שהרשומות נמחקו.</string>
+    <string name="changes_add">הוספה</string>
+    <string name="changes_edit">שינוי</string>
+    <string name="changes_delete">מחיקה</string>
+    <string name="changes_names">זכירת שמות</string>
+    <string name="changes_save_selected">שמור את הנבחרים</string>
+    <string name="change_from_to">%1$s: %2$s ← %3$s</string>
+    <string name="change_date">תאריך</string>
+    <string name="change_now_tax_credit">תזכה בזיכוי מס</string>
+    <string name="change_not_tax_credit">לא תזכה בזיכוי מס</string>
+    <string name="change_now_tax_only">תהיה למס בלבד, ולא תפחית מיתרת המעשר</string>
+    <string name="change_now_maser">תפחית מיתרת המעשר</string>
+    <string name="change_follow_up">תסומן לטיפול</string>
+    <string name="change_followed_up">תסומן כטופלה</string>
+    <string name="change_split">רשומה אחת מתחלקת בין כמה קבלות, ולכן כל חלקיה נבחרים יחד</string>
+    <string name="change_replaces_note">במקום ההערה: %1$s</string>
+    <string name="change_removes_note">ההערה תוסר: %1$s</string>
+    <string name="change_removes_receipt">מספר הקבלה יוסר: %1$s</string>
+    <string name="receipt_number">מספר קבלה</string>
+    <string name="note_label">הערה</string>
+    <string name="follow_up_tag">לטיפול</string>
+    <string name="follow_up_hint">יופיע במסך הבית עד שתסמן שטופל</string>
+    <string name="follow_up_done">סמן כטופל</string>
+    <plurals name="follow_up_card">
+        <item quantity="one">רשומה אחת לטיפול</item>
+        <item quantity="two">%d רשומות לטיפול</item>
+        <item quantity="other">%d רשומות לטיפול</item>
+    </plurals>
+    <string name="follow_up_remind">הזכר לי</string>
+    <string name="reminder_follow_ups_title">רשומות לטיפול, פעם בחודש</string>
+    <plurals name="notify_follow_up_text">
+        <item quantity="one">הקש כדי לראות אותה, וסמן אותה כשטופלה.</item>
+        <item quantity="two">הקש כדי לראות אותן, וסמן כל אחת כשטופלה.</item>
+        <item quantity="other">הקש כדי לראות אותן, וסמן כל אחת כשטופלה.</item>
+    </plurals>
+    <string name="follow_up_show">הצג</string>
+    <string name="change_name_link">%1$s במסמכים הוא %2$s אצלך</string>
     <string name="chat_suggestion_year">כמה תרמתי השנה?</string>
     <string name="chat_suggestion_balance">כמה מעשר נשאר לי לתת?</string>
     <string name="chat_suggestion_month">באיזה חודש תרמתי הכי הרבה?</string>
