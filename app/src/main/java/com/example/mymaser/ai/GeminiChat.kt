@@ -6,6 +6,7 @@ import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.FunctionResponsePart
+import com.google.firebase.ai.type.InlineDataPart
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.TextPart
 import com.google.firebase.ai.type.Tool
@@ -19,12 +20,36 @@ import kotlinx.serialization.json.contentOrNull
 
 /** A conversation about the user's records; [ChatData] is read fresh for every question. */
 interface AiChat {
-    suspend fun send(question: String, data: ChatData): AiResult<String>
+    /** [files] were attached to this question; later questions can refer to them too. */
+    suspend fun send(question: String, files: List<AiInput>, data: ChatData): AiResult<String>
+}
+
+internal const val DROPPED_FILE = "(A file attached here earlier is no longer available.)"
+
+/**
+ * The conversation with only the latest attached files that fit in [limit] bytes, since every
+ * request sends all of it again and Gemini caps a request's size.
+ */
+internal fun keepLatestFiles(history: List<Content>, limit: Int): List<Content> {
+    var left = limit
+    return history.asReversed().map { message ->
+        val parts = message.parts.asReversed().map { part ->
+            if (part !is InlineDataPart) return@map part
+            if (part.inlineData.size <= left) {
+                left -= part.inlineData.size
+                part
+            } else {
+                left = 0
+                TextPart(DROPPED_FILE)
+            }
+        }
+        message.copy(parts = parts.asReversed())
+    }.asReversed()
 }
 
 /**
- * Gemini answers by calling [ChatTools] on the phone, so only the totals it asks for are sent,
- * never the raw list of entries. The conversation lives only as long as this object.
+ * Gemini answers by calling [ChatTools] on the phone, so only the totals it asks for and the files
+ * the user attached are sent, never the raw list of entries. The conversation lives only as long as this object.
  */
 class GeminiChat(context: Context) : AiChat {
 
@@ -42,16 +67,24 @@ class GeminiChat(context: Context) : AiChat {
         }
     }
 
-    override suspend fun send(question: String, data: ChatData): AiResult<String> {
+    override suspend fun send(
+        question: String,
+        files: List<AiInput>,
+        data: ChatData
+    ): AiResult<String> {
         if (models.isEmpty()) return AiResult.Error(AiError.NotConfigured)
+        val earlier = keepLatestFiles(history, MAX_FILE_BYTES - files.sumOf { it.fileBytes })
+        val framed = ChatTools.framedQuestion(question, data.now.toLocalDate(), files.size)
         return geminiWithFallback(models) { model ->
-            val turn =
-                mutableListOf(
-                    content { text(ChatTools.framedQuestion(question, data.now.toLocalDate())) }
-                )
+            val turn = mutableListOf(
+                content {
+                    addInputs(files)
+                    text(framed)
+                }
+            )
             repeat(MAX_TOOL_ROUNDS) { round ->
                 val started = System.currentTimeMillis()
-                val response = model.generateContent(history + turn)
+                val response = model.generateContent(earlier + turn)
                 val candidate = response.candidates.firstOrNull()
                 Log.d(
                     AI_LOG_TAG,
@@ -70,7 +103,8 @@ class GeminiChat(context: Context) : AiChat {
                         Log.w(AI_LOG_TAG, "chat reply had no text")
                         return@geminiWithFallback AiResult.Error(AiError.Failed)
                     }
-                    history += turn
+                    history.clear()
+                    history += earlier + turn
                     return@geminiWithFallback AiResult.Success(answer)
                 }
                 turn += content("user") {

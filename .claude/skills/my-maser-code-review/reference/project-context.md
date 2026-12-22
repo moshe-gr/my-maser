@@ -62,7 +62,7 @@ Tests: `app/src/test` — plain JUnit 4 on the JVM (no Robolectric), fakes for `
 
 **AI & privacy**
 - Nothing is sent to Gemini unless `AI_ENABLED` is on — `DocumentImporter.read` checks it, the chat checks it, the Gmail worker and scheduler check it.
-- The chat sends **aggregates from `ChatTools` only**, never the raw entry list.
+- The chat sends **aggregates from `ChatTools`** and the files the user attached to a question (locked PDFs as redacted text), never the raw entry list.
 - Locked PDFs: only text from `redactPdfText` (password, long numbers, bank details, street addresses, ID/address lines removed) is sent; garbled text is never sent.
 - Gmail: read-only scope; email subjects are not stored; logs carry ids, counts and timings — **never** mail content, document text, names with amounts, tokens or passwords. Log tags: `MyMaserAi`, `MyMaserGmail`.
 - Model output is untrusted JSON: parse defensively (`org.json` `opt*`, nulls = missing), clamp future dates, never save without the user's review.

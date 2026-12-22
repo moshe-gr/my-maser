@@ -47,4 +47,11 @@ class SharedContentTest {
         assertFalse(isShareableUri("content", "$own.fileprovider", own))
         assertFalse(isShareableUri("content", null, own))
     }
+
+    @Test
+    fun `a scan has no type of its own and is read as a pdf`() {
+        assertEquals("application/pdf", scannedMimeType("file"))
+        assertNull(scannedMimeType("content"))
+        assertNull(scannedMimeType(null))
+    }
 }

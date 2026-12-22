@@ -286,9 +286,13 @@ fun MainScreen(
             composable(ScreenTypes.Ask.route) {
                 val messages by chatViewModel.messages.collectAsStateWithLifecycle()
                 val thinking by chatViewModel.thinking.collectAsStateWithLifecycle()
+                val draft by chatViewModel.draft.collectAsStateWithLifecycle()
                 ChatScreen(
                     messages = messages,
                     thinking = thinking,
+                    draft = draft,
+                    onAttach = chatViewModel::attach,
+                    onRemoveAttachment = chatViewModel::removeAttachment,
                     onAsk = { chatViewModel.ask(it, viewModel.chatData()) },
                     onRetry = { chatViewModel.retry(viewModel.chatData()) },
                     onOpenSettings = ::openSettings,

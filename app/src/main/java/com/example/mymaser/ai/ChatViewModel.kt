@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mymaser.settings.aiEnabledFlow
@@ -12,18 +13,33 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 sealed interface ChatMessage {
-    data class Question(val text: String) : ChatMessage
+    data class Question(val text: String, val files: List<ChatFile> = emptyList()) : ChatMessage
 
     data class Answer(val text: String) : ChatMessage
 
     data class Problem(val error: AiError) : ChatMessage
 }
 
-/** Questions about the user's own records; nothing here is saved. */
+/** How an attached file is shown; [name] is null when the phone doesn't give one. */
+data class ChatFile(val name: String?, val isPdf: Boolean)
+
+/** A file ready to send: a locked PDF's [input] is already its redacted text. */
+class ChatAttachment(val file: ChatFile, val input: AiInput)
+
+/** Files waiting to be sent with the next question, and how many of the last picked were left out. */
+data class ChatDraft(
+    val attachments: List<ChatAttachment> = emptyList(),
+    val reading: Boolean = false,
+    val skipped: Int = 0,
+    val locked: Int = 0
+)
+
+/** Questions about the user's own records and files they attach; nothing here is saved. */
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application
     private val chat: AiChat = GeminiChat(application)
+    private val lockedPdfs = LockedPdfOpener(application)
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
@@ -31,35 +47,70 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _thinking = MutableStateFlow(false)
     val thinking: StateFlow<Boolean> = _thinking.asStateFlow()
 
-    /** Asks the last question again after it failed. */
+    private val _draft = MutableStateFlow(ChatDraft())
+    val draft: StateFlow<ChatDraft> = _draft.asStateFlow()
+
+    private val busy get() = _thinking.value || _draft.value.reading
+
+    /** Reads picked or scanned files on the phone; they're sent only with the next question. */
+    fun attach(uris: List<Uri>) {
+        if (uris.isEmpty() || busy) return
+        _draft.update { it.copy(reading = true, skipped = 0, locked = 0) }
+        viewModelScope.launch {
+            uris.forEach { uri ->
+                val used = _draft.value.attachments.sumOf { it.input.fileBytes }
+                val read = readFiles(app, listOf(uri), limit = MAX_FILE_BYTES - used)
+                val opened = lockedPdfs.open(read.inputs)
+                val isPdf = read.inputs.any { it is AiInput.File && it.mimeType == MIME_PDF }
+                val file = ChatFile(displayName(app, uri), isPdf)
+                _draft.update { draft ->
+                    draft.copy(
+                        attachments =
+                            draft.attachments + opened.inputs.map { ChatAttachment(file, it) },
+                        skipped = draft.skipped + read.skipped + opened.unreadable,
+                        locked = draft.locked + opened.locked
+                    )
+                }
+            }
+            _draft.update { it.copy(reading = false) }
+        }
+    }
+
+    fun removeAttachment(attachment: ChatAttachment) =
+        _draft.update { it.copy(attachments = it.attachments - attachment) }
+
+    /** Asks the last question again after it failed, with its files, which went back to the draft. */
     fun retry(data: ChatData?) {
         val messages = _messages.value
-        val question =
-            messages.lastOrNull { it is ChatMessage.Question } as? ChatMessage.Question ?: return
-        if (messages.lastOrNull() !is ChatMessage.Problem || _thinking.value) return
-        _messages.value = messages.dropLast(1)
-        send(question.text, data)
+        if (messages.lastOrNull() !is ChatMessage.Problem || busy) return
+        val question = messages.dropLast(1).lastOrNull() as? ChatMessage.Question ?: return
+        _messages.value = messages.dropLast(2)
+        ask(question.text, data)
     }
 
     fun ask(question: String, data: ChatData?) {
         val text = question.trim()
-        if (text.isEmpty() || _thinking.value) return
-        _messages.update { it + ChatMessage.Question(text) }
-        send(text, data)
+        if (text.isEmpty() || busy) return
+        val attachments = _draft.value.attachments
+        _draft.value = ChatDraft()
+        _messages.update { it + ChatMessage.Question(text, attachments.map { sent -> sent.file }) }
+        send(text, attachments, data)
     }
 
-    private fun send(text: String, data: ChatData?) {
+    private fun send(text: String, attachments: List<ChatAttachment>, data: ChatData?) {
         _thinking.value = true
         viewModelScope.launch {
             val result = when {
                 !app.aiEnabledFlow().first() -> AiResult.Error(AiError.Disabled)
                 data == null -> AiResult.Error(AiError.Failed)
-                else -> chat.send(text, data)
+                else -> chat.send(text, attachments.map { it.input }, data)
             }
             val reply = when (result) {
                 is AiResult.Success -> ChatMessage.Answer(result.value)
                 is AiResult.Error -> ChatMessage.Problem(result.reason)
             }
+            // The files weren't answered about, so they stay for a retry or a reworded question.
+            if (result is AiResult.Error) _draft.value = ChatDraft(attachments)
             _messages.update { it + reply }
             _thinking.value = false
         }

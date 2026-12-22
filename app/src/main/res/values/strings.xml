@@ -289,9 +289,13 @@
     <string name="chat_tab">Ask</string>
     <string name="chat_needs_ai">Answers are worked out with Google Gemini, so this needs smart import turned on in Settings.</string>
     <string name="add_entry">Add</string>
-    <string name="chat_intro">Ask anything about your income, donations and maser. Answers are worked out from totals on your phone, and the conversation isn\'t saved.</string>
+    <string name="chat_intro">Ask anything about your income, donations and maser. You can also attach a photo or PDF, which is sent to Google Gemini with your question. Answers about your records are worked out from totals on your phone, and the conversation isn\'t saved.</string>
     <string name="chat_hint">Ask a question</string>
     <string name="chat_send">Send</string>
+    <string name="chat_attach">Attach a photo or PDF</string>
+    <string name="chat_remove_file">Remove %1$s</string>
+    <string name="chat_file_photo">Photo</string>
+    <string name="chat_file_pdf" translatable="false">PDF</string>
     <string name="chat_thinking">Thinking…</string>
     <string name="ai_error_busy">Gemini is busy right now. Try again in a minute.</string>
     <string name="ai_error_unavailable">Gemini can\'t be used right now. Try again later.</string>

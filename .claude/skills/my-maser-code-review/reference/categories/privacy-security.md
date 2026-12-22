@@ -8,7 +8,7 @@ Mission: make sure the user's financial and personal data only leaves the phone 
 | Destination | Allowed | Gate |
 |---|---|---|
 | frankfurter.dev | currency codes and date ranges only | always |
-| Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; Gmail message text + PDFs matching the keywords; **redacted text** of locked PDFs; known names hint; chat **aggregates** from `ChatTools` | `AI_ENABLED` on (and Gmail connected for email) |
+| Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; Gmail message text + PDFs matching the keywords; **redacted text** of locked PDFs; known names hint; chat **aggregates** from `ChatTools`; files the user attaches to a chat question | `AI_ENABLED` on (and Gmail connected for email) |
 | Gmail API | read-only search/read with the user's token | user connected Gmail |
 | Google backup | DB, DataStore, locale file, theme mirror (no Firebase/Google ids) | Android backup |
 

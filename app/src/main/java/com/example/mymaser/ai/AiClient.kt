@@ -8,6 +8,7 @@ import com.google.firebase.ai.FirebaseAI
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.APINotConfiguredException
+import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.FirebaseAIException
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.InvalidAPIKeyException
@@ -35,6 +36,13 @@ sealed interface AiInput {
     class File(val bytes: ByteArray, val mimeType: String) : AiInput
 }
 
+/** How much of [MAX_FILE_BYTES] this takes. */
+internal val AiInput.fileBytes: Int
+    get() = when (this) {
+        is AiInput.Text -> 0
+        is AiInput.File -> bytes.size
+    }
+
 sealed interface AiResult<out T> {
     data class Success<T>(val value: T) : AiResult<T>
 
@@ -56,6 +64,13 @@ enum class AiError {
     /** Gemini can't be used at all (key, API, permission or location); every request fails the same way. */
     Unavailable,
     Failed
+}
+
+internal fun Content.Builder.addInputs(inputs: List<AiInput>) = inputs.forEach {
+    when (it) {
+        is AiInput.Text -> text(it.text)
+        is AiInput.File -> inlineData(it.bytes, it.mimeType)
+    }
 }
 
 interface AiClient {
@@ -201,14 +216,7 @@ class GeminiAiClient private constructor(context: Context) : AiClient {
 
     override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
         if (models.isEmpty()) return AiResult.Error(AiError.NotConfigured)
-        val request = content {
-            inputs.forEach {
-                when (it) {
-                    is AiInput.Text -> text(it.text)
-                    is AiInput.File -> inlineData(it.bytes, it.mimeType)
-                }
-            }
-        }
+        val request = content { addInputs(inputs) }
         return geminiWithFallback(models) { model ->
             val reply = model.generateContent(request).text
             if (reply.isNullOrBlank()) AiResult.Error(AiError.Failed) else AiResult.Success(reply)

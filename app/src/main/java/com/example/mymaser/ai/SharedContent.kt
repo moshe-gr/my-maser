@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.core.content.IntentCompat
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -54,16 +55,17 @@ suspend fun readShare(context: Context, intent: Intent): ReadDocuments {
     return ReadDocuments(listOfNotNull(textInput) + files.inputs, files.skipped + refused.size)
 }
 
-/** Reads picked or scanned files; unsupported ones, and any past [MAX_FILE_BYTES] in total, are skipped. */
+/** Reads picked or scanned files; unsupported ones, and any past [limit] in total, are skipped. */
 suspend fun readFiles(
     context: Context,
     uris: List<Uri>,
-    fallbackMimeType: String? = null
+    fallbackMimeType: String? = null,
+    limit: Int = MAX_FILE_BYTES
 ): ReadDocuments = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
-    var budget = MAX_FILE_BYTES
+    var budget = limit
     val inputs = uris.mapNotNull { uri ->
-        val mimeType = resolver.getType(uri) ?: fallbackMimeType
+        val mimeType = resolver.getType(uri) ?: fallbackMimeType ?: scannedMimeType(uri.scheme)
         if (mimeType == null || !isSupportedMimeType(mimeType)) return@mapNotNull null
         val bytes = try {
             resolver.openInputStream(uri)?.use { readAtMost(it, budget) }
@@ -76,6 +78,26 @@ suspend fun readFiles(
         AiInput.File(bytes, mimeType)
     }
     ReadDocuments(inputs, skipped = uris.size - inputs.size)
+}
+
+/**
+ * The document scanner hands over its PDF as a `file://`, which Android gives no type for. Nothing
+ * else does: pickers give `content://`, and [isShareableUri] refuses files from shares.
+ */
+internal fun scannedMimeType(scheme: String?): String? =
+    MIME_PDF.takeIf { scheme == ContentResolver.SCHEME_FILE }
+
+/** The name a picked file is shown by, or null when its app doesn't give one, as for scans. */
+suspend fun displayName(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+    try {
+        context.contentResolver
+            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            ?.takeIf { it.isNotBlank() }
+    } catch (_: RuntimeException) {
+        // Other apps' providers may throw anything; the name is only for show.
+        null
+    }
 }
 
 /** The stream's bytes, or null when it holds more than [limit]. */

@@ -116,6 +116,11 @@ class ChatToolsTest {
             "Today is 2026-11-12. Answer in Hebrew.\n\nכמה תרמתי?",
             ChatTools.framedQuestion("כמה תרמתי?", today)
         )
+        assertEquals(
+            "Today is 2026-11-12. Answer in English. Files attached to this question: 2." +
+                "\n\nHow much?",
+            ChatTools.framedQuestion("How much?", today, files = 2)
+        )
     }
 
     @Test
