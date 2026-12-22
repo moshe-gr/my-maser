@@ -58,7 +58,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _draft.update { it.copy(reading = true, skipped = 0, locked = 0) }
         viewModelScope.launch {
             uris.forEach { uri ->
-                val used = _draft.value.attachments.sumOf { it.input.fileBytes }
+                val used = _draft.value.attachments.sumOf { it.input.sentBytes }
                 val read = readFiles(app, listOf(uri), limit = MAX_FILE_BYTES - used)
                 val opened = lockedPdfs.open(read.inputs)
                 val isPdf = read.inputs.any { it is AiInput.File && it.mimeType == MIME_PDF }

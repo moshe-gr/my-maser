@@ -27,11 +27,12 @@ interface AiChat {
 internal const val DROPPED_FILE = "(A file attached here earlier is no longer available.)"
 
 /**
- * The conversation with only the latest attached files that fit in [limit] bytes, since every
- * request sends all of it again and Gemini caps a request's size.
+ * The conversation with only the latest attached files that fit in [limit] bytes beside its text,
+ * since every request sends all of it again and Gemini caps a request's size.
  */
 internal fun keepLatestFiles(history: List<Content>, limit: Int): List<Content> {
-    var left = limit
+    val text = history.flatMap { it.parts }.filterIsInstance<TextPart>()
+    var left = limit - text.sumOf { it.text.utf8Size() }
     return history.asReversed().map { message ->
         val parts = message.parts.asReversed().map { part ->
             if (part !is InlineDataPart) return@map part
@@ -73,8 +74,9 @@ class GeminiChat(context: Context) : AiChat {
         data: ChatData
     ): AiResult<String> {
         if (models.isEmpty()) return AiResult.Error(AiError.NotConfigured)
-        val earlier = keepLatestFiles(history, MAX_FILE_BYTES - files.sumOf { it.fileBytes })
         val framed = ChatTools.framedQuestion(question, data.now.toLocalDate(), files.size)
+        val asking = files.sumOf { it.sentBytes } + framed.utf8Size()
+        val earlier = keepLatestFiles(history, MAX_FILE_BYTES - asking)
         return geminiWithFallback(models) { model ->
             val turn = mutableListOf(
                 content {

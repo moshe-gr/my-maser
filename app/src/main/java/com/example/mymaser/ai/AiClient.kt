@@ -36,12 +36,14 @@ sealed interface AiInput {
     class File(val bytes: ByteArray, val mimeType: String) : AiInput
 }
 
-/** How much of [MAX_FILE_BYTES] this takes; text is short enough for the room left beside it. */
-internal val AiInput.fileBytes: Int
+/** How much of [MAX_FILE_BYTES] this takes; a locked PDF's text counts too. */
+internal val AiInput.sentBytes: Int
     get() = when (this) {
-        is AiInput.Text -> 0
+        is AiInput.Text -> text.utf8Size()
         is AiInput.File -> bytes.size
     }
+
+internal fun String.utf8Size(): Int = encodeToByteArray().size
 
 sealed interface AiResult<out T> {
     data class Success<T>(val value: T) : AiResult<T>

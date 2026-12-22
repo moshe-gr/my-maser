@@ -28,7 +28,7 @@ class GeminiChatTest {
     @Test
     fun `earlier files stay for follow-up questions while they fit`() {
         val history = listOf(question("first", 40), content("model") { text("answer") })
-        val kept = keepLatestFiles(history, limit = 40)
+        val kept = keepLatestFiles(history, limit = 40 + "firstanswer".length)
         assertEquals(listOf(listOf(40, "first"), listOf("answer")), kept.summary())
         assertEquals(listOf("user", "model"), kept.map { it.role })
     }
@@ -38,8 +38,25 @@ class GeminiChatTest {
         val history = listOf(question("first", 10), question("second", 30, 40))
         assertEquals(
             listOf(listOf(DROPPED_FILE, "first"), listOf(DROPPED_FILE, 40, "second")),
-            keepLatestFiles(history, limit = 60).summary()
+            keepLatestFiles(history, limit = 60 + "firstsecond".length).summary()
         )
+    }
+
+    @Test
+    fun `the conversation's text takes room from earlier files, by its size as sent`() {
+        val hebrew = "א".repeat(15)
+        val history = listOf(question(hebrew, 10))
+        assertEquals(listOf(listOf(10, hebrew)), keepLatestFiles(history, limit = 40).summary())
+        assertEquals(
+            listOf(listOf(DROPPED_FILE, hebrew)),
+            keepLatestFiles(history, limit = 39).summary()
+        )
+    }
+
+    @Test
+    fun `a locked PDF's text counts toward the limit`() {
+        assertEquals(30, AiInput.Text("א".repeat(15)).sentBytes)
+        assertEquals(10, AiInput.File(ByteArray(10), MIME_PDF).sentBytes)
     }
 
     @Test
