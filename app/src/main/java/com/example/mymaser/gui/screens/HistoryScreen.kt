@@ -126,6 +126,8 @@ fun HistoryScreen(
         if (requestedType == null) return@LaunchedEffect
         clearFilters()
         selectedId = null
+        showOverview = false
+        showTaxCredit = false
         typeFilter = requestedType
         onRequestedTypeShown()
     }
@@ -353,7 +355,16 @@ private val sampleHistory = listOf(
         note = "Not in the 2026 tax report",
         followUp = true
     ),
-    History(3, System.currentTimeMillis(), "Hospital fund", 250F, true, isTaxOnly = true)
+    History(
+        id = 3,
+        timeStamp = System.currentTimeMillis(),
+        name = "Hospital fund",
+        amount = 250F,
+        isDonation = true,
+        isTaxOnly = true,
+        taxCredit = true,
+        followUp = true
+    )
 )
 
 @ScreenPreviews

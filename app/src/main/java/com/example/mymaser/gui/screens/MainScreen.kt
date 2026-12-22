@@ -161,15 +161,15 @@ fun MainScreen(
     }
 
     fun saveChanges(answer: Int, chosen: ChosenChanges) {
-        chatViewModel.closeReview()
+        if (!chatViewModel.finishReview()) return
         val count = chosen.size
         val message = resources.getQuantityString(R.plurals.changes_saved, count, count)
         viewModel.applyChanges(chosen) { applied ->
-            chatViewModel.setSaved(answer, count)
+            val before = chatViewModel.markSaved(answer, chosen, applied)
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             offerUndo(message) {
                 viewModel.undoChanges(applied)
-                chatViewModel.setSaved(answer, 0)
+                before?.let { chatViewModel.undoSaved(answer, it) }
             }
         }
     }
@@ -183,7 +183,11 @@ fun MainScreen(
         navigationViewModel = navigationViewModel,
         importViewModel = importViewModel,
         onOpenForm = ::openForm,
-        onOpenTab = navController::openTab
+        onOpenTab = {
+            // Otherwise History would come back with the form it had open still on top.
+            if (it == ScreenTypes.History) navController.popBackStack(ADD_ROUTE, inclusive = true)
+            navController.openTab(it)
+        }
     )
 
     ImportReviewSheet(
@@ -445,7 +449,7 @@ private fun HomeActions(
         FollowUpCard(
             entries = count,
             onShow = { navigationViewModel.requestHistory(TypeFilter.FollowUp) },
-            onRemind = if (remindersOn) null else viewModel::enableReminders
+            onRemind = if (remindersOn) null else viewModel::enableFollowUpReminders
         )
     }
     QuickAddField(onSubmit = importViewModel::quickAdd)

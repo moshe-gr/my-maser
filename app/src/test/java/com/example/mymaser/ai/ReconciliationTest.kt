@@ -594,6 +594,35 @@ class ReconciliationTest {
     }
 
     @Test
+    fun `a receipt number finds its donation even when that one isn't marked`() {
+        val marked = donation("Yad Eliezer", 100F, day(3, 5))
+        val unmarked =
+            donation("Yad Eliezer", 100F, day(3, 1), taxCredit = false).copy(receipt = "71")
+        val result = compare(
+            listOf(item("Yad Eliezer", 100.0, day(3, 5)).copy(reference = "71")),
+            listOf(marked, unmarked),
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(listOf(unmarked), result.notMarkedTaxCredit.map { it.record })
+        assertEquals(emptyList<ItemMatch>(), result.matched)
+        assertEquals(listOf(marked), result.onlyInRecords)
+    }
+
+    @Test
+    fun `a receipt number finds an undated item's donation, not the latest one like it`() {
+        val older = donation("Yad Eliezer", 100F, day(3, 1)).copy(receipt = "71")
+        val latest = donation("Yad Eliezer", 100F, day(6, 1))
+        val result = compare(
+            listOf(item("Yad Eliezer", 100.0, null).copy(reference = "71")),
+            listOf(latest, older),
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(listOf(older), result.matched.map { it.record })
+    }
+
+    @Test
     fun `items with the same receipt number still show what differs`() {
         val records = listOf(
             donation("Yad Eliezer", 100F, day(3, 1)).copy(receipt = "71"),

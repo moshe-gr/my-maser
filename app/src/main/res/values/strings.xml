@@ -324,9 +324,11 @@
     <string name="change_follow_up">Will be marked to take care of</string>
     <string name="change_followed_up">Will be marked as taken care of</string>
     <string name="change_replaces_note">Replaces the note: %1$s</string>
+    <string name="change_removes_note">Will remove the note: %1$s</string>
+    <string name="change_removes_receipt">Will remove the receipt number: %1$s</string>
     <string name="receipt_number">Receipt number</string>
     <string name="note_label">Note</string>
-    <string name="labelled_value">%1$s: %2$s</string>
+    <string name="labelled_value" translatable="false">%1$s: %2$s</string>
     <string name="follow_up_tag">To take care of</string>
     <string name="follow_up_hint">Stays on Home until you mark it as done</string>
     <string name="follow_up_done">Mark as taken care of</string>
@@ -336,7 +338,10 @@
     </plurals>
     <string name="follow_up_remind">Remind me</string>
     <string name="reminder_follow_ups_title">Entries to take care of, monthly</string>
-    <string name="notify_follow_up_text">Tap to see them, and mark each one once it\'s taken care of.</string>
+    <plurals name="notify_follow_up_text">
+        <item quantity="one">Tap to see it, and mark it once it\'s taken care of.</item>
+        <item quantity="other">Tap to see them, and mark each one once it\'s taken care of.</item>
+    </plurals>
     <string name="follow_up_show">Show</string>
     <string name="change_name_link">%1$s in documents is your %2$s</string>
     <string name="chat_suggestion_year">How much did I give this year?</string>

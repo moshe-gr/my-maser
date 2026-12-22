@@ -26,13 +26,16 @@ import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.reminders.needsNotificationPermission
 
-/** Turns reminders on with [onEnable], first asking for the notification permission if needed. */
+/**
+ * Turns reminders on with [onEnable], first asking for the notification permission if needed;
+ * [onDenied] is also called when Android refuses without asking the user again.
+ */
 @Composable
-internal fun rememberEnableReminders(onEnable: () -> Unit): () -> Unit {
+internal fun rememberEnableReminders(onEnable: () -> Unit, onDenied: () -> Unit = {}): () -> Unit {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) onEnable() }
+    ) { granted -> if (granted) onEnable() else onDenied() }
     return {
         if (needsNotificationPermission(context)) {
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)

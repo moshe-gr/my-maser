@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.text.BidiFormatter
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.mymaser.R
 import com.example.mymaser.ai.AiError
@@ -197,7 +199,11 @@ fun EntryTypeBadge(isDonation: Boolean, size: Dp = 40.dp, iconSize: Dp = 20.dp) 
 @Composable
 fun EntryTags(history: History, modifier: Modifier = Modifier) {
     if (!history.followUp && !history.isTaxOnlyDonation && !history.isTaxCreditDonation) return
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
         if (history.followUp) {
             SmallTag(
                 stringResource(R.string.follow_up_tag),
@@ -230,6 +236,15 @@ fun SmallTag(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
+}
+
+/**
+ * Keeps a name, number or note in another direction from reordering the line around it. Each line
+ * on its own, as the marks only reach to a line's end.
+ */
+internal fun isolated(text: String): String {
+    val formatter = BidiFormatter.getInstance()
+    return text.trim().lines().joinToString("\n", transform = formatter::unicodeWrap)
 }
 
 /** Small secondary text, for hints and caveats under a section. */

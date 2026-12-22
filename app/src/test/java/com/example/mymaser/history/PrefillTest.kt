@@ -32,6 +32,28 @@ class PrefillTest {
     }
 
     @Test
+    fun `a new entry keeps its receipt number, note and mark, income never a receipt number`() {
+        val donation = NewEntry(
+            "Shul",
+            50F,
+            "ILS",
+            isDonation = true,
+            timeStamp = 1,
+            receipt = " 10234 ",
+            note = " Ask ",
+            followUp = true
+        )
+        val stored = donation.toHistory(usualPercentage = 10F)
+        assertEquals("10234", stored.receipt)
+        assertEquals("Ask", stored.note)
+        assertTrue(stored.followUp)
+        val income = donation.copy(isDonation = false).toHistory(usualPercentage = 10F)
+        assertEquals("", income.receipt)
+        assertEquals("Ask", income.note)
+        assertTrue(income.followUp)
+    }
+
+    @Test
     fun `editing income takes the new rate and never tax flags`() {
         val income = History(id = 3, name = "Acme", amount = 1000F, maserPercentage = 10F)
         val edited =

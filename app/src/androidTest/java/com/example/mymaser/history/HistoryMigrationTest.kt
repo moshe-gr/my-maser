@@ -51,9 +51,19 @@ class HistoryMigrationTest {
                 "note, followUp FROM History"
         ).use { cursor ->
             cursor.moveToFirst()
-            (0 until cursor.columnCount).map(cursor::getString)
+            listOf(
+                cursor.getString(0),
+                cursor.getFloat(1),
+                cursor.getFloat(2),
+                cursor.getString(3),
+                cursor.getInt(4),
+                cursor.getInt(5),
+                cursor.getString(6),
+                cursor.getString(7),
+                cursor.getInt(8)
+            )
         }
-        assertEquals(listOf("Fund", "100.0", "20.0", "USD", "1", "1", "", "", "0"), row)
+        assertEquals(listOf<Any>("Fund", 100F, 20F, "USD", 1, 1, "", "", 0), row)
     }
 
     private companion object {

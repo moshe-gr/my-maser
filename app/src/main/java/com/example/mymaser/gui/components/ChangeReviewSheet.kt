@@ -29,8 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.core.text.BidiFormatter
 import com.example.mymaser.R
 import com.example.mymaser.ai.ChangeReview
 import com.example.mymaser.ai.ChosenChanges
@@ -62,15 +63,19 @@ fun ChangeReviewSheet(
     }
 }
 
-private val selectionSaver = listSaver<SnapshotStateList<Boolean>, Boolean>(
-    save = { it.toList() },
-    restore = { it.toMutableStateList() }
+/** Restores choices only for the [review] they were made in, as another may open after a restart. */
+internal fun selectionSaver(review: ChangeReview) = listSaver<SnapshotStateList<Boolean>, Any>(
+    save = { listOf(review.hashCode()) + it },
+    restore = { saved ->
+        saved.takeIf { it.first() == review.hashCode() }
+            ?.drop(1)?.map { it as Boolean }?.toMutableStateList()
+    }
 )
 
 /** Whether each of [size] changes is chosen; all are to begin with, since the user asked for them. */
 @Composable
 private fun rememberSelection(review: ChangeReview, size: Int): SnapshotStateList<Boolean> =
-    rememberSaveable(review, saver = selectionSaver) {
+    rememberSaveable(review, saver = selectionSaver(review)) {
         List(size) { true }.toMutableStateList()
     }
 
@@ -88,13 +93,23 @@ private fun ChangeReviewContent(
     val deletes = rememberSelection(review, review.deletes.size)
     val links = rememberSelection(review, review.links.size)
     val nowMillis = remember(review) { System.currentTimeMillis() }
+    // Kept out here, as checking goes over the whole history and a row's own state is lost on scroll.
+    val warnings = remember(review) { mutableMapOf<NewEntry, EntryWarning?>() }
+
+    fun warningFor(entry: NewEntry): EntryWarning? {
+        if (entry !in warnings) warnings[entry] = onCheck(entry)
+        return warnings[entry]
+    }
+
     val entries = adds.map { it.toNewEntry(nowMillis) }
-    val chosenAdds = adds.indices.filter { adds[it].selected }.map { entries[it] }
+    val addIndexes = adds.indices.filter { adds[it].selected }
+    val chosenAdds = addIndexes.map { entries[it] }
     val chosen = ChosenChanges(
         adds = chosenAdds.filterNotNull(),
         edits = review.edits.filterIndexed { index, _ -> edits[index] },
         deletes = review.deletes.filterIndexed { index, _ -> deletes[index] },
-        links = review.links.filterIndexed { index, _ -> links[index] }
+        links = review.links.filterIndexed { index, _ -> links[index] },
+        addIndexes = addIndexes
     )
 
     Column(
@@ -138,9 +153,8 @@ private fun ChangeReviewContent(
             section(R.string.changes_add, adds) { index, row ->
                 ReviewRowCard(
                     row = row,
-                    warning = remember(entries[index]) {
-                        entries[index]?.takeIf { row.item.loggedAs == null }?.let(onCheck)
-                    },
+                    warning = entries[index]?.takeIf { row.item.loggedAs == null }
+                        ?.let(::warningFor),
                     onChange = { adds[index] = it }
                 )
             }
@@ -163,14 +177,19 @@ private fun <T> LazyListScope.section(
     card: @Composable (Int, T) -> Unit
 ) {
     if (changes.isEmpty()) return
-    item(key = title) {
+    item(key = title, contentType = "title") {
         Text(
             stringResource(title),
+            modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
-    itemsIndexed(changes, key = { index, _ -> "$title-$index" }) { index, change ->
+    itemsIndexed(
+        changes,
+        key = { index, _ -> "$title-$index" },
+        contentType = { _, _ -> title }
+    ) { index, change ->
         card(index, change)
     }
 }
@@ -249,24 +268,39 @@ private fun EditDetails(change: EntryChange) {
         )
     }
     if (after.receipt != before.receipt) {
-        ChangeText(
-            stringResource(
-                R.string.labelled_value,
-                stringResource(R.string.receipt_number),
-                after.receipt
-            )
-        )
+        when {
+            after.receipt.isBlank() ->
+                ChangeText(
+                    stringResource(R.string.change_removes_receipt, isolated(before.receipt))
+                )
+
+            before.receipt.isBlank() ->
+                ChangeText(
+                    stringResource(
+                        R.string.labelled_value,
+                        stringResource(R.string.receipt_number),
+                        isolated(after.receipt)
+                    )
+                )
+
+            else ->
+                FromTo(R.string.receipt_number, isolated(before.receipt), isolated(after.receipt))
+        }
     }
     if (after.note != before.note) {
-        ChangeText(
-            stringResource(
-                R.string.labelled_value,
-                stringResource(R.string.note_label),
-                after.note
+        if (after.note.isBlank()) {
+            ChangeText(stringResource(R.string.change_removes_note, isolated(before.note)))
+        } else {
+            ChangeText(
+                stringResource(
+                    R.string.labelled_value,
+                    stringResource(R.string.note_label),
+                    isolated(after.note)
+                )
             )
-        )
-        if (before.note.isNotBlank() && before.note !in after.note) {
-            Note(stringResource(R.string.change_replaces_note, before.note))
+            if (before.note.isNotBlank() && before.note !in after.note) {
+                Note(stringResource(R.string.change_replaces_note, isolated(before.note)))
+            }
         }
     }
     if (after.followUp != before.followUp) {
@@ -277,7 +311,7 @@ private fun EditDetails(change: EntryChange) {
         )
     }
     if (documentName != null && nameKey(documentName) != nameKey(before.name)) {
-        Note(stringResource(R.string.import_document_name, documentName))
+        Note(stringResource(R.string.import_document_name, isolated(documentName)))
     }
 }
 
@@ -289,9 +323,6 @@ private fun FromTo(@StringRes label: Int, from: String, to: String) =
 private fun ChangeText(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium)
 
 private fun History.formattedAmount() = formatCurrency(amount.toDouble(), currencyCode = currency)
-
-/** Keeps a Hebrew name from reordering an English line around it, or the other way round. */
-private fun isolated(name: String): String = BidiFormatter.getInstance().unicodeWrap(name.trim())
 
 @ScreenPreviews
 @Composable
@@ -332,9 +363,13 @@ private fun ChangeReviewPreview() {
                             note = "Not in the 2026 tax report, ask the tax authority",
                             followUp = true
                         )
+                    ),
+                    EntryChange(
+                        donation.copy(id = 4, receipt = "12-AB", note = "3 קבלות חסרות"),
+                        donation.copy(id = 4, receipt = "12-AC")
                     )
                 ),
-                deletes = listOf(donation.copy(id = 2)),
+                deletes = listOf(donation.copy(id = 2, followUp = true, isTaxOnly = true)),
                 links = listOf(NameLink("יד אליעזר (ע\"ר)", "Yad Eliezer", isDonation = true))
             ),
             onCheck = { null },

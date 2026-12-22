@@ -14,14 +14,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.mymaser.R
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
+import com.example.mymaser.reminders.needsNotificationPermission
+import com.example.mymaser.reminders.openNotificationSettings
 
 /**
  * Stays on Home while entries are marked to take care of; it can't be dismissed, so none is
@@ -29,6 +37,13 @@ import com.example.mymaser.gui.theme.ScreenPreviews
  */
 @Composable
 fun FollowUpCard(entries: Int, onShow: () -> Unit, onRemind: (() -> Unit)? = null) {
+    val context = LocalContext.current
+    var blocked by rememberSaveable { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        // Back from the settings, where notifications may have been allowed.
+        if (!needsNotificationPermission(context)) blocked = false
+        onPauseOrDispose {}
+    }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
@@ -46,10 +61,18 @@ fun FollowUpCard(entries: Int, onShow: () -> Unit, onRemind: (() -> Unit)? = nul
                     style = MaterialTheme.typography.titleSmall
                 )
             }
+            if (onRemind != null && blocked) Note(stringResource(R.string.notifications_blocked))
             Row(modifier = Modifier.align(Alignment.End)) {
                 if (onRemind != null) {
-                    TextButton(onClick = rememberEnableReminders(onRemind)) {
-                        Text(stringResource(R.string.follow_up_remind))
+                    val remind = rememberEnableReminders(onRemind, onDenied = { blocked = true })
+                    if (blocked) {
+                        TextButton(onClick = { openNotificationSettings(context) }) {
+                            Text(stringResource(R.string.open_settings))
+                        }
+                    } else {
+                        TextButton(onClick = remind) {
+                            Text(stringResource(R.string.follow_up_remind))
+                        }
                     }
                 }
                 FilledTonalButton(onClick = onShow) {

@@ -81,11 +81,14 @@ internal data class ReviewRow(
     }
 }
 
-/** Keeps the user's changes when the screen is rebuilt, e.g. on rotation; [items] come from the state again. */
+/**
+ * Keeps the user's changes when the screen is rebuilt, e.g. on rotation; [items] come from the state
+ * again, and what was saved for other ones is dropped.
+ */
 internal fun reviewRowsSaver(items: List<ReviewEntry>) =
     listSaver<SnapshotStateList<ReviewRow>, List<Any>>(
         save = { rows ->
-            rows.map {
+            listOf(listOf<Any>(items.hashCode())) + rows.map {
                 listOf(
                     it.selected,
                     it.name,
@@ -97,7 +100,8 @@ internal fun reviewRowsSaver(items: List<ReviewEntry>) =
             }
         },
         restore = { saved ->
-            items.zip(saved) { item, values ->
+            if (saved.first().single() != items.hashCode()) return@listSaver null
+            items.zip(saved.drop(1)) { item, values ->
                 val [selected, name, amountText, isTaxOnly, taxCredit] = values
                 ReviewRow(
                     item = item,
@@ -347,7 +351,7 @@ internal fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Re
                         stringResource(
                             R.string.labelled_value,
                             stringResource(R.string.note_label),
-                            row.item.note
+                            isolated(row.item.note)
                         ),
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -358,8 +362,8 @@ internal fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Re
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
-                if (row.item.documentName.trim() != row.name.trim()) {
-                    Note(stringResource(R.string.import_document_name, row.item.documentName))
+                row.item.documentName?.takeIf { it.trim() != row.name.trim() }?.let {
+                    Note(stringResource(R.string.import_document_name, isolated(it)))
                 }
                 row.item.loggedAs?.let { logged ->
                     Note(

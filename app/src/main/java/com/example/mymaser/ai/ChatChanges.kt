@@ -8,7 +8,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-/** What to change on a stored entry; null leaves a field as it is. */
+/** What to change on a stored entry; null leaves a field as it is, and an empty text clears it. */
 data class EntryPatch(
     val name: String? = null,
     /** In the entry's own currency. */
@@ -38,7 +38,8 @@ data class EntryPatch(
 
 /**
  * The entry with [patch] applied. As in the edit dialog, a donation that becomes tax-only counts for
- * the tax credit unless told otherwise, and income is never either.
+ * the tax credit unless told otherwise, and income is never either. One that already was tax-only
+ * keeps its mark, as the user may have turned it off.
  */
 fun History.patched(patch: EntryPatch, zone: ZoneId): History = copy(
     name = patch.name ?: name,
@@ -46,7 +47,8 @@ fun History.patched(patch: EntryPatch, zone: ZoneId): History = copy(
     timeStamp = patch.date?.takeIf { it != localDate(zone) }
         ?.let { documentTimeStamp(it, zone, timeStamp) } ?: timeStamp,
     isTaxOnly = isDonation && (patch.isTaxOnly ?: isTaxOnly),
-    taxCredit = isDonation && (patch.taxCredit ?: (patch.isTaxOnly == true || taxCredit)),
+    taxCredit = isDonation &&
+        (patch.taxCredit ?: (taxCredit || (patch.isTaxOnly == true && !isTaxOnly))),
     receipt = patch.receipt?.takeIf { isDonation }?.trim() ?: receipt,
     note = patch.note?.trim() ?: note,
     followUp = patch.followUp ?: followUp
@@ -86,7 +88,9 @@ data class ChosenChanges(
     val adds: List<NewEntry> = emptyList(),
     val edits: List<EntryChange> = emptyList(),
     val deletes: List<History> = emptyList(),
-    val links: List<NameLink> = emptyList()
+    val links: List<NameLink> = emptyList(),
+    /** Which of [ChangeReview.adds] each of [adds] is, as the user may have corrected it. */
+    val addIndexes: List<Int> = emptyList()
 ) {
     val size: Int get() = adds.size + edits.size + deletes.size + links.size
 }
@@ -101,24 +105,42 @@ data class AppliedChanges(
     val previousAliases: Map<String, String>
 )
 
+/** The ids that [chosen]'s added entries were stored under, by their place in the proposal. */
+fun savedAdds(chosen: ChosenChanges, applied: AppliedChanges): Map<Int, Int> =
+    chosen.addIndexes.zip(applied.added) { index, entry -> index to entry.id }.toMap()
+
+/**
+ * The edits to take back when [applied] is undone, given what's [stored] now: an entry the user
+ * changed since is left alone, so that change isn't lost.
+ */
+fun editsToUndo(applied: AppliedChanges, stored: List<History>): List<History> {
+    val byId = stored.associateBy { it.id }
+    return applied.edits.filter { byId[it.after.id] == it.after }.map { it.before }
+}
+
 /**
  * Checks [proposal] against what's stored by now, as it can be opened again after some of it was
  * saved or the entries were edited: changes already made and entries since deleted are left out, and
- * an added entry is marked as logged.
+ * an added entry is marked as logged. [savedAdds] are the stored ids of those already saved from it,
+ * which the user may have corrected on the way.
  */
 fun reviewChanges(
     proposal: ChatProposal,
     stored: List<History>,
     aliases: Map<String, String>,
-    now: ZonedDateTime
+    now: ZonedDateTime,
+    savedAdds: Map<Int, Int> = emptyMap()
 ): ChangeReview {
     val byId = stored.associateBy { it.id }
-    val new = stored.filter { it.id !in proposal.knownIds }.toMutableList()
+    val saved = savedAdds.values.toSet()
+    val new = stored.filter { it.id !in proposal.knownIds && it.id !in saved }.toMutableList()
     return ChangeReview(
-        adds = proposal.adds.map { add ->
-            val logged = add.loggedAs?.let { byId[it.id] }
+        adds = proposal.adds.mapIndexed { index, add ->
+            val logged = savedAdds[index]?.let { byId[it] }
+                ?: add.loggedAs?.let { byId[it.id] }
                 // One stored entry can't be two of the added ones.
-                ?: findLogged(add.entry, new, now)?.also { new.remove(it) }
+                ?: findLogged(add.entry, new.filter { it.isDonation == add.entry.isDonation }, now)
+                    ?.also { new.remove(it) }
             add.copy(loggedAs = logged)
         },
         edits = proposal.edits.mapNotNull { [id, patch] ->

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -21,11 +22,18 @@ sealed interface ChatMessage {
     data class Question(val text: String, val files: List<ChatFile> = emptyList()) : ChatMessage
 
     /** [saved] counts the changes of [proposal] the user saved the last time they reviewed it. */
-    data class Answer(val text: String, val proposal: ChatProposal? = null, val saved: Int = 0) :
-        ChatMessage
+    data class Answer(
+        val text: String,
+        val proposal: ChatProposal? = null,
+        val saved: Int = 0,
+        /** The stored ids of the proposal's added entries saved so far, by their place in it. */
+        val savedAdds: Map<Int, Int> = emptyMap()
+    ) : ChatMessage
 
     data class Problem(val error: AiError) : ChatMessage
 }
+
+internal fun ChatAnswer.toMessage() = ChatMessage.Answer(text, proposal)
 
 /** How an attached file is shown; [name] is null when the phone doesn't give one. */
 data class ChatFile(val name: String?, val isPdf: Boolean)
@@ -128,7 +136,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 else -> chat.send(text, sent.attachments.map { it.input }, withSettings(data))
             }
             val reply = when (result) {
-                is AiResult.Success -> with(result.value) { ChatMessage.Answer(text, proposal) }
+                is AiResult.Success -> result.value.toMessage()
                 is AiResult.Error -> ChatMessage.Problem(result.reason)
             }
             // The files weren't answered about, so they stay for a retry or a reworded question.
@@ -145,8 +153,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         data ?: return
         viewModelScope.launch {
             val aliases = app.nameAliasesFlow().first()
-            _review.value =
-                OpenReview(index, reviewChanges(proposal, data.stored, aliases, data.now))
+            val review =
+                reviewChanges(proposal, data.stored, aliases, data.now, answer.savedAdds)
+            _review.value = OpenReview(index, review)
         }
     }
 
@@ -154,13 +163,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _review.value = null
     }
 
-    /** Shows how many changes of the answer at [index] were saved, 0 once that's undone. */
-    fun setSaved(index: Int, count: Int) = _messages.update { messages ->
-        messages.mapIndexed { i, message ->
-            val answer = (message as? ChatMessage.Answer)?.takeIf { i == index }
-            answer?.copy(saved = count) ?: message
-        }
+    /** Closes the review to save it; false when it already was, so a double tap saves it once. */
+    fun finishReview(): Boolean = _review.getAndUpdate { null } != null
+
+    /**
+     * Remembers what was saved from the answer at [index], and returns that answer as it was before,
+     * for [undoSaved].
+     */
+    fun markSaved(index: Int, chosen: ChosenChanges, applied: AppliedChanges): ChatMessage.Answer? {
+        val before = _messages.value.getOrNull(index) as? ChatMessage.Answer ?: return null
+        setSaved(index, chosen.size, before.savedAdds + savedAdds(chosen, applied))
+        return before
     }
+
+    /** Goes back to what was saved [before], as an earlier part of the answer may still be. */
+    fun undoSaved(index: Int, before: ChatMessage.Answer) =
+        setSaved(index, before.saved, before.savedAdds)
+
+    private fun setSaved(index: Int, count: Int, adds: Map<Int, Int>) =
+        _messages.update { messages ->
+            messages.mapIndexed { i, message ->
+                val answer = (message as? ChatMessage.Answer)?.takeIf { i == index }
+                answer?.copy(saved = count, savedAdds = adds) ?: message
+            }
+        }
 
     private suspend fun withSettings(data: ChatData) = data.copy(
         aliases = app.nameAliasesFlow().first(),

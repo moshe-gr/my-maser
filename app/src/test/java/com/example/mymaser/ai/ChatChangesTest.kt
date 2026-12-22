@@ -3,6 +3,7 @@ package com.example.mymaser.ai
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.localDate
+import com.example.mymaser.history.toHistory
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -66,21 +67,30 @@ class ChatChangesTest {
             aliases = aliases
         )
 
-    private fun item(name: String, amount: Number, date: String, reference: String? = null) =
-        mapOf("name" to name, "amount" to amount, "date" to date) +
-            if (reference == null) emptyMap() else mapOf("reference" to reference)
+    private fun item(name: String, amount: Number, date: String?, reference: String? = null) =
+        listOf("name" to name, "amount" to amount, "date" to date, "reference" to reference)
+            .mapNotNull { [key, value] -> value?.let { key to it } }.toMap()
 
-    private fun taxReport(data: ChatData, vararg items: Map<String, Any>): DocumentReads {
+    private fun taxReport(data: ChatData, vararg items: Map<String, Any>) = compared(
+        data,
+        "document_type" to "report",
+        "record_set" to "tax_credit",
+        "from" to "2026-01-01",
+        "to" to "2026-12-31",
+        "items" to items.toList()
+    )
+
+    private fun receipts(data: ChatData, vararg items: Map<String, Any>) = compared(
+        data,
+        "document_type" to "receipts",
+        "record_set" to "tax_credit",
+        "items" to items.toList()
+    )
+
+    private fun compared(data: ChatData, vararg fields: Pair<String, Any?>): DocumentReads {
         val [result, read] = runTool(
             ChatTools.COMPARE,
-            args(
-                "document_name" to "Tax report",
-                "document_type" to "report",
-                "record_set" to "tax_credit",
-                "from" to "2026-01-01",
-                "to" to "2026-12-31",
-                "items" to items.toList()
-            ),
+            args("document_name" to "Document", *fields),
             data,
             emptyMap(),
             files = 1
@@ -102,8 +112,13 @@ class ChatChangesTest {
     private fun change(data: ChatData, vararg fields: Pair<String, Any?>) =
         propose(data, emptyMap(), "changes" to listOf(mapOf(*fields)))
 
-    private fun review(proposal: ChatProposal?, stored: List<History>) =
-        reviewChanges(proposal!!, stored, emptyMap(), now)
+    private fun review(
+        proposal: ChatProposal?,
+        stored: List<History>,
+        savedAdds: Map<Int, Int> = emptyMap()
+    ) = reviewChanges(proposal!!, stored, emptyMap(), now, savedAdds)
+
+    private fun fixes(vararg names: String) = "document_fixes" to names.toList()
 
     @Suppress("UNCHECKED_CAST")
     private fun Map<String, Any?>.reasons() =
@@ -553,5 +568,476 @@ class ChatChangesTest {
         assertEquals("Ask", row["note"])
         assertEquals(listOf(2), found("follow_up" to "yes").map { it["id"] })
         assertFalse("note" in found("follow_up" to "yes").single())
+        // Nothing is left of these, which isn't the same as having no receipt number.
+        listOf("•••", "000", "-").forEach {
+            assertNotNull(
+                ChatTools.run(ChatTools.FIND, args("receipt_number" to it), data)["error"]
+            )
+        }
+    }
+
+    @Test
+    fun `one receipt for several logged donations isn't added on top of them`() {
+        val data = chatData(
+            donation(1, "Shachar Tov", 600F, 1, 10),
+            donation(2, "Shachar Tov", 600F, 2, 10),
+            donation(3, "Shachar Tov", 100F, 3, 10, taxCredit = false),
+            // Not on the report, so the name's totals differ.
+            donation(4, "Shachar Tov", 50F, 11, 10)
+        )
+        val read = taxReport(
+            data,
+            item("Shachar Tov", 1300, "2026-12-20"),
+            item("Shachar Tov", 270, "2026-08-01")
+        )
+        val [result, proposal] = propose(data, read, fixes("add_missing", "fix_amounts"))
+        assertEquals(270F, proposal!!.adds.single().entry.amount)
+        assertEquals(1, proposal.size)
+        assertTrue("3 entries" in result.reasons().single().toString())
+    }
+
+    @Test
+    fun `a donation isn't raised to the amount of a receipt that covers another one too`() {
+        val near = chatData(
+            donation(1, "Vaad", 500F, 3, 1),
+            donation(2, "Vaad", 500F, 3, 5)
+        )
+        val whole = taxReport(near, item("Vaad", 1000, "2026-03-05"))
+        val [result, proposal] = propose(near, whole, fixes("add_missing", "fix_amounts"))
+        assertNull(proposal)
+        assertEquals(1, result["not_proposed_count"])
+
+        // The number on both says so even when the sum doesn't.
+        val sameReceipt = chatData(
+            donation(1, "Vaad", 500F, 3, 1).copy(receipt = "77"),
+            donation(2, "Vaad", 400F, 3, 5).copy(receipt = "77")
+        )
+        val read = taxReport(sameReceipt, item("Vaad", 1000, "2026-03-05", "77"))
+        assertNull(propose(sameReceipt, read, fixes("fix_amounts")).second)
+    }
+
+    @Test
+    fun `a name whose totals agree gets nothing added, however it's split`() {
+        val data = chatData(
+            donation(1, "Vaad", 600F, 1, 10),
+            donation(2, "Vaad", 500F, 2, 10),
+            donation(3, "Vaad", 200F, 3, 10)
+        )
+        val read =
+            taxReport(data, item("Vaad", 800, "2026-12-20"), item("Vaad", 500, "2026-12-20"))
+        val [result, proposal] = propose(data, read, fixes("add_missing"))
+        assertNull(proposal)
+        assertEquals(2, result["not_proposed_count"])
+    }
+
+    @Test
+    fun `one donation logged for several receipts is split, never counted twice`() {
+        val near = chatData(donation(1, "Vaad", 1000F, 3, 5))
+        val items = arrayOf(item("Vaad", 500, "2026-03-05"), item("Vaad", 500, "2026-03-20"))
+        val read = taxReport(near, *items)
+        val both = propose(near, read, fixes("add_missing", "fix_amounts")).second!!
+        assertEquals(500F, both.adds.single().entry.amount)
+        assertEquals(500F, both.edits.getValue(1).amount)
+        // Only half of it would leave 1500 or 500 logged.
+        assertNull(propose(near, read, fixes("add_missing")).second)
+        assertNull(propose(near, read, fixes("fix_amounts")).second)
+
+        val far = chatData(donation(1, "Vaad", 1000F, 8, 5))
+        val [result, proposal] =
+            propose(far, taxReport(far, *items), fixes("add_missing", "fix_amounts"))
+        assertNull(proposal)
+        assertEquals(2, result["not_proposed_count"])
+    }
+
+    @Test
+    fun `a donation that's really missing is added, whatever else its name has`() {
+        val monthly = (1..12).filter { it != 2 }
+        // One month is only in the app and another only on the report, so the totals agree.
+        val data = chatData(*monthly.map { donation(it, "Kollel", 100F, it, 10) }.toTypedArray())
+        val listed = (2..12).map { item("Kollel", 100, "2026-%02d-10".format(it)) }
+        val read = taxReport(data, *listed.toTypedArray())
+        val [result, proposal] = propose(data, read, fixes("add_missing"))
+        assertEquals(LocalDate.of(2026, 2, 10), proposal!!.adds.single().entry.date)
+        assertEquals(0, result["not_proposed_count"])
+
+        // Wrong amounts that happen to add up to the same.
+        val swapped = chatData(
+            donation(1, "Kollel", 300F, 3, 1),
+            donation(2, "Kollel", 200F, 5, 1)
+        )
+        val right = taxReport(
+            swapped,
+            item("Kollel", 200, "2026-03-01"),
+            item("Kollel", 300, "2026-05-01")
+        )
+        val edits = propose(swapped, right, fixes("fix_amounts")).second!!.edits
+        assertEquals(mapOf(1 to 200F, 2 to 300F), edits.mapValues { it.value.amount })
+    }
+
+    @Test
+    fun `a receipt that may be for donations already logged starts out not chosen`() {
+        val data = chatData(
+            donation(1, "Shachar Tov", 600F, 1, 10),
+            donation(2, "Shachar Tov", 700F, 2, 10)
+        )
+        val read = receipts(data, item("Shachar Tov", 1300, "2026-12-20"))
+        val [result, proposal] = propose(data, read, fixes("add_missing"))
+        assertEquals(data.stored[1], proposal!!.adds.single().loggedAs)
+        assertEquals(1, result["possibly_already_logged_count"])
+        assertEquals(data.stored[1], review(proposal, data.stored).adds.single().loggedAs)
+
+        val other = receipts(data, item("Shachar Tov", 250, "2026-12-20"))
+        assertNull(propose(data, other, fixes("add_missing")).second!!.adds.single().loggedAs)
+    }
+
+    @Test
+    fun `an item that may be waiting for its exchange rate isn't added again`() {
+        val waiting = donation(1, "Vaad", 100F, 10, 12, currency = "USD")
+        val data = chatData(waiting)
+            .copy(entries = emptyList(), shekelEntries = emptyList(), shekelsWaitingForRates = 1)
+        val read = taxReport(
+            data,
+            item("Vaad", 370, "2026-10-12"),
+            item("Vaad", 200, "2026-05-01"),
+            item("Shul", 50, "2026-10-12")
+        )
+        val [result, proposal] = propose(data, read, fixes("add_missing"))
+        assertEquals(listOf(200F, 50F), proposal!!.adds.map { it.entry.amount }.sortedDescending())
+        assertTrue("exchange rate" in result.reasons().single().toString())
+        assertEquals(1, result["entries_left_out_waiting_for_exchange_rates"])
+    }
+
+    @Test
+    fun `an item without a date is added in the period its document covers`() {
+        val data = chatData()
+        val undated = item("Vaad", 500, null)
+        val lastYear = compared(
+            data,
+            "document_type" to "report",
+            "record_set" to "tax_credit",
+            "from" to "2025-01-01",
+            "to" to "2025-12-31",
+            "items" to listOf(undated)
+        )
+        val old = propose(data, lastYear, fixes("add_missing")).second!!.adds.single().entry
+        assertEquals(LocalDate.of(2025, 12, 31), old.date)
+        assertTrue(old.dateEstimated)
+
+        val now = propose(data, taxReport(data, undated), fixes("add_missing")).second!!
+        assertEquals(LocalDate.of(2026, 12, 22), now.adds.single().entry.date)
+    }
+
+    @Test
+    fun `a donation not marked for the credit also gets the document's amount and date`() {
+        val before = donation(1, "Yad Eliezer", 300F, 7, 1, taxCredit = false).copy(receipt = "73")
+        // Six days off, but in the year before.
+        val lastYear = donation(2, "Vaad", 100F, 1, 1, taxCredit = false).copy(
+            timeStamp = ZonedDateTime.of(2025, 12, 30, 12, 0, 0, 0, zone).toInstant()
+                .toEpochMilli(),
+            receipt = "74"
+        )
+        val data = chatData(before, lastYear)
+        val read = taxReport(
+            data,
+            item("Yad Eliezer", 350, "2026-07-20", "73"),
+            item("Vaad", 100, "2026-01-05", "74")
+        )
+        val all = fixes("mark_tax_credit", "fix_amounts", "fix_dates")
+        val after = review(propose(data, read, all).second, data.stored).edits
+            .associate { it.before.id to it.after }
+        assertEquals(350F, after.getValue(1).amount)
+        assertEquals(LocalDate.of(2026, 7, 20), after.getValue(1).localDate(zone))
+        assertEquals(LocalDate.of(2026, 1, 5), after.getValue(2).localDate(zone))
+        assertTrue(after.values.all { it.taxCredit })
+    }
+
+    @Test
+    fun `a date the document doesn't give isn't fixed`() {
+        val data = chatData(donation(1, "Yad Eliezer", 100F, 2, 3).copy(receipt = "71"))
+        val read = compared(
+            data,
+            "document_type" to "receipts",
+            "record_set" to "tax_credit",
+            "from" to "2026-01-01",
+            "to" to "2026-01-31",
+            "items" to listOf(item("Yad Eliezer", 100, null, "71"))
+        )
+        val [result, proposal] = propose(data, read, fixes("fix_dates"))
+        assertNull(proposal)
+        assertEquals(1, result["not_proposed_count"])
+    }
+
+    @Test
+    fun `items that couldn't be compared are told, not dropped`() {
+        val data = chatData()
+        val read = taxReport(
+            data,
+            item("Vaad", 500, "2026-10-12"),
+            item("Friends of Vaad", 100, "2026-10-12") + ("currency" to "USD"),
+            item("Shul", 70, "2025-10-12"),
+            item("Kollel", -5, "2026-10-12")
+        )
+        val [result, proposal] = propose(data, read, fixes("add_missing"))
+        assertEquals("Vaad", proposal!!.adds.single().entry.name)
+        assertEquals(3, result["not_proposed_count"])
+        assertEquals(3, result.reasons().filterNotNull().distinct().size)
+    }
+
+    @Test
+    fun `items dated after today aren't added or used to fix a date`() {
+        val data = chatData(donation(1, "Bonei Olam", 100F, 12, 20))
+        val read = taxReport(
+            data,
+            item("Vaad", 500, "2026-12-27"),
+            item("Bonei Olam", 100, "2026-12-30")
+        )
+        val [result, proposal] = propose(data, read, fixes("add_missing", "fix_dates"))
+        assertNull(proposal)
+        assertEquals(List(2) { "it's dated after today" }, result.reasons())
+    }
+
+    @Test
+    fun `missing records need a period, and a review has a limit`() {
+        val data = chatData(donation(1, "Vaad", 500F, 10, 12))
+        val noPeriod = compared(
+            data,
+            "record_set" to "all_donations",
+            "items" to listOf(item("Shul", 50, "2026-10-12"))
+        )
+        val [missing, none] = propose(data, noPeriod, fixes("follow_up_missing"))
+        assertNotNull(missing["error"])
+        assertNull(none)
+
+        fun adds(count: Int) = "changes" to List(count) {
+            mapOf("action" to "add", "kind" to "donation", "name" to "Shul", "amount" to it + 1)
+        }
+        assertEquals(300, propose(data, emptyMap(), adds(300)).second!!.size)
+        val [tooMany, proposal] = propose(data, emptyMap(), adds(301))
+        assertNotNull(tooMany["error"])
+        assertNull(proposal)
+    }
+
+    @Test
+    fun `a donation missing from the maser donations counts toward the maser`() {
+        val data = chatData(donation(1, "Kollel", 200F, 9, 10, isTaxOnly = true))
+        val read = compared(
+            data,
+            "document_type" to "report",
+            "record_set" to "maser_donations",
+            "from" to "2026-01-01",
+            "to" to "2026-12-31",
+            "items" to listOf(item("Kollel", 150, "2026-06-27"))
+        )
+        val [result, proposal] = propose(data, read, fixes("add_missing"))
+        assertFalse(proposal!!.adds.single().isTaxOnly)
+        assertEquals(
+            mapOf("ILS" to 150.0),
+            result["added_donations_counting_toward_maser_totals"]
+        )
+    }
+
+    @Test
+    fun `an added donation counts for the tax credit like the last one to that name`() {
+        listOf(true, false).forEach { taxCredit ->
+            val data = chatData(donation(1, "Yad Eliezer", 200F, 1, 14, taxCredit = taxCredit))
+            val add = change(
+                data,
+                "action" to "add",
+                "kind" to "donation",
+                "name" to "Yad Eliezer",
+                "amount" to 50
+            ).second!!.adds.single()
+            assertEquals(taxCredit, add.entry.taxCredit)
+        }
+    }
+
+    @Test
+    fun `a document's name is remembered as the one most of its items are under, never on a tie`() {
+        val hebrew = "יוצאי חברון"
+        val shul = donation(3, "Shul", 220F, 3, 10)
+        val data = chatData(
+            donation(1, "Kollel", 200F, 1, 10),
+            donation(2, "Kollel", 210F, 2, 10),
+            shul
+        )
+        val items = arrayOf(
+            item(hebrew, 200, "2026-01-10"),
+            item(hebrew, 210, "2026-02-10"),
+            item(hebrew, 220, "2026-03-10")
+        )
+        val most = propose(data, taxReport(data, *items), fixes("remember_names")).second!!
+        assertEquals(listOf(NameLink(hebrew, "Kollel", true)), most.links)
+
+        val tied = chatData(data.stored.first(), shul)
+        val read = taxReport(tied, items.first(), items.last())
+        val [result, none] = propose(tied, read, fixes("remember_names"))
+        assertNull(none)
+        assertEquals(1, result["not_proposed_count"])
+    }
+
+    @Test
+    fun `an entry that already is tax-only keeps its tax credit off`() {
+        val entry = donation(1, "Kollel", 200F, 9, 10, taxCredit = false, isTaxOnly = true)
+        assertEquals(entry, entry.patched(EntryPatch(isTaxOnly = true), zone))
+        val maser = entry.copy(isTaxOnly = false)
+        assertTrue(maser.patched(EntryPatch(isTaxOnly = true), zone).taxCredit)
+    }
+
+    @Test
+    fun `a note or receipt number is cleared by an empty text, and kept when left out`() {
+        val entry = donation(1, "Vaad", 500F, 10, 12)
+            .copy(receipt = "44", note = "Ask", followUp = true)
+        val data = chatData(entry)
+        val edit = arrayOf("action" to "edit", "id" to 1)
+
+        fun after(vararg fields: Pair<String, Any?>) =
+            review(change(data, *edit, *fields).second, data.stored).edits.single().after
+        assertEquals(entry.copy(note = ""), after("note" to ""))
+        assertEquals(entry.copy(receipt = ""), after("receipt_number" to " "))
+        assertEquals(entry.copy(followUp = false), after("follow_up" to "no"))
+
+        // Hidden in a locked PDF: the number stays, and the rest is still proposed.
+        val [masked, none] = change(data, *edit, "receipt_number" to "•••")
+        assertNull(none)
+        assertTrue("receipt number" in masked.reasons().single().toString())
+        val [partly, noted] =
+            change(data, *edit, "receipt_number" to "•••", "note" to "Asked")
+        assertEquals(EntryPatch(note = "Asked"), noted!!.edits.getValue(1))
+        assertEquals(1, partly["not_proposed_count"])
+    }
+
+    @Test
+    fun `an added entry the user corrected is still known as saved`() {
+        val data = chatData()
+        val read = taxReport(
+            data,
+            item("Vaad", 500, "2026-10-12"),
+            item("Vaad", 550, "2026-10-12"),
+            item("Shul", 70, "2026-11-01")
+        )
+        val proposal = propose(data, read, fixes("add_missing")).second!!
+        val index = proposal.adds.indexOfFirst { it.entry.amount == 500F }
+        val corrected = NewEntry("Vaad HaRabbanim", 550F, "ILS", true, at(10, 12))
+        val saved = corrected.toHistory(10F).copy(id = 9)
+        val ids = savedAdds(
+            ChosenChanges(adds = listOf(corrected), addIndexes = listOf(index)),
+            AppliedChanges(listOf(saved), emptyList(), emptyList(), emptyMap(), emptyMap())
+        )
+        assertEquals(mapOf(index to 9), ids)
+        val again = review(proposal, listOf(saved), ids).adds
+        assertEquals(saved, again[index].loggedAs)
+        assertEquals(1, again.count { it.loggedAs != null })
+        // Deleted since, so it can be added again.
+        assertTrue(review(proposal, emptyList(), ids).adds.all { it.loggedAs == null })
+    }
+
+    @Test
+    fun `saved income isn't taken for an added donation of the same name and amount`() {
+        val data = chatData()
+        val proposal = propose(
+            data,
+            emptyMap(),
+            "changes" to listOf("donation", "income").map {
+                mapOf("action" to "add", "kind" to it, "name" to "Dad", "amount" to 500)
+            }
+        ).second
+        val income = History(id = 9, timeStamp = at(12, 22), name = "Dad", amount = 500F)
+        assertEquals(
+            listOf(null, income),
+            review(proposal, listOf(income)).adds.map { it.loggedAs }
+        )
+    }
+
+    @Test
+    fun `undo leaves an entry edited since alone`() {
+        val first = donation(1, "Vaad", 500F, 10, 12)
+        val second = donation(2, "Shul", 70F, 11, 1)
+        val edits = listOf(first, second).map { EntryChange(it, it.copy(followUp = true)) }
+        val applied = AppliedChanges(emptyList(), edits, emptyList(), emptyMap(), emptyMap())
+        assertEquals(listOf(first, second), editsToUndo(applied, edits.map { it.after }))
+        val stored = listOf(edits[0].after.copy(amount = 550F), edits[1].after)
+        assertEquals(listOf(second), editsToUndo(applied, stored))
+        assertEquals(emptyList<History>(), editsToUndo(applied, emptyList()))
+    }
+
+    @Test
+    fun `correcting the name of an entry the user asked for isn't a rename to remember`() {
+        val add = change(
+            chatData(),
+            "action" to "add",
+            "kind" to "donation",
+            "name" to "Moshe",
+            "amount" to 100
+        ).second!!.adds.single()
+        val saved =
+            NewEntry("David", 100F, "ILS", true, at(12, 22), documentName = add.documentName)
+        assertEquals(
+            emptyMap<String, String>(),
+            aliasesFrom(ChosenChanges(adds = listOf(saved)), emptyMap())
+        )
+    }
+
+    @Test
+    fun `names already remembered are left out, and a confirmed one wins over a rename`() {
+        val link = NameLink("מעיין התלמוד", "My kollel", true)
+        val proposal = ChatProposal(links = listOf(link))
+
+        fun links(remembered: String) = reviewChanges(
+            proposal,
+            emptyList(),
+            mapOf(aliasKey(true, link.documentName) to remembered),
+            now
+        ).links
+        assertEquals(emptyList<NameLink>(), links("My kollel"))
+        assertEquals(listOf(link), links("Other"))
+
+        val renamed = NewEntry(
+            "Kollel",
+            200F,
+            "ILS",
+            true,
+            at(1, 1),
+            documentName = link.documentName
+        )
+        assertEquals(
+            mapOf(aliasKey(true, link.documentName) to "My kollel"),
+            aliasesFrom(ChosenChanges(adds = listOf(renamed), links = listOf(link)), emptyMap())
+        )
+    }
+
+    @Test
+    fun `a comparison says which receipt numbers differ, but not for a statement`() {
+        val data = chatData(
+            donation(1, "Yad Eliezer", 200F, 1, 14),
+            donation(2, "Bonei Olam", 100F, 9, 14).copy(receipt = "555"),
+            donation(3, "Vaad", 50F, 2, 1).copy(receipt = "0088")
+        )
+        val items = listOf(
+            item("Yad Eliezer", 200, "2026-01-14", "10234"),
+            item("Bonei Olam", 100, "2026-09-14", "556"),
+            item("Vaad", 50, "2026-02-01", "88")
+        )
+
+        fun report(set: String) = ChatTools.run(
+            ChatTools.COMPARE,
+            args("document_type" to "report", "record_set" to set, "items" to items),
+            data
+        )
+        val report = report("tax_credit")
+        assertEquals(1, report["receipt_numbers_not_saved_yet_count"])
+        assertEquals(1, report["receipt_number_differs_count"])
+        assertTrue("Bonei Olam" in report["receipt_number_differs"].toString())
+        val statement = report("all_donations")
+        assertFalse("receipt_numbers_not_saved_yet_count" in statement)
+        assertFalse("receipt_number_differs" in statement)
+    }
+
+    @Test
+    fun `an answer is shown with its own text and changes`() {
+        val proposal = ChatProposal(deletes = setOf(1))
+        assertEquals(
+            ChatMessage.Answer("₪500 left", proposal),
+            ChatAnswer("₪500 left", proposal).toMessage()
+        )
     }
 }

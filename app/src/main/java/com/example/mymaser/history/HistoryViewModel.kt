@@ -1,6 +1,7 @@
 package com.example.mymaser.history
 
 import android.app.Application
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
@@ -8,6 +9,7 @@ import com.example.mymaser.ai.AppliedChanges
 import com.example.mymaser.ai.ChatData
 import com.example.mymaser.ai.ChosenChanges
 import com.example.mymaser.ai.aliasesFrom
+import com.example.mymaser.ai.editsToUndo
 import com.example.mymaser.currency.CurrencyRepository
 import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.currency.DisplayHistory
@@ -189,6 +191,15 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         ReminderScheduler.sync(app)
     }
 
+    /** Turns on the reminder about marked entries too, which may have been turned off on its own. */
+    fun enableFollowUpReminders() = runChange {
+        app.dataStore.edit {
+            it[SettingsKeys.REMINDERS_ENABLED] = true
+            it[SettingsKeys.REMINDER_FOLLOW_UPS] = true
+        }
+        ReminderScheduler.sync(app)
+    }
+
     fun dismissReminderPrompt() = runChange {
         app.setPreference(SettingsKeys.REMINDER_PROMPT_DISMISSED, true)
     }
@@ -289,12 +300,15 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         )
     }
 
-    /** Undoes [applyChanges], putting every entry and remembered name back as it was. */
+    /**
+     * Undoes [applyChanges], putting every entry and remembered name back as it was, except an entry
+     * the user edited again since.
+     */
     fun undoChanges(applied: AppliedChanges) = runChange {
         db.withTransaction {
+            repository.updateAll(editsToUndo(applied, repository.getAll()))
             repository.deleteAll(applied.added)
             repository.insertAll(applied.deleted)
-            repository.updateAll(applied.edits.map { it.before })
         }
         app.restoreNameAliases(applied.aliases.keys, applied.previousAliases)
     }

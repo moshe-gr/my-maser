@@ -332,9 +332,10 @@
     <string name="change_follow_up">תסומן לטיפול</string>
     <string name="change_followed_up">תסומן כטופלה</string>
     <string name="change_replaces_note">במקום ההערה: %1$s</string>
+    <string name="change_removes_note">ההערה תוסר: %1$s</string>
+    <string name="change_removes_receipt">מספר הקבלה יוסר: %1$s</string>
     <string name="receipt_number">מספר קבלה</string>
     <string name="note_label">הערה</string>
-    <string name="labelled_value">%1$s: %2$s</string>
     <string name="follow_up_tag">לטיפול</string>
     <string name="follow_up_hint">יופיע במסך הבית עד שתסמן שטופל</string>
     <string name="follow_up_done">סמן כטופל</string>
@@ -345,7 +346,11 @@
     </plurals>
     <string name="follow_up_remind">הזכר לי</string>
     <string name="reminder_follow_ups_title">רשומות לטיפול, פעם בחודש</string>
-    <string name="notify_follow_up_text">הקש כדי לראות אותן, וסמן כל אחת כשטופלה.</string>
+    <plurals name="notify_follow_up_text">
+        <item quantity="one">הקש כדי לראות אותה, וסמן אותה כשטופלה.</item>
+        <item quantity="two">הקש כדי לראות אותן, וסמן כל אחת כשטופלה.</item>
+        <item quantity="other">הקש כדי לראות אותן, וסמן כל אחת כשטופלה.</item>
+    </plurals>
     <string name="follow_up_show">הצג</string>
     <string name="change_name_link">%1$s במסמכים הוא %2$s אצלך</string>
     <string name="chat_suggestion_year">כמה תרמתי השנה?</string>

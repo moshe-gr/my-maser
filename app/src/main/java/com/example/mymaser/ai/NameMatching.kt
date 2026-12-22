@@ -15,11 +15,11 @@ import kotlin.math.abs
 
 /**
  * An imported entry as the review shows it. [entry] carries the name to save, the user's own when
- * one matched; [documentName] is how the document wrote it.
+ * one matched; [documentName] is how the document wrote it, null when it's from the user's own words.
  */
 data class ReviewEntry(
     val entry: ExtractedEntry,
-    val documentName: String,
+    val documentName: String?,
     /** A stored entry this one most likely already is. */
     val loggedAs: History? = null,
     /** The same entry appears earlier in this review. */

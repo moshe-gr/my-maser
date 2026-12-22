@@ -300,7 +300,11 @@ object ChatTools {
                         "currency" to ChatParam.Text(
                             "ISO code whenever the document shows a currency, e.g. ILS for ₪."
                         ),
-                        "reference" to ChatParam.Text("A receipt or reference number, if shown.")
+                        "reference" to ChatParam.Text(
+                            "On a receipt or tax report, the receipt's own number (מספר קבלה), " +
+                                "copied exactly; never a card, transaction, allocation (מספר " +
+                                "הקצאה), ID or amuta number. On a statement, its reference number."
+                        )
                     ),
                     required = listOf("name", "amount")
                 ),
@@ -406,10 +410,15 @@ object ChatTools {
                             "Whether a donation counts for the section 46 tax credit.",
                             YES_NO
                         ),
-                        RECEIPT_NUMBER to ChatParam.Text("A donation's receipt number."),
+                        RECEIPT_NUMBER to ChatParam.Text(
+                            "A donation's receipt number. Omit it to leave it as it is; pass an " +
+                                "empty text only to remove it."
+                        ),
                         NOTE to ChatParam.Text(
                             "What the user wants to remember about the entry, in their language. " +
-                                "It replaces the entry's note, so repeat what should stay of it."
+                                "It replaces the entry's note, so repeat what should stay of it. " +
+                                "Omit it to leave the note as it is; pass an empty text only to " +
+                                "remove it."
                         ),
                         FOLLOW_UP to ChatParam.Choice(
                             "yes when something is still to be done about the entry, no once " +
@@ -635,7 +644,10 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             name = text("name")?.let(::searchKey),
             min = number("min_amount"),
             max = number("max_amount"),
-            receipt = text(RECEIPT_NUMBER)?.let(::receiptKey),
+            receipt = text(RECEIPT_NUMBER)?.let {
+                // Its empty key would match every entry without a receipt.
+                requireNotNull(receiptNumber(it)) { "$it isn't a readable receipt number" }
+            }?.let(::receiptKey),
             followUp = choice(FOLLOW_UP, YES_NO) == YES
         )
     }
@@ -894,6 +906,20 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         /** A statement's references are the bank's own, not receipt numbers. */
         val hasReceiptNumbers: Boolean
             get() = set == RecordSet.TaxCredit || (receipts && set != RecordSet.Income)
+
+        /** Whether it lists everything in its period, so records it lacks mean something. */
+        val isComplete: Boolean get() = !receipts && (result.from != null || result.to != null)
+
+        fun splitMoney(data: ChatData): Map<DocumentItem, SplitMoney> = result.splitMoney(
+            records = compared.entries.filter {
+                it.currency == compared.currency &&
+                    (set.includes(it) || (set == RecordSet.TaxCredit && it.isDonation))
+            },
+            aliases = data.aliases,
+            isDonation = set != RecordSet.Income,
+            zone = data.now.zone,
+            complete = isComplete
+        )
     }
 
     private fun comparison(args: Map<String, JsonElement>, data: ChatData): Comparison {
@@ -1032,6 +1058,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         require(fixes.isNotEmpty() || single.isNotEmpty()) { "pass $FIXES, $CHANGES or both" }
         val draft = ProposalDraft(data)
         var warning: String? = null
+        var waiting = 0
         if (fixes.isNotEmpty()) {
             val document = args.documentIn(read, files)
             requireNotNull(document) {
@@ -1040,6 +1067,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             }
             val comparison = comparison(document, data)
             warning = readingWarning(comparison.given, document.number(STATED_TOTAL))
+            waiting = comparison.compared.waiting
             draft.fix(
                 comparison,
                 fixes,
@@ -1072,7 +1100,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             put("edit_count", proposal.edits.size)
             put(
                 "receipt_numbers_to_save_count",
-                proposal.edits.values.count { it.receipt != null } +
+                proposal.edits.values.count { !it.receipt.isNullOrEmpty() } +
                     proposal.adds.count { it.entry.receipt != null }
             )
             put(
@@ -1085,6 +1113,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             put("not_proposed_count", draft.refused.size)
             put("not_proposed", draft.refused.take(MAX_ROWS))
             warning?.let { put("reading_warning", it) }
+            putAll(waitingNote(waiting))
             put(
                 "note",
                 if (proposal.size > 0) PROPOSED_NOTE else "Nothing to change, so nothing to review."
@@ -1115,50 +1144,24 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             followUpNote: String?
         ) = with(comparison.result) {
             val isDonation = comparison.set != RecordSet.Income
-            val currency = comparison.compared.currency
-            if (FIX_ADD in fixes) {
-                onlyInDocument.forEach { item ->
-                    // The user's name for it, also when only its amounts and dates gave it away.
-                    val group = byName.first { group -> group.items.any { it === item } }.name
-                    add(
-                        entry = ExtractedEntry(
-                            isDonation = isDonation,
-                            name = group,
-                            amount = item.amount.toFloat(),
-                            currency = item.currency ?: currency,
-                            date = item.date,
-                            taxCredit = comparison.set == RecordSet.TaxCredit,
-                            receipt = item.reference?.takeIf { comparison.hasReceiptNumbers }
-                        ),
-                        documentName = item.name,
-                        donationType = donationType
-                            ?: CATEGORY_MASER.takeIf {
-                                comparison.set == RecordSet.MaserDonations
-                            },
-                        reference = item.reference,
-                        // Compared one to one already, so one like it is another donation.
-                        checkLogged = false
-                    )
-                }
-            }
+            val split = comparison.splitMoney(data)
+
+            fun splitOf(item: DocumentItem) =
+                split[item]?.takeUnless { canSplit(it, comparison, fixes) }
+
+            if (FIX_ADD in fixes) addMissing(comparison, ::splitOf, donationType)
             if (FIX_CREDIT in fixes) {
                 notMarkedTaxCredit.forEach { edit(it, EntryPatch(taxCredit = true)) }
             }
             if (FIX_DATES in fixes) {
-                dateDiffers.forEach { edit(it, EntryPatch(date = it.item.date)) }
+                // Paired by receipt number, one can differ in more than what it's listed under.
+                (dateDiffers + amountDiffers + notMarkedTaxCredit)
+                    .filter { datesDiffer(it, data.now.zone) }
+                    .forEach { fixDate(it, splitOf(it.item)) }
             }
             if (FIX_AMOUNTS in fixes) {
-                amountDiffers.forEach {
-                    if (data.storedById[it.record.id]?.currency == currency) {
-                        edit(it, EntryPatch(amount = it.item.amount.toFloat()))
-                    } else {
-                        refuse(
-                            it.record.name,
-                            round(it.item.amount),
-                            "logged in another currency than the document's"
-                        )
-                    }
-                }
+                (amountDiffers + notMarkedTaxCredit.filter { it.amountsDiffer })
+                    .forEach { fixAmount(it, splitOf(it.item), comparison.compared.currency) }
             }
             if (FIX_NAMES in fixes) link(nameDiffers + notMarkedTaxCredit, isDonation)
             if (FIX_RECEIPTS in fixes) {
@@ -1174,6 +1177,143 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 }
                 onlyInRecords.forEach { followUp(it, followUpNote) }
             }
+        }
+
+        private fun addMissing(
+            comparison: Comparison,
+            splitOf: (DocumentItem) -> SplitMoney?,
+            donationType: String?
+        ) = with(comparison.result) {
+            onlyInDocument.forEach { item ->
+                // The user's name for it, also when only its amounts and dates gave it away.
+                val group = byName.first { group -> group.items.any { it === item } }.name
+                val logged = splitOf(item)
+                val reason = when {
+                    mayBeWaiting(item, group, comparison) ->
+                        "may already be logged: an entry under this name in another currency is " +
+                            "still waiting for its exchange rate"
+
+                    comparison.isComplete -> logged?.reason()
+
+                    else -> null
+                }
+                if (reason != null) {
+                    refuse(item.name, round(item.amount), reason)
+                    return@forEach
+                }
+                add(
+                    entry = ExtractedEntry(
+                        isDonation = comparison.set != RecordSet.Income,
+                        name = group,
+                        amount = item.amount.toFloat(),
+                        currency = item.currency ?: comparison.compared.currency,
+                        date = item.date,
+                        taxCredit = comparison.set == RecordSet.TaxCredit,
+                        receipt = item.reference?.takeIf { comparison.hasReceiptNumbers }
+                    ),
+                    documentName = item.name,
+                    donationType = donationType
+                        ?: CATEGORY_MASER.takeIf { comparison.set == RecordSet.MaserDonations },
+                    reference = item.reference,
+                    // Compared one to one already, so one like it is another donation.
+                    checkLogged = false,
+                    // Separate receipts don't say what else was given, so the user decides.
+                    maybeLoggedAs = logged?.records?.last(),
+                    estimatedDate = to?.takeIf { it.isBefore(today) } ?: today
+                )
+            }
+            otherCurrency.forEach {
+                refuse(
+                    it.name,
+                    round(it.amount),
+                    "it's in ${it.currency}, so it wasn't compared; if it isn't logged, add it " +
+                        "with $CHANGES"
+                )
+            }
+            outsidePeriod.forEach {
+                refuse(
+                    it.name,
+                    round(it.amount),
+                    "it's dated ${it.date}, outside the period compared"
+                )
+            }
+            comparison.unusable.forEach {
+                refuse(it["name"] as? String, it["amount"], it["reason"] as? String)
+            }
+        }
+
+        /** Whether [item] may be one of the entries left out until their exchange rates arrive. */
+        private fun mayBeWaiting(
+            item: DocumentItem,
+            name: String,
+            comparison: Comparison
+        ): Boolean {
+            if (comparison.compared.waiting == 0) return false
+            val isDonation = comparison.set != RecordSet.Income
+            val compared = comparison.compared.entries.map { it.id }.toSet()
+            return data.stored.any { entry ->
+                entry.isDonation == isDonation && entry.id !in compared &&
+                    entry.isWithin(MATCH_DAYS, item.date) &&
+                    listOf(item.name, name).any {
+                        sameSource(it, entry.name, isDonation, data.aliases)
+                    }
+            }
+        }
+
+        private fun History.isWithin(days: Long, date: LocalDate?): Boolean {
+            val day = localDate(data.now.zone)
+            return date == null || day in date.minusDays(days)..date.plusDays(days)
+        }
+
+        /**
+         * Whether an entry logged for several items becomes one for each, which takes both lowering
+         * it to its own item and adding the others.
+         */
+        private fun canSplit(
+            split: SplitMoney,
+            comparison: Comparison,
+            fixes: List<String>
+        ): Boolean {
+            val record = split.records.singleOrNull() ?: return false
+            return FIX_ADD in fixes && FIX_AMOUNTS in fixes &&
+                comparison.result.pairs.any { it.record.id == record.id } &&
+                data.storedById[record.id]?.currency == comparison.compared.currency &&
+                split.items.none {
+                    isAfterToday(it.date) || mayBeWaiting(it, record.name, comparison)
+                }
+        }
+
+        private fun SplitMoney.reason(): String {
+            val total = round(records.sumOf { it.amount.toDouble() })
+            return if (records.size > 1) {
+                "the app already has ${records.size} entries for this, $total together, so it " +
+                    "would count twice; if it's something else, use $CHANGES"
+            } else {
+                "the app already has one entry of $total for ${items.size} items of the " +
+                    "document, so it would count twice; to split it, edit that entry and add the " +
+                    "rest with $CHANGES"
+            }
+        }
+
+        private fun fixDate(match: ItemMatch, split: SplitMoney?) {
+            val reason = when {
+                split != null -> split.reason()
+                match.item.date == null -> "the document gives no date for it"
+                else -> return edit(match, EntryPatch(date = match.item.date))
+            }
+            refuse(match.record.name, round(match.item.amount), reason)
+        }
+
+        private fun fixAmount(match: ItemMatch, split: SplitMoney?, currency: String) {
+            val reason = when {
+                split != null -> split.reason()
+
+                data.storedById[match.record.id]?.currency != currency ->
+                    "logged in another currency than the document's"
+
+                else -> return edit(match, EntryPatch(amount = match.item.amount.toFloat()))
+            }
+            refuse(match.record.name, round(match.item.amount), reason)
         }
 
         /** A number the user already has isn't replaced; they may have copied it from the receipt. */
@@ -1245,6 +1385,8 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             val donationType = args.choice(DONATION_TYPE, DONATION_TYPES)
             val taxCredit = args.choice(COUNTS_FOR_CREDIT, YES_NO)?.let { it == YES }
             val receipt = receiptNumber(args.text(RECEIPT_NUMBER))
+            val unreadable = args.text(RECEIPT_NUMBER)?.takeIf { receipt == null }
+                ?.let { "$it isn't a readable receipt number, so it wasn't saved" }
             val note = args.text(NOTE)
             val followUp = args.choice(FOLLOW_UP, YES_NO)?.let { it == YES }
             val currency = args.text("currency")?.let {
@@ -1266,12 +1408,14 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                         date = date,
                         receipt = receipt
                     ),
-                    documentName = name,
+                    // The user's own words, so correcting the name isn't a rename to remember.
+                    documentName = null,
                     donationType = donationType,
                     taxCredit = taxCredit,
                     note = note.orEmpty(),
                     followUp = followUp == true
                 )
+                unreadable?.let { refuse(name, round(amount), it) }
                 return
             }
             if (action == REMEMBER_NAME) {
@@ -1297,12 +1441,16 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 date = date,
                 isTaxOnly = donationType?.let { it == CATEGORY_TAX_ONLY },
                 taxCredit = taxCredit,
-                receipt = receipt,
-                note = note,
+                receipt = receipt
+                    ?: "".takeIf { stored.isDonation && args.isBlank(RECEIPT_NUMBER) },
+                note = note ?: "".takeIf { args.isBlank(NOTE) },
                 followUp = followUp
             )
-            require(stored.patched(patch, data.now.zone) != stored) { "the entry is already so" }
+            require(stored.patched(patch, data.now.zone) != stored) {
+                unreadable ?: "the entry is already so"
+            }
             edit(stored.id, patch)
+            unreadable?.let { refuse(stored.name, round(stored.amount.toDouble()), it) }
         }
 
         private fun rememberName(args: Map<String, JsonElement>) {
@@ -1325,16 +1473,19 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
 
         private fun add(
             entry: ExtractedEntry,
-            documentName: String,
+            documentName: String?,
             donationType: String?,
             taxCredit: Boolean? = null,
             note: String = "",
             followUp: Boolean = false,
             reference: String? = null,
-            checkLogged: Boolean = true
+            checkLogged: Boolean = true,
+            maybeLoggedAs: History? = null,
+            /** For an entry without a date. */
+            estimatedDate: LocalDate = today
         ) {
             if (isAfterToday(entry.date)) {
-                refuse(documentName, round(entry.amount.toDouble()), FUTURE_DATE)
+                refuse(documentName ?: entry.name, round(entry.amount.toDouble()), FUTURE_DATE)
                 return
             }
             val sameKind = data.stored.filter { it.isDonation == entry.isDonation }
@@ -1350,7 +1501,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 (donationType?.let { it == CATEGORY_TAX_ONLY } ?: (last?.isTaxOnly == true))
             val resolved = entry.copy(
                 name = name,
-                date = entry.date ?: today,
+                date = entry.date ?: estimatedDate,
                 dateEstimated = entry.date == null,
                 taxCredit = entry.isDonation &&
                     (taxCredit ?: (entry.taxCredit || isTaxOnly || last?.taxCredit == true))
@@ -1359,8 +1510,11 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 ReviewEntry(
                     entry = resolved,
                     documentName = documentName,
-                    loggedAs =
-                        if (checkLogged) findLogged(resolved, sameKind, data.now) else null,
+                    loggedAs = if (checkLogged) {
+                        findLogged(resolved, sameKind, data.now)
+                    } else {
+                        maybeLoggedAs?.let { data.storedById[it.id] }
+                    },
                     isTaxOnly = isTaxOnly,
                     note = note,
                     followUp = followUp
@@ -1384,7 +1538,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 deletes = deletes.toSet(),
                 links = links.associateBy { aliasKey(it.isDonation, it.documentName) }
                     .values.toList(),
-                knownIds = data.storedById.keys
+                knownIds = data.storedById.keys.toSet()
             )
         }
     }
@@ -1575,6 +1729,10 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
 
     private fun Map<String, JsonElement>.text(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Passed as an empty text, which asks to clear it, rather than left out. */
+    private fun Map<String, JsonElement>.isBlank(key: String): Boolean =
+        (this[key] as? JsonPrimitive)?.contentOrNull?.isBlank() == true
 
     private fun Map<String, JsonElement>.number(key: String): Double? = text(key)?.let {
         val number = it.replace(",", "").toDoubleOrNull()

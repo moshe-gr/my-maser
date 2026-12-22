@@ -6,6 +6,8 @@ class HistoryRepository(private val dao: HistoryDao) {
 
     fun observeHistory(): Flow<List<History>> = dao.observeAll()
 
+    suspend fun getAll(): List<History> = dao.getAll()
+
     /** Adds [entries] in one transaction and returns their ids in order. */
     suspend fun insertAll(entries: List<History>): List<Int> =
         dao.insertAll(entries).map { it.toInt() }
