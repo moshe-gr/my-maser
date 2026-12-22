@@ -73,6 +73,8 @@ class GeminiChat(context: Context) : AiChat {
     /** Whether a file is part of [history]; later questions may still be about it. */
     private var hasFiles = false
 
+    private var documents: DocumentReads = emptyMap()
+
     private val models by lazy { modelsFor(CHAT_MODELS) }
 
     private val documentModels by lazy { modelsFor(DOCUMENT_MODELS) }
@@ -107,6 +109,8 @@ class GeminiChat(context: Context) : AiChat {
                     text(framed)
                 }
             )
+            // A new file is read afresh, so its answers can't come from the one before.
+            var read = if (files.isEmpty() && earlier.isNotEmpty()) documents else emptyMap()
             repeat(MAX_TOOL_ROUNDS) { round ->
                 val started = System.currentTimeMillis()
                 val response = model.generateContent(earlier + turn)
@@ -131,11 +135,16 @@ class GeminiChat(context: Context) : AiChat {
                     history.clear()
                     history += earlier + turn
                     hasFiles = withFiles
+                    documents = read
                     return@geminiWithFallback AiResult.Success(answer)
                 }
                 val results = withContext(Dispatchers.Default) {
                     calls.map { call ->
-                        val result = ChatTools.run(call.name, call.args, data)
+                        val compares = call.name == ChatTools.COMPARE
+                        val args =
+                            if (compares) ChatTools.withDocument(call.args, read) else call.args
+                        val result = ChatTools.run(call.name, args, data)
+                        if (compares && "error" !in result) read = ChatTools.remember(args, read)
                         // Not the error itself, which can quote the document.
                         Log.d(
                             AI_LOG_TAG,

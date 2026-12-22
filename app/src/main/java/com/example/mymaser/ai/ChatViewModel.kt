@@ -44,7 +44,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application
     private val chat: AiChat = GeminiChat(application)
-    private val lockedPdfs = LockedPdfOpener(application)
+    private val lockedPdfs = LockedPdfOpener(application, MAX_CHAT_PDF_TEXT_CHARS)
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()

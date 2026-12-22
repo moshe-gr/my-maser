@@ -44,6 +44,19 @@ enum class RecordSet(val key: String) {
 
 data class ItemMatch(val item: DocumentItem, val record: History)
 
+/** One organisation's or payer's part of [Reconciliation]'s two totals. */
+data class NameComparison(
+    /** The user's name for it when there's one, else the document's. */
+    val name: String,
+    val items: List<DocumentItem>,
+    val records: List<History>,
+    /** Its donations not marked as tax credit, left out of [records]. */
+    val notMarkedTaxCredit: List<History>
+) {
+    val documentTotal: Double get() = items.sumOf { it.amount }
+    val recordsTotal: Double get() = records.sumOf { it.amount.toDouble() }
+}
+
 /** How a document's items line up with the records in [from]..[to], when it covers a period. */
 data class Reconciliation(
     /** Null when there's no period: only records matching the items were looked for. */
@@ -66,7 +79,9 @@ data class Reconciliation(
     /** Items in a currency other than the records', which can't be compared. */
     val otherCurrency: List<DocumentItem>,
     /** Items dated outside the period asked for, left out of [documentTotal]. */
-    val outsidePeriod: List<DocumentItem>
+    val outsidePeriod: List<DocumentItem>,
+    /** Both totals split by name, the biggest differences first. */
+    val byName: List<NameComparison>
 ) {
     /** Whether [day] is in the period; every day is when there's none. */
     fun covers(day: LocalDate): Boolean =
@@ -157,6 +172,9 @@ fun reconcile(
         } else {
             (matched + dateDiffers + amountDiffers + nameDiffers).map { it.record }
         }
+        val notMarked =
+            (exactUnmarked + farUnmarked + undatedUnmarked + unmarkedByAmount).byDate()
+        val pairs = matched + dateDiffers + amountDiffers + nameDiffers + notMarked
         return Reconciliation(
             from = start,
             to = end,
@@ -166,14 +184,71 @@ fun reconcile(
             dateDiffers = dateDiffers,
             amountDiffers = amountDiffers,
             nameDiffers = nameDiffers,
-            notMarkedTaxCredit =
-                (exactUnmarked + farUnmarked + undatedUnmarked + unmarkedByAmount).byDate(),
+            notMarkedTaxCredit = notMarked,
             onlyInDocument = unpaired(),
             onlyInRecords = compared.filter { it !in used }.sortedBy { it.timeStamp },
             otherCurrency = otherCurrency,
-            outsidePeriod = outsidePeriod
+            outsidePeriod = outsidePeriod,
+            byName = compareNames(
+                items = comparable,
+                records = compared,
+                unmarked = if (hasPeriod) {
+                    unmarked.filter { within(dayOf.getValue(it)) }
+                } else {
+                    notMarked.map { it.record }
+                },
+                pairs = pairs,
+                aliases = aliases,
+                isDonation = set != RecordSet.Income
+            )
         )
     }
+}
+
+/**
+ * Groups both sides by name. A document's name goes with the user's name it matches, else with the
+ * one most of its items were paired with, as for names in another script, else stands alone.
+ */
+private fun compareNames(
+    items: List<DocumentItem>,
+    records: List<History>,
+    unmarked: List<History>,
+    pairs: List<ItemMatch>,
+    aliases: Map<String, String>,
+    isDonation: Boolean
+): List<NameComparison> {
+    val known = (records + unmarked).sortedByDescending { it.timeStamp }
+        .distinctBy { nameKey(it.name) }
+        .associate { nameKey(it.name) to it.name.trim() }
+    val pairedNames = pairs.groupBy({ nameKey(it.item.name) }, { nameKey(it.record.name) })
+
+    fun keyFor(name: String): String {
+        val key = nameKey(name)
+        if (key in known) return key
+        aliases[aliasKey(isDonation, name)]?.let(::nameKey)?.takeIf { it in known }
+            ?.let { return it }
+        byContainment(name, known.values.toList())?.let { return nameKey(it) }
+        return pairedNames[key]?.groupingBy { it }?.eachCount()
+            ?.maxByOrNull { it.value }?.key ?: key
+    }
+
+    val itemsByKey = items.groupBy { nameKey(it.name) }.entries
+        .groupBy({ keyFor(it.value.first().name) }, { it.value })
+        .mapValues { it.value.flatten() }
+    val recordsByKey = records.groupBy { nameKey(it.name) }
+    val unmarkedByKey = unmarked.groupBy { nameKey(it.name) }
+    return (itemsByKey.keys + recordsByKey.keys).map { key ->
+        val listed = itemsByKey[key].orEmpty()
+        NameComparison(
+            name = known[key] ?: listed.firstOrNull()?.name?.trim() ?: key,
+            items = listed,
+            records = recordsByKey[key].orEmpty(),
+            notMarkedTaxCredit = unmarkedByKey[key].orEmpty()
+        )
+    }.sortedWith(
+        compareByDescending<NameComparison> { abs(it.documentTotal - it.recordsTotal) }
+            .thenByDescending { it.documentTotal }
+    )
 }
 
 private fun List<ItemMatch>.byDate() = sortedWith(compareBy(nullsLast()) { it.item.date })

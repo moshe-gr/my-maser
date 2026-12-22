@@ -334,6 +334,35 @@ class ReconciliationTest {
     }
 
     @Test
+    fun `names are compared by their totals even when one receipt covers several donations`() {
+        val result = compare(
+            listOf(
+                item("שחר טוב ע\"ר", 1300.0, day(12, 31)),
+                item("Ezer Mizion", 180.0, day(7, 7)),
+                item("Ezer Mizion", 180.0, day(8, 7)),
+                item("Hatzalah", 720.0, day(9, 9))
+            ),
+            listOf(
+                donation("שחר טוב", 600F, day(1, 10)),
+                donation("שחר טוב", 600F, day(2, 10)),
+                donation("שחר טוב", 100F, day(3, 10), taxCredit = false),
+                donation("עזר מציון", 180F, day(7, 8)),
+                donation("עזר מציון", 180F, day(8, 8)),
+                donation("Shul", 50F, day(5, 5))
+            )
+        )
+        assertEquals(
+            listOf("Hatzalah", "שחר טוב", "Shul", "עזר מציון"),
+            result.byName.map { it.name }
+        )
+        assertEquals(listOf(720.0, 1300.0, 0.0, 360.0), result.byName.map { it.documentTotal })
+        assertEquals(listOf(0.0, 1200.0, 50.0, 360.0), result.byName.map { it.recordsTotal })
+        assertEquals(listOf(0, 1, 0, 0), result.byName.map { it.notMarkedTaxCredit.size })
+        assertEquals(result.documentTotal, result.byName.sumOf { it.documentTotal }, 0.0)
+        assertEquals(result.recordsTotal, result.byName.sumOf { it.recordsTotal }, 0.0)
+    }
+
+    @Test
     fun `a payslip is found among the income, never the donations`() {
         val result = compare(
             listOf(item("Acme Ltd", 9000.0, day(3, 9))),

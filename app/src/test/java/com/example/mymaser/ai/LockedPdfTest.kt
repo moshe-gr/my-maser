@@ -64,6 +64,13 @@ class LockedPdfTest {
     }
 
     @Test
+    fun `long text is cut between lines and says so`() {
+        val text = "Shul 100\nGemach 2500\nKollel 300"
+        assertEquals(text, redactPdfText(text, emptyList(), maxChars = text.length))
+        assertEquals("Shul 100$PDF_TEXT_CUT", redactPdfText(text, emptyList(), maxChars = 18))
+    }
+
+    @Test
     fun `glyph numbers are told apart from real text`() {
         assertTrue(isGarbled("\u0014\u0015\u000F\u001B\u001B\u0013\u0011\u0018\u0013 ʭʥʬʹʺʬ"))
         assertFalse(isGarbled("נטו לתשלום 12,880.50\r\n\r\n\t\t\n\u0002 ברוטו"))

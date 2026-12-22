@@ -155,6 +155,153 @@ class ChatToolsTest {
     }
 
     @Test
+    fun `grouped totals by name hold every name, not only the biggest`() {
+        val many = (1..12).map {
+            History(
+                id = 100 + it,
+                timeStamp = at(2026, 5, it),
+                name = "Charity $it",
+                amount = 10F * it,
+                isDonation = true
+            )
+        }
+        val result = ChatTools.run(
+            ChatTools.GROUPED,
+            args("group_by" to "name", "kind" to "donation"),
+            data.copy(entries = many + entries)
+        )
+        assertEquals(14, result["groups_count"])
+        val groups = result.rows("groups")
+        assertEquals(14, groups.size)
+        assertEquals("Yad Eliezer", groups.first()["name"])
+        assertEquals(1499.0, groups.first()["donations_total"])
+        assertEquals(2, groups.first()["donations_count"])
+        assertEquals(500.0, groups.first()["of_which_marked_tax_credit"])
+        assertNull(result["note"])
+    }
+
+    @Test
+    fun `grouped totals by name and year keep a name's years together`() {
+        val result = ChatTools.run(
+            ChatTools.GROUPED,
+            args("group_by" to "name", "then_by" to "year", "kind" to "donation"),
+            data
+        )
+        assertEquals(
+            listOf("Yad Eliezer" to "2025", "Yad Eliezer" to "2026", "Kupat Ha'ir" to "2026"),
+            result.rows("groups").map { it["name"] to it["year"] }
+        )
+    }
+
+    @Test
+    fun `grouped totals by month are in order, and need a grouping`() {
+        val result = ChatTools.run(ChatTools.GROUPED, args("group_by" to "month"), data)
+        assertEquals(
+            listOf("2025-12", "2026-01", "2026-02", "2026-03"),
+            result.rows("groups").map { it["month"] }
+        )
+        assertNotNull(ChatTools.run(ChatTools.GROUPED, args(), data)["error"])
+    }
+
+    @Test
+    fun `a partial list says so`() {
+        val cut = ChatTools.run(ChatTools.FIND, args("limit" to 2), data)
+        assertEquals(true, cut["note"].toString().startsWith("Partial: only 2 of 5"))
+        assertNull(ChatTools.run(ChatTools.FIND, args(), data)["note"])
+    }
+
+    @Test
+    fun `a comparison has every name's document and app totals`() {
+        val result = ChatTools.run(
+            ChatTools.COMPARE,
+            args(
+                "record_set" to "tax_credit",
+                "from" to "2026-01-01",
+                "to" to "2026-12-31",
+                "items" to listOf(
+                    mapOf("date" to "2026-02-15", "name" to "Yad Eliezer Fund", "amount" to 520),
+                    mapOf("date" to "2026-03-01", "name" to "Kupat Ha'ir", "amount" to 300)
+                )
+            ),
+            data
+        )
+        val [kupat, yad] = result.rows("by_name")
+        assertEquals("Kupat Ha'ir", kupat["name"])
+        assertEquals(0.0, kupat["app_total"])
+        assertEquals(300.0, kupat["in_app_but_not_marked_tax_credit_total"])
+        assertEquals("Yad Eliezer", yad["name"])
+        assertEquals(listOf("Yad Eliezer Fund"), yad["names_in_document"])
+        assertEquals(520.0, yad["document_total"])
+        assertEquals(500.0, yad["app_total"])
+        assertEquals(20.0, yad["difference"])
+        assertEquals("document", yad["higher_side"])
+    }
+
+    @Test
+    fun `a later comparison uses the items read before, unless it passes its own`() {
+        val items = listOf(mapOf("date" to "2026-02-15", "name" to "Yad Eliezer", "amount" to 500))
+        val first = args(
+            "document_name" to "Tax report",
+            "record_set" to "tax_credit",
+            "items" to items,
+            "document_stated_total" to 500
+        )
+        val read = ChatTools.remember(first, emptyMap())
+
+        // The only document so far, so another name for it still finds it.
+        val followUp = ChatTools.withDocument(
+            args("document_name" to "report", "record_set" to "all_donations"),
+            read
+        )
+        val result = ChatTools.run(ChatTools.COMPARE, followUp, data)
+        assertEquals(1, result["document_items"])
+        assertEquals("all_donations", result["compared_with"])
+
+        val own = args("record_set" to "income", "items" to listOf(mapOf("name" to "Acme")))
+        assertEquals(own, ChatTools.withDocument(own, read))
+    }
+
+    @Test
+    fun `with several documents the one named is used, and a guess is never made`() {
+        fun document(name: String, amount: Int) = args(
+            "document_name" to name,
+            "items" to listOf(mapOf("name" to "A", "amount" to amount))
+        )
+        val report = document("Tax report", 1)
+        val read = ChatTools.remember(
+            document("Bank statement", 2),
+            ChatTools.remember(report, emptyMap())
+        )
+        assertEquals(
+            report["items"],
+            ChatTools.withDocument(args("document_name" to "tax report"), read)["items"]
+        )
+        val unclear = args("document_name" to "the file", "record_set" to "all_donations")
+        val asked = ChatTools.withDocument(unclear, read)
+        assertEquals(unclear, asked)
+        assertNotNull(ChatTools.run(ChatTools.COMPARE, asked, data)["error"])
+    }
+
+    @Test
+    fun `items that don't add up to the document's own total are questioned`() {
+        fun warning(stated: Any?) = ChatTools.run(
+            ChatTools.COMPARE,
+            args(
+                "record_set" to "all_donations",
+                "document_stated_total" to stated,
+                "items" to listOf(
+                    mapOf("name" to "Yad Eliezer", "amount" to 500),
+                    mapOf("name" to "Yad Eliezer", "amount" to -100)
+                )
+            ),
+            data
+        )["reading_warning"]
+        assertNull(warning(null))
+        assertNull(warning(401))
+        assertNotNull(warning(500))
+    }
+
+    @Test
     fun `find entries filters, sorts and limits`() {
         val result = ChatTools.run(
             ChatTools.FIND,
