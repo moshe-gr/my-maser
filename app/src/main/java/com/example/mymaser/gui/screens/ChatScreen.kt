@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -263,6 +264,7 @@ private fun Intro(onAsk: (String) -> Unit) {
             listOf(
                 R.string.chat_suggestion_year,
                 R.string.chat_suggestion_balance,
+                R.string.chat_suggestion_tax,
                 R.string.chat_suggestion_month
             )
                 .forEach { res ->
@@ -304,7 +306,7 @@ private fun Bubble(text: String, mine: Boolean, files: List<ChatFile> = emptyLis
                         )
                     }
                 }
-                Text(text, style = MaterialTheme.typography.bodyLarge)
+                SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge) }
             }
         }
     }

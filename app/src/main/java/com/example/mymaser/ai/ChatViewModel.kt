@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mymaser.settings.aiEnabledFlow
+import com.example.mymaser.settings.claimedTaxYearsFlow
+import com.example.mymaser.settings.maserBasisFlow
+import com.example.mymaser.settings.maserPercentageFlow
+import com.example.mymaser.settings.nameAliasesFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -103,7 +107,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val result = when {
                 !app.aiEnabledFlow().first() -> AiResult.Error(AiError.Disabled)
                 data == null -> AiResult.Error(AiError.Failed)
-                else -> chat.send(text, sent.attachments.map { it.input }, data)
+                else -> chat.send(text, sent.attachments.map { it.input }, withSettings(data))
             }
             val reply = when (result) {
                 is AiResult.Success -> ChatMessage.Answer(result.value)
@@ -115,4 +119,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             _thinking.value = false
         }
     }
+
+    private suspend fun withSettings(data: ChatData) = data.copy(
+        aliases = app.nameAliasesFlow().first(),
+        maserPercentage = app.maserPercentageFlow().first(),
+        basis = app.maserBasisFlow().first(),
+        claimedTaxYears = app.claimedTaxYearsFlow().first()
+    )
 }

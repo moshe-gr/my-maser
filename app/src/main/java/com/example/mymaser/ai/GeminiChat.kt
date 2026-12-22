@@ -2,11 +2,13 @@ package com.example.mymaser.ai
 
 import android.content.Context
 import android.util.Log
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.FunctionResponsePart
 import com.google.firebase.ai.type.InlineDataPart
+import com.google.firebase.ai.type.Part
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.TextPart
 import com.google.firebase.ai.type.Tool
@@ -16,7 +18,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 /** A conversation about the user's records; [ChatData] is read fresh for every question. */
 interface AiChat {
@@ -32,8 +33,7 @@ internal const val DROPPED_FILE = "(A file attached here earlier is no longer av
  * text is too long, so the question can still be answered.
  */
 internal fun keepLatestFiles(history: List<Content>, limit: Int): List<Content> {
-    val text = history.flatMap { it.parts }.filterIsInstance<TextPart>()
-    var left = limit - text.sumOf { it.text.utf8Size() }
+    var left = limit - history.flatMap { it.parts }.sumOf { it.textSize() }
     if (left < -TEXT_ROOM_BYTES) return emptyList()
     return history.asReversed().map { message ->
         val parts = message.parts.asReversed().map { part ->
@@ -50,18 +50,34 @@ internal fun keepLatestFiles(history: List<Content>, limit: Int): List<Content> 
     }.asReversed()
 }
 
+/** What a part adds to a request besides files; tool results stay in the conversation too. */
+private fun Part.textSize(): Int = when (this) {
+    is TextPart -> text.utf8Size()
+    is FunctionResponsePart -> response.toString().utf8Size()
+    is FunctionCallPart -> args.toString().utf8Size()
+    else -> 0
+}
+
 /**
- * Gemini answers by calling [ChatTools] on the phone, so only the totals it asks for and the files
- * the user attached are sent, never the raw list of entries. The conversation lives only as long as this object.
+ * Gemini answers by calling [ChatTools] on the phone, so only the totals it asks for, the entries a
+ * question is about and the files the user attached are sent, never all the records. The
+ * conversation lives only as long as this object.
  */
 class GeminiChat(context: Context) : AiChat {
 
     private val appContext = context.applicationContext
     private val history = mutableListOf<Content>()
 
-    private val models by lazy {
-        val ai = geminiOrNull(appContext) ?: return@lazy emptyList()
-        CHAT_MODELS.map { name ->
+    /** Set once a file is attached; later questions may still be about it. */
+    private var hasFiles = false
+
+    private val models by lazy { modelsFor(CHAT_MODELS) }
+
+    private val documentModels by lazy { modelsFor(DOCUMENT_MODELS) }
+
+    private fun modelsFor(names: List<String>): List<GenerativeModel> {
+        val ai = geminiOrNull(appContext) ?: return emptyList()
+        return names.map { name ->
             ai.generativeModel(
                 modelName = name,
                 tools = listOf(Tool.functionDeclarations(ChatTools.all.map { it.toDeclaration() })),
@@ -75,11 +91,13 @@ class GeminiChat(context: Context) : AiChat {
         files: List<AiInput>,
         data: ChatData
     ): AiResult<String> {
-        if (models.isEmpty()) return AiResult.Error(AiError.NotConfigured)
+        hasFiles = hasFiles || files.isNotEmpty()
+        val chosen = if (hasFiles) documentModels else models
+        if (chosen.isEmpty()) return AiResult.Error(AiError.NotConfigured)
         val framed = ChatTools.framedQuestion(question, data.now.toLocalDate(), files.size)
         val asking = files.sumOf { it.sentBytes } + framed.utf8Size()
         val earlier = keepLatestFiles(history, MAX_FILE_BYTES - asking)
-        return geminiWithFallback(models) { model ->
+        return geminiWithFallback(chosen) { model ->
             val turn = mutableListOf(
                 content {
                     addInputs(files)
@@ -113,11 +131,12 @@ class GeminiChat(context: Context) : AiChat {
                 }
                 turn += content("user") {
                     calls.forEach { call ->
-                        val args = call.args.mapValues { [_, value] -> value.asText() }
-                        val result = ChatTools.run(call.name, args, data)
+                        val result = ChatTools.run(call.name, call.args, data)
                         Log.d(
                             AI_LOG_TAG,
-                            "tool ${call.name}(${args.keys}) -> error=${result["error"]}"
+                            "tool ${call.name}(${call.args.keys}, " +
+                                "items=${(call.args["items"] as? JsonArray)?.size}) " +
+                                "-> error=${result["error"]}"
                         )
                         part(FunctionResponsePart(call.name, result.toJsonObject(), call.id))
                     }
@@ -129,22 +148,32 @@ class GeminiChat(context: Context) : AiChat {
     }
 
     private companion object {
-        const val MAX_TOOL_ROUNDS = 5
+        const val MAX_TOOL_ROUNDS = 6
 
-        /** Answers are simple sums from the tools, so the lighter model with the larger free quota leads. */
+        /**
+         * Questions about the records are answered from the tools, so the lighter model with the
+         * larger free quota leads; once a file is attached, reading it well matters more.
+         */
         val CHAT_MODELS = listOf(GEMINI_FLASH_LITE, GEMINI_FLASH)
 
         fun ChatTool.toDeclaration() = FunctionDeclaration(
             name = name,
             description = description,
-            parameters = parameters.mapValues { [_, description] -> Schema.string(description) },
+            parameters = parameters.mapValues { [_, param] -> param.toSchema() },
             optionalParameters = optional
         )
 
-        fun JsonElement.asText(): String? = when (this) {
-            is JsonPrimitive -> contentOrNull
-            JsonNull -> null
-            else -> toString()
+        fun ChatParam.toSchema(): Schema = when (this) {
+            is ChatParam.Text -> Schema.string(description)
+            is ChatParam.Number -> Schema.double(description)
+            is ChatParam.Choice -> Schema.enumeration(values, description)
+            is ChatParam.Items -> Schema.array(
+                Schema.obj(
+                    properties = fields.mapValues { [_, field] -> field.toSchema() },
+                    optionalProperties = fields.keys.filterNot { it in required }
+                ),
+                description
+            )
         }
 
         fun Map<*, *>.toJsonObject(): JsonObject =

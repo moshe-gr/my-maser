@@ -189,7 +189,8 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             currency,
             balance,
             forecast.value,
-            ZonedDateTime.now()
+            ZonedDateTime.now(),
+            waitingForRates = shown.unconverted
         )
     }
 

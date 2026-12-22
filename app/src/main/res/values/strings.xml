@@ -289,7 +289,7 @@
     <string name="chat_tab">Ask</string>
     <string name="chat_needs_ai">Answers are worked out with Google Gemini, so this needs smart import turned on in Settings.</string>
     <string name="add_entry">Add</string>
-    <string name="chat_intro">Ask anything about your income, donations and maser. You can also attach a photo or PDF, which is sent to Google Gemini with your question. Answers about your records are worked out from totals on your phone, and the conversation isn\'t saved.</string>
+    <string name="chat_intro">Ask anything about your income, donations and maser. You can also attach a photo or PDF, which is sent to Google Gemini with your question. Sums and comparisons with your records are worked out on your phone, and only the totals and the entries a question is about are sent to Gemini. The conversation isn\'t saved.</string>
     <string name="chat_hint">Ask a question</string>
     <string name="chat_send">Send</string>
     <string name="chat_attach">Attach a photo or PDF</string>
@@ -303,6 +303,7 @@
     <string name="chat_suggestion_year">How much did I give this year?</string>
     <string name="chat_suggestion_balance">How much maser do I have left?</string>
     <string name="chat_suggestion_month">Which month did I give the most?</string>
+    <string name="chat_suggestion_tax">How much tax credit will I get this year?</string>
     <string name="import_from_document">Read from document</string>
     <string name="import_scan">Scan document</string>
     <string name="import_choose_file">Choose photo or PDF</string>

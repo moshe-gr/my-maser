@@ -1,9 +1,12 @@
 package com.example.mymaser.ai
 
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.FunctionResponsePart
 import com.google.firebase.ai.type.InlineDataPart
 import com.google.firebase.ai.type.TextPart
 import com.google.firebase.ai.type.content
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -59,6 +62,22 @@ class GeminiChatTest {
         assertEquals(fits.summary(), keepLatestFiles(fits, limit = 0).summary())
         val tooLong = listOf(question("a".repeat(TEXT_ROOM_BYTES + 1)))
         assertEquals(emptyList<Content>(), keepLatestFiles(tooLong, limit = 0))
+    }
+
+    @Test
+    fun `tool results count toward the limit`() {
+        val result = JsonObject(mapOf("rows" to JsonPrimitive("x".repeat(20))))
+        val history = listOf(
+            question("q", 10),
+            content("user") { part(FunctionResponsePart("find_entries", result)) }
+        )
+        val size = "q".length + result.toString().length
+        val kept = keepLatestFiles(history, limit = size + 10)[0].parts[0] as InlineDataPart
+        assertEquals(10, kept.inlineData.size)
+        assertEquals(
+            DROPPED_FILE,
+            (keepLatestFiles(history, limit = size + 9)[0].parts[0] as TextPart).text
+        )
     }
 
     @Test

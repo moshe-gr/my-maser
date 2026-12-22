@@ -296,7 +296,7 @@
     <string name="chat_tab">שאל</string>
     <string name="chat_needs_ai">התשובות מחושבות עם Google Gemini, לכן צריך להפעיל ייבוא חכם בהגדרות.</string>
     <string name="add_entry">הוספה</string>
-    <string name="chat_intro">אפשר לשאול כל דבר על ההכנסות, התרומות והמעשר שלך. אפשר גם לצרף תמונה או PDF, שיישלחו ל-Google Gemini עם השאלה. התשובות על הרשומות שלך מחושבות מסכומים שנערכים בטלפון, והשיחה לא נשמרת.</string>
+    <string name="chat_intro">אפשר לשאול כל דבר על ההכנסות, התרומות והמעשר שלך. אפשר גם לצרף תמונה או PDF, שיישלחו ל-Google Gemini עם השאלה. החישובים וההשוואות על הרשומות שלך נעשים בטלפון, ול-Gemini נשלחים רק הסכומים והרשומות שהשאלה עוסקת בהן. השיחה לא נשמרת.</string>
     <string name="chat_hint">כתוב שאלה</string>
     <string name="chat_send">שלח</string>
     <string name="chat_attach">צירוף תמונה או PDF</string>
@@ -309,6 +309,7 @@
     <string name="chat_suggestion_year">כמה תרמתי השנה?</string>
     <string name="chat_suggestion_balance">כמה מעשר נשאר לי לתת?</string>
     <string name="chat_suggestion_month">באיזה חודש תרמתי הכי הרבה?</string>
+    <string name="chat_suggestion_tax">כמה זיכוי מס אקבל השנה?</string>
     <string name="import_from_document">קריאה ממסמך</string>
     <string name="import_scan">סריקת מסמך</string>
     <string name="import_choose_file">בחירת תמונה או PDF</string>
