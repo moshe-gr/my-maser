@@ -134,7 +134,7 @@
     <string name="settings_reminders">Reminders</string>
     <string name="settings_ai">Smart import</string>
     <string name="ai_enabled">Read documents with AI</string>
-    <string name="ai_privacy_note">Payslips, receipts and text you choose are sent to Google Gemini to read, along with your saved income and donation names so it can match them. If you connect Gmail, matching emails are sent too. Google may use all of this to improve its services. Nothing is added to your records until you confirm.</string>
+    <string name="ai_privacy_note">Payslips, receipts and text you choose are sent to Google Gemini to read, along with your saved income and donation names so it can match them. If you connect Gmail, matching emails are sent too. Questions you ask in the Ask tab are sent with any files you attach and the totals and entries needed to answer, including names, dates and amounts. Google may use all of this to improve its services. Nothing is added to your records until you confirm.</string>
     <string name="maser_basis_title">Count payslip income from</string>
     <string name="maser_basis_net">Net pay</string>
     <string name="maser_basis_gross">Gross pay</string>

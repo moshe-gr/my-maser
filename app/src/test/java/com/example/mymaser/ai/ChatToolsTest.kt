@@ -86,7 +86,34 @@ class ChatToolsTest {
         isTaxOnly = true,
         taxCredit = true
     )
-    private val data = ChatData(entries, "ILS", balance = 1200.0, forecast = null, now = now)
+    private val data = ChatData(
+        entries,
+        "ILS",
+        balance = 1200.0,
+        forecast = null,
+        now = now,
+        shekelEntries = entries
+    )
+
+    private fun donation(name: String, amount: Float, time: Long, taxCredit: Boolean = false) =
+        History(
+            timeStamp = time,
+            name = name,
+            amount = amount,
+            isDonation = true,
+            taxCredit = taxCredit
+        )
+
+    private fun compare(
+        items: List<Map<String, Any?>>,
+        set: String,
+        data: ChatData,
+        vararg more: Pair<String, Any?>
+    ) = ChatTools.run(
+        ChatTools.COMPARE,
+        args("record_set" to set, "items" to items, *more),
+        data
+    )
 
     @Test
     fun `totals for a range with top recipients`() {
@@ -294,7 +321,7 @@ class ChatToolsTest {
     @Test
     fun `list fields are isolated so Hebrew names keep their place`() {
         assertEquals(
-            "• ⁨2026-12-21⁩ · ⁨יוצאי חברון⁩ · ⁨₪500⁩\nTotal ₪500",
+            "• \u20682026-12-21\u2069 · \u2068יוצאי חברון\u2069 · \u2068₪500\u2069\nTotal ₪500",
             ChatTools.cleanAnswer("- 2026-12-21 · יוצאי חברון · ₪500\nTotal ₪500")
         )
     }
@@ -316,5 +343,257 @@ class ChatToolsTest {
         assertNotNull(ChatTools.run(ChatTools.FIND, args("kind" to "gift"), data)["error"])
         assertNotNull(ChatTools.run(ChatTools.FIND, args("limit" to "many"), data)["error"])
         assertNotNull(ChatTools.run("drop_tables", args(), data)["error"])
+    }
+
+    @Test
+    fun `the tax credit is worked out in shekels whatever currency is shown`() {
+        val dollars = data.copy(
+            entries = listOf(
+                donation("Yad Eliezer", 135.14F, at(2026, 2, 15), taxCredit = true)
+                    .copy(currency = "USD")
+            ),
+            currency = "USD",
+            shekelEntries =
+                listOf(donation("Yad Eliezer", 500F, at(2026, 2, 15), taxCredit = true)),
+            shekelsWaitingForRates = 3
+        )
+        val credit = ChatTools.run(ChatTools.TAX_CREDIT, args(), dollars)
+        assertEquals("ILS", credit["currency"])
+        assertEquals(true, credit["reached_minimum"])
+        assertEquals(175.0, credit["estimated_credit"])
+        assertEquals(3, credit["entries_left_out_waiting_for_exchange_rates"])
+
+        val report = listOf(mapOf("name" to "Yad Eliezer", "amount" to 500, "date" to "2026-02-15"))
+        val compared = compare(report, "tax_credit", dollars)
+        assertEquals("ILS", compared["currency"])
+        assertEquals("ILS", compared["items_without_a_currency_taken_as"])
+        assertEquals(1, compared["matched_count"])
+        assertEquals(500.0, compared["records_total"])
+        assertEquals(3, compared["entries_left_out_waiting_for_exchange_rates"])
+        assertEquals("USD", compare(report, "all_donations", dollars)["currency"])
+    }
+
+    @Test
+    fun `the projected credit counts recurring donations without recurring income`() {
+        val monthly =
+            (1..10).map { donation("Pledge", 100F, at(2026, it, 25), taxCredit = true) }
+        val pledges = data.copy(entries = monthly, shekelEntries = monthly)
+        val result = ChatTools.run(ChatTools.TAX_CREDIT, args(), pledges)
+        assertEquals(350.0, result["estimated_credit"])
+        assertEquals(1200.0, result["projected_eligible_by_december_31"])
+        assertEquals(420.0, result["projected_credit"])
+        val skipped = ChatTools.run(
+            ChatTools.TAX_CREDIT,
+            args(),
+            pledges.copy(dismissedPredictions = setOf("d|pledge|2026-11"))
+        )
+        assertEquals(1100.0, skipped["projected_eligible_by_december_31"])
+    }
+
+    @Test
+    fun `a refund can be claimed for the six years before this one`() {
+        val claimable = listOf(2026, 2025, 2020, 2019).map {
+            ChatTools.run(ChatTools.TAX_CREDIT, args("year" to it), data)["can_still_be_claimed"]
+        }
+        assertEquals(listOf(false, true, true, false), claimable)
+    }
+
+    @Test
+    fun `amounts with cents are found by their exact amount`() {
+        val cents = data.copy(
+            entries = listOf(49.90F, 19.99F, 135.1351F).map {
+                donation("Shul", it, at(2026, 5, 5))
+            }
+        )
+        listOf(49.9, 19.99, 135.14).forEach { amount ->
+            val result = ChatTools.run(
+                ChatTools.FIND,
+                args("min_amount" to amount, "max_amount" to amount),
+                cents
+            )
+            assertEquals(listOf(amount), result.rows("rows").map { it["amount"] })
+        }
+    }
+
+    @Test
+    fun `impossible years and numbers are errors, not crashes`() {
+        listOf(26, 0, 2_000_000_000, -5_000_000).forEach { year ->
+            listOf(ChatTools.TOTALS, ChatTools.FIND, ChatTools.MONTHLY, ChatTools.TAX_CREDIT)
+                .forEach { assertNotNull(ChatTools.run(it, args("year" to year), data)["error"]) }
+        }
+        val farDates = arrayOf("from" to "-999999999-01-01", "to" to "+999999999-12-31")
+        val items = listOf(mapOf("name" to "A", "amount" to 1))
+        assertNotNull(compare(items, "tax_credit", data, *farDates)["error"])
+        assertNotNull(ChatTools.run(ChatTools.FIND, args("min_amount" to "NaN"), data)["error"])
+    }
+
+    @Test
+    fun `a payslip comparison says which pay the income is counted from`() {
+        val payslip = listOf(mapOf("name" to "Acme", "amount" to 10_000, "date" to "2026-02-10"))
+        val gross = data.copy(basis = MaserBasis.Gross)
+        assertEquals("gross pay", compare(payslip, "income", gross)["maser_counted_from"])
+        assertNull(compare(payslip, "all_donations", gross)["maser_counted_from"])
+    }
+
+    @Test
+    fun `the name filter ignores which quote marks are used`() {
+        val chabad = data.copy(entries = listOf(donation("חב\"ד", 50F, at(2026, 5, 5))))
+        listOf("חב\"ד", "חב״ד", "חבד").forEach { name ->
+            val result = ChatTools.run(ChatTools.FIND, args("name" to name), chabad)
+            assertEquals(1, result["total_matching"])
+        }
+    }
+
+    @Test
+    fun `find entries returns 50 rows by default and never more than 100`() {
+        val many = data.copy(
+            entries = (1..120).map { donation("Shul", it.toFloat(), at(2026, 5, 5) + it) }
+        )
+
+        fun find(vararg pairs: Pair<String, Any?>) =
+            ChatTools.run(ChatTools.FIND, args(*pairs), many)
+        assertEquals(50, find().rows("rows").size)
+        assertEquals(100, find("limit" to 500).rows("rows").size)
+        assertEquals(1, find("limit" to 0).rows("rows").size)
+        assertEquals(120, find()["total_matching"])
+        val first = listOf("newest", "oldest", "largest", "smallest").map {
+            find("sort" to it).rows("rows").first()["amount"]
+        }
+        assertEquals(listOf(120.0, 1.0, 120.0, 1.0), first)
+        assertEquals(10, find("max_amount" to 10)["total_matching"])
+    }
+
+    @Test
+    fun `find entries tells maser and tax-only donations apart`() {
+        val all = data.copy(entries = entries + taxOnly)
+
+        fun names(category: String) =
+            ChatTools.run(ChatTools.FIND, args("category" to category, "year" to 2026), all)
+                .rows("rows").map { it["name"] }
+        assertEquals(listOf("Kupat Ha'ir", "Yad Eliezer"), names("maser"))
+        assertEquals(listOf("Shul"), names("tax_only"))
+    }
+
+    @Test
+    fun `a comparison returns every kind of difference with its count`() {
+        fun entry(name: String, amount: Float, day: Int) =
+            donation(name, amount, at(2026, 6, day), taxCredit = true)
+        val records = listOf(
+            entry("Same", 10F, 1),
+            entry("Amount", 20F, 2),
+            entry("Date", 30F, 3),
+            entry("Ezer Mizion", 40F, 4),
+            entry("Unmarked", 50F, 5).copy(taxCredit = false),
+            entry("Record", 60F, 6)
+        )
+
+        fun item(name: String, amount: Number, day: Int) =
+            mapOf("name" to name, "amount" to amount, "date" to "2026-06-%02d".format(day))
+        val result = compare(
+            listOf(
+                item("Same", 10, 1),
+                item("Amount", 25, 2),
+                item("Date", 30, 20),
+                item("עזר מציון", 40, 4),
+                item("Unmarked", 50, 5),
+                item("Document", 70, 28),
+                item("Dollars", 80, 28) + ("currency" to "USD")
+            ),
+            "tax_credit",
+            data.copy(entries = records, shekelEntries = records)
+        )
+        assertEquals(1, result["matched_count"])
+        listOf(
+            "amount_differs",
+            "date_differs",
+            "name_differs_same_amount_and_date",
+            "in_records_but_not_marked_tax_credit",
+            "only_in_document",
+            "only_in_records",
+            "other_currency_not_compared"
+        ).forEach { key ->
+            assertEquals(key, 1, result.rows(key).size)
+            assertEquals(key, 1, result["${key}_count"])
+        }
+        assertEquals(50.0, result["in_records_but_not_marked_tax_credit_total"])
+        assertEquals(70.0, result["only_in_document_total"])
+        assertEquals(60.0, result["only_in_records_total"])
+        assertEquals(emptyList<String>(), result["truncated_lists"])
+    }
+
+    @Test
+    fun `long lists are cut, named as in the result and counted in full`() {
+        val items = (1..130).map {
+            mapOf("name" to "Org $it", "amount" to it, "date" to "2026-06-01")
+        }
+        val records = items.map { donation(it["name"].toString(), 1000F, at(2026, 6, 1)) }
+        val result = compare(items, "tax_credit", data.copy(shekelEntries = records))
+        val unpaired = result.rows("only_in_document")
+        assertEquals(100, unpaired.size)
+        assertEquals(130, result["only_in_document_count"])
+        val named = records.map { it.copy(amount = it.name.removePrefix("Org ").toFloat()) }
+        val unmarked = compare(items, "tax_credit", data.copy(shekelEntries = named))
+        assertEquals(
+            listOf("in_records_but_not_marked_tax_credit"),
+            unmarked["truncated_lists"]
+        )
+        assertEquals(130, unmarked["in_records_but_not_marked_tax_credit_count"])
+    }
+
+    @Test
+    fun `unusable items are returned with the reason, the rest are compared`() {
+        val result = compare(
+            listOf(
+                mapOf("name" to "Yad Eliezer", "amount" to 500, "date" to "2026-02-15"),
+                mapOf("name" to "Refund", "amount" to -30, "date" to "2026-02-16"),
+                mapOf("name" to "Shul", "amount" to 20, "date" to "someday"),
+                mapOf("name" to "Gemach", "amount" to "a few"),
+                mapOf("amount" to 5)
+            ),
+            "tax_credit",
+            data
+        )
+        assertEquals(1, result["matched_count"])
+        assertEquals(500.0, result["document_total"])
+        assertEquals(4, result["items_not_compared_count"])
+        assertEquals(
+            listOf("Refund" to "-30", "Shul" to "20", "Gemach" to "a few", null to "5"),
+            result.rows("items_not_compared").map { it["name"] to it["amount"] }
+        )
+        result.rows("items_not_compared").forEach { assertNotNull(it["reason"]) }
+    }
+
+    @Test
+    fun `a paired record the totals leave out is marked`() {
+        val march = arrayOf("from" to "2026-03-01", "to" to "2026-03-31")
+        val items = listOf("Yad Eliezer" to 500, "Kupat Ha'ir" to 310).map { [name, amount] ->
+            mapOf("name" to name, "amount" to amount, "date" to "2026-03-02")
+        }
+        val result = compare(items, "all_donations", data, *march)
+        val key = "record_outside_period_and_records_total"
+        assertEquals(listOf(true), result.rows("date_differs").map { it[key] })
+        assertEquals(listOf(null), result.rows("amount_differs").map { it[key] })
+        assertEquals(300.0, result["records_total"])
+    }
+
+    @Test
+    fun `without a period a comparison doesn't mention other records`() {
+        val receipt =
+            listOf(mapOf("name" to "Yad Eliezer", "amount" to 500, "date" to "2026-02-15"))
+        val single = compare(receipt, "all_donations", data)
+        assertNull(single["only_in_records"])
+        assertNotNull(single["note"])
+        assertEquals(500.0, single["records_total"])
+
+        val march = arrayOf("from" to "2026-03-01", "to" to "2026-03-31")
+        val period = compare(receipt, "all_donations", data, *march)
+        assertEquals(listOf("Kupat Ha'ir"), period.rows("only_in_records").map { it["name"] })
+        assertEquals(1, period["outside_period_not_compared_count"])
+        assertNull(period["note"])
+        assertNotNull(compare(receipt, "all_donations", data, march.first())["error"])
+        assertNotNull(
+            compare(receipt, "all_donations", data, "from" to "2026-04-01", "to" to "2026-03-01")
+                ["error"]
+        )
     }
 }

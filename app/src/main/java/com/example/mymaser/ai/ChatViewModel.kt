@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mymaser.settings.aiEnabledFlow
 import com.example.mymaser.settings.claimedTaxYearsFlow
+import com.example.mymaser.settings.dismissedPredictionsFlow
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.maserPercentageFlow
 import com.example.mymaser.settings.nameAliasesFlow
@@ -124,6 +125,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         aliases = app.nameAliasesFlow().first(),
         maserPercentage = app.maserPercentageFlow().first(),
         basis = app.maserBasisFlow().first(),
-        claimedTaxYears = app.claimedTaxYearsFlow().first()
+        claimedTaxYears = app.claimedTaxYearsFlow().first(),
+        dismissedPredictions = app.dismissedPredictionsFlow().first()
     )
 }

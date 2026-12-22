@@ -10,7 +10,7 @@ A personal **ma'aser** (Jewish tithe) tracker, in English and Hebrew.
 - **Multi-currency**: each entry keeps its own ISO 4217 `currency`; everything is shown in the user's display currency using ECB rates (frankfurter.dev) for the entry's **day** (`RateTable` floor lookup). Entries without a rate yet are counted in `unconverted` and **left out of totals**, never silently treated as 0 or as the display currency.
 - A one-off **balance adjustment** carries over the pre-multi-currency running total.
 - **Predictions / forecast / pace**: recurring income/donations are detected, due cards and reminders are shown, and the year-end balance is projected.
-- **AI (opt-in)**: documents shared into the app, scanned (ML Kit) or picked, and a daily **Gmail** check (read-only scope) are read by **Gemini** (Firebase AI) into entries the user reviews before saving. Locked payslip PDFs are opened **on the phone** with a Keystore-encrypted password and only **redacted text** is sent. A **chat** answers questions by calling on-device tools that return **aggregates only**.
+- **AI (opt-in)**: documents shared into the app, scanned (ML Kit) or picked, and a daily **Gmail** check (read-only scope) are read by **Gemini** (Firebase AI) into entries the user reviews before saving. Locked payslip PDFs are opened **on the phone** with a Keystore-encrypted password and only **redacted text** is sent. A **chat** answers questions by calling on-device tools that return totals, comparisons and **only the entries a question is about**, in capped lists.
 - **Reminders**: daily WorkManager job → notifications with deep links into a prefilled form.
 
 Money is the product. A wrong balance, a lost entry, or personal data leaving the phone is the worst outcome.
@@ -62,7 +62,7 @@ Tests: `app/src/test` — plain JUnit 4 on the JVM (no Robolectric), fakes for `
 
 **AI & privacy**
 - Nothing is sent to Gemini unless `AI_ENABLED` is on — `DocumentImporter.read` checks it, the chat checks it, the Gmail worker and scheduler check it.
-- The chat sends **aggregates from `ChatTools`** and the files the user attached to a question (locked PDFs as redacted text), never the raw entry list.
+- The chat sends **what `ChatTools` returns** (totals, and the entries a question asks about or a document comparison turns up, at most `MAX_ROWS` in a list) and the files the user attached to a question (locked PDFs as redacted text), never all the entries unasked.
 - Locked PDFs: only text from `redactPdfText` (password, long numbers, bank details, street addresses, ID/address lines removed) is sent; garbled text is never sent.
 - Gmail: read-only scope; email subjects are not stored; logs carry ids, counts and timings — **never** mail content, document text, names with amounts, tokens or passwords. Log tags: `MyMaserAi`, `MyMaserGmail`.
 - Model output is untrusted JSON: parse defensively (`org.json` `opt*`, nulls = missing), clamp future dates, never save without the user's review.

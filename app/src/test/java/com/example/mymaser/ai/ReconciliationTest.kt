@@ -37,8 +37,10 @@ class ReconciliationTest {
         items: List<DocumentItem>,
         records: List<History>,
         set: RecordSet = RecordSet.TaxCredit,
-        aliases: Map<String, String> = emptyMap()
-    ) = reconcile(items, records, set, "ILS", aliases, zone)
+        aliases: Map<String, String> = emptyMap(),
+        from: LocalDate? = null,
+        to: LocalDate? = null
+    ) = reconcile(items, records, set, "ILS", aliases, zone, from, to)
 
     @Test
     fun `the same donation a few days apart matches`() {
@@ -161,5 +163,187 @@ class ReconciliationTest {
         assertEquals(listOf("Shul"), result.onlyInRecords.map { it.name })
         assertEquals(2780.0, result.documentTotal, 0.0)
         assertEquals(2240.0, result.recordsTotal, 0.0)
+    }
+
+    @Test
+    fun `an explicit period leaves out both the items and the records outside it`() {
+        val result = compare(
+            listOf(item("Shul", 100.0, day(3, 5)), item("Gemach", 70.0, day(4, 5))),
+            listOf(
+                donation("Shul", 100F, day(3, 5)),
+                donation("Kollel", 40F, day(3, 31)),
+                donation("Lev Echad", 60F, day(4, 1))
+            ),
+            set = RecordSet.AllDonations,
+            from = day(3, 1),
+            to = day(3, 31)
+        )
+        assertEquals(100.0, result.documentTotal, 0.0)
+        assertEquals(140.0, result.recordsTotal, 0.0)
+        assertEquals(emptyList<DocumentItem>(), result.onlyInDocument)
+        assertEquals(listOf("Gemach"), result.outsidePeriod.map { it.name })
+        assertEquals(listOf("Kollel"), result.onlyInRecords.map { it.name })
+    }
+
+    @Test
+    fun `a record just outside the period is a date difference, since the totals leave it out`() {
+        val result = compare(
+            listOf(item("Shul", 100.0, day(1, 1)), item("Gemach", 70.0, day(4, 5))),
+            listOf(
+                donation("Shul", 100F, day(12, 31, year = 2025)),
+                donation("Gemach", 70F, day(4, 5))
+            )
+        )
+        assertEquals(listOf("Gemach"), result.matched.map { it.record.name })
+        assertEquals(listOf("Shul"), result.dateDiffers.map { it.record.name })
+        assertEquals(100.0, result.documentTotal - result.recordsTotal, 0.0)
+    }
+
+    @Test
+    fun `records are looked for up to 45 days outside the period`() {
+        val result = compare(
+            listOf(item("Shul", 100.0, day(1, 5)), item("Gemach", 70.0, day(1, 5))),
+            listOf(
+                donation("Shul", 100F, day(12, 1, year = 2025)),
+                donation("Gemach", 70F, day(11, 10, year = 2025))
+            )
+        )
+        assertEquals(listOf("Shul"), result.dateDiffers.map { it.record.name })
+        assertEquals(listOf("Gemach"), result.onlyInDocument.map { it.name })
+        assertEquals(emptyList<History>(), result.onlyInRecords)
+    }
+
+    @Test
+    fun `a single receipt is compared only with its own entry`() {
+        val records = listOf(
+            donation("Shul", 100F, day(3, 5)),
+            donation("Kollel", 40F, day(3, 6)),
+            donation("Lev Echad", 60F, day(8, 1))
+        )
+        listOf(RecordSet.TaxCredit, RecordSet.AllDonations).forEach { set ->
+            val result = compare(listOf(item("Shul", 100.0, day(3, 5))), records, set)
+            assertEquals(1, result.matched.size)
+            assertEquals(100.0, result.recordsTotal, 0.0)
+            assertEquals(emptyList<History>(), result.onlyInRecords)
+            assertEquals(null, result.from)
+        }
+    }
+
+    @Test
+    fun `a statement without a period says nothing about other records`() {
+        val result = compare(
+            listOf(item("Shul", 100.0, day(3, 5)), item("Kollel", 45.0, day(3, 6))),
+            listOf(
+                donation("Shul", 100F, day(3, 5)),
+                donation("Kollel", 40F, day(3, 6)),
+                donation("Lev Echad", 60F, day(8, 1))
+            ),
+            set = RecordSet.AllDonations
+        )
+        assertEquals(140.0, result.recordsTotal, 0.0)
+        assertEquals(emptyList<History>(), result.onlyInRecords)
+    }
+
+    @Test
+    fun `an exact donation without the mark is found before another marked one`() {
+        val result = compare(
+            listOf(item("Shul", 100.0, day(3, 3))),
+            listOf(
+                donation("Shul", 100F, day(3, 20)),
+                donation("Shul", 100F, day(3, 3), taxCredit = false)
+            )
+        )
+        assertEquals(listOf(day(3, 3)), result.notMarkedTaxCredit.map { it.item.date })
+        assertEquals(0, result.dateDiffers.size)
+    }
+
+    @Test
+    fun `an undated item doesn't take the record of a dated one`() {
+        val records =
+            listOf(donation("Shul", 100F, day(3, 1)), donation("Shul", 100F, day(1, 1)))
+        listOf(day(3, 3), day(3, 14)).forEach { date ->
+            val result = compare(
+                listOf(item("Shul", 100.0, null), item("Shul", 100.0, date)),
+                records
+            )
+            assertEquals(2, result.matched.size + result.dateDiffers.size)
+            assertEquals(emptyList<DocumentItem>(), result.onlyInDocument)
+        }
+    }
+
+    @Test
+    fun `an undated item needs both the name and the amount`() {
+        val result = compare(
+            listOf(item("עזר מציון", 180.0, null), item("Shul", 1200.0, null)),
+            listOf(donation("Gemach", 180F, day(7, 8)), donation("Shul", 100F, day(7, 8)))
+        )
+        assertEquals(0, result.nameDiffers.size)
+        assertEquals(0, result.amountDiffers.size)
+        assertEquals(2, result.onlyInDocument.size)
+        val unmarked = compare(
+            listOf(item("Shul", 100.0, null)),
+            listOf(donation("Shul", 100F, day(7, 8), taxCredit = false))
+        )
+        assertEquals(1, unmarked.notMarkedTaxCredit.size)
+    }
+
+    @Test
+    fun `a forgotten month of a monthly donation isn't taken for the month beside it`() {
+        val logged = listOf(day(12, 10, year = 2025)) + (2..6).map { day(it, 10) }
+        val result = compare(
+            (1..6).map { item("Shul", 100.0, day(it, 10)) },
+            logged.map { donation("Shul", 100F, it) }
+        )
+        assertEquals(5, result.matched.size)
+        assertEquals(0, result.dateDiffers.size)
+        assertEquals(listOf(day(1, 10)), result.onlyInDocument.map { it.date })
+    }
+
+    @Test
+    fun `a monthly donation logged late in its own month is still a date difference`() {
+        val result = compare(
+            (1..3).map { item("Shul", 100.0, day(it, 10)) },
+            listOf(day(1, 10), day(2, 22), day(3, 10)).map { donation("Shul", 100F, it) }
+        )
+        assertEquals(listOf(day(2, 10)), result.dateDiffers.map { it.item.date })
+    }
+
+    @Test
+    fun `each record set holds its own kind of entries`() {
+        val date = day(3, 5)
+        val records = listOf(
+            donation("Marked", 1F, date),
+            donation("Maser", 2F, date, taxCredit = false),
+            donation("Tax only", 4F, date, taxCredit = false, taxOnly = true),
+            History(timeStamp = donation("", 0F, date).timeStamp, name = "Acme", amount = 8F)
+        )
+        val totals = RecordSet.entries.associateWith { set ->
+            val result =
+                compare(listOf(item("None", 50.0, date)), records, set, from = date, to = date)
+            result.recordsTotal
+        }
+        assertEquals(
+            mapOf(
+                RecordSet.TaxCredit to 1.0,
+                RecordSet.AllDonations to 7.0,
+                RecordSet.MaserDonations to 3.0,
+                RecordSet.Income to 8.0
+            ),
+            totals
+        )
+    }
+
+    @Test
+    fun `a payslip is found among the income, never the donations`() {
+        val result = compare(
+            listOf(item("Acme Ltd", 9000.0, day(3, 9))),
+            listOf(
+                donation("Acme", 9000F, day(3, 9)),
+                donation("Acme", 9000F, day(3, 10)).copy(isDonation = false, taxCredit = false)
+            ),
+            set = RecordSet.Income
+        )
+        assertEquals(listOf(false), result.matched.map { it.record.isDonation })
+        assertEquals(0, result.notMarkedTaxCredit.size)
     }
 }

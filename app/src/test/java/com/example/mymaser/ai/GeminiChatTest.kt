@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.FunctionResponsePart
 import com.google.firebase.ai.type.InlineDataPart
 import com.google.firebase.ai.type.TextPart
@@ -72,6 +73,22 @@ class GeminiChatTest {
             content("user") { part(FunctionResponsePart("find_entries", result)) }
         )
         val size = "q".length + result.toString().length
+        val kept = keepLatestFiles(history, limit = size + 10)[0].parts[0] as InlineDataPart
+        assertEquals(10, kept.inlineData.size)
+        assertEquals(
+            DROPPED_FILE,
+            (keepLatestFiles(history, limit = size + 9)[0].parts[0] as TextPart).text
+        )
+    }
+
+    @Test
+    fun `tool calls count toward the limit, with the items they pass`() {
+        val args = mapOf("name" to JsonPrimitive("א".repeat(20)))
+        val history = listOf(
+            question("q", 10),
+            content("model") { part(FunctionCallPart("compare_document", args)) }
+        )
+        val size = "q".length + args.toString().utf8Size()
         val kept = keepLatestFiles(history, limit = size + 10)[0].parts[0] as InlineDataPart
         assertEquals(10, kept.inlineData.size)
         assertEquals(

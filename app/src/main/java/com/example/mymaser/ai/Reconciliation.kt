@@ -4,7 +4,9 @@ import com.example.mymaser.history.History
 import com.example.mymaser.history.isMaserDonation
 import com.example.mymaser.history.isTaxCreditDonation
 import com.example.mymaser.history.localDate
+import com.example.mymaser.history.nameKey
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Collections
@@ -42,14 +44,16 @@ enum class RecordSet(val key: String) {
 
 data class ItemMatch(val item: DocumentItem, val record: History)
 
-/** How a document's items line up with the records in [from]..[to]. */
+/** How a document's items line up with the records in [from]..[to], when it covers a period. */
 data class Reconciliation(
+    /** Null when there's no period: only records matching the items were looked for. */
     val from: LocalDate?,
     val to: LocalDate?,
     val documentTotal: Double,
-    /** The compared set's records dated in [from]..[to]. */
+    /** The compared set's records dated in [from]..[to], or without a period only the paired ones. */
     val recordsTotal: Double,
     val matched: List<ItemMatch>,
+    /** Also records a few days off but outside the period, since [recordsTotal] leaves them out. */
     val dateDiffers: List<ItemMatch>,
     val amountDiffers: List<ItemMatch>,
     /** Same amount within a few days, but the names don't look alike, e.g. in another script. */
@@ -57,20 +61,34 @@ data class Reconciliation(
     /** Logged as a donation, but not marked as counting for the tax credit. */
     val notMarkedTaxCredit: List<ItemMatch>,
     val onlyInDocument: List<DocumentItem>,
+    /** Always empty without a period, when a missing record means nothing. */
     val onlyInRecords: List<History>,
     /** Items in a currency other than the records', which can't be compared. */
-    val otherCurrency: List<DocumentItem>
-)
+    val otherCurrency: List<DocumentItem>,
+    /** Items dated outside the period asked for, left out of [documentTotal]. */
+    val outsidePeriod: List<DocumentItem>
+) {
+    /** Whether [day] is in the period; every day is when there's none. */
+    fun covers(day: LocalDate): Boolean =
+        (from == null || !day.isBefore(from)) && (to == null || !day.isAfter(to))
+}
 
 internal const val MATCH_DAYS = 7L
 internal const val NAME_DIFFERS_DAYS = 3L
 internal const val DATE_DIFFERS_DAYS = 45L
+
+/** A monthly donation further off than this is likelier to be the next month's. */
+internal const val REPEATING_DATE_DIFFERS_DAYS = 15L
+
+/** Two months: how far around an item to look for the same donation in other months. */
+private const val REPEAT_WINDOW_DAYS = 62L
 private const val AMOUNT_TOLERANCE = 0.5
 
 /**
  * Pairs each of [items] with at most one of [records], strictest rule first, so repeated
- * identical donations pair up one to one. Without [from] and [to], the range is the whole
- * calendar years the items' dates fall in. [records] must already be in [currency].
+ * identical donations pair up one to one. [from] and [to] are the period the document covers. Without
+ * them, a tax credit document with several dates covers the whole calendar years they fall in, and
+ * any other has no period. [records] must already be in [currency].
  */
 fun reconcile(
     items: List<DocumentItem>,
@@ -82,95 +100,151 @@ fun reconcile(
     from: LocalDate? = null,
     to: LocalDate? = null
 ): Reconciliation {
-    val [comparable, otherCurrency] =
-        items.partition { it.currency == null || it.currency.equals(currency, ignoreCase = true) }
-    val dates = comparable.mapNotNull { it.date }
-    val start = from ?: dates.minOrNull()?.withDayOfYear(1)
-    val end = to ?: dates.maxOrNull()?.let { it.withDayOfYear(it.lengthOfYear()) }
+    val dates = items.mapNotNull { it.date }
+    val yearly = set == RecordSet.TaxCredit && dates.size > 1
+    val start = from ?: if (yearly) dates.min().withDayOfYear(1) else null
+    val end = to ?: if (yearly) dates.max().let { it.withDayOfYear(it.lengthOfYear()) } else null
+    val hasPeriod = start != null || end != null
+
+    fun within(day: LocalDate, slack: Long = 0): Boolean =
+        (start == null || !day.isBefore(start.minusDays(slack))) &&
+            (end == null || !day.isAfter(end.plusDays(slack)))
+
+    val [inPeriod, outsidePeriod] = items.partition { it.date == null || within(it.date) }
+    val [comparable, otherCurrency] = inPeriod
+        .partition { it.currency == null || it.currency.equals(currency, ignoreCase = true) }
     val inCurrency = records.filter { it.currency == currency }
     val dayOf = inCurrency.associateWith { it.localDate(zone) }
+    val nearby = inCurrency.filter { within(dayOf.getValue(it), DATE_DIFFERS_DAYS) }
 
-    fun within(record: History, slack: Long): Boolean {
-        val day = dayOf.getValue(record)
-        return (start == null || !day.isBefore(start.minusDays(slack))) &&
-            (end == null || !day.isAfter(end.plusDays(slack)))
-    }
-
-    val candidates = inCurrency.filter { set.includes(it) && within(it, DATE_DIFFERS_DAYS) }
+    val candidates = nearby.filter { set.includes(it) }
     val unmarked = if (set == RecordSet.TaxCredit) {
-        inCurrency.filter { it.isDonation && !it.taxCredit && within(it, DATE_DIFFERS_DAYS) }
+        nearby.filter { it.isDonation && !it.taxCredit }
     } else {
         emptyList()
     }
     val matcher = Matcher(comparable, dayOf, aliases, isDonation = set != RecordSet.Income)
     with(matcher) {
-        val matched = pair(candidates) { item, record, days ->
-            sameName(item, record) && sameAmount(item, record) && days <= MATCH_DAYS
+        val exact = pair(candidates, MATCH_DAYS) { item, record, _ ->
+            within(dayOf.getValue(record)) && sameAmount(item, record) && sameName(item, record)
         }
-        val dateDiffers = pair(candidates) { item, record, days ->
-            sameName(item, record) && sameAmount(item, record) && days <= DATE_DIFFERS_DAYS
+        // Before the looser rules, so another marked donation doesn't take the item.
+        val exactUnmarked = pair(unmarked, MATCH_DAYS) { item, record, _ ->
+            sameAmount(item, record) && sameName(item, record)
         }
-        val amountDiffers = pair(candidates) { item, record, days ->
-            sameName(item, record) && days <= MATCH_DAYS
+        val dateDiffers = pair(candidates, DATE_DIFFERS_DAYS) { item, record, days ->
+            sameAmount(item, record) && sameName(item, record) &&
+                (days <= REPEATING_DATE_DIFFERS_DAYS || !repeats(item))
         }
-        val notMarkedByName = pair(unmarked) { item, record, days ->
-            sameName(item, record) && sameAmount(item, record) && days <= DATE_DIFFERS_DAYS
+        val undated = pairUndated(candidates.filter { within(dayOf.getValue(it)) })
+        val amountDiffers = pair(candidates, MATCH_DAYS) { item, record, _ ->
+            sameName(item, record)
         }
-        val nameDiffers = pair(candidates) { item, record, days ->
-            sameAmount(item, record) && days <= NAME_DIFFERS_DAYS
+        val farUnmarked = pair(unmarked, DATE_DIFFERS_DAYS) { item, record, days ->
+            sameAmount(item, record) && sameName(item, record) &&
+                (days <= REPEATING_DATE_DIFFERS_DAYS || !repeats(item))
         }
-        val notMarkedByAmount = pair(unmarked) { item, record, days ->
-            sameAmount(item, record) && days <= NAME_DIFFERS_DAYS
+        val undatedUnmarked = pairUndated(unmarked)
+        val nameDiffers = pair(candidates, NAME_DIFFERS_DAYS) { item, record, _ ->
+            sameAmount(item, record)
         }
-        val inRange = candidates.filter { within(it, slack = 0) }
+        val unmarkedByAmount = pair(unmarked, NAME_DIFFERS_DAYS) { item, record, _ ->
+            sameAmount(item, record)
+        }
+        val matched = (exact + undated).byDate()
+        val compared = if (hasPeriod) {
+            candidates.filter { within(dayOf.getValue(it)) }
+        } else {
+            (matched + dateDiffers + amountDiffers + nameDiffers).map { it.record }
+        }
         return Reconciliation(
             from = start,
             to = end,
             documentTotal = comparable.sumOf { it.amount },
-            recordsTotal = inRange.sumOf { it.amount.toDouble() },
+            recordsTotal = compared.sumOf { it.amount.toDouble() },
             matched = matched,
             dateDiffers = dateDiffers,
             amountDiffers = amountDiffers,
             nameDiffers = nameDiffers,
-            notMarkedTaxCredit = (notMarkedByName + notMarkedByAmount).sortedBy { it.item.date },
+            notMarkedTaxCredit =
+                (exactUnmarked + farUnmarked + undatedUnmarked + unmarkedByAmount).byDate(),
             onlyInDocument = unpaired(),
-            onlyInRecords = inRange.filter { it !in used }.sortedBy { it.timeStamp },
-            otherCurrency = otherCurrency
+            onlyInRecords = compared.filter { it !in used }.sortedBy { it.timeStamp },
+            otherCurrency = otherCurrency,
+            outsidePeriod = outsidePeriod
         )
     }
 }
+
+private fun List<ItemMatch>.byDate() = sortedWith(compareBy(nullsLast()) { it.item.date })
 
 private fun sameAmount(item: DocumentItem, record: History): Boolean =
     abs(item.amount - record.amount) <= AMOUNT_TOLERANCE
 
 private class Matcher(
-    items: List<DocumentItem>,
+    private val items: List<DocumentItem>,
     private val dayOf: Map<History, LocalDate>,
     private val aliases: Map<String, String>,
     private val isDonation: Boolean
 ) {
     /** Items not paired yet; a document can list the same donation twice. */
     private val left = items.sortedWith(compareBy(nullsLast()) { it.date }).toMutableList()
+
     /** By identity, since two records can be equal field for field. */
     val used: MutableSet<History> = Collections.newSetFromMap(IdentityHashMap())
 
+    /** Names repeat across items, records and rules, and comparing them is the slow part. */
+    private val sameNames = mutableMapOf<Pair<String, String>, Boolean>()
+
     fun sameName(item: DocumentItem, record: History): Boolean =
-        sameSource(item.name, record.name, isDonation, aliases)
+        sameNames.getOrPut(item.name to record.name) {
+            sameSource(item.name, record.name, isDonation, aliases)
+        }
 
-    /** Days apart; an undated item is taken to be on the record's day. */
-    private fun days(item: DocumentItem, record: History): Long =
-        item.date?.let { abs(ChronoUnit.DAYS.between(it, dayOf.getValue(record))) } ?: 0L
+    /** Whether [item] also comes in other months around it, by the document or by the records. */
+    fun repeats(item: DocumentItem): Boolean {
+        val date = item.date ?: return false
 
-    /** Closest pairs first; each item and record is paired once. */
+        fun isNear(day: LocalDate) = abs(ChronoUnit.DAYS.between(date, day)) <= REPEAT_WINDOW_DAYS
+
+        val listed = items.mapNotNull { other ->
+            other.date?.takeIf {
+                isNear(it) && other.amount == item.amount &&
+                    nameKey(other.name) == nameKey(item.name)
+            }
+        }
+        val logged = dayOf.filter { [record, day] ->
+            isNear(day) && record.isDonation == isDonation && sameAmount(item, record) &&
+                sameName(item, record)
+        }.values
+        return listOf(listed, logged).any { days -> days.distinctBy(YearMonth::from).size > 1 }
+    }
+
+    /** Pairs dated items with records up to [maxDays] away that fit [rule], closest first. */
     fun pair(
         records: List<History>,
-        rule: (DocumentItem, History, Long) -> Boolean
+        maxDays: Long,
+        rule: (DocumentItem, History, days: Long) -> Boolean
+    ): List<ItemMatch> = pairClosest(records) { item, record ->
+        item.date?.let { abs(ChronoUnit.DAYS.between(it, dayOf.getValue(record))) }
+            ?.takeIf { it <= maxDays && rule(item, record, it) }
+    }
+
+    /** With no date to go by, only the same name and amount will do; the latest record is taken. */
+    fun pairUndated(records: List<History>): List<ItemMatch> =
+        pairClosest(records.sortedByDescending { it.timeStamp }) { item, record ->
+            0L.takeIf { item.date == null && sameAmount(item, record) && sameName(item, record) }
+        }
+
+    /** Each item and record is paired once; [distance] is null for those that don't fit. */
+    private fun pairClosest(
+        records: List<History>,
+        distance: (DocumentItem, History) -> Long?
     ): List<ItemMatch> {
+        val free = records.filter { it !in used }
         val options = left.indices.flatMap { index ->
-            val item = left[index]
-            records.filter { it !in used }.mapNotNull { record ->
-                val days = days(item, record)
-                if (rule(item, record, days)) Triple(index, record, days) else null
+            free.mapNotNull { record ->
+                distance(left[index], record)?.let { Triple(index, record, it) }
             }
         }.sortedWith(compareBy({ it.third }, { abs(left[it.first].amount - it.second.amount) }))
         val taken = mutableSetOf<Int>()
@@ -184,7 +258,7 @@ private class Matcher(
         val remaining = left.filterIndexed { index, _ -> index !in taken }
         left.clear()
         left += remaining
-        return pairs.sortedWith(compareBy(nullsLast()) { it.item.date })
+        return pairs.byDate()
     }
 
     fun unpaired(): List<DocumentItem> = left.toList()

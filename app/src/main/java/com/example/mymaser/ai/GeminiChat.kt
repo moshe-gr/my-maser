@@ -13,6 +13,8 @@ import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.TextPart
 import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -60,7 +62,7 @@ private fun Part.textSize(): Int = when (this) {
 
 /**
  * Gemini answers by calling [ChatTools] on the phone, so only the totals it asks for, the entries a
- * question is about and the files the user attached are sent, never all the records. The
+ * question is about, at most 100 in a list, and the files the user attached are sent. The
  * conversation lives only as long as this object.
  */
 class GeminiChat(context: Context) : AiChat {
@@ -68,7 +70,7 @@ class GeminiChat(context: Context) : AiChat {
     private val appContext = context.applicationContext
     private val history = mutableListOf<Content>()
 
-    /** Set once a file is attached; later questions may still be about it. */
+    /** Whether a file is part of [history]; later questions may still be about it. */
     private var hasFiles = false
 
     private val models by lazy { modelsFor(CHAT_MODELS) }
@@ -81,7 +83,8 @@ class GeminiChat(context: Context) : AiChat {
             ai.generativeModel(
                 modelName = name,
                 tools = listOf(Tool.functionDeclarations(ChatTools.all.map { it.toDeclaration() })),
-                systemInstruction = content { text(ChatTools.SYSTEM_PROMPT) }
+                systemInstruction = content { text(ChatTools.SYSTEM_PROMPT) },
+                requestOptions = requestOptions(name, names)
             )
         }
     }
@@ -91,12 +94,12 @@ class GeminiChat(context: Context) : AiChat {
         files: List<AiInput>,
         data: ChatData
     ): AiResult<String> {
-        hasFiles = hasFiles || files.isNotEmpty()
-        val chosen = if (hasFiles) documentModels else models
-        if (chosen.isEmpty()) return AiResult.Error(AiError.NotConfigured)
         val framed = ChatTools.framedQuestion(question, data.now.toLocalDate(), files.size)
         val asking = files.sumOf { it.sentBytes } + framed.utf8Size()
         val earlier = keepLatestFiles(history, MAX_FILE_BYTES - asking)
+        val withFiles = files.isNotEmpty() || (hasFiles && earlier.isNotEmpty())
+        val chosen = if (withFiles) documentModels else models
+        if (chosen.isEmpty()) return AiResult.Error(AiError.NotConfigured)
         return geminiWithFallback(chosen) { model ->
             val turn = mutableListOf(
                 content {
@@ -127,20 +130,23 @@ class GeminiChat(context: Context) : AiChat {
                     }
                     history.clear()
                     history += earlier + turn
+                    hasFiles = withFiles
                     return@geminiWithFallback AiResult.Success(answer)
                 }
-                turn += content("user") {
-                    calls.forEach { call ->
+                val results = withContext(Dispatchers.Default) {
+                    calls.map { call ->
                         val result = ChatTools.run(call.name, call.args, data)
+                        // Not the error itself, which can quote the document.
                         Log.d(
                             AI_LOG_TAG,
                             "tool ${call.name}(${call.args.keys}, " +
                                 "items=${(call.args["items"] as? JsonArray)?.size}) " +
-                                "-> error=${result["error"]}"
+                                "-> ${if ("error" in result) "failed" else "ok"}"
                         )
-                        part(FunctionResponsePart(call.name, result.toJsonObject(), call.id))
+                        FunctionResponsePart(call.name, result.toJsonObject(), call.id)
                     }
                 }
+                turn += content("user") { results.forEach { part(it) } }
             }
             Log.w(AI_LOG_TAG, "chat gave up after $MAX_TOOL_ROUNDS tool rounds")
             AiResult.Error(AiError.Failed)
@@ -165,8 +171,11 @@ class GeminiChat(context: Context) : AiChat {
 
         fun ChatParam.toSchema(): Schema = when (this) {
             is ChatParam.Text -> Schema.string(description)
+
             is ChatParam.Number -> Schema.double(description)
+
             is ChatParam.Choice -> Schema.enumeration(values, description)
+
             is ChatParam.Items -> Schema.array(
                 Schema.obj(
                     properties = fields.mapValues { [_, field] -> field.toSchema() },
