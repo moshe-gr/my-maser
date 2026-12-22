@@ -660,6 +660,29 @@ class ChatChangesTest {
     }
 
     @Test
+    fun `a statement's references aren't receipt numbers, whatever it's compared with`() {
+        val data = chatData(
+            donation(1, "Shul", 500F, 3, 1).copy(receipt = "71"),
+            donation(2, "Shul", 100F, 3, 5)
+        )
+        val listed = item("Shul", 100, "2026-03-05", reference = "71")
+
+        fun read(type: String) = compared(
+            data,
+            "document_type" to type,
+            "record_set" to "tax_credit",
+            "from" to "2026-01-01",
+            "to" to "2026-12-31",
+            "items" to listOf(listed)
+        )
+        assertNull(propose(data, read("statement"), fixes("fix_amounts")).second)
+        val [refused, _] = propose(data, read("statement"), fixes("save_receipt_numbers"))
+        assertTrue("receipt numbers" in refused["error"].toString())
+        val report = propose(data, read("report"), fixes("fix_amounts")).second!!
+        assertEquals(setOf(1), report.edits.keys)
+    }
+
+    @Test
     fun `alike parts of a split are all added`() {
         val data = chatData(donation(1, "Vaad", 1500F, 3, 5))
         val part = item("Vaad", 500, "2026-03-05")

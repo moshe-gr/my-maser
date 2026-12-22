@@ -123,7 +123,8 @@ object ChatTools {
     private const val DOCUMENT = "document_name"
     private const val DOCUMENT_TYPE = "document_type"
     private const val RECEIPTS = "receipts"
-    private val DOCUMENT_TYPES = listOf("report", RECEIPTS)
+    private const val STATEMENT = "statement"
+    private val DOCUMENT_TYPES = listOf("report", STATEMENT, RECEIPTS)
 
     /** What a later call about the same document may leave out, besides its items. */
     private val DOCUMENT_DETAILS = setOf(STATED_TOTAL, DOCUMENT_TYPE)
@@ -313,8 +314,9 @@ object ChatTools {
                         "was read. Never a sum you worked out."
                 ),
                 DOCUMENT_TYPE to ChatParam.Choice(
-                    "$RECEIPTS for one or more separate receipts; report for a document that " +
-                        "lists all of a period's items, such as a yearly tax report or a statement.",
+                    "$RECEIPTS for one or more separate receipts; $STATEMENT for a bank or card " +
+                        "statement; report for another document that lists all of a period's " +
+                        "items, such as a yearly tax report.",
                     DOCUMENT_TYPES
                 ),
                 RECORD_SET to ChatParam.Choice(
@@ -482,7 +484,8 @@ To compare a file with the records, read every item in it and call compare_docum
 of them. For a later question about the same file and the records, call it again without the items.
 Use record_set tax_credit for a tax report or section 46 receipts, all_donations for a bank
 or card statement, and income for payslips. Pass document_type receipts for separate receipts, even
-several, and report for a list of everything in a period. When the document covers a period, such as
+several, statement for a bank or card statement, whatever it's compared with, and report for another
+list of everything in a period. When the document covers a period, such as
 a month's statement, pass its first and last day as from and to; without them, records missing from the
 document aren't looked for. Then give the two totals and the difference, as a plain amount with
 which side is higher, never a negative one, and list the items behind it by group, with the likely
@@ -900,11 +903,10 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         val unusable: List<Map<String, Any?>>,
         val set: RecordSet,
         val receipts: Boolean,
+        val hasReceiptNumbers: Boolean,
         val compared: Compared,
         val result: Reconciliation
     ) {
-        val hasReceiptNumbers: Boolean get() = hasReceiptNumbers(set, receipts)
-
         /** Whether it lists everything in its period, so records it lacks mean something. */
         val isComplete: Boolean get() = !receipts && (result.from != null || result.to != null)
 
@@ -921,9 +923,12 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         )
     }
 
-    /** A statement's references are the bank's own, not receipt numbers. */
-    private fun hasReceiptNumbers(set: RecordSet, receipts: Boolean): Boolean =
-        set == RecordSet.TaxCredit || (receipts && set != RecordSet.Income)
+    /** A statement's references are the bank's own, whatever it's compared with. */
+    private fun hasReceiptNumbers(set: RecordSet, documentType: String?): Boolean = when (set) {
+        RecordSet.Income -> false
+        RecordSet.TaxCredit -> documentType != STATEMENT
+        else -> documentType == RECEIPTS
+    }
 
     private fun comparison(args: Map<String, JsonElement>, data: ChatData): Comparison {
         val given = args.items(ITEMS)
@@ -953,7 +958,9 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         }
         require(items.isNotEmpty()) { "no usable items: ${unusable.first()["reason"]}" }
 
-        val receipts = args.choice(DOCUMENT_TYPE, DOCUMENT_TYPES) == RECEIPTS
+        val documentType = args.choice(DOCUMENT_TYPE, DOCUMENT_TYPES)
+        val receipts = documentType == RECEIPTS
+        val receiptNumbers = hasReceiptNumbers(set, documentType)
         val compared = comparedIn(items, set, data)
         val result = reconcile(
             items = items,
@@ -965,9 +972,9 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             from = firstDay,
             to = lastDay,
             receipts = receipts,
-            receiptNumbers = hasReceiptNumbers(set, receipts)
+            receiptNumbers = receiptNumbers
         )
-        return Comparison(given, items, unusable, set, receipts, compared, result)
+        return Comparison(given, items, unusable, set, receipts, receiptNumbers, compared, result)
     }
 
     private fun compare(args: Map<String, JsonElement>, data: ChatData): Map<String, Any?> =
