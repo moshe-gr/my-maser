@@ -522,4 +522,60 @@ class ReconciliationTest {
         assertEquals(setOf("Shul", "Gemach"), receipts.onlyInRecords.map { it.name }.toSet())
         assertEquals(1410.0, compare(items, records).recordsTotal, 0.0)
     }
+
+    @Test
+    fun `an undated item isn't found outside the period, marked or not`() {
+        listOf(true, false).forEach { marked ->
+            val result = compare(
+                listOf(item("Shul", 100.0, null)),
+                listOf(donation("Shul", 100F, day(4, 10), taxCredit = marked)),
+                from = day(3, 1),
+                to = day(3, 31)
+            )
+            assertEquals(listOf("Shul"), result.onlyInDocument.map { it.name })
+            assertEquals(0, result.notMarkedTaxCredit.size)
+        }
+    }
+
+    @Test
+    fun `records under the name from before a rename are totalled with the new one`() {
+        val result = compare(
+            listOf(item("Old Charity", 1300.0, day(12, 31))),
+            listOf(
+                donation("Old Charity", 600F, day(1, 10)),
+                donation("New Charity", 600F, day(5, 10))
+            ),
+            aliases = mapOf(aliasKey(true, "Old Charity") to "New Charity"),
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(listOf(Triple("New Charity", 1300.0, 1200.0)), result.totals())
+    }
+
+    @Test
+    fun `a donation repeats under another spelling too`() {
+        listOf("עמותת שחר טוב", "שחר טוב").forEach { january ->
+            val result = compare(
+                listOf(item(january, 100.0, day(1, 2)), item("שחר טוב", 100.0, day(2, 2))),
+                listOf(donation("שחר טוב", 100F, day(3, 1)))
+            )
+            assertEquals(0, result.dateDiffers.size)
+            assertEquals(2, result.onlyInDocument.size)
+        }
+    }
+
+    @Test
+    fun `an undated item takes the record under its own name before a later branch's`() {
+        val result = compare(
+            listOf(item("Yad Sarah", 500.0, null)),
+            listOf(
+                donation("Yad Sarah", 500F, day(1, 10)),
+                donation("Yad Sarah Haifa", 500F, day(5, 10))
+            ),
+            from = day(1, 1),
+            to = day(12, 31)
+        )
+        assertEquals(listOf("Yad Sarah"), result.matched.map { it.record.name })
+        assertEquals(listOf("Yad Sarah Haifa"), result.onlyInRecords.map { it.name })
+    }
 }

@@ -29,6 +29,19 @@ enum class RateStatus { Idle, Loading, Failed }
 private const val LEAD_DAYS = 7
 
 /**
+ * The currencies to have rates for. Tax credit figures are in shekels whatever currency is shown,
+ * so with any entry they're needed too.
+ */
+internal fun currenciesNeeded(
+    entries: Set<String>,
+    display: String,
+    adjustment: String?
+): Set<String> = entries + display + listOfNotNull(
+    adjustment,
+    SupportedCurrency.ILS.code.takeIf { entries.isNotEmpty() }
+)
+
+/**
  * The first day to download rates from, or null when nothing is missing. [cached] holds the stored
  * days of each currency needed, null for one with none. Days since the last download are fetched
  * once a day, see [fetchedToday].
@@ -66,8 +79,8 @@ class CurrencyRepository private constructor(context: Context) {
     val rates: Flow<RateTable> = rateDao.observeAll().map(::RateTable)
 
     /**
-     * Makes sure every currency in use has rates from the first entry's date to today. Returns
-     * false if a needed download failed, so callers can offer a retry.
+     * Makes sure every currency in use, and shekels, has rates from the first entry's date to
+     * today. Returns false if a needed download failed, so callers can offer a retry.
      */
     suspend fun ensureRates(): Boolean = mutex.withLock {
         val prefs = appContext.dataStore.data.first()
@@ -75,11 +88,14 @@ class CurrencyRepository private constructor(context: Context) {
         val zone = ZoneId.systemDefault()
         val display = prefs.displayCurrency()
         val adjustmentCurrency = prefs[SettingsKeys.BALANCE_ADJUSTMENT_CURRENCY]
-        val inUse =
-            entries.map { it.currency }.toSet() + display + listOfNotNull(adjustmentCurrency)
-        if (inUse.size <= 1) return@withLock true
+        val needed = currenciesNeeded(
+            entries.map { it.currency }.toSet(),
+            display,
+            adjustmentCurrency
+        )
+        if (needed.size <= 1) return@withLock true
 
-        val symbols = inUse - BASE_CURRENCY
+        val symbols = needed - BASE_CURRENCY
         val today = LocalDate.now(zone).toEpochDay()
         val firstNeeded = listOfNotNull(
             entries.minOfOrNull { it.epochDay(zone) },

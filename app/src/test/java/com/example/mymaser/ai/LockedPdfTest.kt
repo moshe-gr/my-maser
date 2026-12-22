@@ -193,4 +193,10 @@ class LockedPdfTest {
         assertEquals("Shul 100\nGemach 2500".length, chars(maxChars = 20))
         assertEquals(null, lockedPdfChars("Shul 100"))
     }
+
+    @Test
+    fun `a first line that doesn't fit is left out, not cut short`() {
+        assertEquals(PDF_TEXT_CUT, redactPdfText("Shul 100", emptyList(), maxChars = 7))
+        assertEquals(PDF_TEXT_CUT, redactPdfText("Shul 100\nGemach 5", emptyList(), maxChars = 0))
+    }
 }

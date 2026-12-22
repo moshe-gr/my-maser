@@ -29,4 +29,16 @@ class DownloadStartTest {
         assertEquals(986L, start(firstNeeded = 900, 895L..990L, 895L..985L, fetchedToday = false))
         assertNull(start(firstNeeded = 900, 895L..today, fetchedToday = false))
     }
+
+    @Test
+    fun `entries in any currency need shekel rates, for the tax credit`() {
+        assertEquals(setOf("USD", "ILS"), currenciesNeeded(setOf("USD"), "USD", null))
+        assertEquals(setOf("EUR", "GBP", "ILS"), currenciesNeeded(setOf("EUR"), "EUR", "GBP"))
+    }
+
+    @Test
+    fun `shekels alone, or no entries, need no rates`() {
+        assertEquals(setOf("ILS"), currenciesNeeded(setOf("ILS"), "ILS", null))
+        assertEquals(setOf("USD"), currenciesNeeded(emptySet(), "USD", null))
+    }
 }

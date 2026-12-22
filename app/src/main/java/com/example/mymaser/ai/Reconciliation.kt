@@ -4,7 +4,6 @@ import com.example.mymaser.history.History
 import com.example.mymaser.history.isMaserDonation
 import com.example.mymaser.history.isTaxCreditDonation
 import com.example.mymaser.history.localDate
-import com.example.mymaser.history.nameKey
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -160,7 +159,7 @@ fun reconcile(
         val farUnmarked = pair(unmarked, DATE_DIFFERS_DAYS) { item, record, days ->
             sameAmount(item, record) && sameName(item, record) && isSameOne(item, record, days)
         }
-        val undatedUnmarked = pairUndated(unmarked)
+        val undatedUnmarked = pairUndated(unmarked.filter { within(dayOf.getValue(it)) })
         val nameDiffers = pair(candidates, NAME_DIFFERS_DAYS) { item, record, _ ->
             sameAmount(item, record)
         }
@@ -210,10 +209,10 @@ fun reconcile(
 }
 
 /**
- * Groups both sides by name, a name's spellings together. An item goes with the record it was paired
- * with by name and amount, so both land in one group. Otherwise it goes with the user's name that its
- * own name matches, else with the one most of the items under its name were paired with, as for names
- * in another script, else its name stands alone.
+ * Groups both sides by name, a name's spellings and the user's renames of it together. An item goes
+ * with the record it was paired with by name and amount, so both land in one group. Otherwise it goes
+ * with the user's name that its own name matches, else with the one most of the items under its name
+ * were paired with, as for names in another script, else its name stands alone.
  */
 private fun compareNames(
     items: List<DocumentItem>,
@@ -225,17 +224,17 @@ private fun compareNames(
 ): List<NameComparison> {
     val keys = mutableMapOf<String, String>()
 
-    fun keyOf(name: String) = keys.getOrPut(name) { spellingKey(name) }
+    // Records from before a rename still have the document's name.
+    fun keyOf(name: String) =
+        keys.getOrPut(name) { spellingKey(aliases[aliasKey(isDonation, name)] ?: name) }
 
     val known = (records + unmarked + pairs.map { it.record }).sortedByDescending { it.timeStamp }
         .distinctBy { keyOf(it.name) }
         .associate { keyOf(it.name) to it.name.trim() }
     val recordOf = pairs.associateTo(IdentityHashMap()) { it.item to it.record }
 
-    fun knownKey(name: String): String? =
-        listOfNotNull(name, aliases[aliasKey(isDonation, name)]).map(::keyOf)
-            .firstOrNull { it in known }
-            ?: byContainment(name, known.values.toList())?.let(::keyOf)
+    fun knownKey(name: String): String? = keyOf(name).takeIf { it in known }
+        ?: byContainment(name, known.values.toList())?.let(::keyOf)
 
     val itemsByName = items.groupBy { keyOf(it.name) }
     val knownKeys = itemsByName.mapValues { [_, listed] ->
@@ -293,10 +292,10 @@ private class Matcher(
     /** Names repeat across items, records and rules, and comparing them is the slow part. */
     private val sameNames = mutableMapOf<Pair<String, String>, Boolean>()
 
-    fun sameName(item: DocumentItem, record: History): Boolean =
-        sameNames.getOrPut(item.name to record.name) {
-            sameSource(item.name, record.name, isDonation, aliases)
-        }
+    fun sameName(item: DocumentItem, record: History): Boolean = sameName(item, record.name)
+
+    private fun sameName(item: DocumentItem, name: String): Boolean =
+        sameNames.getOrPut(item.name to name) { sameSource(item.name, name, isDonation, aliases) }
 
     /** Whether [record], [days] away from [item], is that donation and not another month's. */
     fun isSameOne(item: DocumentItem, record: History, days: Long): Boolean =
@@ -312,8 +311,7 @@ private class Matcher(
 
         val listed = items.mapNotNull { other ->
             other.date?.takeIf {
-                isNear(it) && other.amount == item.amount &&
-                    nameKey(other.name) == nameKey(item.name)
+                isNear(it) && other.amount == item.amount && sameName(item, other.name)
             }
         }
         val logged = dayOf.filter { [record, day] ->
@@ -333,11 +331,21 @@ private class Matcher(
             ?.takeIf { it <= maxDays && rule(item, record, it) }
     }
 
-    /** With no date to go by, only the same name and amount will do; the latest record is taken. */
+    /**
+     * With no date to go by, only the same name and amount will do. A record under just that name
+     * is taken before one that also names a branch, then the latest.
+     */
     fun pairUndated(records: List<History>): List<ItemMatch> =
         pairClosest(records.sortedByDescending { it.timeStamp }) { item, record ->
-            0L.takeIf { item.date == null && sameAmount(item, record) && sameName(item, record) }
+            (if (isNamedAlike(item, record)) 0L else 1L)
+                .takeIf { item.date == null && sameAmount(item, record) && sameName(item, record) }
         }
+
+    private fun isNamedAlike(item: DocumentItem, record: History): Boolean {
+        val key = spellingKey(record.name)
+        return spellingKey(item.name) == key ||
+            aliases[aliasKey(isDonation, item.name)]?.let(::spellingKey) == key
+    }
 
     /** Each item and record is paired once; [distance] is null for those that don't fit. */
     private fun pairClosest(

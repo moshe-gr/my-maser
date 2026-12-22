@@ -148,7 +148,7 @@ fun redactPdfText(
         }
     if (redacted.length <= maxChars) return redacted
     // Whole lines only: a cut amount would read as a different one.
-    return redacted.take(maxChars).substringBeforeLast('\n') + PDF_TEXT_CUT
+    return redacted.take(maxChars).substringBeforeLast('\n', "") + PDF_TEXT_CUT
 }
 
 /** Control characters never appear in a row in real text; digits read as glyph numbers become them. */
