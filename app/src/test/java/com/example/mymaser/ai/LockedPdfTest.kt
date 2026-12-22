@@ -64,6 +64,34 @@ class LockedPdfTest {
     }
 
     @Test
+    fun `long text is cut between lines and says so`() {
+        val text = "Shul 100\nGemach 2500\nKollel 300"
+        assertEquals(text, redactPdfText(text, emptyList(), maxChars = text.length))
+        assertEquals("Shul 100$PDF_TEXT_CUT", redactPdfText(text, emptyList(), maxChars = 18))
+    }
+
+    @Test
+    fun `an opened PDF's text is cut at the length asked for`() {
+        val unlocker = PdfUnlocker { _, _ -> PdfOpen.Text("Shul 100\nGemach 2500") }
+        val locked = listOf(AiInput.File(byteArrayOf(1), MIME_PDF))
+
+        fun text(maxChars: Int) =
+            (unlockPdfs(locked, unlocker, emptyList(), maxChars).inputs.single() as AiInput.Text)
+                .text
+        assertTrue(text(maxChars = 12).endsWith("\nShul 100$PDF_TEXT_CUT"))
+        assertTrue(text(maxChars = 20).endsWith("Gemach 2500"))
+    }
+
+    @Test
+    fun `mobile numbers with spaces are removed, rows of amounts stay`() {
+        listOf("052 123 4567", "052-123 4567", "+972 52 123 4567").forEach {
+            assertEquals("נייד: ••• דוא\"ל", redact("נייד: $it דוא\"ל"))
+        }
+        listOf("050 182 9000.50", "050 182 9000 1200", "1050 182 9000", "1000 2000 3000 4000")
+            .forEach { assertEquals(it, redact(it)) }
+    }
+
+    @Test
     fun `glyph numbers are told apart from real text`() {
         assertTrue(isGarbled("\u0014\u0015\u000F\u001B\u001B\u0013\u0011\u0018\u0013 ʭʥʬʹʺʬ"))
         assertFalse(isGarbled("נטו לתשלום 12,880.50\r\n\r\n\t\t\n\u0002 ברוטו"))
@@ -120,5 +148,55 @@ class LockedPdfTest {
         assertFalse(redacted.contains("0108"))
         assertTrue(redacted.contains("12,880.50"))
         assertTrue(redacted.contains("10/2026"))
+    }
+
+    @Test
+    fun `card numbers printed with spaces are removed, in either order`() {
+        // PDFBox gives a Hebrew line's number groups last to first.
+        listOf(
+            "4580 1234 5678 9015",
+            "9015 5678 1234 4580",
+            "3782 822463 10005",
+            "10005 822463 3782"
+        ).forEach {
+            assertEquals("כרטיס ••• 1,200.00", redact("כרטיס $it 1,200.00"))
+            assertEquals("05/03/2026 •••", redact("05/03/2026 $it"))
+        }
+        assertEquals("חשבון •••", redact("חשבון 4580 1234 5678 9015"))
+    }
+
+    @Test
+    fun `rows of whole amounts aren't taken for cards`() {
+        // The first fits a card's check digit, but amounts are round; the second doesn't fit it.
+        listOf("4000 3000 2000 1000", "4580 1234 5678 9016", "2023 2024 2025 2026")
+            .forEach { assertEquals(it, redact(it)) }
+    }
+
+    @Test
+    fun `mobile numbers in a Hebrew line, whose groups come last to first, are removed`() {
+        listOf("4567 123 052", "4567 052-123", "4567 123 52 972+").forEach {
+            assertEquals("נייד •••", redact("נייד $it"))
+        }
+        listOf("4567 123 520", "9000 050 182 1200").forEach { assertEquals(it, redact(it)) }
+    }
+
+    @Test
+    fun `only a locked PDF's own text counts as such`() {
+        val unlocker = PdfUnlocker { _, _ -> PdfOpen.Text("Shul 100\nGemach 2500") }
+        val locked = listOf(AiInput.File(byteArrayOf(1), MIME_PDF))
+
+        fun chars(maxChars: Int) = lockedPdfChars(
+            (unlockPdfs(locked, unlocker, emptyList(), maxChars).inputs.single() as AiInput.Text)
+                .text
+        )
+        assertEquals("Shul 100".length, chars(maxChars = 12))
+        assertEquals("Shul 100\nGemach 2500".length, chars(maxChars = 20))
+        assertEquals(null, lockedPdfChars("Shul 100"))
+    }
+
+    @Test
+    fun `a first line that doesn't fit is left out, not cut short`() {
+        assertEquals(PDF_TEXT_CUT, redactPdfText("Shul 100", emptyList(), maxChars = 7))
+        assertEquals(PDF_TEXT_CUT, redactPdfText("Shul 100\nGemach 5", emptyList(), maxChars = 0))
     }
 }

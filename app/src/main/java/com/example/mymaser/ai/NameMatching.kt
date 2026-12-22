@@ -107,6 +107,22 @@ internal fun resolveName(
     return entry.name.trim()
 }
 
+/**
+ * Whether [documentName] and [recordName] are the same payer or organisation: the same name, a
+ * rename the user made before, or one name's words all appearing in the other.
+ */
+internal fun sameSource(
+    documentName: String,
+    recordName: String,
+    isDonation: Boolean,
+    aliases: Map<String, String>
+): Boolean {
+    val key = nameKey(recordName)
+    if (nameKey(documentName) == key) return true
+    if (aliases[aliasKey(isDonation, documentName)]?.let(::nameKey) == key) return true
+    return byContainment(documentName, listOf(recordName)) != null
+}
+
 /** The known name whose words all appear in [name] or the other way round; null when unclear. */
 internal fun byContainment(name: String, names: List<String>): String? {
     val words = name.words()
@@ -179,6 +195,13 @@ private fun findLogged(
 
 private val QUOTES = Regex("[\"'`״׳]")
 private val PUNCTUATION = Regex("[^\\p{L}\\p{N}]+")
+
+/** [nameKey] without quote marks, for searching: ״ and " are typed for the same name. */
+internal fun searchKey(name: String): String = nameKey(name).replace(QUOTES, "")
+
+/** The same for spellings that differ only in punctuation, word order or legal-form words. */
+internal fun spellingKey(name: String): String =
+    name.words().ifEmpty { setOf(searchKey(name)) }.sorted().joinToString(" ")
 
 /** Lower-case words without punctuation or legal-form words; ע"ר and בע"מ become one word. */
 private fun String.words(): Set<String> =

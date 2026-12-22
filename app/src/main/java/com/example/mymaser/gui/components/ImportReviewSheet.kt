@@ -163,7 +163,7 @@ private fun ColumnScope.Message(text: String?, skipped: Int, locked: Int, onDism
 }
 
 @Composable
-private fun LockedNote(locked: Int, prominent: Boolean = false) {
+fun LockedNote(locked: Int, prominent: Boolean = false) {
     if (locked > 0) {
         Text(
             pluralStringResource(R.plurals.import_locked, locked, locked),
@@ -174,7 +174,7 @@ private fun LockedNote(locked: Int, prominent: Boolean = false) {
 }
 
 @Composable
-private fun SkippedNote(skipped: Int) {
+fun SkippedNote(skipped: Int) {
     if (skipped > 0) {
         Text(
             pluralStringResource(R.plurals.import_skipped, skipped, skipped),

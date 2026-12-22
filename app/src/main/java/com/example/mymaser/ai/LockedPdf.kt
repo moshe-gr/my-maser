@@ -31,7 +31,17 @@ fun interface PdfUnlocker {
 /** Inputs ready to send, with locked PDFs replaced by their redacted text or left out. */
 data class Unlocked(val inputs: List<AiInput>, val locked: Int, val unreadable: Int)
 
-private const val MAX_PDF_TEXT_CHARS = 20_000
+/** For imports and the Gmail check, whose payslips and receipts are short. */
+const val MAX_PDF_TEXT_CHARS = 20_000
+
+/**
+ * The chat compares whole documents, such as a year's statement, so far more is kept. It's for all
+ * the locked PDFs in a conversation together, since every request sends their text again.
+ */
+const val MAX_CHAT_PDF_TEXT_CHARS = 200_000
+
+internal const val PDF_TEXT_CUT =
+    "\n(This PDF's text is too long; the rest of it is missing here.)"
 private const val MIN_PASSWORD_LENGTH_TO_REDACT = 4
 
 /** Labels as written and as PDF text reverses them. */
@@ -62,6 +72,41 @@ private fun String.withoutBankDetails(): String =
 /** Seven or more digits, maybe dash-separated: ID, bank account and phone numbers, never amounts. */
 private val LONG_NUMBER = Regex("\\d(?:-?\\d){6,}")
 
+/**
+ * Mobile numbers printed with spaces, `052 123 4567` or `+972 52 123 4567`, standing alone so a row
+ * of amounts isn't taken for one.
+ */
+private val SPACED_MOBILE =
+    Regex("(?<!\\d[ .,/-]?)(?:\\+972[ -]?|0)5\\d[ -]?\\d{3}[ -]?\\d{4}(?![ .,/-]?\\d)")
+
+/** The same in a Hebrew line, where PDF text has a number's groups last to first: `4567 123 052`. */
+private val SPACED_MOBILE_REVERSED = Regex(
+    "(?<!\\d[ .,/-]?)\\d{4} (?:\\d{3} (?:05\\d|5\\d \\+?972\\+?)|05\\d-?\\d{3})(?![ .,/-]?\\d)"
+)
+
+/** Card numbers as printed, `4580 1234 5678 9012` or `3782 822463 10005`, then last group first. */
+private val SPACED_CARDS = listOf(
+    "(?:[3-6]\\d{3}|2[2-7]\\d{2})(?: \\d{4}){3}|3[47]\\d{2} \\d{6} \\d{5}",
+    "(?:\\d{4} ){3}(?:[3-6]\\d{3}|2[2-7]\\d{2})|\\d{5} \\d{6} 3[47]\\d{2}"
+).map { Regex("(?<!\\d)(?<!\\d[.,/-])(?:$it)(?!\\d)(?![.,/-]\\d)") }
+
+private fun String.withoutCards(): String {
+    val [printed, reversed] = SPACED_CARDS
+    return replace(printed) { if (isCard(it.value.split(' '))) "•••" else it.value }
+        .replace(reversed) {
+            if (isCard(it.value.split(' ').asReversed())) "•••" else it.value
+        }
+}
+
+/** Tells a card from a row of amounts: its check digit fits, and amounts are mostly round. */
+private fun isCard(groups: List<String>): Boolean {
+    val sum = groups.joinToString("").reversed().mapIndexed { index, digit ->
+        val value = digit.digitToInt() * (1 + index % 2)
+        if (value > 9) value - 9 else value
+    }.sum()
+    return sum % 10 == 0 && groups.any { !it.endsWith('0') }
+}
+
 /** Street and house number before a town, e.g. `הרצל 5, ירושלים`; often on the employer's line, with no label. */
 private val STREET_AND_NUMBER = Regex("[\\p{L}\"'׳״.-]+ +\\d{1,3}(?=, *\\p{L})")
 
@@ -79,23 +124,31 @@ private val IBAN = Regex("\\b[A-Z]{2}\\d{2}(?: ?[A-Z\\d]{4}){2,7}(?: ?[A-Z\\d]{1
 
 /**
  * A locked PDF's text with what identifies the person removed: the password itself, emails, IBANs,
- * long numbers, bank details, street addresses, and lines labeled as ID or address.
+ * card and other long numbers, bank details, street addresses, and lines labeled as ID or address.
  */
-fun redactPdfText(text: String, passwords: List<String>): String {
+fun redactPdfText(
+    text: String,
+    passwords: List<String>,
+    maxChars: Int = MAX_PDF_TEXT_CHARS
+): String {
     var result = text
     passwords.filter {
         it.length >= MIN_PASSWORD_LENGTH_TO_REDACT
     }.forEach { result = result.replace(it, "•••") }
-    return result.lines()
+    val redacted = result.lines()
         .filterNot { SENSITIVE_LABEL.containsMatchIn(it) }
         .joinToString("\n") { line ->
-            line.replace(EMAIL, "•••").replace(IBAN, "•••").withoutBankDetails()
+            line.replace(EMAIL, "•••").replace(IBAN, "•••").withoutCards()
+                .replace(SPACED_MOBILE, "•••").replace(SPACED_MOBILE_REVERSED, "•••")
+                .withoutBankDetails()
                 .replace(LONG_NUMBER, "•••")
                 .replace(STREET_AND_NUMBER, "•••")
                 .replace(STREET_AND_NUMBER_REVERSED, "•••")
                 .replace(STREET_BEFORE_POSTCODE, "••• ")
         }
-        .take(MAX_PDF_TEXT_CHARS)
+    if (redacted.length <= maxChars) return redacted
+    // Whole lines only: a cut amount would read as a different one.
+    return redacted.take(maxChars).substringBeforeLast('\n', "") + PDF_TEXT_CUT
 }
 
 /** Control characters never appear in a row in real text; digits read as glyph numbers become them. */
@@ -105,7 +158,12 @@ private val GLYPH_NUMBERS = Regex("[\\u0001-\\u0008\\u000B\\u000C\\u000E-\\u001F
 fun isGarbled(text: String): Boolean = GLYPH_NUMBERS.containsMatchIn(text)
 
 /** Opens locked PDFs among [inputs]; other inputs pass through unchanged. */
-fun unlockPdfs(inputs: List<AiInput>, unlocker: PdfUnlocker, passwords: List<String>): Unlocked {
+fun unlockPdfs(
+    inputs: List<AiInput>,
+    unlocker: PdfUnlocker,
+    passwords: List<String>,
+    maxChars: Int = MAX_PDF_TEXT_CHARS
+): Unlocked {
     var locked = 0
     var unreadable = 0
     val opened = inputs.mapNotNull { input ->
@@ -118,7 +176,7 @@ fun unlockPdfs(inputs: List<AiInput>, unlocker: PdfUnlocker, passwords: List<Str
             PdfOpen.NoText -> null.also { unreadable++ }
 
             is PdfOpen.Text -> AiInput.Text(
-                LOCKED_PDF_HEADER + redactPdfText(result.text, passwords)
+                LOCKED_PDF_HEADER + redactPdfText(result.text, passwords, maxChars)
             )
         }
     }
@@ -127,6 +185,10 @@ fun unlockPdfs(inputs: List<AiInput>, unlocker: PdfUnlocker, passwords: List<Str
 
 private const val LOCKED_PDF_HEADER =
     "Text of a password-protected PDF, read on the user's phone:\n"
+
+/** How much of a locked PDF's own text [sent] holds, or null when it's any other text. */
+internal fun lockedPdfChars(sent: String): Int? = sent.takeIf { it.startsWith(LOCKED_PDF_HEADER) }
+    ?.removePrefix(LOCKED_PDF_HEADER)?.removeSuffix(PDF_TEXT_CUT)?.length
 
 /**
  * Reads locked PDFs with PDFBox, so only their text, never the file, is sent on. PDFBox also
@@ -190,7 +252,8 @@ class LockedPdfOpener(private val context: Context) {
 
     private val unlocker by lazy { PdfBoxUnlocker(context) }
 
-    suspend fun open(inputs: List<AiInput>): Unlocked {
+    /** Keeps at most [maxChars] of each PDF's text. */
+    suspend fun open(inputs: List<AiInput>, maxChars: Int = MAX_PDF_TEXT_CHARS): Unlocked {
         if (inputs.none { it is AiInput.File && it.mimeType == MIME_PDF }) {
             return Unlocked(
                 inputs,
@@ -199,6 +262,8 @@ class LockedPdfOpener(private val context: Context) {
             )
         }
         val passwords = context.pdfPasswords()
-        return withContext(Dispatchers.Default) { unlockPdfs(inputs, unlocker, passwords) }
+        return withContext(Dispatchers.Default) {
+            unlockPdfs(inputs, unlocker, passwords, maxChars)
+        }
     }
 }

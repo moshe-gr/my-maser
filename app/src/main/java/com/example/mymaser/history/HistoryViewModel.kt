@@ -10,6 +10,7 @@ import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.currency.DisplayHistory
 import com.example.mymaser.currency.RateStatus
 import com.example.mymaser.currency.RateTable
+import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.currency.maserBalance
 import com.example.mymaser.currency.toDisplay
 import com.example.mymaser.dataStore
@@ -181,15 +182,24 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** What the chat may look at right now, or null until everything has loaded. */
     fun chatData(): ChatData? {
+        val stored = originals.value ?: return null
         val shown = display.value ?: return null
         val balance = totalMaser.value?.toDouble() ?: return null
         val currency = displayCurrency.value
+        val shekels = SupportedCurrency.ILS.code
+        val table = rates.value
+        val zone = ZoneId.systemDefault()
+        val inShekels = toDisplay(stored, shekels, table, zone)
         return ChatData(
             shown.countable(currency),
             currency,
             balance,
             forecast.value,
-            ZonedDateTime.now()
+            ZonedDateTime.now(),
+            shekelEntries = inShekels.countable(shekels),
+            inCurrency = { toDisplay(stored, it, table, zone) },
+            waitingForRates = shown.unconverted,
+            shekelsWaitingForRates = inShekels.unconverted
         )
     }
 

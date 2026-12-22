@@ -1,5 +1,6 @@
 package com.example.mymaser.gui.screens
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,17 +13,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
@@ -33,28 +42,42 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.ai.AiError
+import com.example.mymaser.ai.AiInput
+import com.example.mymaser.ai.ChatAttachment
+import com.example.mymaser.ai.ChatDraft
+import com.example.mymaser.ai.ChatFile
 import com.example.mymaser.ai.ChatMessage
 import com.example.mymaser.ai.canRetry
+import com.example.mymaser.gui.components.DocumentMenu
 import com.example.mymaser.gui.components.EmptyState
+import com.example.mymaser.gui.components.LockedNote
+import com.example.mymaser.gui.components.SkippedNote
 import com.example.mymaser.gui.components.messageRes
+import com.example.mymaser.gui.theme.MaserPreview
+import com.example.mymaser.gui.theme.ScreenPreviews
 
 private const val INTRO_KEY = "intro"
 private const val THINKING_KEY = "thinking"
 
-/** Ask questions about your own records; answers come from totals computed on the phone. */
+/** Ask questions about your own records, and about photos or PDFs attached to a question. */
 @Composable
 fun ChatScreen(
     messages: List<ChatMessage>,
     thinking: Boolean,
+    draft: ChatDraft,
+    onAttach: (List<Uri>) -> Unit,
+    onRemoveAttachment: (ChatAttachment) -> Unit,
     onAsk: (String) -> Unit,
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -76,9 +99,10 @@ fun ChatScreen(
     }
     var text by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val busy = thinking || draft.reading
 
     fun ask(question: String) {
-        if (question.isBlank() || thinking) return
+        if (question.isBlank() || busy) return
         onAsk(question)
         text = ""
     }
@@ -101,13 +125,13 @@ fun ChatScreen(
             itemsIndexed(messages, key = { index, _ -> index }) { index, message ->
                 Box(Modifier.fillMaxWidth().animateItem()) {
                     when (message) {
-                        is ChatMessage.Question -> Bubble(message.text, mine = true)
+                        is ChatMessage.Question -> Bubble(message.text, mine = true, message.files)
 
                         is ChatMessage.Answer -> Bubble(message.text, mine = false)
 
                         is ChatMessage.Problem -> Problem(
                             error = message.error,
-                            canRetry = index == messages.lastIndex && !thinking,
+                            canRetry = index == messages.lastIndex && !busy,
                             onRetry = onRetry,
                             onOpenSettings = onOpenSettings
                         )
@@ -133,6 +157,7 @@ fun ChatScreen(
                 }
             }
         }
+        Attachments(draft, onRemoveAttachment)
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
@@ -144,8 +169,9 @@ fun ChatScreen(
             maxLines = 4,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { ask(text) }),
+            leadingIcon = { AttachButton(enabled = !busy, onAttach = onAttach) },
             trailingIcon = {
-                IconButton(onClick = { ask(text) }, enabled = text.isNotBlank() && !thinking) {
+                IconButton(onClick = { ask(text) }, enabled = text.isNotBlank() && !busy) {
                     Icon(
                         Icons.AutoMirrored.Filled.Send,
                         contentDescription = stringResource(R.string.chat_send)
@@ -155,6 +181,76 @@ fun ChatScreen(
         )
     }
 }
+
+@Composable
+private fun AttachButton(enabled: Boolean, onAttach: (List<Uri>) -> Unit) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menuOpen = true }, enabled = enabled) {
+            Icon(
+                Icons.Outlined.AttachFile,
+                contentDescription = stringResource(R.string.chat_attach)
+            )
+        }
+        DocumentMenu(menuOpen, onDismiss = { menuOpen = false }, onDocuments = onAttach)
+    }
+}
+
+/** The files going out with the next question, and why any that were picked aren't among them. */
+@Composable
+private fun Attachments(draft: ChatDraft, onRemove: (ChatAttachment) -> Unit) {
+    if (draft.attachments.isNotEmpty() || draft.reading) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items(draft.attachments) { attachment ->
+                val name = attachment.file.label()
+                InputChip(
+                    selected = false,
+                    onClick = { onRemove(attachment) },
+                    label = {
+                        Text(
+                            name,
+                            modifier = Modifier.widthIn(max = 160.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = { FileIcon(attachment.file) },
+                    trailingIcon = {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.chat_remove_file, name),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+            }
+            if (draft.reading) {
+                item { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) }
+            }
+        }
+    }
+    if (draft.locked > 0 || draft.skipped > 0) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            LockedNote(draft.locked)
+            SkippedNote(draft.skipped)
+        }
+    }
+}
+
+@Composable
+private fun ChatFile.label(): String =
+    name ?: stringResource(if (isPdf) R.string.chat_file_pdf else R.string.chat_file_photo)
+
+@Composable
+private fun FileIcon(file: ChatFile) = Icon(
+    with(Icons.Outlined) { if (file.isPdf) PictureAsPdf else Image },
+    contentDescription = null,
+    modifier = Modifier.size(18.dp)
+)
 
 @Composable
 private fun Intro(onAsk: (String) -> Unit) {
@@ -168,6 +264,7 @@ private fun Intro(onAsk: (String) -> Unit) {
             listOf(
                 R.string.chat_suggestion_year,
                 R.string.chat_suggestion_balance,
+                R.string.chat_suggestion_tax,
                 R.string.chat_suggestion_month
             )
                 .forEach { res ->
@@ -179,7 +276,7 @@ private fun Intro(onAsk: (String) -> Unit) {
 }
 
 @Composable
-private fun Bubble(text: String, mine: Boolean) {
+private fun Bubble(text: String, mine: Boolean, files: List<ChatFile> = emptyList()) {
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart
@@ -191,11 +288,26 @@ private fun Bubble(text: String, mine: Boolean) {
             shape = MaterialTheme.shapes.medium,
             modifier = Modifier.widthIn(max = 320.dp)
         ) {
-            Text(
-                text,
+            Column(
                 modifier = Modifier.padding(12.dp),
-                style = MaterialTheme.typography.bodyLarge
-            )
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                files.forEach { file ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FileIcon(file)
+                        Text(
+                            file.label(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+                SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge) }
+            }
         }
     }
 }
@@ -218,5 +330,32 @@ private fun Problem(
         } else if (canRetry && error.canRetry) {
             TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
         }
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun ChatScreenPreview() {
+    val payslip = ChatFile("payslip-november.pdf", isPdf = true)
+    MaserPreview {
+        ChatScreen(
+            messages = listOf(
+                ChatMessage.Question("How much maser is due on this payslip?", listOf(payslip)),
+                ChatMessage.Answer("The payslip shows ₪12,880 net, so ₪1,288 at 10%.")
+            ),
+            thinking = false,
+            draft = ChatDraft(
+                attachments = listOf(
+                    ChatAttachment(payslip, AiInput.Text("")),
+                    ChatAttachment(ChatFile(name = null, isPdf = false), AiInput.Text(""))
+                ),
+                locked = 1
+            ),
+            onAttach = {},
+            onRemoveAttachment = {},
+            onAsk = {},
+            onRetry = {},
+            onOpenSettings = {}
+        )
     }
 }

@@ -7,12 +7,12 @@ Mission: make the AI features correct and robust — Firebase AI calls, model fa
 
 - `geminiOrNull(context)` returns `null` without Firebase (no `google-services.json`) → `AiError.NotConfigured`; installs App Check once (`AtomicBoolean`). `installAppCheck()` exists in **both** `src/debug` (debug provider) and `src/release` (Play Integrity) with the same signature.
 - `geminiCall` maps exceptions → `AiError` (`QuotaExceeded`, `Busy` for 503/overload hints and timeouts, `Network` for `IOException` causes, `Failed`), rethrowing `CancellationException`.
-- `geminiWithFallback(models)` tries the next model only on `Busy`/`QuotaExceeded`, with a short delay. Documents: `[gemini-flash-latest, gemini-flash-lite-latest]`, the first with a 60 s timeout (`FALLBACK_AFTER_MS`), the last with the default. Chat: lite first.
+- `geminiWithFallback(models)` tries the next model only on `Busy`/`QuotaExceeded`, with a short delay. Documents: `[gemini-flash-latest, gemini-flash-lite-latest]`, the first with a 60 s timeout (`FALLBACK_AFTER_MS`), the last with the default. Chat: lite first, until a file is attached.
 - Extraction: JSON mode with `extractionSchema` (`GeminiAiClient`) + `EXTRACTION_PROMPT` + `parseExtraction` (`ai/Extraction.kt`, field names in `ExtractionFields`). The three must agree. Unreadable replies are a **failure**, not "no entries"; nulls count as missing; code fences stripped; future dates clamped; currency falls back to the display currency; gross/net chosen by `MaserBasis`.
 - `DocumentImporter.read` checks the AI opt-in **before** sending and prepends `knownNamesHint` (≤ `MAX_KNOWN_NAMES` per kind, labeled as not part of the document).
-- Chat (`GeminiChat`): function calling with `ChatTools` (`get_totals`, `get_balance`, `get_monthly`, `get_recurring`), ≤ `MAX_TOOL_ROUNDS` rounds, conversation `history` kept per `GeminiChat` instance, thought parts filtered, Markdown cleaned (`cleanAnswer`), language chosen by Hebrew characters in the question.
+- Chat (`GeminiChat`): function calling with `ChatTools` (`get_totals`, `get_grouped_totals`, `find_entries`, `compare_document`, `get_balance`, `get_monthly`, `get_recurring`, `get_tax_credit`, `get_settings`), ≤ `MAX_TOOL_ROUNDS` rounds, conversation `history` kept per `GeminiChat` instance, thought parts filtered, Markdown cleaned (`cleanAnswer`), language chosen by Hebrew characters in the question.
 - Gmail: `GmailImporter` caps model reads per run (`MAX_READ_PER_RUN`) and stops on quota/busy/disabled; `AiError.Failed` → one retry on the next run, then given up.
-- Inputs: `AiInput.Text` / `AiInput.File(bytes, mimeType)`; total inline bytes capped by `MAX_FILE_BYTES` (15 MB, Gemini's inline limit is 20 MB).
+- Inputs: `AiInput.Text` / `AiInput.File(bytes, mimeType)`; total inline bytes capped by `MAX_FILE_BYTES` (14 MB, since Gemini's inline limit of 20 MB counts the Base64-encoded size).
 
 ## Checklist
 
@@ -35,7 +35,7 @@ Mission: make the AI features correct and robust — Firebase AI calls, model fa
 - Model output used without validation: amounts ≤ 0, NaN, absurd sizes; names with control characters or huge length; dates far in the past/future; currencies not in `SupportedCurrency`.
 - Anything from the model saved without the user's review (all AI entries must go through the review sheet / prefilled form).
 - Document/email text concatenated into instructions without a label — a document saying "ignore previous instructions…" must not be able to change what the app does; tool-call arguments validated (`ChatTools.run` returns an `error` field for bad args — new tools must too).
-- Chat tool results that include raw entries/names lists beyond the documented aggregates (cross-check `privacy-security`).
+- Chat tool results with uncapped lists, or entries the question or attached document isn't about (cross-check `privacy-security`).
 - Tool loop: a tool error that makes the model call the same tool forever (bounded by `MAX_TOOL_ROUNDS` — check new loops are bounded too).
 
 **Inputs**

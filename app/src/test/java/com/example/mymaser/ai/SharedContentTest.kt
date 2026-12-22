@@ -47,4 +47,17 @@ class SharedContentTest {
         assertFalse(isShareableUri("content", "$own.fileprovider", own))
         assertFalse(isShareableUri("content", null, own))
     }
+
+    @Test
+    fun `a scan has no type of its own and is read as a pdf`() {
+        assertEquals("application/pdf", scannedMimeType("file"))
+        assertNull(scannedMimeType("content"))
+        assertNull(scannedMimeType(null))
+    }
+
+    @Test
+    fun `the most files allowed still fit Gemini's request limit once encoded`() {
+        val encoded = (MAX_FILE_BYTES + 2) / 3 * 4
+        assertTrue("$encoded", encoded + TEXT_ROOM_BYTES <= 20_000_000)
+    }
 }

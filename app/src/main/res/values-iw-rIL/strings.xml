@@ -133,7 +133,7 @@
     <string name="settings_reminders">תזכורות</string>
     <string name="settings_ai">ייבוא חכם</string>
     <string name="ai_enabled">קריאת מסמכים עם AI</string>
-    <string name="ai_privacy_note">תלושים, קבלות וטקסט שתבחר נשלחים ל־Google Gemini לקריאה, יחד עם שמות ההכנסות והתרומות ששמרת, כדי לזהות אותם. אם תחבר את Gmail, גם מיילים מתאימים יישלחו. Google עשויה להשתמש בכל אלה לשיפור שירותיה. שום דבר לא נוסף לרשומות שלך עד שתאשר.</string>
+    <string name="ai_privacy_note">תלושים, קבלות וטקסט שתבחר נשלחים ל־Google Gemini לקריאה, יחד עם שמות ההכנסות והתרומות ששמרת, כדי לזהות אותם. אם תחבר את Gmail, גם מיילים מתאימים יישלחו. שאלות שתשאל בלשונית \"שאל\" נשלחות יחד עם הקבצים שתצרף ועם הסיכומים והרשומות שנחוצים לתשובה, כולל שמות, תאריכים וסכומים. Google עשויה להשתמש בכל אלה לשיפור שירותיה. שום דבר לא נוסף לרשומות שלך עד שתאשר.</string>
     <string name="maser_basis_title">חישוב הכנסה מתלוש לפי</string>
     <string name="maser_basis_net">נטו</string>
     <string name="maser_basis_gross">ברוטו</string>
@@ -296,9 +296,12 @@
     <string name="chat_tab">שאל</string>
     <string name="chat_needs_ai">התשובות מחושבות עם Google Gemini, לכן צריך להפעיל ייבוא חכם בהגדרות.</string>
     <string name="add_entry">הוספה</string>
-    <string name="chat_intro">אפשר לשאול כל דבר על ההכנסות, התרומות והמעשר שלך. התשובות מחושבות מסכומים שנערכים בטלפון, והשיחה לא נשמרת.</string>
+    <string name="chat_intro">אפשר לשאול כל דבר על ההכנסות, התרומות והמעשר שלך. אפשר גם לצרף תמונה או PDF, שיישלחו ל-Google Gemini עם השאלה. החישובים וההשוואה לרשומות שלך נעשים בטלפון, ול-Gemini נשלחים רק הסכומים והרשומות שהשאלה עוסקת בהן. השיחה לא נשמרת.</string>
     <string name="chat_hint">כתוב שאלה</string>
     <string name="chat_send">שלח</string>
+    <string name="chat_attach">צירוף תמונה או PDF</string>
+    <string name="chat_remove_file">הסרת %1$s</string>
+    <string name="chat_file_photo">תמונה</string>
     <string name="chat_thinking">חושב…</string>
     <string name="ai_error_busy">Gemini עמוס כרגע. נסה שוב בעוד דקה.</string>
     <string name="ai_error_unavailable">אי אפשר להשתמש ב-Gemini כרגע. נסה שוב מאוחר יותר.</string>
@@ -306,6 +309,7 @@
     <string name="chat_suggestion_year">כמה תרמתי השנה?</string>
     <string name="chat_suggestion_balance">כמה מעשר נשאר לי לתת?</string>
     <string name="chat_suggestion_month">באיזה חודש תרמתי הכי הרבה?</string>
+    <string name="chat_suggestion_tax">כמה זיכוי מס אקבל השנה?</string>
     <string name="import_from_document">קריאה ממסמך</string>
     <string name="import_scan">סריקת מסמך</string>
     <string name="import_choose_file">בחירת תמונה או PDF</string>
@@ -334,9 +338,9 @@
     <string name="pdf_password_saved">סיסמה שמורה</string>
     <string name="pdf_password_remove">הסר</string>
     <plurals name="import_skipped">
-        <item quantity="one">קובץ אחד דולג: לא תמונה או PDF, או מעל 15MB.</item>
-        <item quantity="two">%d קבצים דולגו: לא תמונה או PDF, או מעל 15MB.</item>
-        <item quantity="other">%d קבצים דולגו: לא תמונה או PDF, או מעל 15MB.</item>
+        <item quantity="one">קובץ אחד דולג: לא תמונה או PDF, או שהקבצים יחד מעל 14MB.</item>
+        <item quantity="two">%d קבצים דולגו: לא תמונה או PDF, או שהקבצים יחד מעל 14MB.</item>
+        <item quantity="other">%d קבצים דולגו: לא תמונה או PDF, או שהקבצים יחד מעל 14MB.</item>
     </plurals>
     <plurals name="import_saved">
         <item quantity="one">נוספה רשומה אחת</item>

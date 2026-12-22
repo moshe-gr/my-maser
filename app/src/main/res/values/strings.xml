@@ -134,7 +134,7 @@
     <string name="settings_reminders">Reminders</string>
     <string name="settings_ai">Smart import</string>
     <string name="ai_enabled">Read documents with AI</string>
-    <string name="ai_privacy_note">Payslips, receipts and text you choose are sent to Google Gemini to read, along with your saved income and donation names so it can match them. If you connect Gmail, matching emails are sent too. Google may use all of this to improve its services. Nothing is added to your records until you confirm.</string>
+    <string name="ai_privacy_note">Payslips, receipts and text you choose are sent to Google Gemini to read, along with your saved income and donation names so it can match them. If you connect Gmail, matching emails are sent too. Questions you ask in the Ask tab are sent with any files you attach and the totals and entries needed to answer, including names, dates and amounts. Google may use all of this to improve its services. Nothing is added to your records until you confirm.</string>
     <string name="maser_basis_title">Count payslip income from</string>
     <string name="maser_basis_net">Net pay</string>
     <string name="maser_basis_gross">Gross pay</string>
@@ -289,9 +289,13 @@
     <string name="chat_tab">Ask</string>
     <string name="chat_needs_ai">Answers are worked out with Google Gemini, so this needs smart import turned on in Settings.</string>
     <string name="add_entry">Add</string>
-    <string name="chat_intro">Ask anything about your income, donations and maser. Answers are worked out from totals on your phone, and the conversation isn\'t saved.</string>
+    <string name="chat_intro">Ask anything about your income, donations and maser. You can also attach a photo or PDF, which is sent to Google Gemini with your question. Sums and comparisons with your records are worked out on your phone, and only the totals and the entries a question is about are sent to Gemini. The conversation isn\'t saved.</string>
     <string name="chat_hint">Ask a question</string>
     <string name="chat_send">Send</string>
+    <string name="chat_attach">Attach a photo or PDF</string>
+    <string name="chat_remove_file">Remove %1$s</string>
+    <string name="chat_file_photo">Photo</string>
+    <string name="chat_file_pdf" translatable="false">PDF</string>
     <string name="chat_thinking">Thinking…</string>
     <string name="ai_error_busy">Gemini is busy right now. Try again in a minute.</string>
     <string name="ai_error_unavailable">Gemini can\'t be used right now. Try again later.</string>
@@ -299,6 +303,7 @@
     <string name="chat_suggestion_year">How much did I give this year?</string>
     <string name="chat_suggestion_balance">How much maser do I have left?</string>
     <string name="chat_suggestion_month">Which month did I give the most?</string>
+    <string name="chat_suggestion_tax">How much tax credit will I get this year?</string>
     <string name="import_from_document">Read from document</string>
     <string name="import_scan">Scan document</string>
     <string name="import_choose_file">Choose photo or PDF</string>
@@ -326,8 +331,8 @@
     <string name="pdf_password_saved">A password is saved</string>
     <string name="pdf_password_remove">Remove</string>
     <plurals name="import_skipped">
-        <item quantity="one">%d file was skipped: not a photo or PDF, or over 15 MB.</item>
-        <item quantity="other">%d files were skipped: not a photo or PDF, or over 15 MB.</item>
+        <item quantity="one">%d file was skipped: not a photo or PDF, or the files are over 14 MB together.</item>
+        <item quantity="other">%d files were skipped: not photos or PDFs, or the files are over 14 MB together.</item>
     </plurals>
     <plurals name="import_saved">
         <item quantity="one">Added %d entry</item>

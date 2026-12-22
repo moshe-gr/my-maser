@@ -2,56 +2,167 @@ package com.example.mymaser.ai
 
 import android.content.Context
 import android.util.Log
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.FunctionResponsePart
+import com.google.firebase.ai.type.InlineDataPart
+import com.google.firebase.ai.type.Part
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.TextPart
 import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 /** A conversation about the user's records; [ChatData] is read fresh for every question. */
 interface AiChat {
-    suspend fun send(question: String, data: ChatData): AiResult<String>
+    /** [files] were attached to this question; later questions can refer to them too. */
+    suspend fun send(question: String, files: List<AiInput>, data: ChatData): AiResult<String>
+}
+
+internal const val DROPPED_FILE = "(A file attached here earlier is no longer available.)"
+
+/**
+ * The conversation with only the latest attached files that fit in [limit] bytes beside its text,
+ * since every request sends all of it again and Gemini caps a request's size. A locked PDF's text is
+ * a file too, and [pdfChars] of it are kept, as Gemini also limits how much text is sent a minute.
+ * Empty when even the text is too long, so the question can still be answered.
+ */
+internal fun keepLatestFiles(
+    history: List<Content>,
+    limit: Int,
+    pdfChars: Int = MAX_CHAT_PDF_TEXT_CHARS
+): List<Content> {
+    var left = limit - history.flatMap { it.parts }
+        .filter { it.pdfChars() == null }.sumOf { it.textSize() }
+    var charsLeft = pdfChars
+    if (left < -TEXT_ROOM_BYTES) return emptyList()
+    return history.asReversed().map { message ->
+        val parts = message.parts.asReversed().map { part ->
+            val chars = part.pdfChars()
+            val size = when {
+                part is InlineDataPart -> part.inlineData.size
+                chars != null -> part.textSize()
+                else -> return@map part
+            }
+            if (size <= left && (chars ?: 0) <= charsLeft) {
+                left -= size
+                charsLeft -= chars ?: 0
+                part
+            } else {
+                if (size > left) left = 0 else charsLeft = 0
+                TextPart(DROPPED_FILE)
+            }
+        }
+        message.copy(parts = parts.asReversed())
+    }.asReversed()
+}
+
+/** How much more text of locked PDFs a question with [files] can take. */
+internal fun pdfTextLeft(files: List<AiInput>): Int = MAX_CHAT_PDF_TEXT_CHARS -
+    files.filterIsInstance<AiInput.Text>().sumOf { lockedPdfChars(it.text) ?: 0 }
+
+private fun Part.pdfChars(): Int? = (this as? TextPart)?.let { lockedPdfChars(it.text) }
+
+/**
+ * How many files the conversation is about, with [added] ones attached to this question. One since
+ * dropped from [earlier] still counts, as the user may ask about it.
+ */
+internal fun filesInConversation(added: Int, earlier: List<Content>, before: Int): Int =
+    added + if (earlier.isEmpty()) 0 else before
+
+/**
+ * The [documents] a question can use without reading them again. None beside an [added] file, which
+ * is read afresh so its answers can't come from the one before, or without the [earlier] conversation.
+ */
+internal fun documentsFor(
+    added: Int,
+    earlier: List<Content>,
+    documents: DocumentReads
+): DocumentReads = if (added == 0 && earlier.isNotEmpty()) documents else emptyMap()
+
+/** A tool's result, and the documents to remember after it: [read] unless it compared one. */
+internal fun runTool(
+    name: String,
+    args: Map<String, JsonElement>,
+    data: ChatData,
+    read: DocumentReads,
+    files: Int
+): Pair<Map<String, Any?>, DocumentReads> {
+    if (name != ChatTools.COMPARE) return ChatTools.run(name, args, data) to read
+    val completed = ChatTools.withDocument(args, read, files)
+    val result = ChatTools.run(name, completed, data)
+    return result to if ("error" in result) read else ChatTools.remember(completed, read)
+}
+
+/** What a part adds to a request besides files; tool results stay in the conversation too. */
+private fun Part.textSize(): Int = when (this) {
+    is TextPart -> text.utf8Size()
+    is FunctionResponsePart -> response.toString().utf8Size()
+    is FunctionCallPart -> args.toString().utf8Size()
+    else -> 0
 }
 
 /**
- * Gemini answers by calling [ChatTools] on the phone, so only the totals it asks for are sent,
- * never the raw list of entries. The conversation lives only as long as this object.
+ * Gemini answers by calling [ChatTools] on the phone, so only the totals it asks for, the entries a
+ * question is about, in capped lists (100 entries, or 200 totals by name, month or year), and the
+ * files the user attached are sent. The conversation lives only as long as this object.
  */
 class GeminiChat(context: Context) : AiChat {
 
     private val appContext = context.applicationContext
     private val history = mutableListOf<Content>()
 
-    private val models by lazy {
-        val ai = geminiOrNull(appContext) ?: return@lazy emptyList()
-        CHAT_MODELS.map { name ->
+    /** Files attached in [history]; later questions may still be about them. */
+    private var fileCount = 0
+
+    private var documents: DocumentReads = emptyMap()
+
+    private val models by lazy { modelsFor(CHAT_MODELS) }
+
+    private val documentModels by lazy { modelsFor(DOCUMENT_MODELS) }
+
+    private fun modelsFor(names: List<String>): List<GenerativeModel> {
+        val ai = geminiOrNull(appContext) ?: return emptyList()
+        return names.map { name ->
             ai.generativeModel(
                 modelName = name,
                 tools = listOf(Tool.functionDeclarations(ChatTools.all.map { it.toDeclaration() })),
-                systemInstruction = content { text(ChatTools.SYSTEM_PROMPT) }
+                systemInstruction = content { text(ChatTools.SYSTEM_PROMPT) },
+                requestOptions = requestOptions(name, names)
             )
         }
     }
 
-    override suspend fun send(question: String, data: ChatData): AiResult<String> {
-        if (models.isEmpty()) return AiResult.Error(AiError.NotConfigured)
-        return geminiWithFallback(models) { model ->
-            val turn =
-                mutableListOf(
-                    content { text(ChatTools.framedQuestion(question, data.now.toLocalDate())) }
-                )
+    override suspend fun send(
+        question: String,
+        files: List<AiInput>,
+        data: ChatData
+    ): AiResult<String> {
+        val framed = ChatTools.framedQuestion(question, data.now.toLocalDate(), files.size)
+        val asking = files.sumOf { it.sentBytes } + framed.utf8Size()
+        val earlier = keepLatestFiles(history, MAX_FILE_BYTES - asking, pdfTextLeft(files))
+        val inConversation = filesInConversation(files.size, earlier, fileCount)
+        val chosen = if (inConversation > 0) documentModels else models
+        if (chosen.isEmpty()) return AiResult.Error(AiError.NotConfigured)
+        return geminiWithFallback(chosen) { model ->
+            val turn = mutableListOf(
+                content {
+                    addInputs(files)
+                    text(framed)
+                }
+            )
+            var read = documentsFor(files.size, earlier, documents)
             repeat(MAX_TOOL_ROUNDS) { round ->
                 val started = System.currentTimeMillis()
-                val response = model.generateContent(history + turn)
+                val response = model.generateContent(earlier + turn)
                 val candidate = response.candidates.firstOrNull()
                 Log.d(
                     AI_LOG_TAG,
@@ -70,20 +181,28 @@ class GeminiChat(context: Context) : AiChat {
                         Log.w(AI_LOG_TAG, "chat reply had no text")
                         return@geminiWithFallback AiResult.Error(AiError.Failed)
                     }
-                    history += turn
+                    history.clear()
+                    history += earlier + turn
+                    fileCount = inConversation
+                    documents = read
                     return@geminiWithFallback AiResult.Success(answer)
                 }
-                turn += content("user") {
-                    calls.forEach { call ->
-                        val args = call.args.mapValues { [_, value] -> value.asText() }
-                        val result = ChatTools.run(call.name, args, data)
+                val results = withContext(Dispatchers.Default) {
+                    calls.map { call ->
+                        val [result, known] =
+                            runTool(call.name, call.args, data, read, inConversation)
+                        read = known
+                        // Not the error itself, which can quote the document.
                         Log.d(
                             AI_LOG_TAG,
-                            "tool ${call.name}(${args.keys}) -> error=${result["error"]}"
+                            "tool ${call.name}(${call.args.keys}, " +
+                                "items=${(call.args["items"] as? JsonArray)?.size}) " +
+                                "-> ${if ("error" in result) "failed" else "ok"}"
                         )
-                        part(FunctionResponsePart(call.name, result.toJsonObject(), call.id))
+                        FunctionResponsePart(call.name, result.toJsonObject(), call.id)
                     }
                 }
+                turn += content("user") { results.forEach { part(it) } }
             }
             Log.w(AI_LOG_TAG, "chat gave up after $MAX_TOOL_ROUNDS tool rounds")
             AiResult.Error(AiError.Failed)
@@ -91,22 +210,35 @@ class GeminiChat(context: Context) : AiChat {
     }
 
     private companion object {
-        const val MAX_TOOL_ROUNDS = 5
+        const val MAX_TOOL_ROUNDS = 6
 
-        /** Answers are simple sums from the tools, so the lighter model with the larger free quota leads. */
+        /**
+         * Questions about the records are answered from the tools, so the lighter model with the
+         * larger free quota leads; once a file is attached, reading it well matters more.
+         */
         val CHAT_MODELS = listOf(GEMINI_FLASH_LITE, GEMINI_FLASH)
 
         fun ChatTool.toDeclaration() = FunctionDeclaration(
             name = name,
             description = description,
-            parameters = parameters.mapValues { [_, description] -> Schema.string(description) },
+            parameters = parameters.mapValues { [_, param] -> param.toSchema() },
             optionalParameters = optional
         )
 
-        fun JsonElement.asText(): String? = when (this) {
-            is JsonPrimitive -> contentOrNull
-            JsonNull -> null
-            else -> toString()
+        fun ChatParam.toSchema(): Schema = when (this) {
+            is ChatParam.Text -> Schema.string(description)
+
+            is ChatParam.Number -> Schema.double(description)
+
+            is ChatParam.Choice -> Schema.enumeration(values, description)
+
+            is ChatParam.Items -> Schema.array(
+                Schema.obj(
+                    properties = fields.mapValues { [_, field] -> field.toSchema() },
+                    optionalProperties = fields.keys.filterNot { it in required }
+                ),
+                description
+            )
         }
 
         fun Map<*, *>.toJsonObject(): JsonObject =

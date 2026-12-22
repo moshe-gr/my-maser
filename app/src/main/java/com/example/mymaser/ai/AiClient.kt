@@ -8,6 +8,7 @@ import com.google.firebase.ai.FirebaseAI
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.APINotConfiguredException
+import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.FirebaseAIException
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.InvalidAPIKeyException
@@ -35,6 +36,15 @@ sealed interface AiInput {
     class File(val bytes: ByteArray, val mimeType: String) : AiInput
 }
 
+/** How much of [MAX_FILE_BYTES] this takes; a locked PDF's text counts too. */
+internal val AiInput.sentBytes: Int
+    get() = when (this) {
+        is AiInput.Text -> text.utf8Size()
+        is AiInput.File -> bytes.size
+    }
+
+internal fun String.utf8Size(): Int = encodeToByteArray().size
+
 sealed interface AiResult<out T> {
     data class Success<T>(val value: T) : AiResult<T>
 
@@ -56,6 +66,13 @@ enum class AiError {
     /** Gemini can't be used at all (key, API, permission or location); every request fails the same way. */
     Unavailable,
     Failed
+}
+
+internal fun Content.Builder.addInputs(inputs: List<AiInput>) = inputs.forEach {
+    when (it) {
+        is AiInput.Text -> text(it.text)
+        is AiInput.File -> inlineData(it.bytes, it.mimeType)
+    }
 }
 
 interface AiClient {
@@ -102,8 +119,12 @@ private fun FirebaseAIException.isProjectWide(): Boolean =
         this is PermissionMissingException || this is UnsupportedUserLocationException ||
         this is InvalidLocationException
 
-/** How long a document waits for a model that has another to fall back to; the last gets the default 3 minutes. */
+/** How long a request waits for a model that has another to fall back to; the last gets the default 3 minutes. */
 private const val FALLBACK_AFTER_MS = 60_000L
+
+/** The timeout for [model], one of [models] tried in order, see [FALLBACK_AFTER_MS]. */
+internal fun requestOptions(model: String, models: List<String>): RequestOptions =
+    if (model == models.last()) RequestOptions() else RequestOptions(FALLBACK_AFTER_MS)
 
 private val appCheckInstalled = AtomicBoolean(false)
 
@@ -187,28 +208,14 @@ class GeminiAiClient private constructor(context: Context) : AiClient {
                     responseSchema = extractionSchema
                 },
                 systemInstruction = content { text(EXTRACTION_PROMPT) },
-                requestOptions =
-                    if (name ==
-                        DOCUMENT_MODELS.last()
-                    ) {
-                        RequestOptions()
-                    } else {
-                        RequestOptions(FALLBACK_AFTER_MS)
-                    }
+                requestOptions = requestOptions(name, DOCUMENT_MODELS)
             )
         }
     }
 
     override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
         if (models.isEmpty()) return AiResult.Error(AiError.NotConfigured)
-        val request = content {
-            inputs.forEach {
-                when (it) {
-                    is AiInput.Text -> text(it.text)
-                    is AiInput.File -> inlineData(it.bytes, it.mimeType)
-                }
-            }
-        }
+        val request = content { addInputs(inputs) }
         return geminiWithFallback(models) { model ->
             val reply = model.generateContent(request).text
             if (reply.isNullOrBlank()) AiResult.Error(AiError.Failed) else AiResult.Success(reply)

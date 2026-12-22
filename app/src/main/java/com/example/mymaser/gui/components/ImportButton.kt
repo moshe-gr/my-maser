@@ -46,20 +46,7 @@ private val scannerOptions = GmsDocumentScannerOptions.Builder()
 /** Lets the user scan a paper document or pick a photo or PDF to read with AI. */
 @Composable
 fun ImportButton(onDocuments: (List<Uri>) -> Unit, modifier: Modifier = Modifier) {
-    val activity = LocalActivity.current
-    val scope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
-
-    val scanner = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        GmsDocumentScanningResult.fromActivityResultIntent(result.data)?.pdf?.uri
-            ?.let { onDocuments(listOf(it)) }
-    }
-    val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris -> onDocuments(uris) }
 
     Box(modifier = modifier.fillMaxWidth()) {
         OutlinedButton(
@@ -75,36 +62,56 @@ fun ImportButton(onDocuments: (List<Uri>) -> Unit, modifier: Modifier = Modifier
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.import_from_document))
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            if (activity != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.import_scan)) },
-                    leadingIcon = {
-                        Icon(Icons.Outlined.DocumentScanner, contentDescription = null)
-                    },
-                    onClick = {
-                        menuOpen = false
-                        scope.launch {
-                            val sender = GmsDocumentScanning.getClient(scannerOptions)
-                                .getStartScanIntent(activity)
-                                .awaitOrNull()
-                            if (sender != null) {
-                                scanner.launch(IntentSenderRequest.Builder(sender).build())
-                            } else {
-                                picker.launch(arrayOf("image/*", MIME_PDF))
-                            }
+        DocumentMenu(menuOpen, onDismiss = { menuOpen = false }, onDocuments = onDocuments)
+    }
+}
+
+/** The ways to choose a document: scanning paper, or picking photos or PDFs. */
+@Composable
+fun DocumentMenu(expanded: Boolean, onDismiss: () -> Unit, onDocuments: (List<Uri>) -> Unit) {
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+
+    val scanner = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        GmsDocumentScanningResult.fromActivityResultIntent(result.data)?.pdf?.uri
+            ?.let { onDocuments(listOf(it)) }
+    }
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> onDocuments(uris) }
+
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (activity != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.import_scan)) },
+                leadingIcon = {
+                    Icon(Icons.Outlined.DocumentScanner, contentDescription = null)
+                },
+                onClick = {
+                    onDismiss()
+                    scope.launch {
+                        val sender = GmsDocumentScanning.getClient(scannerOptions)
+                            .getStartScanIntent(activity)
+                            .awaitOrNull()
+                        if (sender != null) {
+                            scanner.launch(IntentSenderRequest.Builder(sender).build())
+                        } else {
+                            picker.launch(arrayOf("image/*", MIME_PDF))
                         }
                     }
-                )
-            }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.import_choose_file)) },
-                leadingIcon = { Icon(Icons.Outlined.AttachFile, contentDescription = null) },
-                onClick = {
-                    menuOpen = false
-                    picker.launch(arrayOf("image/*", MIME_PDF))
                 }
             )
         }
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.import_choose_file)) },
+            leadingIcon = { Icon(Icons.Outlined.AttachFile, contentDescription = null) },
+            onClick = {
+                onDismiss()
+                picker.launch(arrayOf("image/*", MIME_PDF))
+            }
+        )
     }
 }
