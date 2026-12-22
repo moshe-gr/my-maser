@@ -311,9 +311,10 @@ object ChatTools {
         ChatTool(
             PROPOSE,
             "Prepares changes to the records for the user to review and save: adding, editing or " +
-                "deleting entries, or remembering whose name a document uses. Call it only when the " +
-                "user asks to change something, never on your own. It saves nothing itself. Call it once with " +
-                "everything the user asked for; another call in the same answer replaces it.",
+                "deleting entries, or remembering whose name a document uses. Call it only when " +
+                "the user asks to change something, never on your own. It saves nothing itself. " +
+                "Call it once with everything the user asked for; another call in the same " +
+                "answer replaces it.",
             mapOf(
                 FIXES to ChatParam.Choices(
                     "Fixes for the differences $COMPARE found, worked out on the phone without " +
