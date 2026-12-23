@@ -1,5 +1,7 @@
 package com.example.mymaser.ai
 
+import androidx.compose.runtime.saveable.SaverScope
+import com.example.mymaser.gui.components.AmountInput
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.Prefill
 import java.time.LocalDate
@@ -113,6 +115,25 @@ class NotePatternsTest {
         assertTrue(learned("tzedaka box 50", readAs = same, before = second).isEmpty())
         val corrected = learned("tzedaka box 50", readAs = same) { it.copy(name = "Shul") }
         assertEquals("Shul", corrected.single().name)
+    }
+
+    @Test
+    fun `a note outlives the form it opened, and its wording means the type that's saved`() {
+        val readAs = Prefill("Refund", 50F, "ILS", isDonation = true)
+        val opened = Prefill("Refund", 50F, "ILS", isDonation = true)
+            .withNote("refund 50", names, today, readAs)
+        val input = AmountInput("50", "ILS", "50", opened.note)
+        val saved = with(AmountInput.Saver) { SaverScope { true }.save(input) }
+        val note = AmountInput.Saver.restore(saved!!)?.note
+        assertEquals(opened.note?.template, note?.template)
+        val income = NewEntry("Refund", 50F, "ILS", isDonation = false, typedAs = note)
+        assertEquals(false, emptyList<NotePattern>().learning(income).single().isDonation)
+        // As it was read, so there is nothing to learn.
+        assertTrue(emptyList<NotePattern>().learning(income.copy(isDonation = true)).isEmpty())
+        input.clear()
+        assertNull(input.note)
+        val cleared = with(AmountInput.Saver) { SaverScope { true }.save(input) }
+        assertNull(AmountInput.Saver.restore(cleared!!)?.note)
     }
 
     @Test
