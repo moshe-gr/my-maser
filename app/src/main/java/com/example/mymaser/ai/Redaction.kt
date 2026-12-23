@@ -273,12 +273,26 @@ private fun String.withoutLongNumbers(): String = LONG_NUMBER.replace(this) {
     if (isReceipt || DASHED_DATE.matches(it.value)) it.value else HIDDEN
 }
 
-/** `05-11-2026` or `2026-11-05`; not of the last century, which would be a date of birth. */
+/** `05-11-2026` or `2026-11-05`; one of the last century is no payment's. */
 private val DASHED_DATE = run {
     val day = "(?:0?[1-9]|[12]\\d|3[01])"
     val month = "(?:0?[1-9]|1[0-2])"
     Regex("$day-$month-20\\d{2}|20\\d{2}-$month-$day")
 }
+
+/** A date beside a label that makes it a date of birth, after it where PDF text is reversed. */
+private val BIRTH_DATE = run {
+    val date = "(?<!\\d)(?:\\d{1,4}([./-])\\d{1,2}\\1\\d{2,4}|" +
+        "\\d{1,2} \\p{L}{3,9}\\.?,? \\d{4}|\\d{4} \\p{L}{3,9} \\d{1,2})(?!\\d)"
+    listOf(
+        "(?<=(?:לידה|\\bbirth|\\bbirth ?da(?:y|te)|\\bborn|\\bdob|\\bd\\.o\\.b\\.?)" +
+            "[^\\d\\n]{0,15})$date",
+        "$date(?=[^\\d\\n]{0,5}הדיל)"
+    ).map { Regex(it, RegexOption.IGNORE_CASE) }
+}
+
+private fun String.withoutBirthDates(): String =
+    BIRTH_DATE.fold(this) { text, date -> text.replace(date, HIDDEN) }
 
 /** Street and house number before a town, e.g. `הרצל 5, ירושלים`; often on the employer's line, with no label. */
 private val STREET_AND_NUMBER = Regex("[\\p{L}\"'׳״.-]+ +\\d{1,3}(?=, *\\p{L})")
@@ -315,9 +329,9 @@ private val IBAN = Regex("\\b[A-Z]{2}\\d{2}(?: ?[A-Z\\d]{4}){2,7}(?: ?[A-Z\\d]{1
 private fun String.withoutPasswords(passwords: List<String>, minLength: Int): String =
     passwords.filter { it.length >= minLength }.fold(this) { text, it -> text.replace(it, HIDDEN) }
 
-/** Emails, IBANs, card, phone, bank and other long numbers. */
+/** Emails, IBANs, dates of birth, card, phone, bank and other long numbers. */
 private fun String.withoutNumbers(): String =
-    replace(EMAIL, HIDDEN).replace(IBAN, HIDDEN).withoutCards()
+    replace(EMAIL, HIDDEN).replace(IBAN, HIDDEN).withoutBirthDates().withoutCards()
         .replace(SPACED_MOBILE, HIDDEN).replace(SPACED_MOBILE_REVERSED, HIDDEN)
         .withoutBankDetails()
         .withoutLongNumbers()
@@ -398,12 +412,16 @@ private val LABELED_TOTAL = run {
 }
 
 /** A receipt may print the donor's address on the line of its total. */
-private fun String.onlyAmounts(): String? =
-    (PRINTED_AMOUNT.findAll(this) + LABELED_TOTAL.findAll(this))
-        .sortedBy { it.range.first }
+private fun String.onlyAmounts(): String? {
+    val printed = PRINTED_AMOUNT.findAll(this).toList()
+    val labeled = LABELED_TOTAL.findAll(this).filter { total ->
+        printed.none { it.range.first <= total.range.last && total.range.first <= it.range.last }
+    }
+    return (printed + labeled).sortedBy { it.range.first }
         .joinToString(" ") { it.value }
         .takeIf { it.isNotEmpty() }
         ?.let { "$HIDDEN $it" }
+}
 
 private val ID_BESIDE_LABEL = Regex(
     "((?:ת\\.ז\\.?|ת[\"״]ז|תעודת זהות|מספר זהות|\\bid (?:no\\.?|number))\\D{0,10})\\d[\\d-]*",

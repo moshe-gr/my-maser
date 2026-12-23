@@ -164,8 +164,8 @@ fun addsToUndo(applied: AppliedChanges, stored: List<History>): List<History> {
 
 /**
  * Checks [proposal] against what's stored by now, as it can be opened again after some of it was
- * saved or the entries were edited: changes already made and entries since deleted are left out, and
- * an added entry is marked as logged. [savedAdds] are the stored ids of those already saved from it,
+ * saved or the entries were edited: changes already made and entries since deleted are left out, as
+ * are the other donations a receipt could go on once one has it. An added entry is marked as logged. [savedAdds] are the stored ids of those already saved from it,
  * which the user may have corrected on the way.
  */
 fun reviewChanges(
@@ -178,8 +178,12 @@ fun reviewChanges(
     val byId = stored.associateBy { it.id }
     val saved = savedAdds.values.toSet()
     val new = stored.filter { it.id !in proposal.knownIds && it.id !in saved }.toMutableList()
+    val isGiven = proposal.chooseFrom && proposal.edits.any { [id, patch] ->
+        !patch.receipt.isNullOrBlank() && byId[id]?.receipt == patch.receipt.trim()
+    }
     val edits = proposal.edits.mapNotNull { [id, patch] ->
-        val before = byId[id] ?: return@mapNotNull null
+        val before = byId[id]?.takeUnless { isGiven && patch.receipt != null }
+            ?: return@mapNotNull null
         val after = before.patched(patch, now.zone)
         EntryChange(before, after, patch.documentName).takeIf { after != before }
     }.sortedByDescending { it.before.timeStamp }

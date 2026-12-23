@@ -17,7 +17,11 @@ import com.example.mymaser.gui.components.reviewRowsSaver
 import com.example.mymaser.gui.components.selectEdit
 import com.example.mymaser.gui.components.selectSplit
 import com.example.mymaser.gui.components.selectionSaver
+import com.example.mymaser.gui.components.toSaved
 import com.example.mymaser.history.History
+import java.io.ByteArrayOutputStream
+import java.io.ObjectInputStream
+import java.io.ObjectOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -142,11 +146,16 @@ class ReviewSaversTest {
     fun `corrections stay when reading again brings the same entries`() {
         val items = listOf(added("Shul"), added("Kollel"))
         val corrected = items.map { ReviewRow(it, selected = false, name = "My ${it.entry.name}") }
-        assertEquals(corrected, reviewRows(items, corrected))
+        val saved = corrected.map { it.toSaved() }
+        assertEquals(corrected, reviewRows(items, saved))
+        // As they're kept while the screen is rebuilt.
+        val bytes = ByteArrayOutputStream().also { ObjectOutputStream(it).writeObject(saved) }
+        val restored = ObjectInputStream(bytes.toByteArray().inputStream()).readObject()
+        assertEquals(saved, restored)
         val other = listOf(items[0], added("Yeshiva"), added("Kollel"))
         assertEquals(
             listOf("My Shul", "Yeshiva", "Kollel"),
-            reviewRows(other, corrected).map { it.name }
+            reviewRows(other, saved).map { it.name }
         )
         assertEquals(listOf("Shul", "Kollel"), reviewRows(items, emptyList()).map { it.name })
     }

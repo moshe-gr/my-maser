@@ -169,6 +169,10 @@ class ActionPlansTest {
         val receipt = proposal(RecordAction.Change(one, EntryPatch(receipt = "77")))
         assertTrue(reviewChanges(receipt, data.stored, emptyMap(), now).pickOne)
         assertFalse(reviewChanges(change, data.stored, emptyMap(), now).pickOne)
+        val given = data.stored.map { if (it.id == 2) it.copy(receipt = "77") else it }
+        assertTrue(reviewChanges(receipt, given, emptyMap(), now).isEmpty)
+        val marked = data.stored.map { if (it.id == 2) it.copy(followUp = true) else it }
+        assertEquals(2, reviewChanges(change, marked, emptyMap(), now).edits.size)
         // All of them were meant, or there's only one.
         assertFalse(proposal(RecordAction.Change(one.copy(every = true), mark)).chooseFrom)
         assertFalse(

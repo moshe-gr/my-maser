@@ -359,15 +359,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** Opens the changes the answer at [index] suggests, checked against the records as they are. */
     fun openReview(index: Int, data: ChatData?) {
         val answer = _messages.value.getOrNull(index) as? ChatMessage.Answer
-        val proposal = answer?.proposal ?: return
-        if (data == null || answer.saving) return
-        opening?.cancel()
-        opening = viewModelScope.launch {
-            val aliases = app.nameAliasesFlow().first()
-            val review =
-                reviewChanges(proposal, data.stored, aliases, data.now, answer.savedAdds)
-            _review.value = OpenReview(index, review)
-        }
+        openReview(answer?.proposal ?: return, data, message = index)
     }
 
     /** Opens changes that a button under the last answer suggests, which count as saved from it. */
@@ -376,12 +368,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Opens changes that a card suggests, or a button under the answer at [message]. */
     fun openReview(proposal: ChatProposal, data: ChatData?, message: Int? = null) {
-        if (data == null) return
+        val answer = message?.let { _messages.value.getOrNull(it) as? ChatMessage.Answer }
+        if (data == null || answer?.saving == true) return
         opening?.cancel()
         opening = viewModelScope.launch {
             val aliases = app.nameAliasesFlow().first()
-            _review.value =
-                OpenReview(message, reviewChanges(proposal, data.stored, aliases, data.now))
+            val savedAdds = answer?.savedAdds.orEmpty()
+            val review = reviewChanges(proposal, data.stored, aliases, data.now, savedAdds)
+            _review.value = OpenReview(message, review)
         }
     }
 

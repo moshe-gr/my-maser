@@ -23,9 +23,12 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
@@ -108,45 +111,41 @@ internal data class ReviewRow(
             (taxCredit || entry.layout?.taxCredit != true)
 }
 
+/** The user's changes to a row, in a form that outlives the screen, and which entry they're to. */
+internal fun ReviewRow.toSaved(): List<Any> =
+    listOf(item.hashCode(), selected, name, amountText, isTaxOnly, taxCredit, receipt)
+
+/** The row with the changes [saved] for it, or null when they're to another entry. */
+private fun ReviewEntry.withChanges(saved: List<Any>): ReviewRow? {
+    if (saved[0] != hashCode()) return null
+    return ReviewRow(
+        item = this,
+        selected = saved[1] as Boolean,
+        name = saved[2] as String,
+        amountText = saved[3] as String,
+        isTaxOnly = saved[4] as Boolean,
+        taxCredit = saved[5] as Boolean,
+        receipt = saved[6] as String
+    )
+}
+
 /**
  * Keeps the user's changes when the screen is rebuilt, e.g. on rotation; [items] come from the state
  * again, and what was saved for other ones is dropped.
  */
 internal fun reviewRowsSaver(items: List<ReviewEntry>) =
     listSaver<SnapshotStateList<ReviewRow>, List<Any>>(
-        save = { rows ->
-            listOf(listOf<Any>(items.hashCode())) + rows.map {
-                listOf(
-                    it.selected,
-                    it.name,
-                    it.amountText,
-                    it.isTaxOnly,
-                    it.taxCredit,
-                    it.receipt
-                )
-            }
-        },
+        save = { rows -> rows.map { it.toSaved() } },
         restore = { saved ->
-            if (saved.first().single() != items.hashCode()) return@listSaver null
-            items.zip(saved.drop(1)) { item, values ->
-                val [selected, name, amountText, isTaxOnly, taxCredit] = values
-                ReviewRow(
-                    item = item,
-                    selected = selected as Boolean,
-                    name = name as String,
-                    amountText = amountText as String,
-                    isTaxOnly = isTaxOnly as Boolean,
-                    taxCredit = taxCredit as Boolean,
-                    receipt = values.last() as String
-                )
-            }.toMutableStateList()
+            items.zip(saved) { item, changes -> item.withChanges(changes) }.filterNotNull()
+                .takeIf { it.size == items.size && it.size == saved.size }?.toMutableStateList()
         }
     )
 
-/** A row for each of [entries], as [corrected] by the user when it's the same entry again. */
-internal fun reviewRows(entries: List<ReviewEntry>, corrected: List<ReviewRow>): List<ReviewRow> =
+/** A row for each of [entries], with the user's [corrected] ones when it's the same entry again. */
+internal fun reviewRows(entries: List<ReviewEntry>, corrected: List<List<Any>>): List<ReviewRow> =
     entries.mapIndexed { index, entry ->
-        corrected.getOrNull(index)?.takeIf { it.item == entry } ?: ReviewRow(entry)
+        corrected.getOrNull(index)?.let(entry::withChanges) ?: ReviewRow(entry)
     }
 
 /** Shows what's happening with a document import, and lets the user confirm what to save. */
@@ -163,7 +162,7 @@ fun ImportReviewSheet(
 ) {
     if (state == ImportState.Idle) return
     // What the user corrected before asking to read again, as that can bring the same entries back.
-    val corrected = remember { mutableListOf<ReviewRow>() }
+    var corrected by rememberSaveable { mutableStateOf(emptyList<List<Any>>()) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberSheetState()
@@ -194,6 +193,7 @@ fun ImportReviewSheet(
                 is ImportState.Review -> Review(
                     state,
                     corrected,
+                    onCorrected = { corrected = it },
                     onCheck,
                     onConfirm,
                     onRetry,
@@ -274,7 +274,8 @@ private fun ColumnScope.Failure(
 @Composable
 private fun ColumnScope.Review(
     state: ImportState.Review,
-    corrected: MutableList<ReviewRow>,
+    corrected: List<List<Any>>,
+    onCorrected: (List<List<Any>>) -> Unit,
     onCheck: (NewEntry) -> EntryWarning?,
     onConfirm: (List<NewEntry>) -> Unit,
     onRetry: () -> Unit,
@@ -286,8 +287,7 @@ private fun ColumnScope.Review(
     }
 
     fun readAgain(read: () -> Unit) {
-        corrected.clear()
-        corrected += rows
+        onCorrected(rows.map { it.toSaved() })
         read()
     }
     val nowMillis = remember(state) { System.currentTimeMillis() }

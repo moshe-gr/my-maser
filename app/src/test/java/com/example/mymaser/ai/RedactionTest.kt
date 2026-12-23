@@ -56,6 +56,32 @@ class RedactionTest {
     }
 
     @Test
+    fun `a date of birth goes however it's written, and the payment's date stays`() {
+        listOf(
+            "Date of birth: 2001-11-05" to "Date of birth: •••",
+            "DOB 05/11/2001, paid 05-11-2026" to "DOB •••, paid 05-11-2026",
+            "Birthday: 5.11.1980" to "Birthday: •••",
+            "Born 5 November 2001, paid 5 November 2026" to "Born •••, paid 5 November 2026",
+            "תאריך לידה: 5 בנובמבר 2001" to "תאריך לידה: •••",
+            "תאריך לידה: 05-11-2001" to "תאריך לידה: •••",
+            "תאריך לידה (לועזי): 05/11/2001 תאריך תשלום: 05/11/2026" to
+                "תאריך לידה (לועזי): ••• תאריך תשלום: 05/11/2026"
+        ).forEach { [text, hidden] ->
+            assertEquals(hidden, message(text))
+            assertEquals(hidden, pdf(text))
+        }
+        assertEquals("••• :הדיל ךיראת", pdf("05-11-2001 :הדיל ךיראת"))
+        assertEquals("••• :הדיל ךיראת", pdf("2001 רבמבונב 5 :הדיל ךיראת"))
+        assertEquals("05-11-2026 :םולשת ךיראת", pdf("05-11-2026 :םולשת ךיראת"))
+    }
+
+    @Test
+    fun `an amount beside an address is kept once`() {
+        assertEquals("••• ₪180", pdf("תבותכ: הפיח 5 לצרה ₪180 םוכס"))
+        assertEquals("••• סכום: 180", pdf("כתובת: הרצל 5 ירושלים סכום: 180"))
+    }
+
+    @Test
     fun `an address on the line after its label is removed`() {
         assertEquals("כתובת:\n•••\nסכום: 180", message("כתובת:\nהרצל 5 ירושלים\nסכום: 180"))
         assertEquals("Address:\n\n•••", message("Address:\n\n5 Herzl, Jerusalem"))
