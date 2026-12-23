@@ -53,6 +53,13 @@ class LockedPdfTest {
     }
 
     @Test
+    fun `a table of bank details is removed, though its labels are a line above`() {
+        assertEquals("בנק סניף מספר חשבון\n•••", redact("בנק סניף מספר חשבון\n10 766 39000000"))
+        assertEquals("בנק סניף\nנטו 7,700.50", redact("בנק סניף\nנטו 7,700.50"))
+        assertEquals("שכר\n10 766", redact("שכר\n10 766"))
+    }
+
+    @Test
     fun `pay figures and dates beside bank labels stay`() {
         listOf(
             "לחשבון הבנק 12,880.50",

@@ -30,6 +30,24 @@ data class ExtractedEntry(
     val receipt: String? = null
 )
 
+/**
+ * An income or donation as a document states it, read by the model or on the phone. [payMonth] is
+ * the month a payslip is for.
+ */
+data class DocumentEntry(
+    val isDonation: Boolean,
+    val name: String,
+    val amount: Double? = null,
+    val gross: Double? = null,
+    val net: Double? = null,
+    val currency: String? = null,
+    val date: LocalDate? = null,
+    val payMonth: YearMonth? = null,
+    val knownName: String? = null,
+    val taxCredit: Boolean = false,
+    val receipt: String? = null
+)
+
 /** Stores found entries until the user reviews them, e.g. from an email read in the background. */
 fun entriesToJson(entries: List<ExtractedEntry>): String = JSONArray(
     entries.map {
@@ -157,7 +175,8 @@ fun parseExtraction(
     } catch (_: JSONException) {
         null
     } ?: return null
-    return entries.objects().mapNotNull { it.toEntry(basis, fallbackCurrency, today, sentOn) }
+    return entries.objects().mapNotNull { it.toDocumentEntry() }
+        .toExtracted(basis, fallbackCurrency, today, sentOn)
 }
 
 private fun String.withoutCodeFence(): String {
@@ -169,40 +188,62 @@ private fun String.withoutCodeFence(): String {
 internal fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
-private fun JSONObject.toEntry(
-    basis: MaserBasis,
-    fallbackCurrency: String,
-    today: LocalDate,
-    sentOn: LocalDate?
-): ExtractedEntry? {
+private fun JSONObject.toDocumentEntry(): DocumentEntry? {
     val f = ExtractionFields
     val isDonation = when (text(f.KIND)?.lowercase()) {
         f.KIND_DONATION -> true
         f.KIND_INCOME -> false
         else -> return null
     }
-    val name = text(f.NAME) ?: return null
+    return DocumentEntry(
+        isDonation = isDonation,
+        name = text(f.NAME) ?: return null,
+        amount = positive(f.AMOUNT),
+        gross = positive(f.GROSS),
+        net = positive(f.NET),
+        currency = text(f.CURRENCY),
+        date = text(f.DATE)?.let(::parseDate),
+        payMonth = text(f.PAY_MONTH)?.let(::parseYearMonth),
+        knownName = text(f.KNOWN_NAME),
+        taxCredit = optBoolean(f.TAX_CREDIT),
+        receipt = text(f.RECEIPT)
+    )
+}
+
+/** The entries to review, without those that have no amount; see [parseExtraction]. */
+internal fun List<DocumentEntry>.toExtracted(
+    basis: MaserBasis,
+    fallbackCurrency: String,
+    today: LocalDate,
+    sentOn: LocalDate? = null
+): List<ExtractedEntry> = mapNotNull { it.toExtracted(basis, fallbackCurrency, today, sentOn) }
+
+private fun DocumentEntry.toExtracted(
+    basis: MaserBasis,
+    fallbackCurrency: String,
+    today: LocalDate,
+    sentOn: LocalDate?
+): ExtractedEntry? {
     val chosen = if (isDonation) {
         null
     } else {
         when (basis) {
-            MaserBasis.Gross -> positive(f.GROSS)
-            MaserBasis.Net -> positive(f.NET)
+            MaserBasis.Gross -> gross
+            MaserBasis.Net -> net
         }
     }
-    val amount = chosen ?: positive(f.AMOUNT) ?: positive(f.NET) ?: positive(f.GROSS) ?: return null
-    val printed = text(f.DATE)?.let(::parseDate)
-    val date = printed ?: estimatedDate(isDonation, sentOn)
+    val amount = chosen ?: amount ?: net ?: gross ?: return null
+    val shownDate = date ?: estimatedDate(sentOn)
     return ExtractedEntry(
         isDonation = isDonation,
         name = name,
         amount = amount.toFloat(),
-        currency = normalizeCurrency(text(f.CURRENCY)) ?: fallbackCurrency,
-        date = date?.let { minOf(it, today) },
-        knownName = text(f.KNOWN_NAME),
-        taxCredit = isDonation && optBoolean(f.TAX_CREDIT),
-        dateEstimated = printed == null && date != null,
-        receipt = if (isDonation) receiptNumber(text(f.RECEIPT)) else null
+        currency = normalizeCurrency(currency) ?: fallbackCurrency,
+        date = shownDate?.let { minOf(it, today) },
+        knownName = knownName,
+        taxCredit = isDonation && taxCredit,
+        dateEstimated = date == null && shownDate != null,
+        receipt = if (isDonation) receiptNumber(receipt) else null
     )
 }
 
@@ -214,8 +255,8 @@ private fun JSONObject.positive(key: String): Double? =
     optDouble(key).takeIf { !it.isNaN() && it > 0 }
 
 /** With no date printed: the day it was sent, else a payslip's pay month's last day; see [parseExtraction]. */
-private fun JSONObject.estimatedDate(isDonation: Boolean, sentOn: LocalDate?): LocalDate? {
-    val payMonth = if (isDonation) null else text(ExtractionFields.PAY_MONTH)?.let(::parseYearMonth)
+private fun DocumentEntry.estimatedDate(sentOn: LocalDate?): LocalDate? {
+    val payMonth = if (isDonation) null else payMonth
     if (sentOn != null && (payMonth == null || sentOn.couldPay(payMonth))) return sentOn
     return payMonth?.atEndOfMonth()
 }

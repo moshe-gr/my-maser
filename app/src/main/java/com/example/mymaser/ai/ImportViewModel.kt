@@ -196,23 +196,36 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         job = viewModelScope.launch {
             val loaded = load()
             val opened = pdfs.openRedacted(loaded.inputs)
-            val documents = ReadDocuments(opened.inputs, loaded.skipped + opened.unreadable)
+            val documents = ReadDocuments(
+                opened.inputs,
+                loaded.skipped + opened.unreadable,
+                loaded.entries + opened.entries
+            )
             val locked = lockedBefore + opened.locked
+            val basis = app.maserBasisFlow().first()
+            val currency = app.displayCurrencyFlow().first()
+            val readHere = documents.entries.toExtracted(basis, currency, LocalDate.now())
+            if (documents.inputs.isEmpty() && readHere.isNotEmpty()) {
+                _state.value =
+                    ImportState.Review(prepare(readHere), documents.skipped, locked = locked)
+                return@launch
+            }
             if (documents.inputs.isEmpty()) {
                 _state.value = ImportState.Empty(documents.skipped, locked)
                 return@launch
             }
             val result = importer.read(
                 inputs = documents.inputs,
-                basis = app.maserBasisFlow().first(),
-                fallbackCurrency = app.displayCurrencyFlow().first(),
+                basis = basis,
+                fallbackCurrency = currency,
                 knownNames = if (isNote) {
                     KnownNames.NONE
                 } else {
                     knownNamesOf(history.observeHistory().first())
                 }
             )
-            val found = (result as? AiResult.Success)?.value?.let { prepare(it) }.orEmpty()
+            val found =
+                (result as? AiResult.Success)?.value?.let { prepare(readHere + it) }.orEmpty()
             // The form saves entries as of now and without a receipt number, so one from another day
             // or with a number goes to the review instead.
             val single = found.singleOrNull()?.entry?.takeIf {
@@ -237,7 +250,13 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                         pendingRetry =
                             Retry(documents, locked, isNote)
                     }
-                    ImportState.Failed(result.reason)
+                    if (readHere.isEmpty() || result.reason.canRetry) {
+                        ImportState.Failed(result.reason)
+                    } else {
+                        // Trying again wouldn't help, but what the phone read itself still counts.
+                        val unread = documents.skipped + documents.inputs.size
+                        ImportState.Review(prepare(readHere), unread, locked = locked)
+                    }
                 }
 
                 is AiResult.Success ->

@@ -147,7 +147,7 @@ class RedactionTest {
     private class FakeUnlocker(private val open: String?) : PdfUnlocker {
         override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
 
-        override fun textOf(bytes: ByteArray) = open
+        override fun read(bytes: ByteArray) = open?.let { PdfOpen.Text(it) }
     }
 
     private fun prepared(input: AiInput, pdfText: String? = null, redactAll: Boolean = true) =

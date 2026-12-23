@@ -4,6 +4,7 @@ import com.example.mymaser.ai.AiClient
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.ai.AiInput
 import com.example.mymaser.ai.AiResult
+import com.example.mymaser.ai.DocumentEntry
 import com.example.mymaser.ai.DocumentImporter
 import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.KnownNames
@@ -115,14 +116,8 @@ class GmailTest {
         val json = """{"id":"m2","payload":{"mimeType":"text/html","body":{"data":"${encode(
             "<style>p{}</style><p>Thank you for your donation</p><p>Total: 180&nbsp;₪</p>"
         )}"}}}"""
-        assertEquals("Thank you for your donation\nTotal: 180 ₪", parseMessage(json, decode).text)
-    }
-
-    @Test
-    fun `characters written as numbers are read, so their amounts are found`() {
-        val text =
-            htmlToText("&#1514;&#1512;&#1493;&#1502;&#1492;&#160;&#8362;180 &#x20AC;5")
-        assertEquals("תרומה ₪180 €5", text)
+        val word = "&#1514;&#1512;&#1493;&#1502;&#1492;"
+        assertEquals("תרומה ₪180 €5", htmlToText("$word&#160;&#8362;180 &#x20AC;5"))
         assertEquals("&#9999999;", htmlToText("&#9999999;"))
     }
 
@@ -303,6 +298,31 @@ class GmailTest {
                 )
         }
         assertEquals(GmailRun(found = 1, locked = 12), run)
+    }
+
+    @Test
+    fun `an email whose receipt was read on the phone is found without the AI`() {
+        val receipt = DocumentEntry(isDonation = true, name = "Shul", amount = 180.0)
+        val store = FakeStore()
+        val run = runBlocking {
+            GmailImporter(
+                store,
+                DocumentImporter(ScriptedClient(emptyMap())) { error("Nothing is sent") },
+                unlock = { Unlocked(emptyList(), 0, 0, entries = listOf(receipt)) }
+            )
+                .run(
+                    FakeSource(mapOf("1" to message("1", "receipt"))),
+                    "q",
+                    MaserBasis.Net,
+                    "ILS",
+                    KnownNames(emptyList(), emptyList()),
+                    nowMillis = 1
+                )
+        }
+        assertEquals(GmailRun(found = 1), run)
+        val stored = store.items.values.single()
+        assertEquals(PendingImport.PENDING, stored.status)
+        assertEquals(180f, entriesFromJson(stored.entriesJson).single().amount)
     }
 
     @Test

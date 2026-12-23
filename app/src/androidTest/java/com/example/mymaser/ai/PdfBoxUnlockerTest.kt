@@ -72,8 +72,8 @@ class PdfBoxUnlockerTest {
 
     @Test
     fun aPlainPdfsTextCanBeRead() {
-        assertTrue(unlocker.textOf(payslip(null)).orEmpty().contains("Net 12,880.50"))
-        assertNull(unlocker.textOf(byteArrayOf(1, 2, 3)))
+        assertTrue(unlocker.read(payslip(null))?.text.orEmpty().contains("Net 12,880.50"))
+        assertNull(unlocker.read(byteArrayOf(1, 2, 3)))
     }
 
     /** Android's regex engine differs from the JVM's that unit tests run on. */

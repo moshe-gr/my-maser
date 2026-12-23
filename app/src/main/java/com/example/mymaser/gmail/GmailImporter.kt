@@ -10,9 +10,11 @@ import com.example.mymaser.ai.MIME_PDF
 import com.example.mymaser.ai.Unlocked
 import com.example.mymaser.ai.entriesToJson
 import com.example.mymaser.ai.mayHoldAmount
+import com.example.mymaser.ai.toExtracted
 import com.example.mymaser.settings.MaserBasis
 import java.io.IOException
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /** Where mail comes from; [GmailApi] in the app, a fake in tests. */
@@ -49,7 +51,8 @@ data class GmailRun(
 /**
  * Reads new matching emails into [PendingImport]s. Each email is looked at once: what it holds is
  * kept for review, and emails with nothing to add are remembered so they're skipped next time.
- * [unlock] redacts what's sent, and an email with no amount in it isn't sent at all.
+ * [unlock] redacts what's sent and reads the documents the phone knows by itself. An email with no
+ * amount in it isn't sent at all.
  * An entry the document gives no date is dated the day the email arrived in [zone] (see
  * [parseExtraction][com.example.mymaser.ai.parseExtraction]), not the day it's reviewed.
  * [log] gets one line per step, with message ids but never mail content.
@@ -123,6 +126,17 @@ class GmailImporter(
                 continue
             }
             val inputs = opened.inputs
+            val sentOn = message.receivedMillis?.let {
+                Instant.ofEpochMilli(it).atZone(zone).toLocalDate()
+            }
+            val today = LocalDate.now(zone)
+            val readHere = opened.entries.toExtracted(basis, fallbackCurrency, today, sentOn)
+            if (inputs.isEmpty() && readHere.isNotEmpty()) {
+                log("$id: $parts, ${readHere.size} entr(ies) read on the phone")
+                settle(id, PendingImport.PENDING, entriesToJson(readHere))
+                found++
+                continue
+            }
             if (inputs.isEmpty()) {
                 log("$id: $parts, nothing readable (${opened.unreadable} unreadable PDF(s)), done")
                 settle(id, PendingImport.DONE)
@@ -134,9 +148,6 @@ class GmailImporter(
                 continue
             }
             sentToAi++
-            val sentOn = message.receivedMillis?.let {
-                Instant.ofEpochMilli(it).atZone(zone).toLocalDate()
-            }
             when (
                 val result = importer.read(
                     inputs,
@@ -147,11 +158,12 @@ class GmailImporter(
                 )
             ) {
                 is AiResult.Success -> {
+                    val entries = readHere + result.value
                     val status =
-                        if (result.value.isEmpty()) PendingImport.DONE else PendingImport.PENDING
-                    log("$id: $parts, ${result.value.size} entr(ies), $status")
-                    settle(id, status, entriesToJson(result.value))
-                    if (result.value.isNotEmpty()) found++
+                        if (entries.isEmpty()) PendingImport.DONE else PendingImport.PENDING
+                    log("$id: $parts, ${entries.size} entr(ies), $status")
+                    settle(id, status, entriesToJson(entries))
+                    if (entries.isNotEmpty()) found++
                 }
 
                 is AiResult.Error -> when (result.reason) {
@@ -162,11 +174,15 @@ class GmailImporter(
                     )
 
                     AiError.Failed -> {
-                        val status = if (id in retrying) PendingImport.DONE else PendingImport.RETRY
+                        val status = when {
+                            id !in retrying -> PendingImport.RETRY
+                            readHere.isEmpty() -> PendingImport.DONE
+                            else -> PendingImport.PENDING.also { found++ }
+                        }
                         log(
-                            "$id: $parts, AI couldn't read it, ${if (status == PendingImport.DONE) "gave up" else "will retry"}"
+                            "$id: $parts, AI couldn't read it, ${if (status == PendingImport.RETRY) "will retry" else "gave up"}"
                         )
-                        settle(id, status)
+                        settle(id, status, entriesToJson(readHere))
                     }
 
                     AiError.QuotaExceeded, AiError.Busy, AiError.Disabled, AiError.NotConfigured,

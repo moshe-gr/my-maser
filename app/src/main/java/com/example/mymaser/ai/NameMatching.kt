@@ -202,6 +202,13 @@ internal fun findLogged(
 ): History? {
     val date = entry.date ?: return null
     val key = nameKey(entry.name)
+    // A tax report rounds amounts, so the receipt's number says more than its amount.
+    val receipt = entry.receipt?.let(::receiptKey)
+    sameKind.firstOrNull { record ->
+        receipt != null && receiptKey(record.receipt) == receipt &&
+            nameKey(record.name) == key && record.currency == entry.currency &&
+            abs(record.amount - entry.amount) < 1
+    }?.let { return it }
     return sameKind
         .filter {
             nameKey(it.name) == key && it.currency == entry.currency && it.amount == entry.amount

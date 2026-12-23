@@ -8,6 +8,7 @@ import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,18 +22,27 @@ sealed interface PdfOpen {
     /** Opened with a password but holds no readable text, e.g. a scan or a damaged file. */
     data object NoText : PdfOpen
 
-    data class Text(val text: String) : PdfOpen
+    /** [glyphs] say where the text is printed, for [readKnownDocument]. */
+    data class Text(val text: String, val glyphs: List<PdfGlyph> = emptyList()) : PdfOpen
 }
 
 fun interface PdfUnlocker {
     fun open(bytes: ByteArray, passwords: List<String>): PdfOpen
 
-    /** The text of a PDF that isn't locked, or null when it holds none that's readable. */
-    fun textOf(bytes: ByteArray): String? = null
+    /** What's in a PDF that isn't locked, or null when it holds no readable text. */
+    fun read(bytes: ByteArray): PdfOpen.Text? = null
 }
 
-/** Inputs ready to send, with locked PDFs replaced by their redacted text or left out. */
-data class Unlocked(val inputs: List<AiInput>, val locked: Int, val unreadable: Int)
+/**
+ * Inputs ready to send, with locked PDFs replaced by their redacted text or left out. [entries] were
+ * read on the phone, from documents that aren't in [inputs] any more.
+ */
+data class Unlocked(
+    val inputs: List<AiInput>,
+    val locked: Int,
+    val unreadable: Int,
+    val entries: List<DocumentEntry> = emptyList()
+)
 
 /** For imports and the Gmail check, whose payslips and receipts are short. */
 const val MAX_PDF_TEXT_CHARS = 20_000
@@ -60,8 +70,9 @@ fun isGarbled(text: String): Boolean = GLYPH_NUMBERS.containsMatchIn(text)
 
 /**
  * Opens locked PDFs among [inputs]; other inputs pass through unchanged. With [redactAll], message
- * text and PDFs that aren't locked are sent as redacted text too. Photos, and PDFs whose text shows
- * no amount, such as scans, can only be read as they are.
+ * text and PDFs that aren't locked are sent as redacted text too, and PDFs that [readKnownDocument]
+ * can read aren't sent at all. Photos, and PDFs whose text shows no amount, such as scans, can only
+ * be read as they are. The Tax Authority's report is always sent as its table alone.
  */
 fun unlockPdfs(
     inputs: List<AiInput>,
@@ -70,11 +81,12 @@ fun unlockPdfs(
     maxChars: Int = MAX_PDF_TEXT_CHARS,
     redactAll: Boolean = false
 ): Unlocked {
-    var locked = 0
-    var unreadable = 0
+    val pdfs = inputs.filterIsInstance<AiInput.File>().filter { it.mimeType == MIME_PDF }
+        .associateWith { OpenedPdf(unlocker.open(it.bytes, passwords), it, unlocker) }
+    val known = if (redactAll) readOnPhone(inputs, pdfs) else emptyMap()
 
-    fun openText(file: AiInput.File): AiInput {
-        val text = unlocker.textOf(file.bytes)?.takeIf(::mayHoldAmount) ?: return file
+    fun openText(file: AiInput.File, content: PdfOpen.Text?): AiInput {
+        val text = content?.text?.takeIf(::mayHoldAmount) ?: return file
         val others = passwords.filter { it.length >= MIN_OTHER_PASSWORD_LENGTH }
         val redacted = redactPdfText(text, others, MAX_OPEN_PDF_TEXT_CHARS)
         return AiInput.Text(OPEN_PDF_HEADER + redacted, isReady = true)
@@ -82,23 +94,61 @@ fun unlockPdfs(
 
     val opened = inputs.mapNotNull { input ->
         if (input is AiInput.Text && redactAll && !input.isReady) {
+            // It came with the documents, so it's about what they already gave.
+            if (known.isNotEmpty()) return@mapNotNull null
             return@mapNotNull AiInput.Text(redactMessage(input.text, passwords), isReady = true)
         }
-        if (input !is AiInput.File || input.mimeType != MIME_PDF) return@mapNotNull input
-        when (val result = unlocker.open(input.bytes, passwords)) {
-            PdfOpen.NotLocked -> if (redactAll) openText(input) else input
+        val pdf = pdfs[input] ?: return@mapNotNull input
+        if (input in known) return@mapNotNull null
+        val report = pdf.content?.let { readTaxReport(cellsOf(it.glyphs)) }
+        if (report != null) return@mapNotNull AiInput.Text(report.asText(), isReady = true)
+        when (pdf.result) {
+            PdfOpen.NotLocked ->
+                if (redactAll) openText(input as AiInput.File, pdf.content) else input
 
-            PdfOpen.Locked -> null.also { locked++ }
-
-            PdfOpen.NoText -> null.also { unreadable++ }
+            PdfOpen.Locked, PdfOpen.NoText -> null
 
             is PdfOpen.Text -> AiInput.Text(
-                LOCKED_PDF_HEADER + redactPdfText(result.text, passwords, maxChars),
+                LOCKED_PDF_HEADER + redactPdfText(pdf.result.text, passwords, maxChars),
                 isReady = true
             )
         }
     }
-    return Unlocked(opened, locked, unreadable)
+    return Unlocked(
+        inputs = opened,
+        locked = pdfs.values.count { it.result == PdfOpen.Locked },
+        unreadable = pdfs.values.count { it.result == PdfOpen.NoText },
+        entries = known.values.flatten()
+    )
+}
+
+/** [content] is what the PDF holds, whether it was locked or not; null when it can't be read. */
+private class OpenedPdf(val result: PdfOpen, file: AiInput.File, unlocker: PdfUnlocker) {
+    val content: PdfOpen.Text? by lazy {
+        if (result == PdfOpen.NotLocked) unlocker.read(file.bytes) else result as? PdfOpen.Text
+    }
+}
+
+/**
+ * The entries of each of [pdfs] that the phone can read by itself. A message may be about any of
+ * the documents it came with, and the model needs both to tell one donation from two. So with a
+ * message it's all of the documents or none, and none when it states an amount they don't.
+ */
+private fun readOnPhone(
+    inputs: List<AiInput>,
+    pdfs: Map<AiInput.File, OpenedPdf>
+): Map<AiInput.File, List<DocumentEntry>> {
+    val known = buildMap {
+        pdfs.forEach { [file, pdf] ->
+            pdf.content?.let { readKnownDocument(it.glyphs) }?.let { put(file, it) }
+        }
+    }
+    val messages = inputs.filterIsInstance<AiInput.Text>()
+    if (messages.isEmpty() || known.isEmpty()) return known
+    val amounts = known.values.flatten().flatMap { listOfNotNull(it.amount, it.gross, it.net) }
+    val coversAll = inputs.all { it is AiInput.Text || it in known } &&
+        messages.all { amounts.containsAll(printedAmounts(it.text)) }
+    return if (coversAll) known else emptyMap()
 }
 
 private const val LOCKED_PDF_HEADER =
@@ -132,8 +182,8 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
             return PdfOpen.NotLocked
         }
         for (password in passwords) {
-            val text = try {
-                readableText(bytes, password)
+            val content = try {
+                readContent(bytes, password)
             } catch (_: InvalidPasswordException) {
                 continue
             } catch (_: IOException) {
@@ -141,23 +191,23 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
             } catch (_: RuntimeException) {
                 return PdfOpen.NoText
             }
-            return if (text == null) PdfOpen.NoText else PdfOpen.Text(text)
+            return content ?: PdfOpen.NoText
         }
         return PdfOpen.Locked
     }
 
-    override fun textOf(bytes: ByteArray): String? = try {
-        readableText(bytes, password = "")
+    override fun read(bytes: ByteArray): PdfOpen.Text? = try {
+        readContent(bytes, password = "")
     } catch (_: IOException) {
         null
     } catch (_: RuntimeException) {
         null
     }
 
-    private fun readableText(bytes: ByteArray, password: String): String? =
+    private fun readContent(bytes: ByteArray, password: String): PdfOpen.Text? =
         readText(bytes, password).let {
-            if (isGarbled(it)) readText(bytes, password, trustUnicodeMaps = false) else it
-        }.takeUnless { it.isBlank() || isGarbled(it) }
+            if (isGarbled(it.text)) readText(bytes, password, trustUnicodeMaps = false) else it
+        }.takeUnless { it.text.isBlank() || isGarbled(it.text) }
 
     /**
      * Some payroll software writes the fonts' ToUnicode maps wrongly. Without [trustUnicodeMaps]
@@ -167,14 +217,35 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
         bytes: ByteArray,
         password: String,
         trustUnicodeMaps: Boolean = true
-    ): String = PDDocument.load(bytes, password).use { document ->
+    ): PdfOpen.Text = PDDocument.load(bytes, password).use { document ->
         if (!trustUnicodeMaps) {
             document.document.getObjectsByType(COSName.FONT)
                 .mapNotNull { it.`object` as? COSDictionary }
                 .filter { it.getCOSName(COSName.SUBTYPE) == COSName.TYPE0 }
                 .forEach { it.removeItem(COSName.TO_UNICODE) }
         }
-        PDFTextStripper().apply { sortByPosition = true }.getText(document)
+        val stripper = GlyphStripper()
+        PdfOpen.Text(stripper.getText(document), stripper.glyphs)
+    }
+}
+
+/** Also keeps where each character is printed. */
+private class GlyphStripper : PDFTextStripper() {
+    val glyphs = mutableListOf<PdfGlyph>()
+
+    init {
+        sortByPosition = true
+    }
+
+    override fun processTextPosition(text: TextPosition) {
+        glyphs += PdfGlyph(
+            page = currentPageNo,
+            x = text.xDirAdj,
+            y = text.yDirAdj,
+            width = text.widthDirAdj,
+            text = text.unicode.orEmpty()
+        )
+        super.processTextPosition(text)
     }
 }
 

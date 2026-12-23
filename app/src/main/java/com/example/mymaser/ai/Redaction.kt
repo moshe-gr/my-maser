@@ -55,6 +55,12 @@ internal fun mayHoldAmount(text: String): Boolean = text.any { it.isDigit() } &&
             WORDED_AMOUNT.containsMatchIn(text)
         )
 
+/** The amounts [text] clearly prints as such. */
+internal fun printedAmounts(text: String): List<Double> = PRINTED_AMOUNT.findAll(text)
+    .mapNotNull { DIGITS.find(it.value)?.value?.replace(",", "")?.toDoubleOrNull() }.toList()
+
+private val DIGITS = Regex("\\d[\\d,]*(?:\\.\\d+)?")
+
 /**
  * Bank, branch and account numbers beside their labels, on either side since PDF text may be
  * reversed. Amounts with a currency, decimals or thousands separators, or after a word such as
@@ -67,6 +73,18 @@ private val BANK_DETAILS = run {
     val numbers = "$number(?: {1,3}$number){0,2}"
     val gap = "(?:(?!$AMOUNT_WORDS)\\D){0,15}"
     Regex("($label$gap)$numbers|$numbers(?=\\D{0,3}$label)", RegexOption.IGNORE_CASE)
+}
+
+/** A payslip's table of bank details has its labels on one line and the numbers on the next. */
+private val BANK_TABLE = run {
+    val labels = hebrewLabels("בנק", "סניף", "מספר חשבון", "מס' חשבון", "חשבון")
+    Regex("\\s*(?:(?:$labels)\\s*){2,}")
+}
+private val ONLY_NUMBERS = Regex("[\\d\\s/-]+")
+
+private fun List<String>.withoutBankTables(): List<String> = mapIndexed { index, line ->
+    val isBankTable = index > 0 && BANK_TABLE.matches(this[index - 1]) && ONLY_NUMBERS.matches(line)
+    if (isBankTable) HIDDEN else line
 }
 
 private fun String.withoutBankDetails(): String =
@@ -189,6 +207,7 @@ fun redactPdfText(
     maxChars: Int = MAX_PDF_TEXT_CHARS
 ): String {
     val redacted = text.withoutPasswords(passwords, MIN_PASSWORD_LENGTH_TO_REDACT).lines()
+        .withoutBankTables()
         .mapNotNull { if (SENSITIVE_LABEL.containsMatchIn(it)) it.onlyAmounts() else it }
         .joinToString("\n") { line ->
             line.withoutNumbers()

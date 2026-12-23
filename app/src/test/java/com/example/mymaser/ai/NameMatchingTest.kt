@@ -110,6 +110,22 @@ class NameMatchingTest {
     }
 
     @Test
+    fun `a receipt's number finds its donation though a tax report rounds the amount`() {
+        val day = LocalDate.of(2026, 11, 22)
+        val logged = donation("Shul", 852.6F, day).copy(receipt = "0115412")
+
+        fun loggedAs(receipt: String, amount: Float = 853F) = prepareReview(
+            listOf(extracted("Shul", amount, day).copy(receipt = receipt)),
+            listOf(logged),
+            emptyMap(),
+            now
+        ).single().loggedAs
+        assertEquals(logged, loggedAs("115412"))
+        assertNull(loggedAs("115413"))
+        assertNull(loggedAs("115412", amount = 900F))
+    }
+
+    @Test
     fun `other amounts, far dates and undated entries aren't treated as logged`() {
         val history = listOf(donation("שחר טוב", 1000F, LocalDate.of(2026, 11, 10)))
 
