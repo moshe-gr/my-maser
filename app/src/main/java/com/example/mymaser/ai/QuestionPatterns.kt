@@ -15,7 +15,14 @@ import kotlinx.serialization.json.intOrNull
  * about others is answered without Gemini. [query] has stand-ins for them. It's null when the user
  * said the question means something else, so it isn't learned again.
  */
-data class QuestionPattern(val template: String, val query: RecordQuery?)
+data class QuestionPattern(
+    val template: String,
+    val query: RecordQuery?,
+    val timesAsked: Int = 0,
+    val lastAsked: LocalDate? = null,
+    /** How the user last asked it, names and all, to offer it again. It never leaves the phone. */
+    val wording: String? = null
+)
 
 /** Where the patterns are kept between conversations. */
 interface PatternStore {
@@ -25,6 +32,12 @@ interface PatternStore {
 }
 
 internal const val MAX_PATTERNS = 200
+
+/** A question asked this often is worth a button. */
+private const val MIN_TIMES_ASKED = 2
+private const val MAX_MOST_ASKED = 4
+private const val ASKED_LATELY_DAYS = 365L
+private const val MAX_WORDING = 200
 private const val PATTERNS_VERSION = 1
 
 private const val NAME_SLOT = "{name}"
@@ -147,14 +160,51 @@ internal fun queryFor(
     question: String,
     patterns: List<QuestionPattern>,
     data: ChatData
-): RecordQuery? {
+): RecordQuery? = fitting(question, patterns, data).map { it.second }.distinct().singleOrNull()
+
+/** Each of [patterns] that [question] fits, with the query it makes there. */
+private fun fitting(
+    question: String,
+    patterns: List<QuestionPattern>,
+    data: ChatData
+): List<Pair<QuestionPattern, RecordQuery>> {
     val text = normalizedQuestion(question)
     val names = data.entries.map { it.name.trim() }.distinctBy(::nameKey)
     val today = data.now.toLocalDate()
-    return patterns.mapNotNull { pattern -> pattern.query?.let { it to pattern.template } }
-        .mapNotNull { [query, template] -> query.filledFrom(text, template, names, data, today) }
-        .distinct()
-        .singleOrNull()
+    return patterns.mapNotNull { pattern ->
+        pattern.query?.filledFrom(text, pattern.template, names, data, today)
+            ?.let { pattern to it }
+    }
+}
+
+/** Asked once more, as [question]. */
+internal fun QuestionPattern.asked(question: String, today: LocalDate) = copy(
+    timesAsked = timesAsked + 1,
+    lastAsked = today,
+    wording = question.trim().takeIf { it.length <= MAX_WORDING }
+)
+
+/** With the patterns that answered [question] asked once more. */
+internal fun List<QuestionPattern>.asking(question: String, data: ChatData): List<QuestionPattern> {
+    val used = fitting(question, this, data).map { it.first.template }.toSet()
+    val today = data.now.toLocalDate()
+    return map { if (it.template in used) it.asked(question, today) else it }
+}
+
+/** What the user asks most, in their own words; only what the phone can answer as things are. */
+internal fun mostAsked(patterns: List<QuestionPattern>, data: ChatData): List<String> {
+    val since = data.now.toLocalDate().minusDays(ASKED_LATELY_DAYS)
+    return patterns
+        .filter {
+            it.timesAsked >= MIN_TIMES_ASKED && it.lastAsked != null && it.lastAsked >= since
+        }
+        .sortedWith(
+            compareByDescending<QuestionPattern> { it.timesAsked }
+                .thenByDescending { it.lastAsked }
+        )
+        .mapNotNull { it.wording }
+        .filter { queryFor(it, patterns, data) != null }
+        .take(MAX_MOST_ASKED)
 }
 
 private val SLOTS = Regex("\\{(name|year|month|min|max)\\}")
@@ -209,7 +259,8 @@ private fun knownName(asked: String, names: List<String>, data: ChatData): Strin
 internal fun List<QuestionPattern>.learning(learned: QuestionPattern): List<QuestionPattern> {
     val known = firstOrNull { it.template == learned.template }
     if (known != null && known.query == null) return this
-    return (this - setOfNotNull(known) + learned).takeLast(MAX_PATTERNS)
+    val counted = learned.copy(timesAsked = learned.timesAsked + (known?.timesAsked ?: 0))
+    return (this - setOfNotNull(known) + counted).takeLast(MAX_PATTERNS)
 }
 
 /** Without the pattern [rejected] came from or would become. */
@@ -225,7 +276,10 @@ internal fun patternsToJson(patterns: List<QuestionPattern>): String = JsonObjec
                 JsonObject(
                     mapOf(
                         "question" to JsonPrimitive(it.template),
-                        "query" to (it.query?.toJson() ?: JsonNull)
+                        "query" to (it.query?.toJson() ?: JsonNull),
+                        "asked" to JsonPrimitive(it.timesAsked),
+                        "last" to JsonPrimitive(it.lastAsked?.toString()),
+                        "wording" to JsonPrimitive(it.wording)
                     )
                 )
             }
@@ -250,6 +304,14 @@ internal fun patternsFromJson(json: String?, today: LocalDate): List<QuestionPat
             ?: return@mapNotNull null
         val form = pattern["query"] as? JsonObject
             ?: return@mapNotNull QuestionPattern(template, null)
-        parseQuery(form, today)?.let { QuestionPattern(template, it) }
+        parseQuery(form, today)?.let {
+            QuestionPattern(
+                template = template,
+                query = it,
+                timesAsked = (pattern["asked"] as? JsonPrimitive)?.intOrNull ?: 0,
+                lastAsked = (pattern["last"] as? JsonPrimitive)?.contentOrNull?.let(::parseDate),
+                wording = (pattern["wording"] as? JsonPrimitive)?.contentOrNull
+            )
+        }
     }
 }

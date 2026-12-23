@@ -80,6 +80,7 @@ import java.time.LocalDate
 
 private const val INTRO_KEY = "intro"
 private const val THINKING_KEY = "thinking"
+private const val MAX_SUGGESTIONS = 6
 
 /** Ask questions about your own records, and about photos or PDFs attached to a question. */
 @Composable
@@ -99,7 +100,8 @@ fun ChatScreen(
     onNotMeant: () -> Unit,
     onAction: (AppAction) -> Unit,
     onRemind: (id: Int, day: LocalDate) -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    mostAsked: List<String> = emptyList()
 ) {
     if (!enabled) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -142,7 +144,10 @@ fun ChatScreen(
         ) {
             if (messages.isEmpty()) {
                 item(key = INTRO_KEY) {
-                    Box(Modifier.animateItem()) { Intro(suggestions.keys, onAsk = ::ask) }
+                    Box(Modifier.animateItem()) {
+                        // The user's own first, then the built-in ones for the rest.
+                        Intro((mostAsked + suggestions.keys).take(MAX_SUGGESTIONS), onAsk = ::ask)
+                    }
                 }
             }
             itemsIndexed(messages, key = { index, _ -> index }) { index, message ->
@@ -297,7 +302,7 @@ private fun FileIcon(file: ChatFile) = Icon(
 )
 
 @Composable
-private fun Intro(suggestions: Set<String>, onAsk: (String) -> Unit) {
+private fun Intro(suggestions: List<String>, onAsk: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             stringResource(R.string.chat_intro),

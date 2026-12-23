@@ -165,4 +165,22 @@ class QuestionPatternsTest {
             patternsFromJson(stored.replace("\"total\"", "\"sum\""), today)
         )
     }
+
+    @Test
+    fun `how often each was asked is kept, and patterns from before it was counted still work`() {
+        val query = RecordQuery(QueryMeasure.Total, QuerySubject.Donations)
+        val today = LocalDate.of(2026, 11, 12)
+        val asked = QuestionPattern("how much", query).asked(" How much? ", today)
+        assertEquals(QuestionPattern("how much", query, 1, today, "How much?"), asked)
+        val twice = listOf(asked).learning(QuestionPattern("how much", query).asked("how", today))
+        assertEquals(2, twice.single().timesAsked)
+        assertEquals("how", twice.single().wording)
+        assertEquals(twice, patternsFromJson(patternsToJson(twice), today))
+        val before = """{"version":1,"patterns":[{"question":"how much","query":""" +
+            """{"measure":"total","of":"donations"}}]}"""
+        assertEquals(
+            listOf(QuestionPattern("how much", query)),
+            patternsFromJson(before, today)
+        )
+    }
 }

@@ -209,4 +209,26 @@ class RecordQuestionsTest {
         val answer = questions.answerAbout(unknown, unknown.suggestions.single(), data)
         assertEquals(setOf(1), (answer as QueryAnswer.Changes).proposal.deletes)
     }
+
+    @Test
+    fun `a question asked twice is offered in its last words, as long as the phone answers it`() =
+        runBlocking {
+            val planner = FakePlanner(plan(total.copy(name = "יד אליעזר")))
+            val questions = RecordQuestions(planner, memory)
+            questions.answer("כמה נתתי ליד אליעזר", data)
+            assertTrue(questions.mostAsked(data).isEmpty())
+            questions.answer("כמה נתתי ל-יד אליעזר?", data)
+            assertEquals(1, planner.asked.size)
+            assertEquals(listOf("כמה נתתי ל-יד אליעזר?"), questions.mostAsked(data))
+            assertEquals(2, memory.patterns.single().timesAsked)
+            // Its name isn't in the records any more, so Gemini would have to be asked.
+            val without = data.copy(entries = emptyList(), stored = emptyList())
+            assertTrue(questions.mostAsked(without).isEmpty())
+            val muchLater = data.copy(now = now.plusYears(2))
+            assertTrue(questions.mostAsked(muchLater).isEmpty())
+
+            questions.misunderstood(data)
+            assertTrue(questions.mostAsked(data).isEmpty())
+            assertEquals(null, memory.patterns.single().wording)
+        }
 }

@@ -390,6 +390,10 @@ fun MainScreen(
                 val messages by chatViewModel.messages.collectAsStateWithLifecycle()
                 val thinking by chatViewModel.thinking.collectAsStateWithLifecycle()
                 val draft by chatViewModel.draft.collectAsStateWithLifecycle()
+                val mostAsked by chatViewModel.mostAsked.collectAsStateWithLifecycle()
+                LaunchedEffect(history, messages.isEmpty()) {
+                    if (messages.isEmpty()) chatViewModel.loadMostAsked(viewModel.chatData())
+                }
 
                 fun describe(answer: QueryAnswer) =
                     answer.words(resources, viewModel.chatData()?.currency ?: DEFAULT_CURRENCY).text
@@ -416,7 +420,8 @@ fun MainScreen(
                         chatViewModel.remind(id, day, viewModel.chatData())
                     },
                     onNotMeant = { chatViewModel.askInstead(viewModel.chatData()) },
-                    enabled = aiEnabled
+                    enabled = aiEnabled,
+                    mostAsked = mostAsked
                 )
             }
             composable(

@@ -54,7 +54,7 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
         if (answer == null) return QuestionOutcome.NotForTheForm
         // The name isn't the user's own, so it would never be recognized in another question.
         if (plan.query != null && plan.standalone && answer !is QueryAnswer.UnknownName) {
-            patternOf(question, plan.query, data.names())
+            patternOf(question, plan.query, data.names())?.asked(question, today)
                 ?.let { learned -> patterns.update { it.learning(learned) } }
         }
         return QuestionOutcome.Answered(answer)
@@ -69,8 +69,12 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
         val query = queryFor(question, patterns.load(), data) ?: return null
         val answer = runQuery(query, data)?.takeIf { it !is QueryAnswer.UnknownName } ?: return null
         note(question, query, answer)
+        patterns.update { it.asking(question, data) }
         return answer
     }
+
+    /** What the user asks most and the phone can answer, in their own words. */
+    suspend fun mostAsked(data: ChatData): List<String> = mostAsked(patterns.load(), data)
 
     private fun ChatData.names() = entries.map { it.name.trim() }.distinctBy(::nameKey)
 

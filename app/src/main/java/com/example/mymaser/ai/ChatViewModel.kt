@@ -106,6 +106,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _draft = MutableStateFlow(ChatDraft())
     val draft: StateFlow<ChatDraft> = _draft.asStateFlow()
 
+    private val _mostAsked = MutableStateFlow<List<String>>(emptyList())
+
+    /** The user's own most-asked questions, which the phone answers without Gemini. */
+    val mostAsked: StateFlow<List<String>> = _mostAsked.asStateFlow()
+
     private val _review = MutableStateFlow<OpenReview?>(null)
 
     /** Suggested changes open for review, or null when none are. */
@@ -118,6 +123,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var withoutForm = false
 
     private val busy get() = _thinking.value || _draft.value.reading
+
+    fun loadMostAsked(data: ChatData?) {
+        if (data == null) return
+        viewModelScope.launch {
+            _mostAsked.value =
+                withContext(Dispatchers.Default) { questions.mostAsked(withSettings(data)) }
+        }
+    }
 
     /** Reads picked or scanned files on the phone; they're sent only with the next question. */
     fun attach(uris: List<Uri>) {
