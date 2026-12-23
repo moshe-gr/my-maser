@@ -203,9 +203,10 @@ fun MainScreen(
             )
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             offerUndo(message) {
-                viewModel.undoChanges(applied)
-                if (answer != null && before != null) {
-                    chatViewModel.undoSaved(answer, before)
+                viewModel.undoChanges(applied) { undone ->
+                    if (answer != null && before != null) {
+                        chatViewModel.undoSaved(answer, before, undone)
+                    }
                 }
             }
         }

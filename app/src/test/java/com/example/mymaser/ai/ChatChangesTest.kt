@@ -1121,7 +1121,11 @@ class ChatChangesTest {
         assertEquals(listOf(answer.copy(saving = true), answer.copy(saved = 1)), one)
         // Which entries were changed is remembered too.
         val edited = applied.copy(edits = listOf(EntryChange(History(7), History(7, amount = 5F))))
-        assertEquals(setOf(7), answer.withSaved(chosen, edited).savedEdits)
+        val saved = answer.withSaved(chosen, edited)
+        assertEquals(setOf(7), saved.savedEdits)
+        assertEquals(answer, saved.withUndone(answer, undone = setOf(7)))
+        // The user edited it again before the undo, which then left it alone.
+        assertEquals(setOf(7), saved.withUndone(answer, undone = emptySet()).savedEdits)
         // Nothing was saved when the names couldn't be stored.
         val failed = both.withAnswer(0) { it.withSaved(chosen, applied.copy(links = 0)) }
         assertEquals(answer, failed.first())

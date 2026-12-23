@@ -74,6 +74,10 @@ internal fun ChatMessage.Answer.withSaved(chosen: ChosenChanges, applied: Applie
     saving = false
 )
 
+/** The answer once the change to each of the [undone] entries was taken back. */
+internal fun ChatMessage.Answer.withUndone(before: ChatMessage.Answer, undone: Set<Int>) =
+    copy(saved = before.saved, savedEdits = savedEdits - (undone - before.savedEdits))
+
 /** How an attached file is shown; [name] is null when the phone doesn't give one. */
 data class ChatFile(val name: String?, val isPdf: Boolean)
 
@@ -422,13 +426,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Goes back to what was saved [before], as an earlier part of the answer may still be. The ids of
      * added entries stay known: one the user edited since is kept, and one that's gone is offered
-     * again anyway.
+     * again anyway. Of the changed ones only those [undone] are forgotten.
      */
-    fun undoSaved(index: Int, before: ChatMessage.Answer) = _messages.update {
-        it.withAnswer(index) { answer ->
-            answer.copy(saved = before.saved, savedEdits = before.savedEdits)
-        }
-    }
+    fun undoSaved(index: Int, before: ChatMessage.Answer, undone: Set<Int>) =
+        _messages.update { it.withAnswer(index) { answer -> answer.withUndone(before, undone) } }
 
     private suspend fun withSettings(data: ChatData) = data.copy(
         aliases = app.nameAliasesFlow().first(),

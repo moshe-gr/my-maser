@@ -356,15 +356,19 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /**
      * Undoes [applyChanges], putting every entry and remembered name back as it was, except an entry
-     * the user edited again since, along with the rest of a split it's part of.
+     * the user edited again since, along with the rest of a split it's part of. [onUndone] gets the
+     * ids of the edited entries that were put back.
      */
-    fun undoChanges(applied: AppliedChanges) = runChange {
-        db.withTransaction {
+    fun undoChanges(applied: AppliedChanges, onUndone: (Set<Int>) -> Unit) = runChange {
+        val edits = db.withTransaction {
             val stored = repository.getAll()
-            repository.updateAll(editsToUndo(applied, stored))
+            val edits = editsToUndo(applied, stored)
+            repository.updateAll(edits)
             repository.deleteAll(addsToUndo(applied, stored))
             repository.insertAll(applied.deleted)
+            edits
         }
+        onUndone(edits.map { it.id }.toSet())
         app.restoreNameAliases(applied.aliases, applied.previousAliases)
     }
 
