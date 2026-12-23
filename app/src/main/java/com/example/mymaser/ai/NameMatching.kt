@@ -2,6 +2,7 @@ package com.example.mymaser.ai
 
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
+import com.example.mymaser.history.Prefill
 import com.example.mymaser.history.atDayClamped
 import com.example.mymaser.history.circularDayDistance
 import com.example.mymaser.history.detectRecurrences
@@ -96,6 +97,26 @@ fun prepareReview(
             suggestions = suggestionsFor(entry.name, name, sameKind)
         )
     }
+}
+
+/**
+ * What a quick-add [entry] read by Gemini starts the form with: under the user's own name for it,
+ * and with that source's tax credit, as in the review.
+ */
+internal fun formPrefill(
+    entry: ExtractedEntry,
+    history: List<History>,
+    aliases: Map<String, String>,
+    now: ZonedDateTime
+): Prefill {
+    val resolved = prepareReview(listOf(entry), history, aliases, now).single().entry
+    return Prefill(
+        resolved.name,
+        resolved.amount,
+        resolved.currency,
+        resolved.isDonation,
+        taxCredit = resolved.taxCredit
+    )
 }
 
 private fun List<History>.lastTaxCredit(name: String): Boolean =

@@ -65,6 +65,22 @@ class QueryAnswersTest {
     private fun QueryAnswer.Records.table() = rows.map { it.label to it.total }
 
     @Test
+    fun `months come newest or oldest first, whatever order the entries are in`() {
+        val stored = data.copy(entries = entries.sortedByDescending { it.timeStamp })
+        val byMonth =
+            donations.copy(period = QueryPeriod.ThisYear, groupBy = QueryGrouping.Month)
+
+        fun months(sort: QuerySort, limit: Int) = listOf(data, stored).map { data ->
+            records(byMonth.copy(sort = sort, limit = limit), data).rows
+                .map { (it.label as RowLabel.Month).month.monthValue }
+        }.distinct().single()
+        assertEquals(listOf(4, 2, 1), months(QuerySort.Newest, limit = 3))
+        assertEquals(listOf(4), months(QuerySort.Newest, limit = 1))
+        assertEquals(listOf(1, 2, 4), months(QuerySort.Oldest, limit = 3))
+        assertEquals(listOf(1), months(QuerySort.Oldest, limit = 1))
+    }
+
+    @Test
     fun `a total comes with the months it's made of, gaps included`() {
         val answer = records(donations.copy(name = "yad eliezer", period = QueryPeriod.ThisYear))
         assertEquals(400.0, answer.total, 0.001)

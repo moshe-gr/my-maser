@@ -1,7 +1,5 @@
 package com.example.mymaser.ai
 
-import com.example.mymaser.history.nameKey
-
 /** What became of a question the phone tried to answer from the records itself. */
 sealed interface QuestionOutcome {
     /** [fromMemory] when nothing was sent for it, not even the question. */
@@ -13,6 +11,14 @@ sealed interface QuestionOutcome {
 
     data class Failed(val error: AiError) : QuestionOutcome
 }
+
+/** [question] about the [picked] name instead of the one that isn't known. */
+internal fun QueryAnswer.UnknownName.askedAbout(question: String, picked: String): String =
+    if (question.contains(name, ignoreCase = true)) {
+        question.replace(name, picked, ignoreCase = true)
+    } else {
+        "$question ($picked)"
+    }
 
 /**
  * Answers questions, and prepares changes the user asks for, on the phone. Gemini only turns the
@@ -73,11 +79,6 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
         return answer
     }
 
-    /** What the user asks most and the phone can answer, in their own words. */
-    suspend fun mostAsked(data: ChatData): List<String> = mostAsked(patterns.load(), data)
-
-    private fun ChatData.names() = entries.map { it.name.trim() }.distinctBy(::nameKey)
-
     /** Answers the last question again, about a name the user picked from the suggestions. */
     fun answerAbout(answer: QueryAnswer.UnknownName, name: String, data: ChatData): QueryAnswer? {
         val action = answer.action?.about(name)
@@ -87,7 +88,7 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
             query != null -> runQuery(query, data)
             else -> null
         }
-        asked.removeLastOrNull()?.let { note(it.question, query, found) }
+        asked.removeLastOrNull()?.let { note(it.question, query.takeIf { found != null }, found) }
         return found
     }
 

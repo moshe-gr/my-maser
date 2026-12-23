@@ -40,6 +40,7 @@ import com.example.mymaser.settings.setPreference
 import java.io.IOException
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -169,7 +171,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
                 now = ZonedDateTime.now()
             )
         )
-    }.stateIn(viewModelScope, WhileShown, emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, WhileShown, emptyList())
 
     /** How many entries the user marked to take care of. */
     val followUps: StateFlow<Int> = originals.filterNotNull()

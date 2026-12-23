@@ -279,6 +279,43 @@ class ChatChangesTest {
     }
 
     @Test
+    fun `a request prepared from older records is checked against them as they are now`() {
+        val asked = chatData(donation(1, "Vaad", 500F, 10, 12))
+        val add =
+            RecordAction.Add(
+                "Vaad",
+                70.0,
+                QuerySubject.Donations,
+                date = LocalDate.of(2026, 12, 21)
+            )
+        val edit = RecordAction.Change(
+            ActionTarget.Matching(RecordQuery(QueryMeasure.Entries, name = "Vaad"), every = true),
+            EntryPatch(note = "Ask")
+        )
+
+        fun proposed(action: RecordAction) =
+            (prepareAction(action, asked) as QueryAnswer.Changes).proposal
+        val corrected = asked.stored.single().copy(amount = 600F)
+        val since = donation(2, "Vaad", 70F, 12, 21)
+        val now = listOf(corrected, since)
+        assertEquals(since, review(proposed(add), now).adds.single().loggedAs)
+        assertEquals(600F, review(proposed(edit), now).edits.single().after.amount)
+    }
+
+    @Test
+    fun `the day to be reminded is set and cleared with the mark`() {
+        val day = LocalDate.of(2027, 1, 5)
+        val entry = donation(1, "Vaad", 500F, 10, 12)
+        val marked = entry.patched(EntryPatch(remindOn = day), zone)
+        assertEquals(entry.copy(followUp = true, followUpOn = day.toEpochDay()), marked)
+        assertEquals(entry, marked.patched(EntryPatch(followUp = false), zone))
+        assertEquals(marked.copy(note = "Ask"), marked.patched(EntryPatch(note = "Ask"), zone))
+        val remind = EntryPatch(remindOn = day)
+        assertEquals(EntryPatch(followUp = false), remind.with(EntryPatch(followUp = false)))
+        assertEquals(day, remind.with(EntryPatch(note = "Ask")).remindOn)
+    }
+
+    @Test
     fun `an entry can be added from a request, and one already logged is marked`() {
         val logged = donation(1, "Yad Eliezer", 180F, 12, 21)
         val data = chatData(logged)

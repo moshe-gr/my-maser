@@ -131,7 +131,7 @@ fun EditEntryDialog(
                             receipt = receipt,
                             note = note,
                             followUp = followUp,
-                            remindOn = remindOn
+                            remindOn = remindOn.takeIf { followUp }
                         )
                     )
                 },

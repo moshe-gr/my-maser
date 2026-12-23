@@ -115,7 +115,7 @@ fun QueryAnswerCard(
         if (isLast && answer is QueryAnswer.UnknownName) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 answer.suggestions.forEach { name ->
-                    SuggestionChip(onClick = { onPickName(name) }, label = { Text(name) })
+                    SuggestionChip(onClick = { onPickName(name) }, label = { Text(isolated(name)) })
                 }
             }
         }
@@ -128,25 +128,25 @@ fun QueryAnswerCard(
 }
 
 @Composable
-private fun QueryAnswer.tableRows(): List<TableRow> {
+private fun QueryAnswer.tableRows(): Sequence<TableRow> {
     val resources = LocalResources.current
     return when (this) {
         is QueryAnswer.Known,
         is QueryAnswer.UnknownName,
         is QueryAnswer.Changes,
-        is QueryAnswer.Unchanged -> emptyList()
+        is QueryAnswer.Unchanged -> emptySequence()
 
-        is QueryAnswer.Recurring -> sources.map {
+        is QueryAnswer.Recurring -> sources.asSequence().map {
             TableRow(
-                title = it.name,
-                value = formatCurrency(it.lastAmount, trimWholeDecimals = true),
+                title = isolated(it.name),
+                value = formatCurrency(it.lastAmount, true, currency),
                 details = it.details(resources)
             )
         }
 
         is QueryAnswer.Records -> {
             // The one row a question like "which month" asks for is already the figure.
-            if (query.limit == 1) return emptyList()
+            if (query.limit == 1) return emptySequence()
             val figures = rows.map { row ->
                 when (query.measure) {
                     QueryMeasure.Count -> row.count.toDouble()
@@ -162,7 +162,7 @@ private fun QueryAnswer.tableRows(): List<TableRow> {
                     else -> donation
                 }
             }
-            rows.zip(figures) { row, figure ->
+            rows.asSequence().zip(figures.asSequence()) { row, figure ->
                 TableRow(
                     title = row.label.title(resources),
                     value = row.value(query.measure, currency, resources),
@@ -180,15 +180,17 @@ private fun QueryAnswer.tableRows(): List<TableRow> {
     }
 }
 
+/** A sequence, as formatting [rows] that aren't shown would slow down scrolling past them. */
 @Composable
-private fun Table(rows: List<TableRow>, onOpenHistory: (HistoryQuery) -> Unit) {
-    if (rows.isEmpty()) return
+private fun Table(rows: Sequence<TableRow>, onOpenHistory: (HistoryQuery) -> Unit) {
     var showAll by rememberSaveable { mutableStateOf(false) }
+    val needed = (if (showAll) rows else rows.take(FIRST_ROWS + 1)).toList()
+    if (needed.isEmpty()) return
     Column(Modifier.padding(top = 8.dp)) {
-        rows.take(if (showAll) rows.size else FIRST_ROWS).forEach { row ->
+        needed.take(if (showAll) needed.size else FIRST_ROWS).forEach { row ->
             TableLine(row, onOpenHistory)
         }
-        if (rows.size > FIRST_ROWS) {
+        if (needed.size > FIRST_ROWS) {
             TextButton(onClick = { showAll = !showAll }) {
                 Text(
                     stringResource(

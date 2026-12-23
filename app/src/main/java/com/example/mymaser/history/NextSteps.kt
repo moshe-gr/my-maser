@@ -85,10 +85,14 @@ private fun NextStepInput.giveMaser(due: Set<Pair<Boolean, String>>): NextStep? 
     val income = stored.filter { !it.isDonation && daysAgo(it) in 0..INCOME_DAYS }
         .maxByOrNull { it.timeStamp } ?: return null
     val thisMonth = YearMonth.from(now)
+    // Given today, these would still be expected on their usual day.
+    val ahead = expectedEntries(stored, dismissedPredictions, now, listOf(thisMonth))
+        .filter { it.daysUntil(now.toLocalDate()) > EARLY_LOG_DAYS }
+        .map { it.isDonation to nameKey(it.name) }.toSet()
     val sources = stored.filter { it.isMaserDonation && daysAgo(it) in 0..USUAL_DAYS }
         .bySource()
         .filter { [source, entries] ->
-            source !in due && entries.size >= USUAL_MIN_ENTRIES &&
+            source !in due && source !in ahead && entries.size >= USUAL_MIN_ENTRIES &&
                 entries.none { YearMonth.from(it.localDate(now.zone)) == thisMonth }
         }
         .values

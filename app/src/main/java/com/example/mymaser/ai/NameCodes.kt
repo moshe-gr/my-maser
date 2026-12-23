@@ -16,15 +16,26 @@ private const val MIN_PART_CHARS = 4
 /** A word, with the quote marks inside one like עמותת חב"ד or O'Neil. */
 private val WORD = Regex("[\\p{L}\\p{N}_]+(?:[\"'`’״׳][\\p{L}\\p{N}_]+)*")
 private val QUOTES_IN_WORD = Regex("[\"'`’״׳]")
+private val POSSESSIVE = Regex("['’]s$", RegexOption.IGNORE_CASE)
 private val CODE = Regex("(?<![A-Za-z0-9_])N\\d+(?![\\p{L}\\p{N}_])")
 
 /** Hebrew letters that join "to", "from", "in" and the like to the next word. */
 private const val JOINED = "ולמבהכש"
+private const val MAX_JOINED = 2
 
 private fun String.wordKey() = lowercase().replace(QUOTES_IN_WORD, "")
 
 private fun wordsOf(text: String): List<String> =
     WORD.findAll(text).map { it.value.wordKey() }.toList()
+
+/** What questions in Hebrew are asked with; the prompts [ORDINARY] is made of are in English. */
+private const val HEBREW_QUESTION_WORDS =
+    "הכנסה הכנסות תרומה תרומות תרמתי נתתי קיבלתי הרווחתי צדקה מעשר מעשרות חומש מזכה מזכות זיכוי " +
+        "קבלה קבלות סכום סכומים רשומה רשומות ממוצע יתרה נשאר נותר שקל שקלים דולר דולרים " +
+        "היום אתמול מחר שבוע שבועות חודש חודשים חודשי חודשית שנה שנים שנת שנתי שנתית " +
+        "שעבר שעברה אחרון אחרונה אחרונים אחרונות ראשון ראשונה גדול גדולה גדולות קטן קטנה " +
+        "כמה אילו איזה תוסיף תוסיפי הוסף הוסיפי תמחק תמחקי מחק תשנה עדכן תעדכן " +
+        "תזכיר תזכירי תזכורת לטפל קבוע קבועה קבועים קבועות רגיל רגילה רגילים רגילות"
 
 /**
  * Words the app and its questions use themselves. Hiding a name made only of them, like "Maser",
@@ -35,8 +46,24 @@ private val ORDINARY: Set<String> by lazy {
     val framing =
         "today is answer in hebrew english files attached to this question earlier form " +
             "names written as codes such part of"
-    (wordsOf(QUERY_PROMPT) + wordsOf(ChatTools.SYSTEM_PROMPT) + wordsOf(framing))
+    (
+        wordsOf(QUERY_PROMPT) + wordsOf(ChatTools.SYSTEM_PROMPT) + wordsOf(framing) +
+            wordsOf(HEBREW_QUESTION_WORDS)
+        )
         .toSet() + MONTH_NAMES.keys - examples.toSet()
+}
+
+/**
+ * Also a number, as hiding the year in "Dinner 2025" would hide it in every question about that
+ * year, and a Hebrew word with letters joined to it, like השנה.
+ */
+private fun isOrdinary(word: String): Boolean {
+    if (word in ORDINARY || word.none { it.isLetter() }) return true
+    val joined = word.takeWhile { it in JOINED }.length.coerceAtMost(MAX_JOINED)
+    return (1..joined).any {
+        val rest = word.drop(it)
+        rest.length >= MIN_HIDDEN_CHARS && rest in ORDINARY
+    }
 }
 
 /**
@@ -101,36 +128,49 @@ class NameCodes {
                 at++
                 continue
             }
-            val [phrase, end, joined] = found
-            val start = words[at].range.first + joined
-            val stop = words[end - 1].range.last + 1
+            val start = words[at].range.first + found.joined
+            val stop = words[found.end - 1].range.last + 1 - found.ending
             hidden.append(text, copied, start)
             // Hebrew: "ל-N1" rather than one word with the code.
-            if (joined > 0) hidden.append('-')
-            hidden.append(codeFor(phrase, text.substring(start, stop)))
+            if (found.joined > 0) hidden.append('-')
+            hidden.append(codeFor(found.phrase, text.substring(start, stop)))
             copied = stop
-            at = end
+            at = found.end
         }
         return hidden.append(text, copied, text.length).toString()
     }
 
-    /** The longest run of words from [at] to hide, where it ends, and the letters joined before it. */
-    private fun longestFrom(words: List<MatchResult>, at: Int): Triple<String, Int, Int>? {
+    /**
+     * A run of words to hide, up to the word before [end], and how many letters of its first and
+     * last word aren't the name's own.
+     */
+    private class Found(val phrase: String, val end: Int, val joined: Int, val ending: Int)
+
+    /** The longest run of words from [at] to hide. */
+    private fun longestFrom(words: List<MatchResult>, at: Int): Found? {
         val first = words[at].value
-        val joined = first.takeWhile { it in JOINED }.length.coerceAtMost(2)
+        val joined = first.takeWhile { it in JOINED }.length.coerceAtMost(MAX_JOINED)
         for (end in minOf(words.size, at + longest) downTo at + 1) {
-            val rest = words.subList(at + 1, end).map { it.value.wordKey() }
-            for (letters in 0..joined) {
-                if (letters == first.length) break
-                val phrase = (listOf(first.drop(letters).wordKey()) + rest).joinToString(" ")
-                if (phrase in phrases && isHidden(phrase)) return Triple(phrase, end, letters)
+            val written = words.subList(at, end).map { it.value }
+            // "Google's" is Google, unless the name itself ends that way.
+            val possessive = POSSESSIVE.find(written.last())?.value?.length
+            for (ending in listOfNotNull(0, possessive)) {
+                val run = written.dropLast(1) + written.last().dropLast(ending)
+                for (letters in 0..joined) {
+                    if (letters == first.length) break
+                    val phrase = (listOf(run.first().drop(letters)) + run.drop(1))
+                        .joinToString(" ") { it.wordKey() }
+                    if (phrase in phrases && isHidden(phrase)) {
+                        return Found(phrase, end, letters, ending)
+                    }
+                }
             }
         }
         return null
     }
 
     private fun isHidden(phrase: String): Boolean {
-        val telling = phrase.split(' ').filter { it !in ORDINARY }
+        val telling = phrase.split(' ').filterNot(::isOrdinary)
         if (telling.isEmpty()) return false
         return if (phrase in fullNames) {
             phrase.length >= MIN_HIDDEN_CHARS

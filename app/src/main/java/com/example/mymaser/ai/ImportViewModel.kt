@@ -20,6 +20,7 @@ import com.example.mymaser.settings.updateLearnedLayouts
 import com.example.mymaser.settings.updateNotePatterns
 import java.time.LocalDate
 import java.time.ZonedDateTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -281,17 +282,14 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 (it.date == null || it.date == LocalDate.now()) && it.receipt == null
             }
             if (note != null && single != null) {
-                val names = history.observeHistory().first().map { it.name.trim() }.distinct()
+                val stored = history.observeHistory().first()
+                val aliases = app.nameAliasesFlow().first()
+                val names = stored.map { it.name.trim() }.distinct()
+                val prefill = withContext(Dispatchers.Default) {
+                    formPrefill(single, stored, aliases, ZonedDateTime.now())
+                }
                 _state.value = ImportState.Idle
-                _prefills.emit(
-                    Prefill(
-                        single.name,
-                        single.amount,
-                        single.currency,
-                        single.isDonation,
-                        taxCredit = single.taxCredit
-                    ).withNote(note, names, LocalDate.now(), readAs = null)
-                )
+                _prefills.emit(prefill.withNote(note, names, LocalDate.now(), readAs = null))
                 return@launch
             }
             _state.value = when (result) {
@@ -319,12 +317,13 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private suspend fun prepare(entries: List<ExtractedEntry>): List<ReviewEntry> = prepareReview(
-        entries = entries,
-        history = history.observeHistory().first(),
-        aliases = app.nameAliasesFlow().first(),
-        now = ZonedDateTime.now()
-    )
+    private suspend fun prepare(entries: List<ExtractedEntry>): List<ReviewEntry> {
+        val stored = history.observeHistory().first()
+        val aliases = app.nameAliasesFlow().first()
+        return withContext(Dispatchers.Default) {
+            prepareReview(entries, stored, aliases, ZonedDateTime.now())
+        }
+    }
 
     private companion object {
         const val STOP_TIMEOUT_MS = 5_000L

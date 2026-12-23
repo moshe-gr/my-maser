@@ -90,6 +90,37 @@ class LearnedLayoutsTest {
     }
 
     @Test
+    fun `money given back isn't read as a donation`() {
+        listOf("-75.50", "75.50-", "(75.50)", "−75.50").forEach {
+            assertNull(it, read(receiptPage(it, "02/06/2026", "5012")))
+        }
+        val refund = FIRST + line(200f, 20f to "-₪20")
+        assertNull(layoutOf(refund, FIRST_ENTRY, MaserBasis.Net))
+        // Dashes that aren't a minus.
+        val dashes = line(200f, 20f to "2026-06-02", 200f to "03-1234567", 300f to "Total - 75.50")
+        assertNotNull(read(THIRD + dashes))
+    }
+
+    @Test
+    fun `a long statement isn't looked through`() {
+        val long = THIRD + List(2_000) { line(300f + it, 20f to "Row") }.flatten()
+        assertNull(read(long))
+        assertNull(layoutOf(long, FIRST_ENTRY, MaserBasis.Net))
+    }
+
+    @Test
+    fun `a layout in use stays when others make it full`() {
+        val used = readLearnedDocument(THIRD, trusted)!!.layout!!
+        val others = (1..50).map { used.copy(name = "other $it", confirmations = 1) }
+        val right = LayoutLesson(used, wasRight = true, wasOnPhone = true)
+        val full = (trusted + others.take(49)).after(listOf(right))
+        assertEquals(used, full.last())
+        val seen = LayoutLesson(others.last(), wasRight = true, wasOnPhone = false)
+        assertTrue(used in full.after(listOf(seen)))
+        assertEquals(50, full.after(listOf(seen)).size)
+    }
+
+    @Test
     fun `places that agreed so far but don't now leave the document to Gemini`() {
         assertNull(read(receiptPage("75.50", "02/06/2026", "5012", paid = "60.00")))
         val twoTotals = line(160f, 20f to "Total", 300f to "₪75.50")

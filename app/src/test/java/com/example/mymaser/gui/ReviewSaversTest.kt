@@ -6,6 +6,10 @@ import androidx.compose.runtime.toMutableStateList
 import com.example.mymaser.ai.ChangeReview
 import com.example.mymaser.ai.EntryChange
 import com.example.mymaser.ai.ExtractedEntry
+import com.example.mymaser.ai.LayoutLesson
+import com.example.mymaser.ai.LearnedAmount
+import com.example.mymaser.ai.LearnedLayout
+import com.example.mymaser.ai.NameSuggestion
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.gui.components.ReviewRow
 import com.example.mymaser.gui.components.reviewRowsSaver
@@ -13,7 +17,9 @@ import com.example.mymaser.gui.components.selectSplit
 import com.example.mymaser.gui.components.selectionSaver
 import com.example.mymaser.history.History
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Choices made in one review mustn't be applied to another that opens after a restart. */
@@ -46,6 +52,54 @@ class ReviewSaversTest {
         val saved = reviewRowsSaver(items).saved(rows.toMutableStateList())
         assertEquals(rows, reviewRowsSaver(items).restore(saved)?.toList())
         assertNull(reviewRowsSaver(listOf(added("Kollel"))).restore(saved))
+    }
+
+    @Test
+    fun `only a reading the user left right confirms its layout`() {
+        val layout = LearnedLayout(
+            isDonation = true,
+            amountIs = LearnedAmount.Paid,
+            name = "name",
+            nameLength = 4,
+            currency = "ILS",
+            currenciesShown = setOf("ILS"),
+            taxCredit = true,
+            words = emptySet(),
+            amount = emptySet(),
+            lastDocument = "one"
+        )
+
+        fun row(layout: LearnedLayout?) = ReviewRow(
+            added("Shul").let {
+                it.copy(
+                    entry = it.entry.copy(
+                        taxCredit = layout?.taxCredit == true,
+                        receipt = "12",
+                        onPhone = true,
+                        layout = layout
+                    )
+                )
+            }
+        )
+
+        fun ReviewRow.lesson() = toNewEntry(0)!!.lesson
+        val read = row(layout)
+        assertEquals(LayoutLesson(layout, wasRight = true, wasOnPhone = true), read.lesson())
+        assertTrue(read.copy(name = "My shul", receipt = " 12 ").lesson()!!.wasRight)
+        assertFalse(read.copy(amountText = "90").lesson()!!.wasRight)
+        assertFalse(read.copy(receipt = "13").lesson()!!.wasRight)
+        assertFalse(read.copy(taxCredit = false).lesson()!!.wasRight)
+        val unmarked = row(layout.copy(taxCredit = false))
+        assertTrue(unmarked.copy(taxCredit = true).lesson()!!.wasRight)
+        assertNull(row(null).lesson())
+    }
+
+    @Test
+    fun `a suggested name brings its tax credit, and never takes one away`() {
+        val row = ReviewRow(added("Shul"))
+        val credited = row.named(NameSuggestion("My shul", taxCredit = true))
+        assertEquals("My shul" to true, credited.name to credited.taxCredit)
+        assertTrue(credited.named(NameSuggestion("Other", taxCredit = false)).taxCredit)
     }
 
     @Test

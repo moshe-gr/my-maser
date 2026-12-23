@@ -2,12 +2,17 @@ package com.example.mymaser.ai
 
 import com.example.mymaser.history.History
 import com.example.mymaser.history.HistoryQuery
+import com.example.mymaser.history.NextStep
+import com.example.mymaser.history.Prefill
 import com.example.mymaser.history.TimeFilter
 import com.example.mymaser.history.TypeFilter
+import com.example.mymaser.history.expectedEntries
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -97,6 +102,37 @@ class AnswerActionsTest {
         val kollel =
             RecordQuery(QueryMeasure.Recurring, QuerySubject.Donations, name = "Kollel")
         assertTrue(actions(kollel).isEmpty())
+    }
+
+    @Test
+    fun `a next step's button prepares just what its card says`() {
+        val shul = Prefill("Shul", 50F, "USD", isDonation = true, taxCredit = true)
+        val give = NextStep.GiveMaser(900.0, "ILS", listOf(shul), incomeId = 1).action(data)
+        val given = (give as AppAction.Review).proposal
+        val gift = given.adds.single()
+        assertEquals(
+            ExtractedEntry(true, "Shul", 50F, "USD", now.toLocalDate(), taxCredit = true),
+            gift.entry
+        )
+        assertFalse(gift.isTaxOnly)
+        assertEquals(entries.map { it.id }.toSet(), given.knownIds)
+
+        val vaad = expectedEntries(entries, emptySet(), now, listOf(YearMonth.of(2026, 11)))
+            .first { it.name == "Vaad" }
+        val missed = NextStep.Missed(vaad).action(data) as AppAction.Review
+        val entry = missed.proposal.adds.single().entry
+        assertEquals("Vaad" to LocalDate.of(2026, 11, 2), entry.name to entry.date)
+
+        assertEquals(
+            AppAction.ShowHistory(
+                HistoryQuery(text = "Vaad", nameOnly = true, type = TypeFilter.Donations)
+            ),
+            NextStep.AmountChanged(entries.first(), 60F).action(data)
+        )
+        assertEquals(
+            AppAction.ShowHistory(HistoryQuery(type = TypeFilter.NoReceipt)),
+            NextStep.ReceiptsMissing(1).action(data)
+        )
     }
 
     @Test

@@ -1,8 +1,10 @@
 package com.example.mymaser.ai
 
 import com.example.mymaser.history.History
+import com.example.mymaser.history.expectedEntries
 import com.example.mymaser.history.followUpDay
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
@@ -97,12 +99,15 @@ class ActionPlansTest {
     }
 
     @Test
-    fun `the usual entries are this month's that aren't logged, never dated later than today`() {
+    fun `the usual entries are this month's due by now or soon, never dated later than today`() {
         val usual = dataOf(
             *data.entries.toTypedArray(),
-            entry("2026-08-20", "Ezer Mizion", 360),
-            entry("2026-09-20", "Ezer Mizion", 360),
-            entry("2026-10-20", "Ezer Mizion", 360),
+            entry("2026-08-17", "Ezer Mizion", 360),
+            entry("2026-09-17", "Ezer Mizion", 360),
+            entry("2026-10-17", "Ezer Mizion", 360),
+            entry("2026-08-25", "Kollel", 90),
+            entry("2026-09-25", "Kollel", 90),
+            entry("2026-10-25", "Kollel", 90),
             entry("2026-08-02", "Vaad", 70),
             entry("2026-09-02", "Vaad", 70),
             entry("2026-10-02", "Vaad", 70),
@@ -116,7 +121,17 @@ class ActionPlansTest {
             ),
             adds.map { Triple(it.entry.name, it.entry.amount, it.entry.date) }
         )
+        // Once saved they count as this month's, so they aren't offered again.
+        val saved = usual.stored + adds.map {
+            entry(it.entry.date.toString(), it.entry.name, it.entry.amount.toInt())
+        }
+        val left = expectedEntries(saved, emptySet(), now, listOf(YearMonth.from(now)))
+        assertEquals(listOf("Kollel"), left.map { it.name })
         val one = RecordAction.AddUsual(QuerySubject.Everything, "ezer mizion")
+        assertEquals(
+            QueryAnswer.Unchanged(UnchangedReason.UsualAhead),
+            prepareAction(one.copy(name = "Kollel"), usual)
+        )
         assertEquals("Ezer Mizion", proposal(one, usual).adds.single().entry.name)
         assertNull(prepareAction(one.copy(name = "Nobody"), usual))
         assertEquals(
@@ -170,6 +185,32 @@ class ActionPlansTest {
         assertTrue(proposal(delete, last = answer).chooseFrom)
         assertNull(prepareAction(delete, data, null))
         assertNull(prepareAction(delete, data, QueryAnswer.Unchanged(UnchangedReason.AlreadySo)))
+    }
+
+    @Test
+    fun `a request for all of them means every one, or none when there are too many`() {
+        fun marking(count: Int): QueryAnswer? {
+            val many = List(count) { entry("2026-10-01", "Shul", it + 1) }
+            val all = matching(donations.copy(name = "Shul"), every = true)
+            return prepareAction(RecordAction.Change(all, mark), dataOf(*many.toTypedArray()))
+        }
+        assertEquals(150, (marking(150) as QueryAnswer.Changes).proposal.edits.size)
+        assertNull(marking(301))
+    }
+
+    @Test
+    fun `these are only the entries of the rows shown`() {
+        val most = RecordQuery(
+            QueryMeasure.Total,
+            QuerySubject.Donations,
+            groupBy = QueryGrouping.Name,
+            limit = 1
+        )
+        val answer = runQuery(most, data) as QueryAnswer.Records
+        assertEquals(RowLabel.Name("Shul"), answer.rows.single().label)
+        assertEquals(listOf(4), answer.entryIds)
+        val change = RecordAction.Change(ActionTarget.LastAnswer, mark)
+        assertEquals(setOf(4), proposal(change, last = answer).edits.keys)
     }
 
     @Test

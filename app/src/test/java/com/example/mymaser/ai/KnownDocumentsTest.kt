@@ -152,7 +152,7 @@ private fun taxReport(
 
 class KnownDocumentsTest {
 
-    private fun read(glyphs: List<PdfGlyph>) = readKnownDocument(glyphs)
+    private fun read(glyphs: List<PdfGlyph>) = readKnownDocument(cellsOf(glyphs))
 
     @Test
     fun `cells keep Hebrew, numbers and brackets the right way round`() {
@@ -216,6 +216,12 @@ class KnownDocumentsTest {
     }
 
     @Test
+    fun `several payslips in one file are left to the model`() {
+        val second = payslip().filter { it.page == 1 }.map { it.copy(page = 3) }
+        assertNull(read(payslip() + second))
+    }
+
+    @Test
     fun `the tax authority's report is read row by row`() {
         val donations = readTaxReport(cellsOf(taxReport()))!!.donations
         assertEquals(listOf(1000.0, 180.0, 50.0, 603.0), donations.map { it.amount })
@@ -267,8 +273,12 @@ class KnownDocumentsTest {
         val covered = prepare(AiInput.Text("תודה על תרומתך ₪180, הקבלה מצורפת"), receiptPdf)
         assertTrue(covered.inputs.isEmpty())
         assertEquals(1, covered.entries.size)
+        val numbers = "תודה על תרומתך 180, קבלה על תרומה מספר 1234567, תרומה לפי סעיף 46 בשנת 2026"
+        assertTrue(prepare(AiInput.Text(numbers), receiptPdf).inputs.isEmpty())
         listOf(
             prepare(AiInput.Text("₪180 and also ₪50"), receiptPdf),
+            prepare(AiInput.Text("Receipt attached. Also gave 500 to Ezer Mizion"), receiptPdf),
+            prepare(AiInput.Text("מצורפת קבלה. תרמתי גם 500 לעזר מציון"), receiptPdf),
             prepare(AiInput.Text("₪180"), receiptPdf, otherPdf)
         ).forEach {
             assertTrue(it.entries.isEmpty())
@@ -285,5 +295,21 @@ class KnownDocumentsTest {
         assertFalse(text.contains("123456782"))
         assertFalse(text.contains("ישראל |"))
         assertEquals(receiptPdf, prepared.inputs[1])
+    }
+
+    @Test
+    fun `a question's PDF that isn't the report is only read as far as its first page`() {
+        val read = mutableListOf<Byte>()
+        val counting = object : PdfUnlocker by unlocker {
+            override fun read(bytes: ByteArray) =
+                unlocker.read(bytes).also { read += bytes.single() }
+
+            override fun readFirstPage(bytes: ByteArray) = unlocker.read(bytes)
+        }
+        val inputs = listOf(receiptPdf, reportPdf)
+        val sent = unlockPdfs(inputs, counting, emptyList()).inputs
+        assertEquals(receiptPdf, sent[0])
+        assertTrue(sent[1] is AiInput.Text)
+        assertEquals(listOf<Byte>(2), read)
     }
 }

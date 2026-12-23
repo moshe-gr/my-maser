@@ -59,6 +59,28 @@ class NameCodesTest {
     }
 
     @Test
+    fun `a year, or a Hebrew word questions use, isn't hidden for being in a name`() {
+        fun unchanged(question: String, vararg names: String) =
+            assertEquals(question, codes(*names).hide(question))
+        unchanged("כמה תרמתי השנה?", "מגבית ראש השנה")
+        unchanged("כמה הכנסות היו לי השנה?", "הכנסות משכירות", "קרן תרומה")
+        unchanged("שנה את התרומה האחרונה ל-200", "תרומה לבית הכנסת האחרונה")
+        unchanged("How much did I give in 2025?", "Matanot 2025", "Dinner 2025")
+        unchanged("2025-03-05", "Dinner 2025")
+        assertEquals("to N1?", codes("Dinner 2025").hide("to Dinner 2025?"))
+        assertEquals("כמה מ-N1?", codes("הכנסות משכירות").hide("כמה מהכנסות משכירות?"))
+    }
+
+    @Test
+    fun `a name is hidden with an apostrophe and s after it too`() {
+        val codes = codes("Google", "O'Neil", "Ezer Mizion", "Macy's")
+        val question = "Google's, O’Neil’s and Ezer Mizion's total, and Macy's"
+        val hidden = codes.hide(question)
+        assertEquals("N1's, N2’s and N3's total, and N4", hidden)
+        assertEquals(question.replace("O’Neil", "O'Neil"), codes.reveal(hidden))
+    }
+
+    @Test
     fun `a code the user typed isn't given to a name, and unknown codes stay`() {
         val codes = codes("Yad Eliezer")
         assertEquals("form N1 for N2", codes.hide("form N1 for Yad Eliezer"))

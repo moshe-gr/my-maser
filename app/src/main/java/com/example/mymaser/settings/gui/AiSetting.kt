@@ -10,6 +10,8 @@ import com.example.mymaser.gui.components.ControlRow
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.SegmentedChoice
 import com.example.mymaser.gui.components.SwitchRow
+import com.example.mymaser.gui.theme.MaserPreview
+import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.settings.MaserBasis
 
 @Composable
@@ -50,4 +52,10 @@ fun LearnedSetting(onForget: () -> Unit) {
     ) {
         TextButton(onClick = onForget) { Text(stringResource(R.string.learned_forget)) }
     }
+}
+
+@ScreenPreviews
+@Composable
+private fun LearnedSettingPreview() {
+    MaserPreview { LearnedSetting(onForget = {}) }
 }

@@ -66,6 +66,9 @@ class NotePatternsTest {
             "tzedaka box 50 60",
             "tzedaka box 50 last week",
             "tzedaka box 50 tomorrow",
+            "קופה 50 ביום ראשון",
+            "קופה 50 יום ב׳",
+            "קופה 50 באוקטובר",
             "tzedaka box2 50",
             "50",
             "50 ₪ to"

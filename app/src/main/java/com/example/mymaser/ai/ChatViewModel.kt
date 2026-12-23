@@ -12,14 +12,20 @@ import com.example.mymaser.settings.dismissedPredictionsFlow
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.maserPercentageFlow
 import com.example.mymaser.settings.nameAliasesFlow
+import com.example.mymaser.settings.questionPatternsFlow
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,10 +112,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _draft = MutableStateFlow(ChatDraft())
     val draft: StateFlow<ChatDraft> = _draft.asStateFlow()
 
-    private val _mostAsked = MutableStateFlow<List<String>>(emptyList())
+    /** The records [mostAsked] has to be answerable from. */
+    private val askedAbout = MutableStateFlow<ChatData?>(null)
 
     /** The user's own most-asked questions, which the phone answers without Gemini. */
-    val mostAsked: StateFlow<List<String>> = _mostAsked.asStateFlow()
+    val mostAsked: StateFlow<List<String>> =
+        combine(app.questionPatternsFlow(), askedAbout.filterNotNull()) { patterns, data ->
+            mostAsked(patterns, withSettings(data))
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _review = MutableStateFlow<OpenReview?>(null)
 
@@ -125,11 +137,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val busy get() = _thinking.value || _draft.value.reading
 
     fun loadMostAsked(data: ChatData?) {
-        if (data == null) return
-        viewModelScope.launch {
-            _mostAsked.value =
-                withContext(Dispatchers.Default) { questions.mostAsked(withSettings(data)) }
-        }
+        if (data != null) askedAbout.value = data
     }
 
     /** Reads picked or scanned files on the phone; they're sent only with the next question. */
@@ -164,7 +172,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _draft.update { it.copy(attachments = it.attachments - attachment) }
 
     /** Asks the last question again after it failed, with its files, which went back to the draft. */
-    fun retry(data: ChatData?, describe: (QueryAnswer) -> String) {
+    fun retry(data: () -> ChatData?, describe: (QueryAnswer) -> String) {
         val messages = _messages.value
         if (messages.lastOrNull() !is ChatMessage.Problem || busy) return
         val question = messages.dropLast(1).lastOrNull() as? ChatMessage.Question ?: return
@@ -174,9 +182,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * [describe] puts an answer the phone worked out into words; without it the question goes
-     * straight to the conversation with Gemini.
+     * straight to the conversation with Gemini. [data] gives the records as they are, as they may
+     * change while the answer is on its way.
      */
-    fun ask(question: String, data: ChatData?, describe: ((QueryAnswer) -> String)?) {
+    fun ask(question: String, data: () -> ChatData?, describe: ((QueryAnswer) -> String)?) {
         val text = question.trim()
         if (text.isEmpty() || busy) return
         val sent = _draft.value
@@ -186,35 +195,44 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Asks the last question again in the conversation with Gemini, as its form was wrong. */
-    fun askInstead(data: ChatData?) {
+    fun askInstead(data: () -> ChatData?) {
         val last = _messages.value.lastOrNull() as? ChatMessage.Answer
-        if (last?.result == null || last.isUsed || data == null || busy) return
+        if (last?.result == null || last.isUsed || busy) return
+        val current = data() ?: return
         val question =
             _messages.value.dropLast(1).lastOrNull() as? ChatMessage.Question ?: return
         chat.forgetLast()
-        viewModelScope.launch { questions.misunderstood(data) }
+        viewModelScope.launch { questions.misunderstood(current) }
         _messages.update { it.dropLast(1) }
         send(question.text, ChatDraft(), data, describe = null)
     }
 
-    /** Answers the last question about [name], picked from the names suggested for it. */
-    fun askAbout(name: String, data: ChatData?, describe: (QueryAnswer) -> String) {
+    /**
+     * Answers the last question about [name], picked from the names suggested for it. What the
+     * phone can't answer about it either goes on to Gemini.
+     */
+    fun askAbout(name: String, data: () -> ChatData?, describe: (QueryAnswer) -> String) {
         val unknown = lastResult() as? QueryAnswer.UnknownName ?: return
-        if (data == null || busy) return
+        if (busy) return
+        val now = data() ?: return
         val question =
             _messages.value.dropLast(1).lastOrNull() as? ChatMessage.Question ?: return
         _thinking.value = true
         viewModelScope.launch {
-            val current = withSettings(data)
+            val current = withSettings(now)
             val answer = withContext(Dispatchers.Default) {
                 questions.answerAbout(unknown, name, current)
             }
-            if (answer != null) {
-                chat.forgetLast()
-                val reply = remembered(question.text, answer, current, describe)
-                _messages.update { it.dropLast(1) + reply }
-                openIfAsked(reply, data)
+            chat.forgetLast()
+            if (answer == null) {
+                val meant = unknown.askedAbout(question.text, name)
+                _messages.update { it.dropLast(2) + ChatMessage.Question(meant) }
+                send(meant, ChatDraft(), data, describe = null)
+                return@launch
             }
+            val reply = remembered(question.text, answer, current, describe)
+            _messages.update { it.dropLast(1) + reply }
+            openIfAsked(reply, data)
             _thinking.value = false
         }
     }
@@ -246,10 +264,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun askSuggested(
         question: SuggestedQuestion,
         text: String,
-        data: ChatData?,
+        data: () -> ChatData?,
         describe: (QueryAnswer) -> String
     ) {
-        if (data == null || _draft.value.attachments.isNotEmpty()) {
+        val now = data()
+        if (now == null || _draft.value.attachments.isNotEmpty()) {
             ask(text, data, describe)
             return
         }
@@ -257,11 +276,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _thinking.value = true
         _messages.update { it + ChatMessage.Question(text) }
         viewModelScope.launch {
-            val current = withSettings(data)
+            val current = withSettings(now)
             val answer = QueryAnswer.Known(answerLocally(question, current))
             val words = describe(answer)
             questions.note(text)
-            chat.remember(text, words, data.now.toLocalDate())
+            chat.remember(text, words, current.now.toLocalDate())
             _messages.update {
                 it + ChatMessage.Answer(words, actions = actionsFor(answer, current))
             }
@@ -272,16 +291,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun send(
         text: String,
         sent: ChatDraft,
-        data: ChatData?,
+        data: () -> ChatData?,
         describe: ((QueryAnswer) -> String)?
     ) {
         _thinking.value = true
         withoutForm = describe == null
         viewModelScope.launch {
+            val asked = data()
             val reply = when {
                 !app.aiEnabledFlow().first() -> ChatMessage.Problem(AiError.Disabled)
-                data == null -> ChatMessage.Problem(AiError.Failed)
-                else -> reply(text, sent, withSettings(data), describe)
+                asked == null -> ChatMessage.Problem(AiError.Failed)
+                else -> reply(text, sent, withSettings(asked), describe)
             }
             // The files weren't answered about, so they stay for a retry or a reworded question.
             if (reply is ChatMessage.Problem) _draft.value = sent
@@ -291,10 +311,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** A change the user asked for opens right away, as reviewing it is all that's left to do. */
-    private fun openIfAsked(reply: ChatMessage, data: ChatData?) {
+    /**
+     * A change the user asked for opens right away, as reviewing it is all that's left to do,
+     * unless they opened another review meanwhile. Its own button opens it then.
+     */
+    private fun openIfAsked(reply: ChatMessage, data: () -> ChatData?) {
+        if (_review.value != null || opening?.isActive == true) return
         if ((reply as? ChatMessage.Answer)?.result is QueryAnswer.Changes) {
-            openReview(_messages.value.lastIndex, data)
+            openReview(_messages.value.lastIndex, data())
         }
     }
 

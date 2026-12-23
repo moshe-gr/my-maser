@@ -45,7 +45,7 @@ sealed interface QueryAnswer {
         /** The same for the period it's compared with. */
         val before: PeriodTotal? = null,
         val waitingForRates: Int = 0,
-        /** The entries it's about, or those in its table when that lists entries. */
+        /** The entries it's about: all that match, or with a limit those its rows are made of. */
         val entryIds: List<Int> = emptyList()
     ) : QueryAnswer {
         val average: Double get() = if (count == 0) 0.0 else total / count
@@ -71,7 +71,10 @@ enum class UnchangedReason {
     AlreadySo,
 
     /** All that's usual this month is logged. */
-    UsualLogged
+    UsualLogged,
+
+    /** What's usual this month and isn't logged is due later on. */
+    UsualAhead
 }
 
 data class PeriodTotal(val range: DayRange, val total: Double, val count: Int) {
@@ -177,43 +180,49 @@ private class QueryRun(
             val earlier = range.before(comparison, today)
             select(earlier).let { PeriodTotal(earlier, it.total(), it.size) }
         }
-        val rows = when {
+        val groups = when {
             before != null -> listOf(
-                row(RowLabel.Period(range), matching, range),
-                AnswerRow(
-                    RowLabel.Period(before.range),
-                    before.total,
-                    before.count,
-                    open(before.range)
+                groupOf(RowLabel.Period(range), matching, range),
+                Group(
+                    AnswerRow(
+                        RowLabel.Period(before.range),
+                        before.total,
+                        before.count,
+                        open(before.range)
+                    )
                 )
             )
 
-            query.measure == QueryMeasure.Entries -> entryRows(matching)
+            query.measure == QueryMeasure.Entries -> singles(matching)
 
-            else -> groupRows(matching, query.groupBy ?: breakdown(matching))
+            else -> groupsOf(matching, query.groupBy ?: breakdown(matching))
         }
         val limit = minOf(query.limit ?: MAX_QUERY_ROWS, MAX_QUERY_ROWS)
         val latestLast = query.measure != QueryMeasure.Entries && query.sort == null &&
             query.groupBy != QueryGrouping.Name
+        val shown = if (latestLast) groups.takeLast(limit) else groups.take(limit)
         return QueryAnswer.Records(
             query = query,
             range = range,
             names = names,
             total = matching.total(),
             count = matching.size,
-            rows = if (latestLast) rows.takeLast(limit) else rows.take(limit),
-            rowCount = if (query.limit == null) rows.size else minOf(rows.size, limit),
+            rows = shown.map { it.row },
+            rowCount = if (query.limit == null) groups.size else shown.size,
             currency = data.currency,
             months = monthsCovered(),
             before = before,
             waitingForRates = data.waitingForRates,
-            entryIds = if (query.measure == QueryMeasure.Entries) {
-                sorted(matching).take(limit)
-            } else {
-                matching
+            entryIds = when {
+                query.limit != null -> shown.flatMap { it.entries }
+                query.measure == QueryMeasure.Entries -> groups.flatMap { it.entries }
+                else -> matching
             }.map { it.id }
         )
     }
+
+    /** A row and the entries it's made of. */
+    private class Group(val row: AnswerRow, val entries: List<History> = emptyList())
 
     private fun History.value(): Double =
         (if (query.of == QuerySubject.MaserFromIncome) maserDelta else amount).toDouble()
@@ -231,21 +240,22 @@ private class QueryRun(
         return if (years > 1 && span >= MONTHS_IN_YEAR) QueryGrouping.Year else QueryGrouping.Month
     }
 
-    private fun groupRows(entries: List<History>, grouping: QueryGrouping?): List<AnswerRow> {
-        val rows = when (grouping) {
-            null -> return entryRows(entries)
+    private fun groupsOf(entries: List<History>, grouping: QueryGrouping?): List<Group> {
+        val groups = when (grouping) {
+            null -> return singles(entries)
 
             QueryGrouping.Month -> {
-                val groups = entries.groupBy { it.month() }
-                val months = if (query.sort == null) groups.keys.withGaps() else groups.keys
+                val byMonth = entries.groupBy { it.month() }
+                val months =
+                    if (query.sort == null) byMonth.keys.withGaps() else byMonth.keys.sorted()
                 months.map { month ->
-                    row(RowLabel.Month(month), groups[month].orEmpty(), DayRange.of(month))
+                    groupOf(RowLabel.Month(month), byMonth[month].orEmpty(), DayRange.of(month))
                 }
             }
 
             QueryGrouping.Year ->
                 entries.groupBy { it.month().year }.toSortedMap().map { [year, group] ->
-                    row(RowLabel.Year(year), group, DayRange.ofYear(year))
+                    groupOf(RowLabel.Year(year), group, DayRange.ofYear(year))
                 }
 
             QueryGrouping.Name ->
@@ -261,25 +271,28 @@ private class QueryRun(
                         } else {
                             searchFor(keys, listOf(name))
                         }
-                    AnswerRow(
-                        RowLabel.Name(name),
-                        group.total(),
-                        group.size,
-                        text?.let { open(range, it) }
+                    Group(
+                        AnswerRow(
+                            RowLabel.Name(name),
+                            group.total(),
+                            group.size,
+                            text?.let { open(range, it) }
+                        ),
+                        group
                     )
                 }
         }
-        val value: (AnswerRow) -> Double = when (query.measure) {
-            QueryMeasure.Count -> { row -> row.count.toDouble() }
-            QueryMeasure.Average -> { row -> row.average }
-            else -> { row -> row.total }
+        val value: (Group) -> Double = when (query.measure) {
+            QueryMeasure.Count -> { group -> group.row.count.toDouble() }
+            QueryMeasure.Average -> { group -> group.row.average }
+            else -> { group -> group.row.total }
         }
         val sort = query.sort ?: if (grouping == QueryGrouping.Name) QuerySort.Largest else null
         return when (sort) {
-            QuerySort.Largest -> rows.sortedByDescending(value)
-            QuerySort.Smallest -> rows.sortedBy(value)
-            QuerySort.Newest -> rows.asReversed()
-            QuerySort.Oldest, null -> rows
+            QuerySort.Largest -> groups.sortedByDescending(value)
+            QuerySort.Smallest -> groups.sortedBy(value)
+            QuerySort.Newest -> groups.asReversed()
+            QuerySort.Oldest, null -> groups
         }
     }
 
@@ -297,10 +310,14 @@ private class QueryRun(
         QuerySort.Newest, null -> entries.sortedByDescending { it.timeStamp }
     }
 
-    private fun entryRows(entries: List<History>): List<AnswerRow> = sorted(entries).map { entry ->
+    /** A row for each entry. */
+    private fun singles(entries: List<History>): List<Group> =
+        sorted(entries).map { Group(entryRow(it), listOf(it)) }
+
+    private fun entryRow(entry: History): AnswerRow {
         val name = entry.name.trim()
         val day = entry.localDate(data.now.zone)
-        AnswerRow(
+        return AnswerRow(
             RowLabel.Entry(name, day, entry.isDonation),
             entry.value(),
             1,
@@ -314,12 +331,21 @@ private class QueryRun(
         )
     }
 
-    private fun row(label: RowLabel, entries: List<History>, days: DayRange) = AnswerRow(
-        label,
-        entries.total(),
-        entries.size,
-        if (entries.isEmpty()) null else open(days)
+    private fun groupOf(label: RowLabel, entries: List<History>, days: DayRange) = Group(
+        AnswerRow(
+            label,
+            entries.total(),
+            entries.size,
+            if (entries.isEmpty()) null else open(days)
+        ),
+        entries
     )
+
+    /** The names a row could be searched by, each with its key. */
+    private val nameKeys: List<Pair<String, String>> by lazy {
+        data.entries.filter { query.of.sameKind(it) }.map { it.name }.distinct()
+            .map { it to nameKey(it) }
+    }
 
     /** What History can be searched for to show the names asked about; empty when none were. */
     private val searchText: String? = if (names.isEmpty()) {
@@ -329,12 +355,10 @@ private class QueryRun(
     }
 
     /** The one of [texts] that finds entries under the names in [keys] and no others. */
-    private fun searchFor(keys: Set<String>, texts: List<String>): String? {
-        val entries = data.entries.filter { query.of.sameKind(it) }
-        return texts.firstOrNull { text ->
-            entries.all { it.name.contains(text, ignoreCase = true) == (nameKey(it.name) in keys) }
+    private fun searchFor(keys: Set<String>, texts: List<String>): String? =
+        texts.firstOrNull { text ->
+            nameKeys.all { [name, key] -> name.contains(text, ignoreCase = true) == (key in keys) }
         }
-    }
 
     /** History filtered to exactly the entries [days] has in this answer, or null if it can't be. */
     private fun open(days: DayRange, text: String? = searchText): HistoryQuery? {

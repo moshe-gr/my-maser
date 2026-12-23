@@ -13,7 +13,6 @@ import com.example.mymaser.ai.toExtracted
 import com.example.mymaser.settings.MaserBasis
 import java.io.IOException
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 
 /** Where mail comes from; [GmailApi] in the app, a fake in tests. */
@@ -101,6 +100,7 @@ class GmailImporter(
             )
         )
 
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         for (id in batch) {
             if (sentToAi == MAX_READ_PER_RUN) break
             val message = try {
@@ -127,10 +127,10 @@ class GmailImporter(
             val sentOn = message.receivedMillis?.let {
                 Instant.ofEpochMilli(it).atZone(zone).toLocalDate()
             }
-            val today = LocalDate.now(zone)
             val readHere = opened.entries
                 .toExtracted(basis, fallbackCurrency, today, sentOn, onPhone = true)
-            if (inputs.isEmpty() && readHere.isNotEmpty()) {
+            val nothingToSend = inputs.all { it is AiInput.Text && !mayHoldAmount(it.text) }
+            if (nothingToSend && readHere.isNotEmpty()) {
                 log("$id: $parts, ${readHere.size} entr(ies) read on the phone")
                 settle(id, PendingImport.PENDING, entriesToJson(readHere))
                 found++
@@ -141,7 +141,7 @@ class GmailImporter(
                 settle(id, PendingImport.DONE)
                 continue
             }
-            if (inputs.all { it is AiInput.Text && !mayHoldAmount(it.text) }) {
+            if (nothingToSend) {
                 log("$id: $parts, no amount in it, done without AI")
                 settle(id, PendingImport.DONE)
                 continue
@@ -152,6 +152,7 @@ class GmailImporter(
                     inputs,
                     basis,
                     fallbackCurrency,
+                    today = today,
                     sentOn = sentOn,
                     page = opened.page
                 )

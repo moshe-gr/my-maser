@@ -62,7 +62,7 @@ private const val RECURRENCE_MAX_PER_MONTH = 3
 private const val RECURRENCE_STALE_DAYS = 62L
 
 /** An entry up to this long before the expected date is that occurrence logged early. */
-private const val EARLY_LOG_DAYS = 5
+internal const val EARLY_LOG_DAYS = 5
 
 /** An occurrence is offered for logging, and an entry counts as it logged late, up to this long after. */
 internal const val LATE_LOG_DAYS = 10

@@ -33,9 +33,10 @@ Questions are in English or Hebrew. Never answer the question; only fill in the 
 
 Set fits to true only if the form expresses everything the question asks. Otherwise set it to false
 and leave the rest out. It's false for advice, reasons ("why"), rules and halacha, names to remember,
-questions about a document, receipt or note, questions about amounts in another currency, forecasts
-and future dates (other than a day to be reminded on), percentages and shares, two separate questions
-or requests in one, and two names or kinds compared.
+questions about a document, receipt or note, questions about what's marked to take care of,
+questions about amounts in another currency, forecasts and future dates (other than a day to be
+reminded on), percentages and shares, two separate questions or requests in one, and two names or
+kinds compared.
 
 standalone: true if the question is clear without the earlier ones. For a follow-up such as "and
 last year?" it's false: start from the last earlier question's form and change what the follow-up

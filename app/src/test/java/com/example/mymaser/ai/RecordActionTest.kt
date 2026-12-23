@@ -189,7 +189,11 @@ class RecordActionTest {
             """$change,"set_note":"${"a".repeat(501)}"""",
             """"action":"delete","of":"donations","every_match":true""",
             """"action":"delete","every_match":true""",
-            """"action":"delete","of":"donations","set_amount":5"""
+            """"action":"delete","of":"donations","set_amount":5""",
+            """"action":"delete","name":"N1","currency":"USD"""",
+            """$add,"last_answer":true""",
+            """"action":"add_usual","last_answer":true""",
+            """$change,"set_note":"Ask","currency":"USD""""
         ).forEach {
             val plan = plan(it)
             assertNull(it, plan.action)

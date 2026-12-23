@@ -124,6 +124,14 @@ class PrefillTest {
     }
 
     @Test
+    fun `a new entry's day to be reminded needs the mark`() {
+        val day = LocalDate.of(2026, 11, 15)
+        val new = NewEntry("Fund", 50F, "ILS", true, followUp = true, remindOn = day)
+        assertEquals(day, new.toHistory(10F).followUpDay)
+        assertEquals(null, new.copy(followUp = false).toHistory(10F).followUpDay)
+    }
+
+    @Test
     fun `the day to be reminded goes with the mark`() {
         val day = LocalDate.of(2026, 11, 15)
         val entry = History(name = "Fund", amount = 50F, isDonation = true)

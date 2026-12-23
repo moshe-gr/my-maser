@@ -39,7 +39,9 @@ fun AnswerButtons(
             ) { Text(action.label()) }
         }
     }
-    reminding?.let { id ->
+    // The conversation isn't saved, so this may be left from another answer that was here.
+    val offered = actions.mapNotNull { (it.action as? AppAction.Remind)?.id }
+    reminding?.takeIf { it in offered }?.let { id ->
         ReminderDayPicker(
             day = null,
             onPick = {

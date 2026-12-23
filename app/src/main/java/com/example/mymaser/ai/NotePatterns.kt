@@ -63,7 +63,7 @@ internal fun wordingOf(note: String, names: List<String>, today: LocalDate): Not
     if ((before + after).any(Char::isDigit)) return null
     val words = listOf(before, after).map { normalizedQuestion(it.withCurrencyCodes()) }
     val all = words.flatMap { it.split(' ') }.filter { it.isNotEmpty() }
-    if (all.any { it in UNCLEAR_TIME_WORDS }) return null
+    if (sayUnclearTime(all)) return null
     // Something has to be left that says what it was for.
     val telling = all.filter { it !in CURRENCY_WORDS && it !in FILLER_WORDS }
     if (telling.isEmpty()) return null

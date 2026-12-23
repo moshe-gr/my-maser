@@ -43,12 +43,25 @@ private val INCOME_WORDS =
 private val INCOME_NOUNS =
     setOf("salary", "paycheck", "wage", "wages", "bonus", "משכורת", "שכר", "בונוס")
 
-/** Times [findDay] doesn't work out; a note with one of them in it is left to the model. */
-internal val UNCLEAR_TIME_WORDS = setOf(
+/** Times [findDay] doesn't work out, the months in Hebrew also with "in", "from" or "to" joined. */
+private val UNCLEAR_TIME_WORDS = setOf(
     "last", "ago", "week", "month", "morning", "evening", "night", "tomorrow", "sunday", "monday",
     "tuesday", "wednesday", "thursday", "friday", "saturday", "לפני", "שעבר", "שעברה", "שבוע",
-    "חודש", "בחודש", "בבוקר", "בערב", "בלילה", "בצהריים", "מחר"
-) + MONTH_NAMES.keys
+    "חודש", "בחודש", "בבוקר", "בערב", "בלילה", "בצהריים", "מחר", "השבוע", "החודש", "בשבת"
+) + MONTH_NAMES.keys.flatMap { listOf(it, "ב$it", "מ$it", "ל$it") }
+
+/** Weekdays only after a word for "day", as names have words like ראשון and שני in them. */
+private val HEBREW_DAY = setOf("יום", "ביום", "מיום")
+private val HEBREW_WEEKDAYS = setOf(
+    "ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "א", "ב", "ג", "ד", "ה", "ו"
+)
+
+/** Whether [words] of a note say a time only the model can work out. */
+internal fun sayUnclearTime(words: List<String>): Boolean =
+    words.any { it in UNCLEAR_TIME_WORDS } || words.zipWithNext().any { [day, which] ->
+        day in HEBREW_DAY && which.trim('\'', '׳') in HEBREW_WEEKDAYS
+    }
+
 internal val FILLER_WORDS =
     setOf("to", "for", "from", "the", "a", "an", "of", "on", "ל", "עבור", "של", "מ", "ב", "-")
 
@@ -135,8 +148,8 @@ fun parseQuickAdd(
     if (!isKnown) {
         // Any digit left: a date such as 5/12 or 1,2000 isn't a number by itself.
         if (rest.any { it.isDigit() }) return QuickAdd.NeedsAi
-        val words = nameWords.map { it.lowercase().trim(',', '.', '!', '?') }
-        if (words.any { it in UNCLEAR_TIME_WORDS }) return QuickAdd.NeedsAi
+        val words = rest.split(Regex("\\s+")).map { it.lowercase().trim(',', '.', '!', '?') }
+        if (sayUnclearTime(words)) return QuickAdd.NeedsAi
     }
     val finalName = name.ifEmpty { incomeNoun.orEmpty() }
     if (finalName.isEmpty()) return QuickAdd.NeedsAi

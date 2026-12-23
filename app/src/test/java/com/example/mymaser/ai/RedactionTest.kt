@@ -112,6 +112,60 @@ class RedactionTest {
     }
 
     @Test
+    fun `amounts beside bank words stay when a word marks them, account numbers don't`() {
+        listOf(
+            "תרמת בהעברה בנקאית 500",
+            "Paid by bank transfer 500",
+            "Donation 500 bank transfer",
+            "על סך 500 בנק לאומי",
+            "Account: NIS 500"
+        ).forEach {
+            assertEquals(it, pdf(it))
+            assertEquals(it, message(it))
+        }
+        assertEquals("סכום: 180 חשבון •••", message("סכום: 180 חשבון 12-345"))
+        assertEquals("תשלום לחשבון •••", message("תשלום לחשבון 12345"))
+        assertEquals(
+            "Paid to 12-345 account".replace("12-345", "•••"),
+            pdf("Paid to 12-345 account")
+        )
+    }
+
+    @Test
+    fun `amounts in a line that PDF text reversed are kept too`() {
+        listOf("ח\"ש 5000 ןובשחל ורבעוה", "ןובשח 500 :םוכס", "ח\"ש 180 :כ\"הס")
+            .forEach { assertEquals(it, pdf(it)) }
+        assertEquals("••• ןובשח", pdf("5000 ןובשח"))
+        listOf("ח\"ש 180 :כ\"הס", "ח\"ש 180 םוכס", "םילקש 180", "180 :םוכס")
+            .forEach { assertTrue(it, mayHoldAmount(it)) }
+    }
+
+    @Test
+    fun `addresses and links are removed from a PDF as from a message`() {
+        assertEquals("••• ירושלים", pdf("רחוב הרצל 5 ירושלים"))
+        assertEquals("•••", pdf("רח' הרצל 5"))
+        assertEquals("•••", pdf("5 לצרה בוחר"))
+        assertEquals("כל הפרטים (link)", pdf("כל הפרטים https://pay.example.org/r?token=abc123"))
+        // Lines labeled as an address go altogether.
+        assertEquals("•••\nסכום: 180", pdf("כתובת:\nהרצל 5 ירושלים\nסכום: 180"))
+        assertEquals("•••", pdf(":תבותכ\nםילשורי 5 לצרה"))
+        assertEquals("סכום: 180", pdf("כתובת:\nסכום: 180"))
+        listOf("רחוב הרצל תרומה 180", "רחוב הרצל 180 ש\"ח", "רחוב הרצל 180.50")
+            .forEach { assertEquals(it, pdf(it)) }
+    }
+
+    @Test
+    fun `no-break spaces and direction marks in a PDF don't keep what they're in`() {
+        listOf(
+            "052\u00A0123\u00A04567",
+            "052\u200E 123 4567",
+            "4580\u00A01234\u00A05678\u00A09015",
+            "IL62\u00A00108\u00A00000\u00A00009\u00A09999\u00A0999"
+        ).forEach { assertEquals("•••", pdf(it)) }
+        assertEquals("•••, ירושלים", pdf("הרצל\u00A05, ירושלים"))
+    }
+
+    @Test
     fun `a PDF line with an address keeps only its amounts`() {
         assertEquals("••• 1,180.00 ₪50", pdf("כתובת: הרצל 5 ירושלים 1,180.00 ₪50"))
         assertEquals("", pdf("כתובת: הרצל 5 ירושלים"))
@@ -170,6 +224,17 @@ class RedactionTest {
         assertEquals(file, prepared(file, pdfText = "Scanned by CamScanner"))
         assertEquals(photo, prepared(photo, pdfText = "₪180"))
         assertEquals(file, prepared(file, pdfText = "₪180", redactAll = false))
+    }
+
+    @Test
+    fun `a PDF with a page of text isn't taken for a scan, though it states no amount`() {
+        val file = AiInput.File(byteArrayOf(1), MIME_PDF)
+        val letter = List(20) { "Dear member number $it, welcome to our community" }
+        val sent = prepared(file, (letter + "ת.ז 987654321").joinToString("\n"))
+        assertFalse((sent as AiInput.Text).text.contains("987654321"))
+        // A scanner's stamp is on every page.
+        val stamps = List(50) { "Scanned by CamScanner" }.joinToString("\n")
+        assertEquals(file, prepared(file, stamps))
     }
 
     @Test

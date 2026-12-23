@@ -2,6 +2,8 @@ package com.example.mymaser.ai
 
 import com.example.mymaser.settings.MaserBasis
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Reads documents into entries for the user to review; nothing is saved here. Only the documents
@@ -25,14 +27,10 @@ class DocumentImporter(private val client: AiClient, private val isEnabled: susp
         return when (val reply = client.extract(inputs)) {
             is AiResult.Error -> reply
 
-            is AiResult.Success -> parseExtraction(
-                reply.value,
-                basis,
-                fallbackCurrency,
-                today,
-                sentOn,
-                page
-            )
+            // Finding the entry's layout on the page takes a while.
+            is AiResult.Success -> withContext(Dispatchers.Default) {
+                parseExtraction(reply.value, basis, fallbackCurrency, today, sentOn, page)
+            }
                 ?.let { AiResult.Success(it) }
                 ?: AiResult.Error(AiError.Failed)
         }

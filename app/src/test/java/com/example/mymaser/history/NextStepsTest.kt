@@ -72,6 +72,9 @@ class NextStepsTest {
         assertTrue(nextSteps(input(given, balance = 900.0)).isEmpty())
         val taxOnly = usual.map { it.copy(isTaxOnly = true) } + income
         assertTrue(nextSteps(input(taxOnly, balance = 900.0)).isEmpty())
+        // Its day is still to come this month, so given today it would be expected again.
+        val ahead = monthly("Vaad", 70, day = 28, months = 7..10) + income
+        assertTrue(nextSteps(input(ahead, balance = 900.0)).isEmpty())
         val dollars = usual.map { it.copy(currency = "USD") } + income
         assertTrue(nextSteps(input(dollars, balance = 900.0)).isEmpty())
     }

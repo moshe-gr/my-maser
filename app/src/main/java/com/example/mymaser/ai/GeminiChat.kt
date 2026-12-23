@@ -213,10 +213,13 @@ class GeminiChat(context: Context) : AiChat {
         val inConversation = filesInConversation(files.size, kept, fileCount)
         // Gemini has to match a document's names to the user's, sometimes across languages.
         val hidesNames = inConversation == 0
-        codes.know(data.savedNames())
-        val earlier = kept.mapText(if (hidesNames) codes::hide else codes::reveal)
-        val framed =
-            if (hidesNames) ChatTools.framedQuestion(question, today, codes = codes) else plain
+        val [earlier, framed] = withContext(Dispatchers.Default) {
+            codes.know(data.savedNames())
+            val earlier = kept.mapText(if (hidesNames) codes::hide else codes::reveal)
+            val framed =
+                if (hidesNames) ChatTools.framedQuestion(question, today, codes = codes) else plain
+            earlier to framed
+        }
         val chosen = if (inConversation > 0) documentModels else models
         if (chosen.isEmpty()) return AiResult.Error(AiError.NotConfigured)
         return geminiWithFallback(chosen) { model ->

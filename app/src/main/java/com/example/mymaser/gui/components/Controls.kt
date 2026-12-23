@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Close
@@ -43,6 +45,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.gui.label
+import com.example.mymaser.gui.theme.MaserPreview
+import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.settings.CHOMESH_PERCENTAGE
 import com.example.mymaser.settings.formatPercentage
 import com.example.mymaser.settings.incomeRateOptions
@@ -225,7 +229,7 @@ fun FollowUpSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
 fun ReminderDayRow(day: LocalDate?, onChange: (LocalDate?) -> Unit) {
     var picking by rememberSaveable { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { picking = true }) {
+        TextButton(onClick = { picking = true }, Modifier.weight(1f, fill = false)) {
             Icon(Icons.Outlined.NotificationsActive, null, Modifier.size(18.dp))
             Text(
                 if (day == null) {
@@ -283,7 +287,13 @@ internal fun ReminderDayPicker(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
-    ) { DatePicker(state) }
+    ) { DatePicker(state, Modifier.verticalScroll(rememberScrollState())) }
+}
+
+@ScreenPreviews
+@Composable
+private fun ReminderDayRowPreview() {
+    MaserPreview { ReminderDayRow(LocalDate.of(2026, 9, 14), onChange = {}) }
 }
 
 /** The date picker works in UTC days. */

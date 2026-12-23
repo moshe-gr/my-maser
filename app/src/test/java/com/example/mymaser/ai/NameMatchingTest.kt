@@ -2,6 +2,7 @@ package com.example.mymaser.ai
 
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
+import com.example.mymaser.history.Prefill
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -56,6 +57,21 @@ class NameMatchingTest {
         assertNull(byContainment("קרן חסד ירושלים", listOf("קרן חסד", "חסד ירושלים")))
         assertNull(byContainment("Yad Eliezer", listOf("Ezer Mizion")))
         assertNull(byContainment("א ב", listOf("א")))
+    }
+
+    @Test
+    fun `a quick-add entry opens the form under the user's own name, with its tax credit`() {
+        val history =
+            listOf(donation("עזר מציון", 100F, LocalDate.of(2026, 9, 3)).copy(taxCredit = true))
+        val aliases = mapOf(aliasKey(true, "Ezer Fund") to "עזר מציון")
+        assertEquals(
+            Prefill("עזר מציון", 180F, "ILS", isDonation = true, taxCredit = true),
+            formPrefill(extracted("Ezer Fund", 180F), history, aliases, now)
+        )
+        assertEquals(
+            Prefill("New Fund", 180F, "ILS", isDonation = true),
+            formPrefill(extracted("New Fund", 180F), history, aliases, now)
+        )
     }
 
     @Test

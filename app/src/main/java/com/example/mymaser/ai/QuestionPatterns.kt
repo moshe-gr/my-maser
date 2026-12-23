@@ -75,6 +75,8 @@ private val NOT_WORDS = Regex("(?:[^\\p{L}\\p{N}.]|\\.(?!\\d)|(?<!\\d)\\.)+")
 
 /** The question's words alone, so spaces, punctuation and capitals make no difference. */
 internal fun normalizedQuestion(question: String): String = question.lowercase()
+    // Some keyboards type digits of their own, which the patterns take for digits too.
+    .map { if (it.isDigit()) '0' + it.digitToInt() else it }.joinToString("")
     .replace(QUOTE_MARKS, "")
     .replace(THOUSANDS, "")
     .replace(PREFIX_HYPHEN, "$1")
@@ -169,7 +171,7 @@ private fun fitting(
     data: ChatData
 ): List<Pair<QuestionPattern, RecordQuery>> {
     val text = normalizedQuestion(question)
-    val names = data.entries.map { it.name.trim() }.distinctBy(::nameKey)
+    val names = data.names()
     val today = data.now.toLocalDate()
     return patterns.mapNotNull { pattern ->
         pattern.query?.filledFrom(text, pattern.template, names, data, today)
@@ -184,12 +186,15 @@ internal fun QuestionPattern.asked(question: String, today: LocalDate) = copy(
     wording = question.trim().takeIf { it.length <= MAX_WORDING }
 )
 
-/** With the patterns that answered [question] asked once more. */
+/** With the patterns that answered [question] asked once more, and last to be dropped. */
 internal fun List<QuestionPattern>.asking(question: String, data: ChatData): List<QuestionPattern> {
     val used = fitting(question, this, data).map { it.first.template }.toSet()
     val today = data.now.toLocalDate()
-    return map { if (it.template in used) it.asked(question, today) else it }
+    val [asked, others] = partition { it.template in used }
+    return others + asked.map { it.asked(question, today) }
 }
+
+internal fun ChatData.names(): List<String> = entries.map { it.name.trim() }.distinctBy(::nameKey)
 
 /** What the user asks most, in their own words; only what the phone can answer as things are. */
 internal fun mostAsked(patterns: List<QuestionPattern>, data: ChatData): List<String> {
@@ -202,9 +207,11 @@ internal fun mostAsked(patterns: List<QuestionPattern>, data: ChatData): List<St
             compareByDescending<QuestionPattern> { it.timesAsked }
                 .thenByDescending { it.lastAsked }
         )
+        .asSequence()
         .mapNotNull { it.wording }
         .filter { queryFor(it, patterns, data) != null }
         .take(MAX_MOST_ASKED)
+        .toList()
 }
 
 private val SLOTS = Regex("\\{(name|year|month|min|max)\\}")
@@ -304,7 +311,7 @@ internal fun patternsFromJson(json: String?, today: LocalDate): List<QuestionPat
             ?: return@mapNotNull null
         val form = pattern["query"] as? JsonObject
             ?: return@mapNotNull QuestionPattern(template, null)
-        parseQuery(form, today)?.let {
+        readQuery(form, today)?.let {
             QuestionPattern(
                 template = template,
                 query = it,

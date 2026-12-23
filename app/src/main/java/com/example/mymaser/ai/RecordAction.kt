@@ -74,6 +74,12 @@ internal object ActionFields {
 
     /** An entry the user is finished with. */
     const val DONE = "done"
+
+    /** These say something a question's form can't express; [EVERY] in one changes nothing. */
+    val ONLY_FOR_REQUESTS = listOf(
+        LAST_ANSWER, CURRENCY, SET_NAME, SET_AMOUNT, SET_DATE, SET_TYPE, SET_TAX_CREDIT,
+        SET_RECEIPT, SET_NOTE, TAKE_CARE, REMIND_ON
+    )
 }
 
 private const val MAX_NOTE = 500
@@ -98,11 +104,17 @@ private class ActionReader(form: JsonObject, private val today: LocalDate) {
         val currency = fields.text(ActionFields.CURRENCY)?.let {
             requireNotNull(normalizeCurrency(it))
         }
+        // The currency is a new amount's, and a new entry isn't one the last answer showed.
+        require(currency == null || patch.amount != null)
+        require(
+            !fields.flag(ActionFields.LAST_ANSWER) ||
+                kind == ActionKind.Change || kind == ActionKind.Delete
+        )
         return when (requireNotNull(kind)) {
             ActionKind.Add -> add(patch, currency)
 
             ActionKind.AddUsual -> {
-                require(patch == EntryPatch() && currency == null)
+                require(patch == EntryPatch())
                 val period = query().copy(name = null).also { require(it.isWide(it.period)) }.period
                 require(period == QueryPeriod.AllTime || period == QueryPeriod.ThisMonth)
                 val of = of() ?: QuerySubject.Everything
@@ -112,7 +124,7 @@ private class ActionReader(form: JsonObject, private val today: LocalDate) {
 
             ActionKind.Change -> {
                 require(patch != EntryPatch())
-                RecordAction.Change(target(), patch, currency.takeIf { patch.amount != null })
+                RecordAction.Change(target(), patch, currency)
             }
 
             ActionKind.Delete -> {

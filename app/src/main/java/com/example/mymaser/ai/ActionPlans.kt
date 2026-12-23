@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.history.EARLY_LOG_DAYS
 import com.example.mymaser.history.History
 import com.example.mymaser.history.Prediction
 import com.example.mymaser.history.Prefill
@@ -155,7 +156,8 @@ private fun ChatData.addingUsual(action: RecordAction.AddUsual): QueryAnswer? {
         listOf(true, false).mapNotNull { lastUnder(name, it) }.map { nameKey(it.name) }
             .ifEmpty { return null }
     }
-    val expected = expectedEntries(
+    // One logged earlier than that wouldn't count as this month's, and would be expected again.
+    val [expected, ahead] = expectedEntries(
         stored,
         dismissedPredictions,
         now,
@@ -166,8 +168,12 @@ private fun ChatData.addingUsual(action: RecordAction.AddUsual): QueryAnswer? {
             QuerySubject.Donations -> it.isDonation
             else -> true
         }
+    }.partition { it.daysUntil(now.toLocalDate()) <= EARLY_LOG_DAYS }
+    if (expected.isEmpty()) {
+        return QueryAnswer.Unchanged(
+            if (ahead.isEmpty()) UnchangedReason.UsualLogged else UnchangedReason.UsualAhead
+        )
     }
-    if (expected.isEmpty()) return QueryAnswer.Unchanged(UnchangedReason.UsualLogged)
     return QueryAnswer.Changes(proposal(adds = expected.map { toReview(it) }))
 }
 

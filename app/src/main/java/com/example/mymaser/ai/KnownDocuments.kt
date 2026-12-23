@@ -9,12 +9,10 @@ import kotlin.math.sqrt
  * other. Each reader checks what it read against the document's own totals and gives up on any
  * doubt, as the model can still read the document then.
  */
-internal fun readKnownDocument(glyphs: List<PdfGlyph>): List<DocumentEntry>? {
-    val cells = cellsOf(glyphs)
-    return readDonationReceipt(cells)?.let(::listOf)
+internal fun readKnownDocument(cells: List<PdfCell>): List<DocumentEntry>? =
+    readDonationReceipt(cells)?.let(::listOf)
         ?: readTaxReport(cells)?.donations
         ?: readPayslip(cells)?.let(::listOf)
-}
 
 private const val ILS = "ILS"
 
@@ -82,8 +80,11 @@ private const val COLUMN_WIDTH = 18f
 private const val HEADER_HEIGHT = 12f
 private const val DONATION = "תרומה"
 
+internal fun hasTaxReportTitle(cells: List<PdfCell>): Boolean =
+    cells.any { it.text.startsWith("ריכוז תרומות לשנת מס") }
+
 internal fun readTaxReport(cells: List<PdfCell>): TaxReport? {
-    if (cells.none { it.text.startsWith("ריכוז תרומות לשנת מס") }) return null
+    if (!hasTaxReportTitle(cells)) return null
     val amountHeader = cells.singleOrNull { it.text == "סכום" } ?: return null
     val firstPage = amountHeader.page
     val header = cells.filter {
@@ -180,6 +181,7 @@ internal fun TaxReport.asText(): String = buildString {
 private val PAY_MONTH = Regex("(\\p{L}+) (20\\d{2})")
 private const val NET_PAY = "נטו לתשלום"
 private const val TOTAL_PAY = "סך-כל התשלומים"
+private const val PAY_SUMMARY = "ריכוז הנתונים בתלוש"
 
 /** Pay before personal deductions, a subtotal between the total and the net. */
 private const val NET_SUBTOTAL = "שכר נטו"
@@ -198,8 +200,11 @@ internal fun readPayslip(cells: List<PdfCell>): DocumentEntry? {
         ?: return null
 
     val summary =
-        firstPage.singleOrNull { it.text.startsWith("ריכוז הנתונים בתלוש") } ?: return null
+        firstPage.singleOrNull { it.text.startsWith(PAY_SUMMARY) } ?: return null
     val netLabel = firstPage.singleOrNull { it.text == NET_PAY } ?: return null
+    // Several payslips in one file are left to the model, which gives an entry for each.
+    val later = cells.filter { it.page != firstPage.first().page }
+    if (later.any { it.text == NET_PAY || it.text.startsWith(PAY_SUMMARY) }) return null
     // Each amount is printed left of its label.
     val amounts = firstPage
         .filter {

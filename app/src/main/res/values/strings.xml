@@ -137,7 +137,7 @@
     <string name="learned_title">Learned on your phone</string>
     <string name="learned_summary">Questions like ones you asked before are answered without sending them, quick-add notes worded like one you saved are filled in the same way, and PDFs laid out like two you confirmed before are read without Gemini. The questions you ask most are kept as you typed them, to suggest them again.</string>
     <string name="learned_forget">Forget</string>
-    <string name="ai_privacy_note">Payslips, receipts and text you choose are sent to Google Gemini to read. Your phone then works out which of your saved names they are. If you connect Gmail, matching emails that may state an amount are sent too. Donation receipts from EasyCount (used by Nedarim Plus), Hilan payslips and the Tax Authority\'s yearly donation report are read on your phone and aren\'t sent when it can read them fully. The same goes for PDFs laid out like two you confirmed before. Other emails, text and PDFs are first read on your phone, and sent as text with the ID, bank, card and phone numbers and addresses it recognizes removed. Photos and scans are sent as they are. Simple quick-add notes, notes worded like one you saved, and the questions the Ask tab suggests are worked out on your phone. Other questions in the Ask tab are sent, with codes in place of the names you saved. For most of them that\'s all, as your phone works out the answer, and a question like one it learned isn\'t sent. For the rest, the totals and entries needed to answer are sent too, including dates, amounts, receipt numbers and notes. When you attach files, they\'re sent as they are unless locked (of the Tax Authority\'s report, only the list of donations), and names are then sent as you saved them. When you ask for a change without a file, your words are sent with the same codes, and your phone usually finds the entries itself. Google may use all of this to improve its services. Nothing in your records is added or changed until you confirm.</string>
+    <string name="ai_privacy_note">Payslips, receipts and text you choose are sent to Google Gemini to read. Your phone then works out which of your saved names they are. If you connect Gmail, matching emails that may state an amount are sent too. Donation receipts from EasyCount (used by Nedarim Plus), Hilan payslips and the Tax Authority\'s yearly donation report are read on your phone and aren\'t sent when it can read them fully. The same goes for PDFs laid out like two you confirmed before. Other emails, text and PDFs are first read on your phone, and sent as text with the ID, bank, card and phone numbers and addresses it recognizes removed. Photos and scans are sent as they are. Simple quick-add notes, notes worded like one you saved, and the questions the Ask tab suggests are worked out on your phone. Other quick-add notes are sent as you typed them. Other questions in the Ask tab are sent, with codes in place of the names you saved. For most of them that\'s all, as your phone works out the answer, and a question like one it learned isn\'t sent. For the rest, the totals and entries needed to answer are sent too, including dates, amounts, receipt numbers and notes, and so are the earlier questions and answers in the conversation. When you attach files, they\'re sent as they are unless locked (of the Tax Authority\'s report, only the list of donations), and names are then sent as you saved them. When you ask for a change without a file, your words are sent with the same codes, and your phone usually finds the entries itself. Google may use all of this to improve its services. Nothing in your records is added or changed until you confirm.</string>
     <string name="maser_basis_title">Count payslip income from</string>
     <string name="maser_basis_net">Net pay</string>
     <string name="maser_basis_gross">Gross pay</string>
@@ -292,7 +292,7 @@
     <string name="chat_tab">Ask</string>
     <string name="chat_needs_ai">Answers are worked out with Google Gemini, so this needs smart import turned on in Settings.</string>
     <string name="add_entry">Add</string>
-    <string name="chat_intro">Ask anything about your income, donations and maser. You can also attach a photo or PDF, which is sent to Google Gemini with your question. Gemini works out what you\'re asking, and for most questions your phone finds the answer without sending your records. For others, only the totals and the entries the question is about are sent. Names you saved are sent as codes, unless you attach a file. The questions suggested below are answered on your phone. You can also ask to add, fix or delete entries, save receipt numbers, note what to take care of later, or be reminded about an entry on a day you choose, and review the changes before they\'re saved. The conversation isn\'t saved.</string>
+    <string name="chat_intro">Ask anything about your income, donations and maser. You can also attach a photo or PDF, which is sent to Google Gemini with your question. Gemini works out what you\'re asking, and for most questions your phone finds the answer without sending your records. For others, only the totals and the entries the question is about are sent, with the earlier questions and answers in the conversation. Names you saved are sent as codes, unless you attach a file. The questions suggested below are answered on your phone. You can also ask to add, fix or delete entries, save receipt numbers, note what to take care of later, or be reminded about an entry on a day you choose, and review the changes before they\'re saved. The conversation isn\'t saved.</string>
     <string name="chat_hint">Ask a question</string>
     <string name="chat_send">Send</string>
     <string name="chat_attach">Attach a photo or PDF</string>
@@ -396,9 +396,9 @@
     </plurals>
     <string name="query_in_total">%1$s in total</string>
     <string name="query_shown">Showing %1$d of %2$d</string>
-    <string name="query_more">%1$s more than in %2$s</string>
-    <string name="query_less">%1$s less than in %2$s</string>
-    <string name="query_same">The same as in %1$s</string>
+    <string name="query_more">%1$s more, compared with %2$s</string>
+    <string name="query_less">%1$s less, compared with %2$s</string>
+    <string name="query_same">The same as %1$s</string>
     <string name="query_names">Counts %1$s</string>
     <plurals name="query_more_names">
         <item quantity="one">and %d more</item>
@@ -422,6 +422,7 @@
     </plurals>
     <string name="action_already_so">Nothing to change. It\'s already that way.</string>
     <string name="action_usual_logged">Nothing to add. Your usual entries for this month are already logged.</string>
+    <string name="action_usual_ahead">Nothing to add yet. The usual entries still missing this month are due later on.</string>
     <string name="changes_choose">Which ones do you mean?</string>
     <string name="change_remind_on">You\'ll be reminded on %1$s</string>
     <string name="reminder_day">Reminder on %1$s</string>

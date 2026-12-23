@@ -120,6 +120,9 @@ internal fun List<LearnedLayout>.after(lessons: List<LayoutLesson>): List<Learne
             !lesson.wasRight && lesson.wasOnPhone ->
                 LearnedLayout.forgetting(layouts, lesson.layout)
 
+            // One still in use is the last to make room for others.
+            lesson.layout in layouts -> layouts - lesson.layout + lesson.layout
+
             else -> layouts
         }
     }
@@ -128,6 +131,9 @@ internal fun List<LearnedLayout>.after(lessons: List<LayoutLesson>): List<Learne
 private const val TRUSTED_AFTER = 2
 private const val MAX_LAYOUTS = 50
 private const val MAX_WORDS = 60
+
+/** Many times a receipt or payslip. A long statement takes too long to look through. */
+private const val MAX_CELLS = 2_000
 
 /** Fewer words in common don't show that two documents have the same layout. */
 private const val MIN_WORDS = 3
@@ -139,6 +145,19 @@ private const val UNDER = 40f
 /** The same organisation may print these in the layout of its receipts. */
 private val NOT_FINAL =
     Regex("מבוטל|בוטל|טיוטה|(?i:\\b(?:cancel(?:l?ed)?|void|draft|refund(?:ed)?)\\b)")
+
+/** Money given back may be printed as below zero: `-75.50`, `₪-75`, `75.50-`, `(75.50)`. */
+private val NEGATIVE = run {
+    val dash = "[-−–]"
+    val currency = "(?:[₪$€£]|ש[\"״']?ח(?!\\p{L}))"
+    val decimals = "\\d[\\d,]*\\.\\d{2}(?!\\d)"
+    val before = "(?<![\\p{L}\\p{N}])$dash"
+    Regex(
+        "$before$decimals|$before ?$currency ?\\d|$before\\d[\\d,.]* ?$currency|" +
+            "[₪$€£] ?$dash ?\\d|$decimals$dash(?!\\d)|" +
+            "\\((?:$currency ?)?$decimals(?: ?$currency)?\\)"
+    )
+}
 
 private val CURRENCY_WORD =
     Regex("(?<!\\p{L})(?:ש[\"״']?ח|(?i:nis|ils|usd|eur|gbp))(?!\\p{L})|[₪$€£]")
@@ -274,7 +293,8 @@ private fun receiptOf(text: String): String? = receiptKey(text).takeIf { it.isNo
 
 /** Leaves a document to Gemini when words on it could mean it isn't what it looks like. */
 private fun List<PdfCell>.isDoubtful(isDonation: Boolean) = any {
-    NOT_FINAL.containsMatchIn(it.text) || (isDonation && MAYBE_DUES.containsMatchIn(it.text))
+    NOT_FINAL.containsMatchIn(it.text) ||
+        (isDonation && (MAYBE_DUES.containsMatchIn(it.text) || NEGATIVE.containsMatchIn(it.text)))
 }
 
 /**
@@ -286,7 +306,7 @@ internal fun layoutOf(
     entry: DocumentEntry,
     basis: MaserBasis
 ): LearnedLayout? {
-    if (cells.isEmpty() || cells.isDoubtful(entry.isDonation)) return null
+    if (cells.size !in 1..MAX_CELLS || cells.isDoubtful(entry.isDonation)) return null
     val amount = entry.countedAmount(basis) ?: return null
     val name = lettersOf(entry.name)
     if (name.length < MIN_NAME_LENGTH || cells.findName(hashOf(name), name.length) == null) {
@@ -345,7 +365,7 @@ internal fun readLearnedDocument(
     layouts: List<LearnedLayout>
 ): DocumentEntry? {
     val trusted = layouts.filter { it.isTrusted }
-    if (trusted.isEmpty() || cells.isEmpty()) return null
+    if (trusted.isEmpty() || cells.size !in 1..MAX_CELLS) return null
     val page = PrintedPage(cells)
     val entries =
         trusted.mapNotNull { if (cells.isDoubtful(it.isDonation)) null else page.entry(it) }

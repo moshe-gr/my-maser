@@ -51,7 +51,7 @@ import com.example.mymaser.ai.ChosenChanges
 import com.example.mymaser.ai.ImportViewModel
 import com.example.mymaser.ai.QueryAnswer
 import com.example.mymaser.ai.action
-import com.example.mymaser.currency.DEFAULT_CURRENCY
+import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.AnimatedPresence
 import com.example.mymaser.gui.components.ChangeReviewSheet
@@ -391,35 +391,37 @@ fun MainScreen(
                 val thinking by chatViewModel.thinking.collectAsStateWithLifecycle()
                 val draft by chatViewModel.draft.collectAsStateWithLifecycle()
                 val mostAsked by chatViewModel.mostAsked.collectAsStateWithLifecycle()
-                LaunchedEffect(history, messages.isEmpty()) {
+                val totalMaser by viewModel.totalMaser.collectAsStateWithLifecycle()
+                // Until the balance is worked out there's no data to go by.
+                LaunchedEffect(history, messages.isEmpty(), totalMaser != null) {
                     if (messages.isEmpty()) chatViewModel.loadMostAsked(viewModel.chatData())
                 }
 
-                fun describe(answer: QueryAnswer) =
-                    answer.words(resources, viewModel.chatData()?.currency ?: DEFAULT_CURRENCY).text
+                val currency = LocalDisplayCurrency.current
+
+                fun describe(answer: QueryAnswer) = answer.words(resources, currency).text
                 ChatScreen(
                     messages = messages,
                     thinking = thinking,
                     draft = draft,
                     onAttach = chatViewModel::attach,
                     onRemoveAttachment = chatViewModel::removeAttachment,
-                    onAsk = { chatViewModel.ask(it, viewModel.chatData(), ::describe) },
+                    onAsk = { chatViewModel.ask(it, viewModel::chatData, ::describe) },
                     onAskSuggested = { question, text ->
-                        val data = viewModel.chatData()
-                        chatViewModel.askSuggested(question, text, data, ::describe)
+                        chatViewModel.askSuggested(question, text, viewModel::chatData, ::describe)
                     },
-                    onRetry = { chatViewModel.retry(viewModel.chatData(), ::describe) },
+                    onRetry = { chatViewModel.retry(viewModel::chatData, ::describe) },
                     onReview = { chatViewModel.openReview(it, viewModel.chatData()) },
                     onOpenSettings = ::openSettings,
                     onOpenHistory = navigationViewModel::requestHistory,
                     onPickName = {
-                        chatViewModel.askAbout(it, viewModel.chatData(), ::describe)
+                        chatViewModel.askAbout(it, viewModel::chatData, ::describe)
                     },
                     onAction = ::run,
                     onRemind = { id, day ->
                         chatViewModel.remind(id, day, viewModel.chatData())
                     },
-                    onNotMeant = { chatViewModel.askInstead(viewModel.chatData()) },
+                    onNotMeant = { chatViewModel.askInstead(viewModel::chatData) },
                     enabled = aiEnabled,
                     mostAsked = mostAsked
                 )

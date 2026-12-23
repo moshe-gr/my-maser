@@ -34,6 +34,9 @@ fun interface PdfUnlocker {
 
     /** What's in a PDF that isn't locked, or null when it holds no readable text. */
     fun read(bytes: ByteArray): PdfOpen.Text? = null
+
+    /** The same for its first page alone, to tell what a long file is without reading all of it. */
+    fun readFirstPage(bytes: ByteArray): PdfOpen.Text? = read(bytes)
 }
 
 /**
@@ -64,6 +67,9 @@ const val MAX_OPEN_PDF_TEXT_CHARS = 200_000
  */
 const val MAX_CHAT_PDF_TEXT_CHARS = 200_000
 
+/** Far more than any payslip, receipt or yearly report; a whole book would take minutes to read. */
+private const val MAX_READ_PAGES = 200
+
 internal const val PDF_TEXT_CUT =
     "\n(This PDF's text is too long; the rest of it is missing here.)"
 
@@ -76,8 +82,8 @@ fun isGarbled(text: String): Boolean = GLYPH_NUMBERS.containsMatchIn(text)
 /**
  * Opens locked PDFs among [inputs]; other inputs pass through unchanged. With [redactAll], message
  * text and PDFs that aren't locked are sent as redacted text too, and PDFs that [readKnownDocument]
- * or one of the learned [layouts] can read aren't sent at all, unless [readHere] is off. Photos, and PDFs whose text shows no amount, such as scans, can only
- * be read as they are. The Tax Authority's report is always sent as its table alone.
+ * or one of the learned [layouts] can read aren't sent at all, unless [readHere] is off. Photos and
+ * scans can only be read as they are. The Tax Authority's report is always sent as its table alone.
  */
 fun unlockPdfs(
     inputs: List<AiInput>,
@@ -93,7 +99,7 @@ fun unlockPdfs(
     val known = if (readHere) readOnPhone(inputs, pdfs, layouts) else emptyMap()
 
     fun openText(file: AiInput.File, content: PdfOpen.Text?): AiInput {
-        val text = content?.text?.takeIf(::mayHoldAmount) ?: return file
+        val text = content?.text?.takeUnless(::isOnlyStamp) ?: return file
         val others = passwords.filter { it.length >= MIN_OTHER_PASSWORD_LENGTH }
         val redacted = redactPdfText(text, others, MAX_OPEN_PDF_TEXT_CHARS)
         return AiInput.Text(OPEN_PDF_HEADER + redacted, isReady = true)
@@ -107,7 +113,7 @@ fun unlockPdfs(
         }
         val pdf = pdfs[input] ?: return@mapNotNull input
         if (input in known) return@mapNotNull null
-        val report = pdf.content?.let { readTaxReport(cellsOf(it.glyphs)) }
+        val report = if (redactAll || pdf.mayBeTaxReport) pdf.cells?.let(::readTaxReport) else null
         if (report != null) return@mapNotNull AiInput.Text(report.asText(), isReady = true)
         when (pdf.result) {
             PdfOpen.NotLocked ->
@@ -127,21 +133,43 @@ fun unlockPdfs(
         locked = pdfs.values.count { it.result == PdfOpen.Locked },
         unreadable = pdfs.values.count { it.result == PdfOpen.NoText },
         entries = known.values.flatten(),
-        page = if (redactAll) pdfs[sentFile]?.content?.let { cellsOf(it.glyphs) } else null
+        page = if (redactAll) pdfs[sentFile]?.cells else null
     )
 }
 
-/** [content] is what the PDF holds, whether it was locked or not; null when it can't be read. */
+/** More than a scanner's own stamp or a page number adds to pages that are pictures. */
+private const val MAX_STAMP_LETTERS = 200
+
+/**
+ * Whether [text] is too little to be what the page says, so the page must be a scan. A stamp
+ * repeated on every page counts once.
+ */
+private fun isOnlyStamp(text: String): Boolean = !mayHoldAmount(text) &&
+    text.lines().map { it.trim() }.distinct()
+        .sumOf { it.count(Char::isLetter) } < MAX_STAMP_LETTERS
+
+/**
+ * [content] is what the PDF holds, whether it was locked or not; null when it can't be read. Laying
+ * a long PDF out takes a while, so it's done once and only when asked for.
+ */
 private class OpenedPdf(val result: PdfOpen, file: AiInput.File, unlocker: PdfUnlocker) {
     val content: PdfOpen.Text? by lazy {
         if (result == PdfOpen.NotLocked) unlocker.read(file.bytes) else result as? PdfOpen.Text
+    }
+    val cells: List<PdfCell>? by lazy { content?.let { cellsOf(it.glyphs) } }
+
+    /** Told by the first page, so a file sent as it is isn't read whole for nothing. */
+    val mayBeTaxReport: Boolean by lazy {
+        val first = if (result == PdfOpen.NotLocked) unlocker.readFirstPage(file.bytes) else content
+        first != null && hasTaxReportTitle(cellsOf(first.glyphs))
     }
 }
 
 /**
  * The entries of each of [pdfs] that the phone can read by itself. A message may be about any of
  * the documents it came with, and the model needs both to tell one donation from two. So with a
- * message it's all of the documents or none, and none when it states an amount they don't.
+ * message it's all of the documents or none, and none when it states an amount they don't, maybe
+ * in words alone, like "gave 500".
  */
 private fun readOnPhone(
     inputs: List<AiInput>,
@@ -150,17 +178,22 @@ private fun readOnPhone(
 ): Map<AiInput.File, List<DocumentEntry>> {
     val known = buildMap {
         pdfs.forEach { [file, pdf] ->
-            val glyphs = pdf.content?.glyphs ?: return@forEach
-            val entries = readKnownDocument(glyphs)
-                ?: readLearnedDocument(cellsOf(glyphs), layouts)?.let(::listOf)
+            val cells = pdf.cells ?: return@forEach
+            val entries = readKnownDocument(cells)
+                ?: readLearnedDocument(cells, layouts)?.let(::listOf)
             if (entries != null) put(file, entries)
         }
     }
     val messages = inputs.filterIsInstance<AiInput.Text>()
     if (messages.isEmpty() || known.isEmpty()) return known
-    val amounts = known.values.flatten().flatMap { listOfNotNull(it.amount, it.gross, it.net) }
+    val entries = known.values.flatten()
+    val amounts = entries.flatMap { listOfNotNull(it.amount, it.gross, it.net) }
+    val receipts = entries.mapNotNull { it.receipt?.toDoubleOrNull() }
     val coversAll = inputs.all { it is AiInput.Text || it in known } &&
-        messages.all { amounts.containsAll(printedAmounts(it.text)) }
+        messages.all {
+            amounts.containsAll(printedAmounts(it.text)) &&
+                (amounts + receipts).containsAll(wordedAmounts(it.text))
+        }
     return if (coversAll) known else emptyMap()
 }
 
@@ -209,18 +242,29 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
         return PdfOpen.Locked
     }
 
-    override fun read(bytes: ByteArray): PdfOpen.Text? = try {
-        readContent(bytes, password = "")
+    override fun read(bytes: ByteArray): PdfOpen.Text? = read(bytes, MAX_READ_PAGES)
+
+    override fun readFirstPage(bytes: ByteArray): PdfOpen.Text? = read(bytes, maxPages = 1)
+
+    private fun read(bytes: ByteArray, maxPages: Int): PdfOpen.Text? = try {
+        readContent(bytes, password = "", maxPages)
     } catch (_: IOException) {
         null
     } catch (_: RuntimeException) {
         null
     }
 
-    private fun readContent(bytes: ByteArray, password: String): PdfOpen.Text? =
-        readText(bytes, password).let {
-            if (isGarbled(it.text)) readText(bytes, password, trustUnicodeMaps = false) else it
-        }.takeUnless { it.text.isBlank() || isGarbled(it.text) }
+    private fun readContent(
+        bytes: ByteArray,
+        password: String,
+        maxPages: Int = MAX_READ_PAGES
+    ): PdfOpen.Text? = readText(bytes, password, maxPages).let {
+        if (isGarbled(it.text)) {
+            readText(bytes, password, maxPages, trustUnicodeMaps = false)
+        } else {
+            it
+        }
+    }.takeUnless { it.text.isBlank() || isGarbled(it.text) }
 
     /**
      * Some payroll software writes the fonts' ToUnicode maps wrongly. Without [trustUnicodeMaps]
@@ -229,6 +273,7 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
     private fun readText(
         bytes: ByteArray,
         password: String,
+        maxPages: Int,
         trustUnicodeMaps: Boolean = true
     ): PdfOpen.Text = PDDocument.load(bytes, password).use { document ->
         if (!trustUnicodeMaps) {
@@ -237,8 +282,10 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
                 .filter { it.getCOSName(COSName.SUBTYPE) == COSName.TYPE0 }
                 .forEach { it.removeItem(COSName.TO_UNICODE) }
         }
-        val stripper = GlyphStripper()
-        PdfOpen.Text(stripper.getText(document), stripper.glyphs)
+        val stripper = GlyphStripper().apply { endPage = maxPages }
+        val text = stripper.getText(document)
+        val isCut = document.numberOfPages > maxPages && text.isNotBlank()
+        PdfOpen.Text(if (isCut) text + PDF_TEXT_CUT else text, stripper.glyphs)
     }
 }
 

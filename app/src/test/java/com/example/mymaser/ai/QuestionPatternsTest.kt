@@ -70,6 +70,23 @@ class QuestionPatternsTest {
     }
 
     @Test
+    fun `digits of another alphabet are the same as plain ones`() {
+        assertEquals("last 5 donations", normalizedQuestion("last ٥ donations"))
+        assertNull(pattern("last ٥ donations", total))
+        val query = total.copy(period = QueryPeriod.Year(2025))
+        assertEquals(query, afterwards("given in 2025", query, "given in ٢٠٢٥"))
+    }
+
+    @Test
+    fun `a balance question with this year in it is remembered`() {
+        val query = RecordQuery(QueryMeasure.MaserLeft, period = QueryPeriod.Year(2026))
+        val question = "how much maser do I have left for 2026?"
+        assertEquals(query, afterwards(question, query, question))
+        // The balance of another year isn't known.
+        assertNull(afterwards(question, query, question.replace("2026", "2025")))
+    }
+
+    @Test
     fun `limits and counts are told apart`() {
         val question = "donations over 1,000 and under 5000 shekels"
         val query = total.copy(min = 1000.0, max = 5000.0)
@@ -152,6 +169,10 @@ class QuestionPatternsTest {
         assertEquals(MAX_PATTERNS, many.size)
         assertEquals("question 1", many.first().template)
         assertEquals(MAX_PATTERNS, many.learning(many.first()).size)
+        // The one still asked stays, however long ago it was learned.
+        val used = many.asking("question 1", data).learning(QuestionPattern("new", total))
+        assertEquals(listOf("question 1", "new"), used.takeLast(2).map { it.template })
+        assertEquals("question 3", used.first().template)
     }
 
     @Test

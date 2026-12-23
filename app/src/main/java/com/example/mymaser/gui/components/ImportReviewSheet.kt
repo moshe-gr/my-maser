@@ -98,10 +98,14 @@ internal data class ReviewRow(
         taxCredit = taxCredit || (entry.isDonation && suggestion.taxCredit)
     )
 
-    /** The name is the user's to choose, but another amount or receipt number was a misreading. */
+    /**
+     * The name is the user's to choose, but another amount or receipt number was a misreading. So
+     * is a tax credit the document doesn't give, though one it doesn't mention may be added.
+     */
     private fun isAsRead(amount: Float) =
         formatAmountInput(amount) == formatAmountInput(entry.amount) &&
-            receipt.trim() == entry.receipt.orEmpty().trim()
+            receipt.trim() == entry.receipt.orEmpty().trim() &&
+            (taxCredit || entry.layout?.taxCredit != true)
 }
 
 /**

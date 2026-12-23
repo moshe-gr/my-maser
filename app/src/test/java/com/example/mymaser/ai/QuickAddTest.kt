@@ -104,6 +104,11 @@ class QuickAddTest {
             "gave 180 to yad eliezer yesterday evening",
             "gave 180 to yad eliezer in october",
             "תרמתי 180 ליד אליעזר לפני שבוע",
+            "תרמתי ליד אליעזר 180 באוקטובר",
+            "תרמתי 180 ליד אליעזר ביום ראשון",
+            "תרמתי 180 ליד אליעזר ביום ב'",
+            "תרמתי 180 ליד אליעזר בשבת",
+            "תרמתי 180 לישיבה השבוע",
             "gave to yad eliezer on 5.11"
         ).forEach { assertEquals(it, QuickAdd.NeedsAi, parse(it)) }
     }
@@ -114,6 +119,15 @@ class QuickAddTest {
         assertEquals(
             QuickAdd.Parsed(Prefill("Torah Today", 180F, null, true)),
             parseQuickAdd("gave 180 to torah today", incomes, donations + "Torah Today", today)
+        )
+    }
+
+    @Test
+    fun `a word that's also a weekday is only one after the word for day`() {
+        assertEquals(parsed("ראשון לציון", 100F, null, true), parse("נתתי 100 לראשון לציון"))
+        assertEquals(
+            QuickAdd.Parsed(Prefill("יום שני", 180F, null, true)),
+            parseQuickAdd("תרמתי 180 ליום שני", incomes, donations + "יום שני", today)
         )
     }
 

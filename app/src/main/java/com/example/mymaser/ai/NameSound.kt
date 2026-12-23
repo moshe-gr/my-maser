@@ -52,6 +52,7 @@ private val V_SOUNDS = Regex("[vw]", RegexOption.IGNORE_CASE)
 internal fun alikeNames(name: String, names: List<String>): List<String> {
     val key = soundKey(name)
     if (key.length < MIN_SOUNDS) return emptyList()
+    val keyWithoutV = soundKeyWithoutV(name)
     return names.mapNotNull { known ->
         val other = soundKey(known)
         val differences = when {
@@ -59,7 +60,7 @@ internal fun alikeNames(name: String, names: List<String>): List<String> {
 
             other.length >= MIN_SOUNDS && (key in other || other in key) -> 1
 
-            soundKeyWithoutV(name) == soundKeyWithoutV(known) -> 1
+            keyWithoutV == soundKeyWithoutV(known) -> 1
 
             minOf(key.length, other.length) >= MIN_SOUNDS_FOR_DIFFERENCE &&
                 differByOne(key, other) -> 2

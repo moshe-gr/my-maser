@@ -206,13 +206,24 @@ fun parseQueryPlan(reply: String, today: LocalDate): QueryPlan {
     if (form[ActionFields.ACTION].let { it != null && it !is JsonNull }) {
         return QueryPlan(null, standalone, parseAction(form, today))
     }
+    if (ActionFields.ONLY_FOR_REQUESTS.any(form::isFilledIn)) return QueryPlan(null)
     val query = parseQuery(form, today) ?: return QueryPlan(null)
     return QueryPlan(query, standalone)
 }
 
+/** Gemini fills in an empty text, false or 0 for some fields it means to leave out. */
+private fun JsonObject.isFilledIn(key: String): Boolean {
+    val value = (this[key] as? JsonPrimitive)?.contentOrNull?.trim() ?: return false
+    return value.isNotEmpty() && value != "false" && value.toDoubleOrNull() != 0.0
+}
+
 /** The same for the form alone, as [toJson] writes it. */
-internal fun parseQuery(form: JsonObject, today: LocalDate): RecordQuery? = try {
-    FormReader(form).query(today).takeIf { it.makesSense(today) }
+internal fun parseQuery(form: JsonObject, today: LocalDate): RecordQuery? =
+    readQuery(form, today)?.takeIf { it.makesSense(today) }
+
+/** Without [makesSense], for a stored form whose year and month are only stand-ins. */
+internal fun readQuery(form: JsonObject, today: LocalDate): RecordQuery? = try {
+    FormReader(form).query(today)
 } catch (_: IllegalArgumentException) {
     null
 } catch (_: DateTimeException) {
@@ -284,6 +295,10 @@ internal class FormReader(private val form: JsonObject) {
         month()?.let { require(range.from?.monthValue == it && range.to?.monthValue == it) }
         day(QueryFields.FROM)?.let { require(it == range.from) }
         day(QueryFields.TO)?.let { require(it == range.to || (it == today && it in range)) }
+        whole(QueryFields.MONTHS)?.let { count ->
+            val from = YearMonth.from(requireNotNull(range.from))
+            require(from.plusMonths(count - 1L) == YearMonth.from(requireNotNull(range.to)))
+        }
     }
 
     fun text(key: String): String? =

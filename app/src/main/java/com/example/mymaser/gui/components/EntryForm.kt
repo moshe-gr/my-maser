@@ -93,6 +93,33 @@ class AmountInput(text: String = "", currency: String? = null, autoFilled: Strin
     }
 }
 
+/** Of what the app makes of the note by itself, only what learning its wording needs. */
+private val QuickNoteSaver = listSaver<QuickNote?, Any?>(
+    save = { note ->
+        if (note == null) {
+            emptyList()
+        } else {
+            listOf(
+                note.template,
+                note.amount,
+                note.currency,
+                note.namesCurrency,
+                note.readAs?.name,
+                note.readAs?.isDonation
+            )
+        }
+    },
+    restore = { saved ->
+        QuickNote(
+            template = saved[0] as String,
+            amount = saved[1] as Float,
+            currency = saved[2] as String?,
+            namesCurrency = saved[3] as Boolean,
+            readAs = (saved[4] as String?)?.let { Prefill(it, null, null, saved[5] as Boolean) }
+        )
+    }
+)
+
 @Composable
 fun rememberAmountInput(): AmountInput =
     rememberSaveable(saver = AmountInput.Saver) { AmountInput() }
@@ -120,7 +147,7 @@ fun EntryForm(
     var taxCreditChosen by rememberSaveable { mutableStateOf(false) }
     var chosenRate by rememberSaveable { mutableStateOf<Float?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
-    var note by remember { mutableStateOf<QuickNote?>(null) }
+    var note by rememberSaveable(stateSaver = QuickNoteSaver) { mutableStateOf(null) }
     val focusManager = LocalFocusManager.current
 
     val currency = amountInput.currency ?: displayCurrency

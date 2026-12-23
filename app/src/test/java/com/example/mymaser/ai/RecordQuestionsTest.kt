@@ -115,6 +115,23 @@ class RecordQuestionsTest {
     }
 
     @Test
+    fun `a suggested name the phone can't answer about goes on to Gemini in the question`() =
+        runBlocking {
+            val inEuros = RecordAction.Change(
+                ActionTarget.Matching(RecordQuery(QueryMeasure.Entries, name = "Yad Eliezer")),
+                EntryPatch(amount = 50F),
+                currency = "EUR"
+            )
+            val questions = RecordQuestions(FakePlanner(action(inEuros)), memory)
+            val question = "change yad eliezer to 50 euros"
+            val outcome = questions.answer(question, data) as QuestionOutcome.Answered
+            val unknown = outcome.answer as QueryAnswer.UnknownName
+            assertEquals(null, questions.answerAbout(unknown, "יד אליעזר", data))
+            assertEquals("change יד אליעזר to 50 euros", unknown.askedAbout(question, "יד אליעזר"))
+            assertEquals("change it (יד אליעזר)", unknown.askedAbout("change it", "יד אליעזר"))
+        }
+
+    @Test
     fun `a misunderstood question leaves no form, and asking again isn't a follow-up to itself`() =
         runBlocking {
             val planner = FakePlanner(plan(total))
@@ -167,6 +184,14 @@ class RecordQuestionsTest {
         assertEquals("כמה נתתי ל{name}", memory.patterns.first().template)
     }
 
+    @Test
+    fun `a name only a document wrote is hidden too`() = runBlocking {
+        val planner = FakePlanner(plan(total))
+        val aliased = data.copy(aliases = mapOf(aliasKey(true, "Ezer Fund") to "יד אליעזר"))
+        RecordQuestions(planner, memory).answer("how much to Ezer Fund", aliased)
+        assertEquals("how much to N1", planner.asked.single().first)
+    }
+
     private fun action(action: RecordAction) =
         AiResult.Success(QueryPlan(null, standalone = true, action = action))
 
@@ -216,19 +241,19 @@ class RecordQuestionsTest {
             val planner = FakePlanner(plan(total.copy(name = "יד אליעזר")))
             val questions = RecordQuestions(planner, memory)
             questions.answer("כמה נתתי ליד אליעזר", data)
-            assertTrue(questions.mostAsked(data).isEmpty())
+            assertTrue(mostAsked(memory.patterns, data).isEmpty())
             questions.answer("כמה נתתי ל-יד אליעזר?", data)
             assertEquals(1, planner.asked.size)
-            assertEquals(listOf("כמה נתתי ל-יד אליעזר?"), questions.mostAsked(data))
+            assertEquals(listOf("כמה נתתי ל-יד אליעזר?"), mostAsked(memory.patterns, data))
             assertEquals(2, memory.patterns.single().timesAsked)
             // Its name isn't in the records any more, so Gemini would have to be asked.
             val without = data.copy(entries = emptyList(), stored = emptyList())
-            assertTrue(questions.mostAsked(without).isEmpty())
+            assertTrue(mostAsked(memory.patterns, without).isEmpty())
             val muchLater = data.copy(now = now.plusYears(2))
-            assertTrue(questions.mostAsked(muchLater).isEmpty())
+            assertTrue(mostAsked(memory.patterns, muchLater).isEmpty())
 
             questions.misunderstood(data)
-            assertTrue(questions.mostAsked(data).isEmpty())
+            assertTrue(mostAsked(memory.patterns, data).isEmpty())
             assertEquals(null, memory.patterns.single().wording)
         }
 }

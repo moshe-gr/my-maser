@@ -92,6 +92,19 @@ class RecordQueryTest {
     }
 
     @Test
+    fun `a question with a field only requests have doesn't fit`() {
+        val list = """"measure":"list","of":"donations""""
+        listOf(
+            """$list,"take_care":"yes"""",
+            """$list,"last_answer":true""",
+            """$list,"currency":"USD"""",
+            """$list,"remind_on":"2026-11-15""""
+        ).forEach { assertNull(it, query(it)) }
+        val empty = """$list,"take_care":"","last_answer":false,"currency":null,"set_amount":0"""
+        assertEquals(RecordQuery(QueryMeasure.Entries, QuerySubject.Donations), query(empty))
+    }
+
+    @Test
     fun `empty fields count as left out, and extra ones have to agree`() {
         val thisYear = RecordQuery(
             QueryMeasure.Total,
@@ -104,6 +117,9 @@ class RecordQueryTest {
         assertNull(query("""$base,"year":2025"""))
         assertNull(query("""$base,"from":"2026-02-01""""))
         assertNull(query("""$base,"month":3"""))
+        assertEquals(thisYear, query("""$base,"months":12"""))
+        assertNull(query("""$base,"months":3"""))
+        assertNull(query(""""measure":"total","of":"income","months":3"""))
     }
 
     @Test

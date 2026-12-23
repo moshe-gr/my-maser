@@ -3,6 +3,7 @@ package com.example.mymaser.settings
 import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.example.mymaser.ai.LearnedLayout
@@ -246,20 +247,39 @@ private fun decodeAliases(json: String?): Map<String, String> {
     }
 }
 
+/** Leaves the key out when nothing is learned, as [hasLearned] goes by it. */
+private fun <T> MutablePreferences.setLearned(
+    key: Preferences.Key<String>,
+    before: List<T>,
+    after: List<T>,
+    toJson: (List<T>) -> String
+) {
+    if (after == before) return
+    if (after.isEmpty()) remove(key) else this[key] = toJson(after)
+}
+
+/** Ask's learned questions as they change. */
+fun Context.questionPatternsFlow(): Flow<List<QuestionPattern>> = dataStore.data
+    .map { it[SettingsKeys.QUESTION_PATTERNS] }
+    .distinctUntilChanged()
+    .map { patternsFromJson(it, LocalDate.now()) }
+
 /** Ask's learned questions, in the phone's own storage. */
 class StoredPatterns(private val context: Context) : PatternStore {
 
-    override suspend fun load(): List<QuestionPattern> =
-        patternsFromJson(context.dataStore.data.first()[SettingsKeys.QUESTION_PATTERNS], today())
+    override suspend fun load(): List<QuestionPattern> = context.questionPatternsFlow().first()
 
     override suspend fun update(change: (List<QuestionPattern>) -> List<QuestionPattern>) {
         context.dataStore.edit {
-            val before = patternsFromJson(it[SettingsKeys.QUESTION_PATTERNS], today())
-            it[SettingsKeys.QUESTION_PATTERNS] = patternsToJson(change(before))
+            val before = patternsFromJson(it[SettingsKeys.QUESTION_PATTERNS], LocalDate.now())
+            it.setLearned(
+                SettingsKeys.QUESTION_PATTERNS,
+                before,
+                change(before),
+                ::patternsToJson
+            )
         }
     }
-
-    private fun today() = LocalDate.now()
 }
 
 /** The document layouts learned from what the user confirmed. */
@@ -269,7 +289,7 @@ suspend fun Context.learnedLayouts(): List<LearnedLayout> =
 suspend fun Context.updateLearnedLayouts(change: (List<LearnedLayout>) -> List<LearnedLayout>) {
     dataStore.edit {
         val before = layoutsFromJson(it[SettingsKeys.LEARNED_LAYOUTS])
-        it[SettingsKeys.LEARNED_LAYOUTS] = layoutsToJson(change(before))
+        it.setLearned(SettingsKeys.LEARNED_LAYOUTS, before, change(before), ::layoutsToJson)
     }
 }
 
@@ -280,8 +300,7 @@ suspend fun Context.notePatterns(): List<NotePattern> =
 suspend fun Context.updateNotePatterns(change: (List<NotePattern>) -> List<NotePattern>) {
     dataStore.edit {
         val before = notesFromJson(it[SettingsKeys.NOTE_PATTERNS])
-        val after = change(before)
-        if (after != before) it[SettingsKeys.NOTE_PATTERNS] = notesToJson(after)
+        it.setLearned(SettingsKeys.NOTE_PATTERNS, before, change(before), ::notesToJson)
     }
 }
 

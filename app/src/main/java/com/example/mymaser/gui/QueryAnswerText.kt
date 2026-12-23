@@ -62,6 +62,7 @@ fun QueryAnswer.words(resources: Resources, currency: String): AnswerWords = whe
                 when (reason) {
                     UnchangedReason.AlreadySo -> R.string.action_already_so
                     UnchangedReason.UsualLogged -> R.string.action_usual_logged
+                    UnchangedReason.UsualAhead -> R.string.action_usual_ahead
                 }
             )
         )
