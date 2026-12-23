@@ -445,6 +445,7 @@ fun MainScreen(
                     lastEntry = history?.firstOrNull { it.isDonation == addingDonation },
                     onSave = {
                         saveEntry(it)
+                        importViewModel.learnNote(it)
                         navController.popBackStack()
                     },
                     importButton = {

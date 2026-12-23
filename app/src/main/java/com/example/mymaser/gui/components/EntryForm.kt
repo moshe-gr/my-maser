@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.ai.QuickNote
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.theme.MaserMotion
@@ -119,6 +120,7 @@ fun EntryForm(
     var taxCreditChosen by rememberSaveable { mutableStateOf(false) }
     var chosenRate by rememberSaveable { mutableStateOf<Float?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<QuickNote?>(null) }
     val focusManager = LocalFocusManager.current
 
     val currency = amountInput.currency ?: displayCurrency
@@ -158,6 +160,7 @@ fun EntryForm(
         taxCreditChosen = false
         chosenRate = null
         menuOpen = false
+        note = prefill.note
         onPrefillConsumed()
     }
 
@@ -168,7 +171,8 @@ fun EntryForm(
         isDonation = isDonation,
         isTaxOnly = isDonation && isTaxOnly,
         taxCredit = isDonation && taxCredit,
-        rate = chosenRate.takeIf { !isDonation }
+        rate = chosenRate.takeIf { !isDonation },
+        typedAs = note
     )
 
     fun save() {
@@ -180,6 +184,7 @@ fun EntryForm(
         taxCredit = false
         taxCreditChosen = false
         chosenRate = null
+        note = null
     }
 
     fun submit() {

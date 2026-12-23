@@ -248,8 +248,8 @@ class NameMatchingTest {
         "בונה עולם" to "Boneh Olam", "חסדי נעמי" to "Chasdei Naomi", "יד שרה" to "Yad Sarah",
         "לב לאחים" to "Lev LAchim", "אהבת חסד" to "Ahavat Chesed",
         "זכרון מנחם" to "Zichron Menachem",
-
-        "תפארת בחורים" to "Tiferet Bachurim", "נר ישראל" to "Ner Yisrael", "אור שמח" to "Or Sameach",
+        "תפארת בחורים" to "Tiferet Bachurim", "נר ישראל" to "Ner Yisrael",
+        "אור שמח" to "Or Sameach",
         "בית יעקב" to "Beit Yaakov", "שערי צדק" to "Shaarei Tzedek", "קול תורה" to "Kol Torah",
         "מעיני הישועה" to "Maayanei Hayeshua", "רפואה וישועה" to "Refuah Vishua",
         "תומכי שבת" to "Tomchei Shabbat", "מגן דוד אדום" to "Magen David Adom",

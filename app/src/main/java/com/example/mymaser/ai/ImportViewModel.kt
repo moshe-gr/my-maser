@@ -14,8 +14,10 @@ import com.example.mymaser.settings.aiEnabledFlow
 import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.nameAliasesFlow
+import com.example.mymaser.settings.notePatterns
 import com.example.mymaser.settings.rememberNameAliases
 import com.example.mymaser.settings.updateLearnedLayouts
+import com.example.mymaser.settings.updateNotePatterns
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import kotlinx.coroutines.Job
@@ -89,7 +91,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
      * A failed read to run again, of a quick-add note or of documents; [locked] PDFs were already
      * left out of [documents].
      */
-    private class Retry(val documents: ReadDocuments, val locked: Int, val isNote: Boolean)
+    private class Retry(val documents: ReadDocuments, val locked: Int, val note: String?)
 
     /** Kept only while a retryable failure is on screen. */
     private var pendingRetry: Retry? = null
@@ -104,7 +106,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         if (uris.isNotEmpty()) start { readFiles(app, uris) }
     }
 
-    /** Reads a typed or spoken note offline when possible, else with the model. */
+    /** Reads a typed or spoken note offline when possible or its wording is known, else with the model. */
     fun quickAdd(text: String) {
         val note = text.trim()
         if (note.isEmpty()) return
@@ -113,16 +115,19 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             val incomes = entries.names(isDonation = false)
             val donations = entries.names(isDonation = true)
             val today = LocalDate.now()
-            when (val local = parseQuickAdd(note, incomes, donations, today)) {
+            val names = incomes + donations
+            val read = parseQuickAdd(note, incomes, donations, today)
+            val readAs = (read as? QuickAdd.Parsed)?.prefill
+            when (val local = fromPatterns(note, app.notePatterns(), names, today) ?: read) {
                 is QuickAdd.Parsed ->
                     // The form saves entries as of now, so one from another day goes to the review.
                     if (local.date == null) {
-                        _prefills.emit(local.prefill)
+                        _prefills.emit(local.prefill.withNote(note, names, today, readAs))
                     } else {
                         review(local.prefill, local.date)
                     }
 
-                QuickAdd.NeedsAi -> start(isNote = true) {
+                QuickAdd.NeedsAi -> start(note = note) {
                     ReadDocuments(
                         listOf(AiInput.Text(noteForModel(note, today), isReady = true)),
                         skipped = 0
@@ -149,7 +154,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
     fun retry() {
         val retry = pendingRetry ?: return
-        start(retry.isNote, retry.locked) { retry.documents }
+        start(retry.note, retry.locked) { retry.documents }
     }
 
     /** The user doubts what the phone read, so a layout it learned for that is dropped too. */
@@ -165,6 +170,12 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     private fun learn(lessons: List<LayoutLesson>) {
         if (lessons.isEmpty()) return
         runChange { app.updateLearnedLayouts { it.after(lessons) } }
+    }
+
+    /** The wording [saved] was typed as in quick add means it from now on. */
+    fun learnNote(saved: NewEntry) {
+        if (saved.typedAs == null) return
+        runChange { app.updateNotePatterns { it.learning(saved) } }
     }
 
     fun reviewEmails() {
@@ -215,9 +226,9 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         readOnPhone = null
     }
 
-    /** A single entry read from a quick-add note opens in the form instead of the review. */
+    /** A single entry read from a quick-add [note] opens in the form instead of the review. */
     private fun start(
-        isNote: Boolean = false,
+        note: String? = null,
         lockedBefore: Int = 0,
         readHere: Boolean = true,
         load: suspend () -> ReadDocuments
@@ -269,7 +280,8 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             val single = found.singleOrNull()?.takeIf {
                 (it.date == null || it.date == LocalDate.now()) && it.receipt == null
             }
-            if (isNote && single != null) {
+            if (note != null && single != null) {
+                val names = history.observeHistory().first().map { it.name.trim() }.distinct()
                 _state.value = ImportState.Idle
                 _prefills.emit(
                     Prefill(
@@ -278,7 +290,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                         single.currency,
                         single.isDonation,
                         taxCredit = single.taxCredit
-                    )
+                    ).withNote(note, names, LocalDate.now(), readAs = null)
                 )
                 return@launch
             }
@@ -286,7 +298,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 is AiResult.Error -> {
                     if (result.reason.canRetry) {
                         pendingRetry =
-                            Retry(documents, locked, isNote)
+                            Retry(documents, locked, note)
                     }
                     if (onPhone.isEmpty() || result.reason.canRetry) {
                         ImportState.Failed(result.reason)

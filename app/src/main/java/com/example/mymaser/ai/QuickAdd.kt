@@ -17,18 +17,21 @@ sealed interface QuickAdd {
  * An amount: `1,400.50`, `180.5`, or `180,50` with a decimal comma. Not followed by more digits, so
  * a mistyped 1,2000 is left to the model rather than read as 1.
  */
-private val NUMBER = Regex(
+internal val NUMBER = Regex(
     """(?<![\d.,])(?:(\d{1,3}(?:,\d{3})+)(?:\.(\d+))?|(\d+)(?:\.(\d+)|,(\d{2}))?)(?![.,]?\d)"""
 )
 
-private fun MatchResult.toAmount(): Float? {
+internal fun MatchResult.toAmount(): Float? {
     val [grouped, groupedPart, plain, plainPart, commaPart] = groupValues.drop(1)
     val whole = grouped.replace(",", "") + plain
     val part = (groupedPart + plainPart + commaPart).ifEmpty { "0" }
     return "$whole.$part".toFloatOrNull()?.takeIf { it > 0F && it.isFinite() }
 }
 
-private const val CURRENCY_SYMBOLS = "₪$€£"
+internal const val CURRENCY_SYMBOLS = "₪$€£"
+
+internal fun currencyOf(symbol: Char): String? =
+    SupportedCurrency.fromSymbol(symbol.toString())?.code
 
 private val DONATION_WORDS = setOf(
     "gave", "give", "donated", "donate", "donation", "tzedakah", "תרמתי", "תרומה", "נתתי", "צדקה"
@@ -41,18 +44,18 @@ private val INCOME_NOUNS =
     setOf("salary", "paycheck", "wage", "wages", "bonus", "משכורת", "שכר", "בונוס")
 
 /** Times [findDay] doesn't work out; a note with one of them in it is left to the model. */
-private val UNCLEAR_TIME_WORDS = setOf(
+internal val UNCLEAR_TIME_WORDS = setOf(
     "last", "ago", "week", "month", "morning", "evening", "night", "tomorrow", "sunday", "monday",
     "tuesday", "wednesday", "thursday", "friday", "saturday", "לפני", "שעבר", "שעברה", "שבוע",
     "חודש", "בחודש", "בבוקר", "בערב", "בלילה", "בצהריים", "מחר"
 ) + MONTH_NAMES.keys
-private val FILLER_WORDS =
+internal val FILLER_WORDS =
     setOf("to", "for", "from", "the", "a", "an", "of", "on", "ל", "עבור", "של", "מ", "ב", "-")
 
 /** Words before a date, dropped only when the note has one. */
 private val DATE_WORDS = setOf("date", "תאריך", "בתאריך", "ביום")
 
-private val CURRENCY_WORDS = mapOf(
+internal val CURRENCY_WORDS = mapOf(
     "ils" to "ILS", "nis" to "ILS", "shekel" to "ILS", "shekels" to "ILS", "ש\"ח" to "ILS",
     "ש״ח" to "ILS", "שח" to "ILS", "שקל" to "ILS", "שקלים" to "ILS",
     "usd" to "USD", "dollar" to "USD", "dollars" to "USD", "דולר" to "USD", "דולרים" to "USD",
@@ -83,7 +86,7 @@ fun parseQuickAdd(
     var currency: String? = null
     val rest = undated.removeRange(match.range).map { char ->
         if (char in CURRENCY_SYMBOLS) {
-            currency = SupportedCurrency.fromSymbol(char.toString())?.code
+            currency = currencyOf(char)
             ' '
         } else {
             char

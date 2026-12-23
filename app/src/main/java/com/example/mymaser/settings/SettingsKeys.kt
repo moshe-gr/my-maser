@@ -38,6 +38,9 @@ object SettingsKeys {
     /** Documents the phone can read by itself, see [com.example.mymaser.ai.LearnedLayout]. */
     val LEARNED_LAYOUTS = stringPreferencesKey("learned_layouts")
 
+    /** Quick-add wordings the phone knows, see [com.example.mymaser.ai.NotePattern]. */
+    val NOTE_PATTERNS = stringPreferencesKey("note_patterns")
+
     /** Encrypted, see [savePdfPassword]. */
     val PDF_PASSWORD = stringPreferencesKey("pdf_password")
 

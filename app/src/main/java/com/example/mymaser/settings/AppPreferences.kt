@@ -6,10 +6,13 @@ import androidx.core.content.edit
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.example.mymaser.ai.LearnedLayout
+import com.example.mymaser.ai.NotePattern
 import com.example.mymaser.ai.PatternStore
 import com.example.mymaser.ai.QuestionPattern
 import com.example.mymaser.ai.layoutsFromJson
 import com.example.mymaser.ai.layoutsToJson
+import com.example.mymaser.ai.notesFromJson
+import com.example.mymaser.ai.notesToJson
 import com.example.mymaser.ai.patternsFromJson
 import com.example.mymaser.ai.patternsToJson
 import com.example.mymaser.currency.BalanceAdjustment
@@ -270,8 +273,24 @@ suspend fun Context.updateLearnedLayouts(change: (List<LearnedLayout>) -> List<L
     }
 }
 
+/** The quick-add wordings learned from what the user saved. */
+suspend fun Context.notePatterns(): List<NotePattern> =
+    notesFromJson(dataStore.data.first()[SettingsKeys.NOTE_PATTERNS])
+
+suspend fun Context.updateNotePatterns(change: (List<NotePattern>) -> List<NotePattern>) {
+    dataStore.edit {
+        val before = notesFromJson(it[SettingsKeys.NOTE_PATTERNS])
+        val after = change(before)
+        if (after != before) it[SettingsKeys.NOTE_PATTERNS] = notesToJson(after)
+    }
+}
+
 /** What the app learned from use, which the user can have it forget. */
-private val LEARNED = listOf(SettingsKeys.QUESTION_PATTERNS, SettingsKeys.LEARNED_LAYOUTS)
+private val LEARNED = listOf(
+    SettingsKeys.QUESTION_PATTERNS,
+    SettingsKeys.LEARNED_LAYOUTS,
+    SettingsKeys.NOTE_PATTERNS
+)
 
 internal fun Preferences.hasLearned(): Boolean = LEARNED.any { it in this }
 

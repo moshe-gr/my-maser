@@ -1,6 +1,7 @@
 package com.example.mymaser.history
 
 import com.example.mymaser.ai.LayoutLesson
+import com.example.mymaser.ai.QuickNote
 import java.time.LocalDate
 
 /** Values to open the income or donation form with. */
@@ -10,7 +11,9 @@ data class Prefill(
     val currency: String?,
     val isDonation: Boolean,
     val isTaxOnly: Boolean = false,
-    val taxCredit: Boolean = false
+    val taxCredit: Boolean = false,
+    /** The quick-add note it was read from. */
+    val note: QuickNote? = null
 )
 
 fun Prediction.toPrefill() = Prefill(name, amount, currency, isDonation, isTaxOnly, taxCredit)
@@ -33,7 +36,9 @@ data class NewEntry(
     val followUp: Boolean = false,
     val remindOn: LocalDate? = null,
     /** What saving this says about the layout of the document it was read from. */
-    val lesson: LayoutLesson? = null
+    val lesson: LayoutLesson? = null,
+    /** The quick-add note it was typed as, to learn its wording. */
+    val typedAs: QuickNote? = null
 )
 
 fun Prediction.toNewEntry() =
