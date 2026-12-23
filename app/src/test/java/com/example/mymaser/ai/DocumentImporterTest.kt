@@ -26,7 +26,6 @@ class DocumentImporterTest {
             inputs = listOf(AiInput.Text("doc")),
             basis = MaserBasis.Net,
             fallbackCurrency = "ILS",
-            knownNames = KnownNames(incomes = listOf("Acme"), donations = listOf("Yad Eliezer")),
             today = LocalDate.of(2026, 11, 12)
         )
     }
@@ -54,16 +53,11 @@ class DocumentImporterTest {
     }
 
     @Test
-    fun `known names go first, labelled, and the model's pick is kept apart from the name`() {
-        val json =
-            """{"entries":[{"kind":"donation","name":"יד אליעזר ע\"ר","amount":180,""" +
-                """"knownName":"Yad Eliezer"}]}"""
+    fun `only the document is sent, and its own name comes back`() {
+        val json = """{"entries":[{"kind":"donation","name":"יד אליעזר ע\"ר","amount":180}]}"""
         val client = FakeClient(AiResult.Success(json))
         val entry = (read(client) as AiResult.Success).value.single()
         assertEquals("יד אליעזר ע\"ר", entry.name)
-        assertEquals("Yad Eliezer", entry.knownName)
-        val hint = (client.sent.first() as AiInput.Text).text
-        assertTrue(hint.contains("Income: Acme") && hint.contains("Donations: Yad Eliezer"))
-        assertEquals(AiInput.Text("doc"), client.sent.last())
+        assertEquals(listOf<AiInput>(AiInput.Text("doc")), client.sent)
     }
 }

@@ -454,6 +454,7 @@
     <string name="step_amount_dismiss">It\'s right</string>
     <string name="step_receipts_title">Receipt numbers are missing</string>
     <string name="step_receipts_text">Some of your donations for tax credit don\'t have one saved.</string>
+    <string name="import_is_this">Is this %1$s?</string>
     <string name="query_not_what_i_meant">Not what I meant</string>
     <string name="answer_tax_year">About %1$s back for %2$d, from %3$s in eligible donations.</string>
     <string name="import_from_document">Read from document</string>

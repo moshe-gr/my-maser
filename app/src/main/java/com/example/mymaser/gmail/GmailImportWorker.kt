@@ -17,7 +17,6 @@ import androidx.work.WorkerParameters
 import com.example.mymaser.ai.DocumentImporter
 import com.example.mymaser.ai.GeminiAiClient
 import com.example.mymaser.ai.LockedPdfOpener
-import com.example.mymaser.ai.knownNamesOf
 import com.example.mymaser.dataStore
 import com.example.mymaser.history.HistoryDb
 import com.example.mymaser.reminders.postEmailImports
@@ -87,7 +86,6 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
                 query = buildGmailQuery(settings.keywords),
                 basis = context.maserBasisFlow().first(),
                 fallbackCurrency = context.displayCurrencyFlow().first(),
-                knownNames = knownNamesOf(db.getHistoryDao().getAll()),
                 nowMillis = System.currentTimeMillis()
             )
             (run.failure as? GmailUnauthorizedException)?.let { throw it }

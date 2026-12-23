@@ -473,6 +473,7 @@
     <string name="step_amount_dismiss">זה נכון</string>
     <string name="step_receipts_title">חסרים מספרי קבלות</string>
     <string name="step_receipts_text">לחלק מהתרומות לזיכוי מס לא נשמר מספר קבלה.</string>
+    <string name="import_is_this">זה %1$s?</string>
     <string name="query_not_what_i_meant">לא לזה התכוונתי</string>
     <string name="answer_tax_year">כ־%1$s זיכוי על %2$d, מתוך %3$s תרומות מזכות.</string>
     <string name="import_from_document">קריאה ממסמך</string>

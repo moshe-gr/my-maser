@@ -7,7 +7,6 @@ import com.example.mymaser.ai.AiResult
 import com.example.mymaser.ai.DocumentEntry
 import com.example.mymaser.ai.DocumentImporter
 import com.example.mymaser.ai.ExtractedEntry
-import com.example.mymaser.ai.KnownNames
 import com.example.mymaser.ai.MAX_FILE_BYTES
 import com.example.mymaser.ai.Unlocked
 import com.example.mymaser.ai.entriesFromJson
@@ -101,7 +100,6 @@ class GmailTest {
                     "q",
                     MaserBasis.Net,
                     "ILS",
-                    KnownNames(emptyList(), emptyList()),
                     nowMillis = 1
                 )
         }
@@ -201,7 +199,6 @@ class GmailTest {
                 "q",
                 MaserBasis.Net,
                 "ILS",
-                KnownNames(emptyList(), emptyList()),
                 nowMillis = 1
             )
     }
@@ -262,7 +259,6 @@ class GmailTest {
                     "q",
                     MaserBasis.Net,
                     "ILS",
-                    KnownNames(emptyList(), emptyList()),
                     nowMillis = 1
                 )
         }
@@ -299,7 +295,6 @@ class GmailTest {
                     "q",
                     MaserBasis.Net,
                     "ILS",
-                    KnownNames(emptyList(), emptyList()),
                     nowMillis = 1
                 )
         }
@@ -321,7 +316,6 @@ class GmailTest {
                     "q",
                     MaserBasis.Net,
                     "ILS",
-                    KnownNames(emptyList(), emptyList()),
                     nowMillis = 1
                 )
         }

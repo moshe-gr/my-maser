@@ -90,9 +90,9 @@ class NameMatchingTest {
         val history = listOf(donation("קופת העיר", 100F, LocalDate.of(2026, 4, 10)))
         assertEquals(
             "קופת העיר",
-            resolve(extracted("Kupat Hair", knownName = "קופת העיר"), history)
+            resolve(extracted("City Fund", knownName = "קופת העיר"), history)
         )
-        assertEquals("Kupat Hair", resolve(extracted("Kupat Hair", knownName = "Made up"), history))
+        assertEquals("City Fund", resolve(extracted("City Fund", knownName = "Made up"), history))
     }
 
     @Test
@@ -240,5 +240,91 @@ class NameMatchingTest {
             prepareReview(listOf(printed, guessed), monthly("Acme", 9000F), emptyMap(), now)
         assertEquals(LocalDate.of(2026, 11, 10), review[1].entry.date)
         assertFalse(review[1].repeat)
+    }
+
+    /** The same organisation in the other alphabet, as people write it. */
+    private val sameNames = listOf(
+        "יד אליעזר" to "Yad Eliezer", "עזר מציון" to "Ezer Mizion", "קופת העיר" to "Kupat Hair",
+        "בונה עולם" to "Boneh Olam", "חסדי נעמי" to "Chasdei Naomi", "יד שרה" to "Yad Sarah",
+        "לב לאחים" to "Lev LAchim", "אהבת חסד" to "Ahavat Chesed",
+        "זכרון מנחם" to "Zichron Menachem",
+
+        "תפארת בחורים" to "Tiferet Bachurim", "נר ישראל" to "Ner Yisrael", "אור שמח" to "Or Sameach",
+        "בית יעקב" to "Beit Yaakov", "שערי צדק" to "Shaarei Tzedek", "קול תורה" to "Kol Torah",
+        "מעיני הישועה" to "Maayanei Hayeshua", "רפואה וישועה" to "Refuah Vishua",
+        "תומכי שבת" to "Tomchei Shabbat", "מגן דוד אדום" to "Magen David Adom",
+        "חברה קדישא" to "Chevra Kadisha", "ישיבת מיר" to "Yeshivat Mir",
+        "לקט ישראל" to "Leket Israel",
+        "עלי שור" to "Alei Shur", "דרכי נועם" to "Darchei Noam", "נצח ישראל" to "Netzach Yisrael",
+        "קרן אורה" to "Keren Orah", "משכן שילה" to "Mishkan Shiloh",
+        "גמילות חסדים" to "Gemilut Chasadim",
+        "איחוד הצלה" to "Ichud Hatzalah", "בית כנסת מרכזי" to "Beit Knesset Merkazi"
+    )
+
+    private val others = listOf(
+        "יד אליעזר" to "Yad Sarah", "עזר מציון" to "Ezer Mizrach", "קופת העיר" to "Kupat Holim",
+        "בונה עולם" to "Boneh Yerushalayim", "חסדי נעמי" to "Chasdei Lev",
+        "יד שרה" to "Yad Ezra",
+        "לב לאחים" to "Lev Tov", "אהבת חסד" to "Ahavat Torah", "זכרון מנחם" to "Zichron Meir",
+        "תפארת בחורים" to "Tiferet Israel", "נר ישראל" to "Netzach Yisrael",
+        "אור שמח" to "Or Yehuda",
+        "בית יעקב" to "Beit Shemesh", "שערי צדק" to "Shaarei Chesed", "קול תורה" to "Kol Haneshama",
+        "מעיני הישועה" to "Maayanot", "רפואה וישועה" to "Refuah Shlema",
+        "תומכי שבת" to "Tomchei Torah", "מגן דוד אדום" to "Magen Avraham",
+        "חברה קדישא" to "Chevra Shas", "ישיבת מיר" to "Yeshivat Hebron",
+        "לקט ישראל" to "Lev Israel",
+        "עלי שור" to "Aleh Negev", "דרכי נועם" to "Darchei Torah", "נצח ישראל" to "Ner Yisrael",
+        "קרן אורה" to "Keren Hayesod", "משכן שילה" to "Mishkan Yosef",
+        "גמילות חסדים" to "Gemach Simchas", "איחוד הצלה" to "Ichud Olami",
+        "בית כנסת מרכזי" to "Beit Knesset Hagra"
+    )
+
+    @Test
+    fun `a name in the other alphabet is filled in or asked about, both ways`() {
+        val missed = (sameNames + sameNames.map { [a, b] -> b to a }).filter { [document, own] ->
+            sameSound(document, listOf(own)) == null && alikeNames(document, listOf(own)).isEmpty()
+        }
+        assertEquals(emptyList<Pair<String, String>>(), missed)
+        val filled = sameNames.count { [document, own] -> sameSound(document, listOf(own)) != null }
+        assertTrue("$filled of ${sameNames.size}", filled >= 20)
+    }
+
+    @Test
+    fun `another organisation's name is never filled in`() {
+        val wrong = (others + others.map { [a, b] -> b to a })
+            .filter { [document, own] -> sameSound(document, listOf(own)) != null }
+        assertEquals(emptyList<Pair<String, String>>(), wrong)
+    }
+
+    @Test
+    fun `sounding the same isn't enough in one alphabet, for a short name or for two`() {
+        assertNull(sameSound("Yad Eliezer", listOf("Yad Elazar")))
+        assertNull(sameSound("יד שרה", listOf("Yad Sarah")))
+        assertNull(sameSound("יד אליעזר", listOf("Yad Eliezer", "Yad Elazar")))
+        assertEquals("Yad Eliezer", sameSound("יד אליעזר", listOf("Yad Eliezer", "yad eliezer")))
+    }
+
+    @Test
+    fun `the review fills in a sure name and asks about a likely one`() {
+        val history = listOf(
+            donation("Yad Eliezer", 180F, LocalDate.of(2026, 6, 3)),
+            donation("Yad Sarah", 50F, LocalDate.of(2026, 7, 9)).copy(taxCredit = true)
+        )
+        val [sure, likely, unknown] = prepareReview(
+            listOf(extracted("יד אליעזר"), extracted("יד שרה"), extracted("מכבי")),
+            history,
+            emptyMap(),
+            now
+        )
+        assertEquals("Yad Eliezer", sure.entry.name)
+        assertEquals("יד אליעזר", sure.documentName)
+        assertTrue(sure.suggestions.isEmpty())
+        assertEquals("יד שרה", likely.entry.name)
+        assertEquals(listOf(NameSuggestion("Yad Sarah", true)), likely.suggestions)
+        assertTrue(unknown.suggestions.isEmpty())
+        // What the user picks is remembered like any other rename.
+        val saved = NewEntry("Yad Sarah", 50F, "ILS", true, documentName = "יד שרה")
+        val aliases = aliasesFrom(listOf(saved), emptyMap())
+        assertEquals("Yad Sarah", resolve(extracted("יד שרה"), history, aliases))
     }
 }

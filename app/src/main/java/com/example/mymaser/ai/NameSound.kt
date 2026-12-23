@@ -1,5 +1,7 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.history.nameKey
+
 /** Fewer consonants than this fit too many names to say anything. */
 private const val MIN_SOUNDS = 3
 
@@ -38,6 +40,11 @@ internal fun soundKey(name: String): String {
     return sounds.toString()
 }
 
+/** For דוד and David: ו is usually a vowel, so [soundKey] leaves it out, but it can be a v too. */
+private fun soundKeyWithoutV(name: String) = soundKey(name.replace(V_SOUNDS, ""))
+
+private val V_SOUNDS = Regex("[vw]", RegexOption.IGNORE_CASE)
+
 /**
  * The [names] that sound like [name], closest first, to ask the user about: it's too loose to take
  * one for the other without asking.
@@ -52,6 +59,8 @@ internal fun alikeNames(name: String, names: List<String>): List<String> {
 
             other.length >= MIN_SOUNDS && (key in other || other in key) -> 1
 
+            soundKeyWithoutV(name) == soundKeyWithoutV(known) -> 1
+
             minOf(key.length, other.length) >= MIN_SOUNDS_FOR_DIFFERENCE &&
                 differByOne(key, other) -> 2
 
@@ -59,6 +68,23 @@ internal fun alikeNames(name: String, names: List<String>): List<String> {
         }
         known to differences
     }.sortedBy { it.second }.map { it.first }.take(MAX_ALIKE)
+}
+
+/** From this many consonants on, two names in different alphabets with the same ones are one name. */
+private const val MIN_SOUNDS_TO_BE_SURE = 4
+
+private val HEBREW = Regex("[א-ת]")
+
+/**
+ * The one of [names] that is [name] in the other alphabet, going by its consonants. Null when
+ * another name sounds the same too, as then there's no telling.
+ */
+internal fun sameSound(name: String, names: List<String>): String? {
+    val key = soundKey(name)
+    if (key.length < MIN_SOUNDS_TO_BE_SURE) return null
+    val isHebrew = HEBREW.containsMatchIn(name)
+    return names.distinctBy(::nameKey).filter { soundKey(it) == key }.singleOrNull()
+        ?.takeIf { HEBREW.containsMatchIn(it) != isHebrew }
 }
 
 /** Whether one letter added, left out or changed turns one of them into the other. */

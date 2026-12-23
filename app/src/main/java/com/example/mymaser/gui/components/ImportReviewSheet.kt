@@ -3,6 +3,7 @@ package com.example.mymaser.gui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +39,7 @@ import com.example.mymaser.ai.AiError
 import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.ImportState
 import com.example.mymaser.ai.LayoutLesson
+import com.example.mymaser.ai.NameSuggestion
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.ai.canRetry
 import com.example.mymaser.ai.documentTimeStamp
@@ -87,6 +90,12 @@ internal data class ReviewRow(
             }
         )
     }
+
+    /** As if the phone had found the name itself. */
+    fun named(suggestion: NameSuggestion) = copy(
+        name = suggestion.name,
+        taxCredit = taxCredit || (entry.isDonation && suggestion.taxCredit)
+    )
 
     /** The name is the user's to choose, but another amount or receipt number was a misreading. */
     private fun isAsRead(amount: Float) =
@@ -380,6 +389,23 @@ internal fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Re
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (row.selected && row.name.trim() == row.item.documentName?.trim()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.item.suggestions.forEach { suggestion ->
+                            SuggestionChip(
+                                onClick = { onChange(row.named(suggestion)) },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            R.string.import_is_this,
+                                            isolated(suggestion.name)
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = row.amountText,
                     onValueChange = { input ->

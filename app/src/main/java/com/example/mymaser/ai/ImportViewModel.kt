@@ -109,9 +109,11 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         val note = text.trim()
         if (note.isEmpty()) return
         viewModelScope.launch {
-            val known = knownNamesOf(history.observeHistory().first())
+            val entries = history.observeHistory().first()
+            val incomes = entries.names(isDonation = false)
+            val donations = entries.names(isDonation = true)
             val today = LocalDate.now()
-            when (val local = parseQuickAdd(note, known.incomes, known.donations, today)) {
+            when (val local = parseQuickAdd(note, incomes, donations, today)) {
                 is QuickAdd.Parsed ->
                     // The form saves entries as of now, so one from another day goes to the review.
                     if (local.date == null) {
@@ -259,11 +261,6 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 inputs = documents.inputs,
                 basis = basis,
                 fallbackCurrency = currency,
-                knownNames = if (isNote) {
-                    KnownNames.NONE
-                } else {
-                    knownNamesOf(history.observeHistory().first())
-                },
                 page = documents.page
             )
             val found = (result as? AiResult.Success)?.value?.let { onPhone + it }.orEmpty()

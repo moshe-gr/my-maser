@@ -20,7 +20,7 @@ data class ExtractedEntry(
     val amount: Float,
     val currency: String,
     val date: LocalDate?,
-    /** The model's pick among the user's existing names, when it's clearly the same source. */
+    /** The model's pick among the user's names, in emails read by versions that still sent those. */
     val knownName: String? = null,
     /** A donation the document says counts for the section 46 tax credit. */
     val taxCredit: Boolean = false,
@@ -47,7 +47,6 @@ data class DocumentEntry(
     val currency: String? = null,
     val date: LocalDate? = null,
     val payMonth: YearMonth? = null,
-    val knownName: String? = null,
     val taxCredit: Boolean = false,
     val receipt: String? = null,
     val layout: LearnedLayout? = null
@@ -113,9 +112,6 @@ Find every income and every donation in the document and return them as JSON.
   ID, phone or account number as the amount. If the paid sum isn't clear, leave the entry out.
 - name: copy it exactly as the document writes it, in its own language and script. Never
   translate, transliterate or invent a name; if it can't be read, leave the entry out.
-- knownName: the user's existing names may be listed before the document. Only when the entry
-  is clearly from the same employer, payer or organisation as one of them, set knownName to
-  that name exactly as listed. Otherwise omit it. Still set name as the document writes it.
 - Text taken out of a PDF may show Hebrew words or lines in reverse order; read it accordingly.
 - Payslip (תלוש שכר): one income. name = employer. grossAmount = ברוטו, netAmount = נטו לתשלום,
   amount = netAmount if known, else grossAmount. payMonth = the month the payslip is for
@@ -156,7 +152,6 @@ object ExtractionFields {
     const val CURRENCY = "currency"
     const val DATE = "date"
     const val PAY_MONTH = "payMonth"
-    const val KNOWN_NAME = "knownName"
     const val TAX_CREDIT = "taxCredit"
     const val RECEIPT = "receiptNumber"
 }
@@ -224,7 +219,6 @@ private fun JSONObject.toDocumentEntry(): DocumentEntry? {
         currency = text(f.CURRENCY),
         date = text(f.DATE)?.let(::parseDate),
         payMonth = text(f.PAY_MONTH)?.let(::parseYearMonth),
-        knownName = text(f.KNOWN_NAME),
         taxCredit = optBoolean(f.TAX_CREDIT),
         receipt = text(f.RECEIPT)
     )
@@ -267,7 +261,6 @@ private fun DocumentEntry.toExtracted(
         amount = amount.toFloat(),
         currency = normalizeCurrency(currency) ?: fallbackCurrency,
         date = shownDate?.let { minOf(it, today) },
-        knownName = knownName,
         taxCredit = isDonation && taxCredit,
         dateEstimated = date == null && shownDate != null,
         receipt = if (isDonation) receiptNumber(receipt) else null,
