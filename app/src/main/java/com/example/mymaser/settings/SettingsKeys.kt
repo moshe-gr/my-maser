@@ -35,6 +35,9 @@ object SettingsKeys {
     /** Questions the phone can answer without Gemini, see [com.example.mymaser.ai.QuestionPattern]. */
     val QUESTION_PATTERNS = stringPreferencesKey("question_patterns")
 
+    /** Documents the phone can read by itself, see [com.example.mymaser.ai.LearnedLayout]. */
+    val LEARNED_LAYOUTS = stringPreferencesKey("learned_layouts")
+
     /** Encrypted, see [savePdfPassword]. */
     val PDF_PASSWORD = stringPreferencesKey("pdf_password")
 

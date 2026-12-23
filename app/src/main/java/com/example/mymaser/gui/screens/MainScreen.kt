@@ -209,6 +209,7 @@ fun MainScreen(
         onCheck = viewModel::checkNewEntry,
         onConfirm = ::saveImported,
         onRetry = importViewModel::retry,
+        onReadWithGemini = importViewModel::readWithGemini,
         onOpenSettings = {
             importViewModel.dismiss()
             openSettings()

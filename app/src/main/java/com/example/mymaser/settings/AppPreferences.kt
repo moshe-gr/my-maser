@@ -5,8 +5,11 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.example.mymaser.ai.LearnedLayout
 import com.example.mymaser.ai.PatternStore
 import com.example.mymaser.ai.QuestionPattern
+import com.example.mymaser.ai.layoutsFromJson
+import com.example.mymaser.ai.layoutsToJson
 import com.example.mymaser.ai.patternsFromJson
 import com.example.mymaser.ai.patternsToJson
 import com.example.mymaser.currency.BalanceAdjustment
@@ -255,8 +258,19 @@ class StoredPatterns(private val context: Context) : PatternStore {
     private fun today() = LocalDate.now()
 }
 
+/** The document layouts learned from what the user confirmed. */
+suspend fun Context.learnedLayouts(): List<LearnedLayout> =
+    layoutsFromJson(dataStore.data.first()[SettingsKeys.LEARNED_LAYOUTS])
+
+suspend fun Context.updateLearnedLayouts(change: (List<LearnedLayout>) -> List<LearnedLayout>) {
+    dataStore.edit {
+        val before = layoutsFromJson(it[SettingsKeys.LEARNED_LAYOUTS])
+        it[SettingsKeys.LEARNED_LAYOUTS] = layoutsToJson(change(before))
+    }
+}
+
 /** What the app learned from use, which the user can have it forget. */
-private val LEARNED = listOf(SettingsKeys.QUESTION_PATTERNS)
+private val LEARNED = listOf(SettingsKeys.QUESTION_PATTERNS, SettingsKeys.LEARNED_LAYOUTS)
 
 internal fun Preferences.hasLearned(): Boolean = LEARNED.any { it in this }
 

@@ -27,7 +27,11 @@ data class ExtractedEntry(
     /** [date] isn't printed on the document but guessed, e.g. from when its email arrived. */
     val dateEstimated: Boolean = false,
     /** The number printed on a donation's receipt. */
-    val receipt: String? = null
+    val receipt: String? = null,
+    /** Read on the phone, without the model. */
+    val onPhone: Boolean = false,
+    /** What read it when [onPhone], else what can be learned from it once it's confirmed. */
+    val layout: LearnedLayout? = null
 )
 
 /**
@@ -45,7 +49,8 @@ data class DocumentEntry(
     val payMonth: YearMonth? = null,
     val knownName: String? = null,
     val taxCredit: Boolean = false,
-    val receipt: String? = null
+    val receipt: String? = null,
+    val layout: LearnedLayout? = null
 )
 
 /** Stores found entries until the user reviews them, e.g. from an email read in the background. */
@@ -61,6 +66,8 @@ fun entriesToJson(entries: List<ExtractedEntry>): String = JSONArray(
             .put("taxCredit", it.taxCredit)
             .put("dateEstimated", it.dateEstimated)
             .put("receipt", it.receipt ?: JSONObject.NULL)
+            .put("onPhone", it.onPhone)
+            .put("layout", it.layout?.let { layout -> layoutsToJson(listOf(layout)) })
     }
 ).toString()
 
@@ -75,7 +82,9 @@ fun entriesFromJson(json: String): List<ExtractedEntry> = try {
             knownName = it.text("knownName"),
             taxCredit = it.optBoolean("taxCredit"),
             dateEstimated = it.optBoolean("dateEstimated"),
-            receipt = it.text("receipt")
+            receipt = it.text("receipt"),
+            onPhone = it.optBoolean("onPhone"),
+            layout = layoutsFromJson(it.text("layout")).singleOrNull()
         )
     }
 } catch (_: JSONException) {
@@ -162,20 +171,31 @@ object ExtractionFields {
  * payslips are mailed about when they're paid. A payslip whose [sentOn] is far from its pay month,
  * e.g. forwarded later, or one with no [sentOn], takes the pay month's last day instead. Such a
  * date is marked estimated, so the review can move it to the source's usual day.
+ *
+ * [page] is the one PDF the reply is about, if it's about one, to learn its layout from.
  */
 fun parseExtraction(
     json: String,
     basis: MaserBasis,
     fallbackCurrency: String,
     today: LocalDate,
-    sentOn: LocalDate? = null
+    sentOn: LocalDate? = null,
+    page: List<PdfCell>? = null
 ): List<ExtractedEntry>? {
     val entries = try {
         JSONObject(json.withoutCodeFence()).optJSONArray(ExtractionFields.ENTRIES)
     } catch (_: JSONException) {
         null
     } ?: return null
-    return entries.objects().mapNotNull { it.toDocumentEntry() }
+    val found = entries.objects().mapNotNull { it.toDocumentEntry() }
+    return found.map { entry ->
+        // With several entries there's no telling which rows another document would have.
+        if (page == null || found.size > 1) {
+            entry
+        } else {
+            entry.copy(layout = layoutOf(page, entry, basis))
+        }
+    }
         .toExtracted(basis, fallbackCurrency, today, sentOn)
 }
 
@@ -210,13 +230,28 @@ private fun JSONObject.toDocumentEntry(): DocumentEntry? {
     )
 }
 
-/** The entries to review, without those that have no amount; see [parseExtraction]. */
+/**
+ * The entries to review, without those that have no amount; see [parseExtraction]. [onPhone] when
+ * they weren't read by the model.
+ */
 internal fun List<DocumentEntry>.toExtracted(
     basis: MaserBasis,
     fallbackCurrency: String,
     today: LocalDate,
-    sentOn: LocalDate? = null
-): List<ExtractedEntry> = mapNotNull { it.toExtracted(basis, fallbackCurrency, today, sentOn) }
+    sentOn: LocalDate? = null,
+    onPhone: Boolean = false
+): List<ExtractedEntry> = mapNotNull {
+    it.toExtracted(basis, fallbackCurrency, today, sentOn)?.copy(onPhone = onPhone)
+}
+
+/** What counts as the entry's amount: a payslip's gross or net per [basis] when it has that. */
+internal fun DocumentEntry.countedAmount(basis: MaserBasis): Double? {
+    val chosen = when (basis) {
+        MaserBasis.Gross -> gross
+        MaserBasis.Net -> net
+    }
+    return chosen.takeIf { !isDonation } ?: amount ?: net ?: gross
+}
 
 private fun DocumentEntry.toExtracted(
     basis: MaserBasis,
@@ -224,15 +259,7 @@ private fun DocumentEntry.toExtracted(
     today: LocalDate,
     sentOn: LocalDate?
 ): ExtractedEntry? {
-    val chosen = if (isDonation) {
-        null
-    } else {
-        when (basis) {
-            MaserBasis.Gross -> gross
-            MaserBasis.Net -> net
-        }
-    }
-    val amount = chosen ?: amount ?: net ?: gross ?: return null
+    val amount = countedAmount(basis) ?: return null
     val shownDate = date ?: estimatedDate(sentOn)
     return ExtractedEntry(
         isDonation = isDonation,
@@ -243,7 +270,8 @@ private fun DocumentEntry.toExtracted(
         knownName = knownName,
         taxCredit = isDonation && taxCredit,
         dateEstimated = date == null && shownDate != null,
-        receipt = if (isDonation) receiptNumber(receipt) else null
+        receipt = if (isDonation) receiptNumber(receipt) else null,
+        layout = layout
     )
 }
 

@@ -36,11 +36,14 @@ import com.example.mymaser.R
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.ImportState
+import com.example.mymaser.ai.LayoutLesson
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.ai.canRetry
 import com.example.mymaser.ai.documentTimeStamp
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.gui.formatCurrency
+import com.example.mymaser.gui.theme.MaserPreview
+import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.formatAmountInput
@@ -76,9 +79,17 @@ internal data class ReviewRow(
             taxCredit = entry.isDonation && taxCredit,
             receipt = receipt,
             note = item.note,
-            followUp = item.followUp
+            followUp = item.followUp,
+            lesson = entry.layout?.let {
+                LayoutLesson(it, wasRight = isAsRead(amount), wasOnPhone = entry.onPhone)
+            }
         )
     }
+
+    /** The name is the user's to choose, but another amount or receipt number was a misreading. */
+    private fun isAsRead(amount: Float) =
+        formatAmountInput(amount) == formatAmountInput(entry.amount) &&
+            receipt.trim() == entry.receipt.orEmpty().trim()
 }
 
 /**
@@ -124,6 +135,7 @@ fun ImportReviewSheet(
     onCheck: (NewEntry) -> EntryWarning?,
     onConfirm: (List<NewEntry>) -> Unit,
     onRetry: () -> Unit,
+    onReadWithGemini: () -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -155,7 +167,13 @@ fun ImportReviewSheet(
 
                 is ImportState.Failed -> Failure(state.error, onRetry, onOpenSettings, onDismiss)
 
-                is ImportState.Review -> Review(state, onCheck, onConfirm, onDismiss)
+                is ImportState.Review -> Review(
+                    state,
+                    onCheck,
+                    onConfirm,
+                    onReadWithGemini,
+                    onDismiss
+                )
             }
         }
     }
@@ -232,6 +250,7 @@ private fun ColumnScope.Review(
     state: ImportState.Review,
     onCheck: (NewEntry) -> EntryWarning?,
     onConfirm: (List<NewEntry>) -> Unit,
+    onReadWithGemini: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val rows = rememberSaveable(state, saver = reviewRowsSaver(state.entries)) {
@@ -243,6 +262,7 @@ private fun ColumnScope.Review(
     val allChosenValid = chosen.none { it == null }
 
     Text(stringResource(R.string.import_review_title), style = MaterialTheme.typography.titleLarge)
+    ReadOnPhone(state, onReadWithGemini)
     LockedNote(state.locked)
     SkippedNote(state.skipped)
     Column(
@@ -268,6 +288,54 @@ private fun ColumnScope.Review(
             enabled = chosen.isNotEmpty() && allChosenValid
         ) {
             Text(stringResource(R.string.import_add_selected))
+        }
+    }
+}
+
+/** Says when Gemini didn't read a document, and lets the user have it read there instead. */
+@Composable
+private fun ColumnScope.ReadOnPhone(state: ImportState.Review, onReadWithGemini: () -> Unit) {
+    val onPhone = state.entries.count { it.entry.onPhone }
+    if (onPhone == 0) return
+    Text(
+        stringResource(
+            if (onPhone == state.entries.size) {
+                R.string.import_read_on_phone
+            } else {
+                R.string.import_partly_on_phone
+            }
+        ),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    if (state.canUseGemini) {
+        TextButton(onClick = onReadWithGemini, modifier = Modifier.align(Alignment.Start)) {
+            Text(stringResource(R.string.import_read_with_gemini))
+        }
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun ReadOnPhonePreview() {
+    val entry = ExtractedEntry(
+        isDonation = true,
+        name = "Yad Eliezer",
+        amount = 180F,
+        currency = "ILS",
+        date = null,
+        onPhone = true
+    )
+    MaserPreview {
+        Column {
+            ReadOnPhone(
+                ImportState.Review(
+                    entries = listOf(ReviewEntry(entry, documentName = null)),
+                    skipped = 0,
+                    canUseGemini = true
+                ),
+                onReadWithGemini = {}
+            )
         }
     }
 }

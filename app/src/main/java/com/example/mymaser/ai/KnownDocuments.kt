@@ -19,12 +19,12 @@ internal fun readKnownDocument(glyphs: List<PdfGlyph>): List<DocumentEntry>? {
 private const val ILS = "ILS"
 
 /** Less than the smallest coin, for sums of amounts printed with two decimals. */
-private const val ROUNDING = 0.005
-private val AMOUNT = Regex("\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?")
+internal const val ROUNDING = 0.005
+internal val AMOUNT = Regex("\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?")
 private val SHEKELS = Regex("₪ ?(?:$AMOUNT)|(?:$AMOUNT) ?₪")
 private val DATE = Regex("\\d{2}/\\d{2}/\\d{4}")
 
-private fun amountIn(text: String): Double? =
+internal fun amountIn(text: String): Double? =
     AMOUNT.find(text)?.value?.replace(",", "")?.toDoubleOrNull()
 
 private fun shekels(text: String): Double? =
@@ -39,7 +39,7 @@ private const val RECEIPT_TOTAL = "סה\"כ:"
 private const val ALIGNED = 10f
 
 /** Dues paid through a donation platform aren't donations; the model tells them apart. */
-private val MAYBE_DUES = Regex("שכר לימוד|ועד בית|ועד הבית|דמי חבר|ארנונה|כרטיסים")
+internal val MAYBE_DUES = Regex("שכר לימוד|ועד בית|ועד הבית|דמי חבר|ארנונה|כרטיסים")
 private val SECTION_46 = Regex("סעיף 46(?!\\d)")
 private val RECOGNISED = Regex("^למוסד אישור מס הכנסה לענין תרומות לפי סעיף 46(?!\\d)")
 

@@ -23,12 +23,13 @@ const val TEXT_ROOM_BYTES = 256 * 1024
 
 /**
  * What could be read from a share or a picker, and how many items were left out. [entries] were
- * already read from documents on the phone.
+ * already read from documents on the phone, and [page] is as in [Unlocked].
  */
 data class ReadDocuments(
     val inputs: List<AiInput>,
     val skipped: Int,
-    val entries: List<DocumentEntry> = emptyList()
+    val entries: List<DocumentEntry> = emptyList(),
+    val page: List<PdfCell>? = null
 )
 
 fun isSupportedMimeType(mimeType: String?): Boolean =

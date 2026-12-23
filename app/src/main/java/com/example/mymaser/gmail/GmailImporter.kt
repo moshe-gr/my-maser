@@ -130,7 +130,8 @@ class GmailImporter(
                 Instant.ofEpochMilli(it).atZone(zone).toLocalDate()
             }
             val today = LocalDate.now(zone)
-            val readHere = opened.entries.toExtracted(basis, fallbackCurrency, today, sentOn)
+            val readHere = opened.entries
+                .toExtracted(basis, fallbackCurrency, today, sentOn, onPhone = true)
             if (inputs.isEmpty() && readHere.isNotEmpty()) {
                 log("$id: $parts, ${readHere.size} entr(ies) read on the phone")
                 settle(id, PendingImport.PENDING, entriesToJson(readHere))
@@ -154,7 +155,8 @@ class GmailImporter(
                     basis,
                     fallbackCurrency,
                     knownNames,
-                    sentOn = sentOn
+                    sentOn = sentOn,
+                    page = opened.page
                 )
             ) {
                 is AiResult.Success -> {

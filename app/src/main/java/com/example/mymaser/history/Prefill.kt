@@ -1,5 +1,7 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.ai.LayoutLesson
+
 /** Values to open the income or donation form with. */
 data class Prefill(
     val name: String,
@@ -27,7 +29,9 @@ data class NewEntry(
     val rate: Float? = null,
     val receipt: String = "",
     val note: String = "",
-    val followUp: Boolean = false
+    val followUp: Boolean = false,
+    /** What saving this says about the layout of the document it was read from. */
+    val lesson: LayoutLesson? = null
 )
 
 fun Prediction.toNewEntry() =

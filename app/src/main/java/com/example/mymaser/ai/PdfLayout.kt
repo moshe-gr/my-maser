@@ -6,7 +6,7 @@ import kotlin.math.abs
 data class PdfGlyph(val page: Int, val x: Float, val y: Float, val width: Float, val text: String)
 
 /** Text printed together on one line, with a clear gap on both sides, such as a table's cell. */
-internal data class PdfCell(
+data class PdfCell(
     val page: Int,
     val left: Float,
     val right: Float,

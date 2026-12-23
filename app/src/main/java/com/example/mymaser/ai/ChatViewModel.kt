@@ -84,7 +84,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application
     private val chat: AiChat = GeminiChat(application)
-    private val questions = 
+    private val questions =
         RecordQuestions(GeminiQueryPlanner(application), StoredPatterns(application))
     private val lockedPdfs = LockedPdfOpener(application)
 

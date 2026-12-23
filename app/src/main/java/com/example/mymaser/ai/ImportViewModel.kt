@@ -15,6 +15,7 @@ import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.nameAliasesFlow
 import com.example.mymaser.settings.rememberNameAliases
+import com.example.mymaser.settings.updateLearnedLayouts
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import kotlinx.coroutines.Job
@@ -36,12 +37,16 @@ sealed interface ImportState {
 
     data object Reading : ImportState
 
-    /** [emailIds] are the emails these entries came from, marked done once the user saves. */
+    /**
+     * [emailIds] are the emails these entries came from, marked done once the user saves. With
+     * [canUseGemini], what the phone read itself can be sent to Gemini instead.
+     */
     data class Review(
         val entries: List<ReviewEntry>,
         val skipped: Int,
         val emailIds: List<String> = emptyList(),
-        val locked: Int = 0
+        val locked: Int = 0,
+        val canUseGemini: Boolean = false
     ) : ImportState
 
     /** [locked] PDFs couldn't be opened with the saved password. */
@@ -88,6 +93,9 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Kept only while a retryable failure is on screen. */
     private var pendingRetry: Retry? = null
+
+    /** What the phone read by itself, kept while its review is open. */
+    private var readOnPhone: ReadDocuments? = null
     private var job: Job? = null
 
     fun readShare(intent: Intent) = start { readShare(app, intent) }
@@ -124,8 +132,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun review(prefill: Prefill, date: LocalDate) {
         val amount = prefill.amount ?: return
-        job?.cancel()
-        pendingRetry = null
+        clear()
         job = viewModelScope.launch {
             val entry = ExtractedEntry(
                 isDonation = prefill.isDonation,
@@ -143,10 +150,25 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         start(retry.isNote, retry.locked) { retry.documents }
     }
 
+    /** The user doubts what the phone read, so a layout it learned for that is dropped too. */
+    fun readWithGemini() {
+        val documents = readOnPhone ?: return
+        val doubted = (_state.value as? ImportState.Review)?.entries.orEmpty()
+            .filter { it.entry.onPhone }.mapNotNull { it.entry.layout }
+            .map { LayoutLesson(it, wasRight = false, wasOnPhone = true) }
+        learn(doubted)
+        start(readHere = false) { documents }
+    }
+
+    private fun learn(lessons: List<LayoutLesson>) {
+        if (lessons.isEmpty()) return
+        runChange { app.updateLearnedLayouts { it.after(lessons) } }
+    }
+
     fun reviewEmails() {
         val emails = pendingEmails.value
         if (emails.isEmpty()) return
-        job?.cancel()
+        clear()
         job = viewModelScope.launch {
             _state.value = ImportState.Review(
                 entries = prepare(emails.flatMap { entriesFromJson(it.entriesJson) }),
@@ -164,11 +186,12 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     /**
      * Closes the sheet after the user saved, and returns the emails the entries came from, to be
      * marked reviewed together with saving them. Names the user gave in place of the document's
-     * are used for that source from now on.
+     * are used for that source from now on, and so is how the document was laid out.
      */
     fun finishReview(saved: List<NewEntry>): List<String> {
         val ids = (_state.value as? ImportState.Review)?.emailIds.orEmpty()
         runChange { app.rememberNameAliases(aliasesFrom(saved, app.nameAliasesFlow().first())) }
+        learn(saved.mapNotNull { it.lesson })
         dismiss()
         return ids
     }
@@ -179,35 +202,53 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun dismiss() {
+        clear()
+        _state.value = ImportState.Idle
+    }
+
+    /** Stops what's running, and lets go of the documents kept to read again. */
+    private fun clear() {
         job?.cancel()
         pendingRetry = null
-        _state.value = ImportState.Idle
+        readOnPhone = null
     }
 
     /** A single entry read from a quick-add note opens in the form instead of the review. */
     private fun start(
         isNote: Boolean = false,
         lockedBefore: Int = 0,
+        readHere: Boolean = true,
         load: suspend () -> ReadDocuments
     ) {
-        job?.cancel()
-        pendingRetry = null
+        clear()
         _state.value = ImportState.Reading
         job = viewModelScope.launch {
             val loaded = load()
-            val opened = pdfs.openRedacted(loaded.inputs)
+            val opened = pdfs.openRedacted(loaded.inputs, readHere)
             val documents = ReadDocuments(
                 opened.inputs,
                 loaded.skipped + opened.unreadable,
-                loaded.entries + opened.entries
+                loaded.entries + opened.entries,
+                opened.page ?: loaded.page
             )
             val locked = lockedBefore + opened.locked
             val basis = app.maserBasisFlow().first()
             val currency = app.displayCurrencyFlow().first()
-            val readHere = documents.entries.toExtracted(basis, currency, LocalDate.now())
-            if (documents.inputs.isEmpty() && readHere.isNotEmpty()) {
-                _state.value =
-                    ImportState.Review(prepare(readHere), documents.skipped, locked = locked)
+            val onPhone = documents.entries
+                .toExtracted(basis, currency, LocalDate.now(), onPhone = true)
+            // Not after a failed read, when the files the phone read aren't at hand any more.
+            val canUseGemini = opened.entries.isNotEmpty() && app.aiEnabledFlow().first()
+            if (canUseGemini) readOnPhone = loaded
+
+            suspend fun review(entries: List<ExtractedEntry>, skipped: Int = documents.skipped) =
+                ImportState.Review(
+                    entries = prepare(entries),
+                    skipped = skipped,
+                    locked = locked,
+                    canUseGemini = canUseGemini
+                )
+            if (documents.inputs.isEmpty() && onPhone.isNotEmpty()) {
+                _state.value = review(onPhone)
                 return@launch
             }
             if (documents.inputs.isEmpty()) {
@@ -222,13 +263,13 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                     KnownNames.NONE
                 } else {
                     knownNamesOf(history.observeHistory().first())
-                }
+                },
+                page = documents.page
             )
-            val found =
-                (result as? AiResult.Success)?.value?.let { prepare(readHere + it) }.orEmpty()
+            val found = (result as? AiResult.Success)?.value?.let { onPhone + it }.orEmpty()
             // The form saves entries as of now and without a receipt number, so one from another day
             // or with a number goes to the review instead.
-            val single = found.singleOrNull()?.entry?.takeIf {
+            val single = found.singleOrNull()?.takeIf {
                 (it.date == null || it.date == LocalDate.now()) && it.receipt == null
             }
             if (isNote && single != null) {
@@ -250,12 +291,12 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                         pendingRetry =
                             Retry(documents, locked, isNote)
                     }
-                    if (readHere.isEmpty() || result.reason.canRetry) {
+                    if (onPhone.isEmpty() || result.reason.canRetry) {
                         ImportState.Failed(result.reason)
                     } else {
                         // Trying again wouldn't help, but what the phone read itself still counts.
                         val unread = documents.skipped + documents.inputs.size
-                        ImportState.Review(prepare(readHere), unread, locked = locked)
+                        review(onPhone, unread)
                     }
                 }
 
@@ -263,7 +304,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                     if (found.isEmpty()) {
                         ImportState.Empty(documents.skipped, locked)
                     } else {
-                        ImportState.Review(found, documents.skipped, locked = locked)
+                        review(found)
                     }
             }
         }
