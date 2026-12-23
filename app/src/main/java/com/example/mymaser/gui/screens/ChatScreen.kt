@@ -32,6 +32,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
@@ -311,7 +313,17 @@ private fun Intro(suggestions: List<String>, onAsk: (String) -> Unit) {
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             suggestions.forEach { suggestion ->
-                SuggestionChip(onClick = { onAsk(suggestion) }, label = { Text(suggestion) })
+                SuggestionChip(
+                    onClick = { onAsk(suggestion) },
+                    label = {
+                        // The user's own may be in the other language than the app.
+                        Text(
+                            suggestion,
+                            style = LocalTextStyle.current
+                                .copy(textDirection = TextDirection.Content)
+                        )
+                    }
+                )
             }
         }
     }

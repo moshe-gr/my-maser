@@ -8,7 +8,7 @@ Mission: make sure the user's financial and personal data only leaves the phone 
 | Destination | Allowed | Gate |
 |---|---|---|
 | frankfurter.dev | currency codes and date ranges only | always |
-| Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; **redacted text** of shared text, matching Gmail messages and every PDF that has text (scans and photos as files); known names hint, except with quick-add notes; chat questions, and the forms of earlier ones; for questions that don't fit the form, chat tool results from `ChatTools` (totals and the entries a question is about, at most `MAX_ROWS` entries or `MAX_GROUPS` totals in a list); files the user attaches to a chat question | `AI_ENABLED` on (and Gmail connected for email) |
+| Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; **redacted text** of shared text, matching Gmail messages and every PDF that has text (scans and photos as files); chat questions and requests, and the forms of earlier ones; for questions that don't fit the form, chat tool results from `ChatTools` (totals and the entries a question is about, at most `MAX_ROWS` entries or `MAX_GROUPS` totals in a list); files the user attaches to a chat question | `AI_ENABLED` on (and Gmail connected for email) |
 | Gmail API | read-only search/read with the user's token | user connected Gmail |
 | Google backup | DB, DataStore, locale file, theme mirror (no Firebase/Google ids) | Android backup |
 
@@ -19,9 +19,9 @@ Never: entries a chat question isn't about, unredacted locked-PDF text or files,
 **Data egress**
 - A new or changed path that sends data to Gemini without checking `AI_ENABLED` (via `DocumentImporter`'s `isEnabled`, `aiEnabledFlow().first()`), or that keeps sending after the user turns AI off mid-run (Gmail worker checks per email via the importer).
 - Chat tools returning more than the question needs: uncapped lists, entries unrelated to the attached document (e.g. a whole year's for one receipt), exact timestamps or ids (except an entry's own `id` in its row, which `propose_changes` needs to edit or delete it) — `ChatData` holds all entries, only tool outputs may be sent.
-- A saved name sent as it is, in a chat without a file: everything that's sent goes through `NameCodes.hide`, including new fields in tool results.
+- A saved name sent as it is, in an import, or in a chat without a file: everything in the chat that's sent goes through `NameCodes.hide`, including new fields in tool results.
 - Results of a query sent to the planner with a follow-up question; only the form may be.
-- Learned layouts or patterns keeping a document's words, or an amount, date or number. Patterns hold the question's words with names, years and limits taken out.
+- Learned layouts or patterns keeping a document's words, or an amount, date or number. Patterns hold the question's words with names, years and limits taken out, except `wording`, which must never be sent; `NotePattern` holds a quick-add note without its amount. "Forget" (`LEARNED`) clears all of them.
 - Locked PDFs: anything other than `redactPdfText(...)` output sent; redaction weakened (patterns removed, `MIN_PASSWORD_LENGTH_TO_REDACT` raised, `MAX_PDF_TEXT_CHARS` for imports or `MAX_CHAT_PDF_TEXT_CHARS` for the chat removed, garbled check skipped); new identifier formats not covered (Israeli ID 9 digits, bank `12-345-678901`, IBAN `IL…`, phone `05x-xxxxxxx`, email addresses).
 - Gmail: scope widened beyond `gmail.readonly`; subjects/bodies persisted (`PendingImport.subject` must stay empty); search window/keywords sending unrelated mail; attachments other than PDFs sent.
 - New third-party endpoints, analytics, crash reporting or SDKs that receive user data.

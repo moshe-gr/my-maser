@@ -52,6 +52,7 @@ import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.formatAmountInput
 import com.example.mymaser.history.sanitizeAmountInput
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -348,6 +349,31 @@ private fun ReadOnPhonePreview() {
                 onReadWithGemini = {}
             )
         }
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun ReviewRowSuggestionPreview() {
+    val entry = ExtractedEntry(
+        isDonation = true,
+        name = "יד שרה",
+        amount = 180F,
+        currency = "ILS",
+        date = LocalDate.of(2026, 9, 14)
+    )
+    MaserPreview {
+        ReviewRowCard(
+            row = ReviewRow(
+                ReviewEntry(
+                    entry,
+                    documentName = entry.name,
+                    suggestions = listOf(NameSuggestion("Yad Sarah", taxCredit = true))
+                )
+            ),
+            warning = null,
+            onChange = {}
+        )
     }
 }
 
