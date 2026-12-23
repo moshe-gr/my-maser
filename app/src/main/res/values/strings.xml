@@ -466,6 +466,7 @@
     <string name="import_read_on_phone">Read on your phone, not by Gemini.</string>
     <string name="import_partly_on_phone">Some of this was read on your phone, not by Gemini.</string>
     <string name="import_read_with_gemini">Read with Gemini instead</string>
+    <string name="import_unfinished">Gemini couldn\'t finish reading, so something here may be missing or wrong.</string>
     <string name="import_add_selected">Add selected</string>
     <string name="import_date_estimated">%1$s (estimated)</string>
     <string name="import_nothing_found">No income or donation was found in this document.</string>

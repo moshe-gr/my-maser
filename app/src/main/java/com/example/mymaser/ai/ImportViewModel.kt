@@ -42,14 +42,16 @@ sealed interface ImportState {
 
     /**
      * [emailIds] are the emails these entries came from, marked done once the user saves. With
-     * [canUseGemini], what the phone read itself can be sent to Gemini instead.
+     * [canUseGemini], what the phone read itself can be sent to Gemini instead. After a [failure]
+     * Gemini hasn't read the rest, or hasn't read it again.
      */
     data class Review(
         val entries: List<ReviewEntry>,
         val skipped: Int,
         val emailIds: List<String> = emptyList(),
         val locked: Int = 0,
-        val canUseGemini: Boolean = false
+        val canUseGemini: Boolean = false,
+        val failure: AiError? = null
     ) : ImportState
 
     /** [locked] PDFs couldn't be opened with the saved password. */
@@ -61,6 +63,17 @@ sealed interface ImportState {
 val AiError.canRetry: Boolean
     get() = this == AiError.Network || this == AiError.Failed || this == AiError.QuotaExceeded ||
         this == AiError.Busy
+
+/**
+ * What Gemini failing with [error] leaves to review: what was shown [before] it was asked to read
+ * that again, or else what was read [onPhone] beside what it couldn't read.
+ */
+internal fun afterFailure(
+    error: AiError,
+    before: ImportState.Review?,
+    onPhone: ImportState.Review?
+): ImportState = (before ?: onPhone)?.copy(canUseGemini = false, failure = error)
+    ?: ImportState.Failed(error)
 
 /** Reads shared, scanned or picked documents into entries for the review sheet. */
 class ImportViewModel(application: Application) : AndroidViewModel(application) {
@@ -90,9 +103,14 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
     /**
      * A failed read to run again, of a quick-add note or of documents; [locked] PDFs were already
-     * left out of [documents].
+     * left out of [documents]. [before] is what to go back to if it fails again.
      */
-    private class Retry(val documents: ReadDocuments, val locked: Int, val note: String?)
+    private class Retry(
+        val documents: ReadDocuments,
+        val locked: Int,
+        val note: String?,
+        val before: ImportState.Review?
+    )
 
     /** Kept only while a retryable failure is on screen. */
     private var pendingRetry: Retry? = null
@@ -155,17 +173,18 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
     fun retry() {
         val retry = pendingRetry ?: return
-        start(retry.note, retry.locked) { retry.documents }
+        start(retry.note, retry.locked, before = retry.before) { retry.documents }
     }
 
     /** The user doubts what the phone read, so a layout it learned for that is dropped too. */
     fun readWithGemini() {
         val documents = readOnPhone ?: return
-        val doubted = (_state.value as? ImportState.Review)?.entries.orEmpty()
+        val shown = _state.value as? ImportState.Review
+        val doubted = shown?.entries.orEmpty()
             .filter { it.entry.onPhone }.mapNotNull { it.entry.layout }
             .map { LayoutLesson(it, wasRight = false, wasOnPhone = true) }
         learn(doubted)
-        start(readHere = false) { documents }
+        start(readHere = false, before = shown) { documents }
     }
 
     private fun learn(lessons: List<LayoutLesson>) {
@@ -227,11 +246,15 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         readOnPhone = null
     }
 
-    /** A single entry read from a quick-add [note] opens in the form instead of the review. */
+    /**
+     * A single entry read from a quick-add [note] opens in the form instead of the review. [before]
+     * is the review whose documents are read again, to go back to if that fails.
+     */
     private fun start(
         note: String? = null,
         lockedBefore: Int = 0,
         readHere: Boolean = true,
+        before: ImportState.Review? = null,
         load: suspend () -> ReadDocuments
     ) {
         clear()
@@ -254,13 +277,12 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             val canUseGemini = opened.entries.isNotEmpty() && app.aiEnabledFlow().first()
             if (canUseGemini) readOnPhone = loaded
 
-            suspend fun review(entries: List<ExtractedEntry>, skipped: Int = documents.skipped) =
-                ImportState.Review(
-                    entries = prepare(entries),
-                    skipped = skipped,
-                    locked = locked,
-                    canUseGemini = canUseGemini
-                )
+            suspend fun review(entries: List<ExtractedEntry>) = ImportState.Review(
+                entries = prepare(entries),
+                skipped = documents.skipped,
+                locked = locked,
+                canUseGemini = canUseGemini
+            )
             if (documents.inputs.isEmpty() && onPhone.isNotEmpty()) {
                 _state.value = review(onPhone)
                 return@launch
@@ -295,16 +317,10 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             _state.value = when (result) {
                 is AiResult.Error -> {
                     if (result.reason.canRetry) {
-                        pendingRetry =
-                            Retry(documents, locked, note)
+                        pendingRetry = Retry(documents, locked, note, before)
                     }
-                    if (onPhone.isEmpty() || result.reason.canRetry) {
-                        ImportState.Failed(result.reason)
-                    } else {
-                        // Trying again wouldn't help, but what the phone read itself still counts.
-                        val unread = documents.skipped + documents.inputs.size
-                        review(onPhone, unread)
-                    }
+                    val read = if (onPhone.isEmpty()) null else review(onPhone)
+                    afterFailure(result.reason, before, read)
                 }
 
                 is AiResult.Success ->

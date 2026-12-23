@@ -485,6 +485,7 @@
     <string name="import_read_on_phone">נקרא בטלפון, לא על ידי Gemini.</string>
     <string name="import_partly_on_phone">חלק מזה נקרא בטלפון, לא על ידי Gemini.</string>
     <string name="import_read_with_gemini">קרא עם Gemini במקום</string>
+    <string name="import_unfinished">Gemini לא סיים לקרוא, ולכן ייתכן שמשהו כאן חסר או לא נכון.</string>
     <string name="import_add_selected">הוסף את הנבחרים</string>
     <string name="import_date_estimated">%1$s (משוער)</string>
     <string name="import_nothing_found">לא נמצאו הכנסה או תרומה במסמך הזה.</string>

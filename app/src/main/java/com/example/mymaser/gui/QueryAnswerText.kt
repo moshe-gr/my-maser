@@ -150,6 +150,11 @@ private fun QueryAnswer.Records.words(resources: Resources): AnswerWords {
     return words.copy(details = words.details + listOfNotNull(compared(resources)) + notes)
 }
 
+/** How many rows are shown when there are more than an answer holds. */
+internal fun QueryAnswer.cutNote(resources: Resources): String? =
+    (this as? QueryAnswer.Records)?.takeIf { it.isCut }
+        ?.let { resources.getString(R.string.query_shown, it.rows.size, it.rowCount) }
+
 /** How much more or less it is than in the period it's compared with. */
 private fun QueryAnswer.Records.compared(resources: Resources): String? {
     val before = before ?: return null

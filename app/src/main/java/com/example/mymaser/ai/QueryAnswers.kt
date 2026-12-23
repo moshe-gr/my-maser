@@ -48,6 +48,9 @@ sealed interface QueryAnswer {
         /** The entries it's about: all that match, or with a limit those its rows are made of. */
         val entryIds: List<Int> = emptyList()
     ) : QueryAnswer {
+        /** Whether it has more rows than it holds, though the question didn't limit them. */
+        val isCut: Boolean get() = rows.size < rowCount
+
         val average: Double get() = if (count == 0) 0.0 else total / count
         val monthlyAverage: Double get() = total / months
     }

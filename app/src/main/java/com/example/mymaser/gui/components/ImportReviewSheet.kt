@@ -187,6 +187,7 @@ fun ImportReviewSheet(
                     state,
                     onCheck,
                     onConfirm,
+                    onRetry,
                     onReadWithGemini,
                     onDismiss
                 )
@@ -266,6 +267,7 @@ private fun ColumnScope.Review(
     state: ImportState.Review,
     onCheck: (NewEntry) -> EntryWarning?,
     onConfirm: (List<NewEntry>) -> Unit,
+    onRetry: () -> Unit,
     onReadWithGemini: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -279,6 +281,7 @@ private fun ColumnScope.Review(
 
     Text(stringResource(R.string.import_review_title), style = MaterialTheme.typography.titleLarge)
     ReadOnPhone(state, onReadWithGemini)
+    state.failure?.let { Unfinished(it, onRetry) }
     LockedNote(state.locked)
     SkippedNote(state.skipped)
     Column(
@@ -329,6 +332,30 @@ private fun ColumnScope.ReadOnPhone(state: ImportState.Review, onReadWithGemini:
             Text(stringResource(R.string.import_read_with_gemini))
         }
     }
+}
+
+/** Says that Gemini didn't read everything and why, as entries may be missing from the review. */
+@Composable
+internal fun ColumnScope.Unfinished(error: AiError, onRetry: () -> Unit) {
+    val reason = error.messageRes(R.string.import_unfinished)
+    listOf(R.string.import_unfinished, reason).distinct().forEach {
+        Text(
+            stringResource(it),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error
+        )
+    }
+    if (error.canRetry) {
+        TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.Start)) {
+            Text(stringResource(R.string.retry))
+        }
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun UnfinishedPreview() {
+    MaserPreview { Column { Unfinished(AiError.Network, onRetry = {}) } }
 }
 
 @ScreenPreviews

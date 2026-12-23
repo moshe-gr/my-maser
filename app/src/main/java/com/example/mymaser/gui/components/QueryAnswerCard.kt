@@ -42,6 +42,7 @@ import com.example.mymaser.ai.QuerySubject
 import com.example.mymaser.ai.RecordQuery
 import com.example.mymaser.ai.RowLabel
 import com.example.mymaser.gui.LocalDisplayCurrency
+import com.example.mymaser.gui.cutNote
 import com.example.mymaser.gui.date
 import com.example.mymaser.gui.details
 import com.example.mymaser.gui.formatCurrency
@@ -109,7 +110,7 @@ fun QueryAnswerCard(
                         }
                     }
                 }
-                Table(answer.tableRows(), onOpenHistory)
+                Table(answer.tableRows(), answer.cutNote(resources), onOpenHistory)
             }
         }
         if (isLast && answer is QueryAnswer.UnknownName) {
@@ -180,15 +181,30 @@ private fun QueryAnswer.tableRows(): Sequence<TableRow> {
     }
 }
 
-/** A sequence, as formatting [rows] that aren't shown would slow down scrolling past them. */
+/**
+ * [cutNote] says under all of [rows] that there are more. They're a sequence, as formatting those
+ * that aren't shown would slow down scrolling past them.
+ */
 @Composable
-private fun Table(rows: Sequence<TableRow>, onOpenHistory: (HistoryQuery) -> Unit) {
+private fun Table(
+    rows: Sequence<TableRow>,
+    cutNote: String?,
+    onOpenHistory: (HistoryQuery) -> Unit
+) {
     var showAll by rememberSaveable { mutableStateOf(false) }
     val needed = (if (showAll) rows else rows.take(FIRST_ROWS + 1)).toList()
     if (needed.isEmpty()) return
     Column(Modifier.padding(top = 8.dp)) {
         needed.take(if (showAll) needed.size else FIRST_ROWS).forEach { row ->
             TableLine(row, onOpenHistory)
+        }
+        if (showAll && cutNote != null) {
+            Text(
+                cutNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            )
         }
         if (needed.size > FIRST_ROWS) {
             TextButton(onClick = { showAll = !showAll }) {

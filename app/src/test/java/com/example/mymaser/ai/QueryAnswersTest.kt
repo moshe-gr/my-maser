@@ -12,6 +12,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -212,9 +213,12 @@ class QueryAnswersTest {
         assertEquals(listOf(999.0, 300.0), biggest.rows.map { it.total })
         assertEquals(7, biggest.count)
         assertEquals(2, biggest.rowCount)
+        assertFalse(biggest.isCut)
         val many = data.copy(entries = List(150) { entry("2026-05-05", "Shul", 1) })
         assertEquals(MAX_QUERY_ROWS, records(list, many).rows.size)
         assertEquals(150, records(list, many).rowCount)
+        assertTrue(records(list, many).isCut)
+        assertFalse(records(list).isCut)
     }
 
     @Test
