@@ -99,59 +99,45 @@ internal fun wordedAmounts(text: String): List<Double> = LONE_NUMBER.findAll(tex
     isWorded && it.value.toInt() !in 2001..2099 && !SECTION_BEFORE.containsMatchIn(before)
 }.map { it.value.toDouble() }.toList()
 
-/**
- * The user's own words for a payment, "I donated" or `נתתי`, or for one more, "also gave" or "another
- * 180". An organisation writes "you donated" and `תרמת`.
- */
-private val OWN_PAYMENT = run {
-    val gave = "(?:gave|donated|paid|sent|transferred)"
-    Regex(
-        "\\bI\\b[^.\\n]{0,25}\\b$gave\\b|\\bwe\\b[^.\\n]{0,25}\\b(?:gave|donated)\\b|" +
-            "\\b(?:also|separately|additionally|in addition)\\b[^.\\n]{0,25}\\b$gave\\b|" +
-            "\\b$gave\\b[^.\\n]{0,60}\\b(?:too|also|as well|separately)\\b|" +
-            "\\b(?:another|plus) (?:$CURRENCY ?)?\\d|" +
-            "(?<!\\p{L})ו?(?:תרמתי|נתתי|שילמתי|העברתי|שלחתי|תרמנו|נתנו)(?!\\p{L})|" +
-            "(?<!\\p{L})ו?עוד (?:$CURRENCY ?)?\\d",
-        RegexOption.IGNORE_CASE
-    )
-}
-
-/** What an organisation writes to its donor: "you", "thank", `תודה`, `תרומתך`. */
-private val TO_THE_READER = Regex(
-    "\\b(?:you|your|thanks?)\\b|(?<!\\p{L})[ובלמהשכ]{0,2}(?:תודה|תודתנו|מודים|תרמת|תרמתם|" +
-        "תרומתך|תרומתכם|תרומותיך|תשלומך|קבלתך)(?!\\p{L})",
-    RegexOption.IGNORE_CASE
-)
-
-/** Words that say no more about an amount than that it's one. */
-private val PLAIN_WORDS = (
-    "a an the of for to in on by is was total amount sum paid payment donation receipt number no " +
-        "date סכום הסכום סך הכל סהכ תרומה התרומה תשלום לתשלום שולם קבלה הקבלה מספר מס תאריך על של"
+/** What an organisation writes to its donor. */
+private val TO_THE_DONOR = (
+    "you your thank thanks תודה תודתנו מודים תרמת תרמתם תרומתך תרומתכם תשלומך קבלתך"
     ).split(' ').toSet()
 
-private val SENTENCE_END = Regex("[!?;\\n]+|\\.(?!\\d)")
+/** Words of a thank-you or a receipt that can't tell of anything but the donation it's for. */
+private val PLAIN_WORDS = TO_THE_DONOR + (
+    "a an the of for to in on by with is was has have been we our us this and here " +
+        "please find see dear hello hi regards sincerely total amount sum paid payment " +
+        "donation donated generous receipt received sent attached enclosed number no date " +
+        "tax סכום הסכום סך הכל סהכ תרומה התרומה תשלום לתשלום שולם קבלה הקבלה מספר מס " +
+        "תאריך על של את לפי סעיף שנת עבור לך לכם אנו אנחנו שלום רב לכבוד בברכה הנדיבה " +
+        "מצורפת המצורפת מצב להלן קיבלנו התקבלה נשלחה"
+    ).split(' ')
+
+/** `Dear David Cohen,` or `שלום דוד,` on a line of its own. */
+private val GREETING = Regex(
+    "^[ \\t]*(?:dear|hello|hi|שלום|לכבוד)(?: \\p{L}{2,}){1,2} ?[,:!]?[ \\t]*$",
+    setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
+)
+private val AND_ANOTHER = Regex("\\band (?:$CURRENCY ?)?\\d", RegexOption.IGNORE_CASE)
 private val WORDS = Regex("\\p{L}+")
 private val QUOTES_IN_WORDS = Regex("(?<=\\p{L})[\"״'׳](?=\\p{L})")
 
 /**
  * Whether [text] is surely about the documents it came with, whose entries have these [names] and
- * [receipts]. The same amount doesn't show that, as another payment may be as much. So one with an
- * amount has to be written to the donor, not by them, and say nothing beside the amount that isn't
- * in the documents, like someone else's name.
+ * [receipts]. The same amount doesn't show that, as another payment may be as much, and there's no
+ * end to the ways to tell of one. So one with an amount may only thank the donor in [PLAIN_WORDS]
+ * and those names; any other word, like someone else's name, leaves it unsure.
  */
 internal fun isAboutTheirs(text: String, names: List<String>, receipts: List<Double>): Boolean {
     val numbers = LONE_NUMBER.findAll(text).map { it.value.toDouble() }
         .filter { it !in receipts && it !in 2001.0..2099.0 }
     if (numbers.none() && printedAmounts(text).isEmpty()) return true
-    if (OWN_PAYMENT.containsMatchIn(text) || !TO_THE_READER.containsMatchIn(text)) return false
     val known = PLAIN_WORDS + names.flatMap(::plainWords)
-    return text.split(SENTENCE_END)
-        .filter { printedAmounts(it).isNotEmpty() || wordedAmounts(it).isNotEmpty() }
-        .all { sentence ->
-            TO_THE_READER.containsMatchIn(sentence) ||
-                // Hebrew joins "to" and "from" to the name.
-                plainWords(sentence).all { it in known || it.drop(1) in known }
-        }
+    val words = plainWords(text.replace(GREETING, ""))
+    return !AND_ANOTHER.containsMatchIn(text) && words.any { it in TO_THE_DONOR } &&
+        // Hebrew joins words like "to" and "from" to the next one.
+        words.all { it in known || (it.first() in 'א'..'ת' && it.drop(1) in known) }
 }
 
 private fun plainWords(text: String): List<String> =

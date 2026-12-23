@@ -281,7 +281,9 @@ class KnownDocumentsTest {
             "Receipt attached",
             "קבלה מספר 1234567 מצורפת",
             "Thank you for your donation!\nAmount: ₪180.00\nDate: 5.3.2026",
-            "תודה על תרומתך!\nסה\"כ: 180 ש\"ח"
+            "תודה על תרומתך!\nסה\"כ: 180 ש\"ח",
+            "Your receipt\n\nDear David Cohen,\nWe received your generous donation of ₪180.",
+            "קבלה על תרומתך\n\nשלום דוד,\nתודה על התרומה בסך 180 ש\"ח. מצ\"ב קבלה."
         ).forEach {
             assertTrue(it, prepare(AiInput.Text(it), receiptPdf).inputs.isEmpty())
         }
@@ -307,6 +309,16 @@ class KnownDocumentsTest {
             prepare(AiInput.Text("Thanks! Fund B: ₪180"), receiptPdf),
             prepare(AiInput.Text("קבלה מצורפת. תרומה לקרן אחרת: 180"), receiptPdf),
             prepare(AiInput.Text("תודה! לקרן אחרת ₪180"), receiptPdf),
+            prepare(
+                AiInput.Text(
+                    "Receipt for Fund A attached. Thank you for your donation to Fund B: ₪180."
+                ),
+                receiptPdf
+            ),
+            prepare(AiInput.Text("Thank you for supporting Fund B!\nAmount: ₪180"), receiptPdf),
+            prepare(AiInput.Text("Thank you!\nAmount: ₪180\nTo: Fund B"), receiptPdf),
+            prepare(AiInput.Text("Thank you for your donation of ₪180 and ₪180"), receiptPdf),
+            prepare(AiInput.Text("קבלה מצורפת. תודה על תרומתך לקרן אחרת: 180"), receiptPdf),
             prepare(AiInput.Text("₪180"), receiptPdf, otherPdf)
         ).forEach {
             assertTrue(it.entries.isEmpty())
