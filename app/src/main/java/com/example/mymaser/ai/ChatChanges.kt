@@ -178,8 +178,10 @@ fun reviewChanges(
     val byId = stored.associateBy { it.id }
     val saved = savedAdds.values.toSet()
     val new = stored.filter { it.id !in proposal.knownIds && it.id !in saved }.toMutableList()
+    // Each edit changed something when it was suggested, even if its entry had the receipt already.
     val isGiven = proposal.chooseFrom && proposal.edits.any { [id, patch] ->
-        !patch.receipt.isNullOrBlank() && byId[id]?.receipt == patch.receipt.trim()
+        !patch.receipt.isNullOrBlank() &&
+            byId[id]?.let { it.patched(patch, now.zone) == it } == true
     }
     val edits = proposal.edits.mapNotNull { [id, patch] ->
         val before = byId[id]?.takeUnless { isGiven && patch.receipt != null }

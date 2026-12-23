@@ -171,6 +171,13 @@ class ActionPlansTest {
         assertFalse(reviewChanges(change, data.stored, emptyMap(), now).pickOne)
         val given = data.stored.map { if (it.id == 2) it.copy(receipt = "77") else it }
         assertTrue(reviewChanges(receipt, given, emptyMap(), now).isEmpty)
+        // One that had the receipt before, but not the rest of the change, isn't the one chosen.
+        val both = RecordAction.Change(one, EntryPatch(receipt = "77", followUp = true))
+        val had = dataOf(*given.toTypedArray())
+        val offered = proposal(both, had)
+        assertEquals(3, reviewChanges(offered, given, emptyMap(), now).edits.size)
+        val saved = given.map { if (it.id == 2) it.copy(followUp = true) else it }
+        assertTrue(reviewChanges(offered, saved, emptyMap(), now).isEmpty)
         val marked = data.stored.map { if (it.id == 2) it.copy(followUp = true) else it }
         assertEquals(2, reviewChanges(change, marked, emptyMap(), now).edits.size)
         // All of them were meant, or there's only one.
