@@ -367,6 +367,50 @@
         <item quantity="other">You gave the most in %2$s: %3$s, in %1$d donations.</item>
     </plurals>
     <string name="answer_month_none">You haven\'t logged any donations yet.</string>
+    <string name="query_everything">Income and donations</string>
+    <string name="query_maser_donations">Donations from maser</string>
+    <string name="query_tax_only">Tax-only donations</string>
+    <string name="query_tax_credit">Donations for tax credit</string>
+    <string name="query_maser_from_income">Maser from income</string>
+    <string name="query_recurring">Every month</string>
+    <string name="query_donations_to">Donations to %1$s</string>
+    <string name="query_income_from">Income from %1$s</string>
+    <string name="query_days">%1$s – %2$s</string>
+    <string name="query_at_least">%1$s or more</string>
+    <string name="query_at_most">Up to %1$s</string>
+    <string name="query_none">No matching entries.</string>
+    <plurals name="query_entries">
+        <item quantity="one">%d entry</item>
+        <item quantity="other">%d entries</item>
+    </plurals>
+    <plurals name="query_average">
+        <item quantity="one">Average of %d entry</item>
+        <item quantity="other">Average of %d entries</item>
+    </plurals>
+    <plurals name="query_monthly_average">
+        <item quantity="one">A month on average, over %d month</item>
+        <item quantity="other">A month on average, over %d months</item>
+    </plurals>
+    <string name="query_in_total">%1$s in total</string>
+    <string name="query_shown">Showing %1$d of %2$d</string>
+    <string name="query_more">%1$s more than in %2$s</string>
+    <string name="query_less">%1$s less than in %2$s</string>
+    <string name="query_same">The same as in %1$s</string>
+    <string name="query_names">Counts %1$s</string>
+    <plurals name="query_more_names">
+        <item quantity="one">and %d more</item>
+        <item quantity="other">and %d more</item>
+    </plurals>
+    <plurals name="query_recurring_count">
+        <item quantity="one">%d monthly entry</item>
+        <item quantity="other">%d monthly entries</item>
+    </plurals>
+    <string name="query_recurring_none">Nothing here comes every month.</string>
+    <string name="query_unknown_name">No entry is named “%1$s”. Did you mean:</string>
+    <string name="query_show_all">Show all</string>
+    <string name="query_show_less">Show less</string>
+    <string name="query_not_what_i_meant">Not what I meant</string>
+    <string name="answer_tax_year">About %1$s back for %2$d, from %3$s in eligible donations.</string>
     <string name="import_from_document">Read from document</string>
     <string name="import_scan">Scan document</string>
     <string name="import_choose_file">Choose photo or PDF</string>

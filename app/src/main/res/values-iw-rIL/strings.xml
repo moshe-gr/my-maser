@@ -377,6 +377,55 @@
         <item quantity="other">החודש שבו תרמת הכי הרבה הוא %2$s: %3$s, ב־%1$d תרומות.</item>
     </plurals>
     <string name="answer_month_none">עוד לא רשמת תרומות.</string>
+    <string name="query_everything">הכנסות ותרומות</string>
+    <string name="query_maser_donations">תרומות מהמעשר</string>
+    <string name="query_tax_only">תרומות למס בלבד</string>
+    <string name="query_tax_credit">תרומות לזיכוי מס</string>
+    <string name="query_maser_from_income">מעשר מהכנסות</string>
+    <string name="query_recurring">מדי חודש</string>
+    <string name="query_donations_to">תרומות עבור %1$s</string>
+    <string name="query_income_from">הכנסות מאת %1$s</string>
+    <string name="query_days">%1$s – %2$s</string>
+    <string name="query_at_least">%1$s ומעלה</string>
+    <string name="query_at_most">עד %1$s</string>
+    <string name="query_none">אין רשומות מתאימות.</string>
+    <plurals name="query_entries">
+        <item quantity="one">רשומה אחת</item>
+        <item quantity="two">%d רשומות</item>
+        <item quantity="other">%d רשומות</item>
+    </plurals>
+    <plurals name="query_average">
+        <item quantity="one">ממוצע של רשומה אחת</item>
+        <item quantity="two">ממוצע של %d רשומות</item>
+        <item quantity="other">ממוצע של %d רשומות</item>
+    </plurals>
+    <plurals name="query_monthly_average">
+        <item quantity="one">בממוצע לחודש, על פני חודש אחד</item>
+        <item quantity="two">בממוצע לחודש, על פני %d חודשים</item>
+        <item quantity="other">בממוצע לחודש, על פני %d חודשים</item>
+    </plurals>
+    <string name="query_in_total">%1$s בסך הכול</string>
+    <string name="query_shown">מוצגות %1$d מתוך %2$d</string>
+    <string name="query_more">%1$s יותר מאשר ב: %2$s</string>
+    <string name="query_less">%1$s פחות מאשר ב: %2$s</string>
+    <string name="query_same">אותו דבר כמו ב: %1$s</string>
+    <string name="query_names">כולל %1$s</string>
+    <plurals name="query_more_names">
+        <item quantity="one">ועוד אחד</item>
+        <item quantity="two">ועוד %d</item>
+        <item quantity="other">ועוד %d</item>
+    </plurals>
+    <plurals name="query_recurring_count">
+        <item quantity="one">רשומה חודשית אחת</item>
+        <item quantity="two">%d רשומות חודשיות</item>
+        <item quantity="other">%d רשומות חודשיות</item>
+    </plurals>
+    <string name="query_recurring_none">אין כאן שום דבר שחוזר מדי חודש.</string>
+    <string name="query_unknown_name">אין רשומה בשם “%1$s”. אולי התכוונת ל:</string>
+    <string name="query_show_all">הצג הכול</string>
+    <string name="query_show_less">הצג פחות</string>
+    <string name="query_not_what_i_meant">לא לזה התכוונתי</string>
+    <string name="answer_tax_year">כ־%1$s זיכוי על %2$d, מתוך %3$s תרומות מזכות.</string>
     <string name="import_from_document">קריאה ממסמך</string>
     <string name="import_scan">סריקת מסמך</string>
     <string name="import_choose_file">בחירת תמונה או PDF</string>

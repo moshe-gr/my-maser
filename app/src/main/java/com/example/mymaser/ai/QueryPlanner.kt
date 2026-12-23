@@ -1,0 +1,154 @@
+package com.example.mymaser.ai
+
+import android.content.Context
+import android.util.Log
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import java.time.LocalDate
+
+/** A question asked before in this conversation; [query] is null when the form couldn't express it. */
+data class AskedQuestion(val question: String, val query: RecordQuery?)
+
+/** Turns a question into a [RecordQuery], from its words alone. */
+interface QueryPlanner {
+    /** [earlier] questions, oldest first, are for one like "and last year?". */
+    suspend fun plan(
+        question: String,
+        earlier: List<AskedQuestion>,
+        today: LocalDate
+    ): AiResult<QueryPlan>
+}
+
+/** How many earlier questions are sent along; only the last few can be what a follow-up is about. */
+internal const val EARLIER_QUESTIONS = 5
+
+internal val QUERY_PROMPT = """
+You turn a question about the user's own income, donations and maser (maaser, מעשר, the share of
+income given to charity) into a form. The user's app fills in the answer from its records, which you
+don't see. Questions are in English or Hebrew. Never answer the question; only fill in the form.
+
+Set fits to true only if the form expresses everything the question asks. Otherwise set it to false
+and leave the rest out. It's false for advice, reasons ("why"), rules and halacha, anything to add,
+change, delete or remember, anything about a document, receipt or note, amounts in another currency,
+forecasts and future dates, percentages and shares, two separate questions in one, and two names or
+kinds compared.
+
+standalone: true if the question is clear without the earlier ones. For a follow-up such as "and
+last year?" it's false: start from the last earlier question's form and change what the follow-up
+changes. If that question has no form, fits is false.
+
+measure:
+- total: how much money. count: how many times. average: a typical single entry.
+- average_per_month: how much a month on average.
+- list: the entries themselves, such as the last or biggest ones, or when something was given.
+- maser_left: maser still owed or given ahead, as of now only.
+- tax_credit: the section 46 tax credit or refund for a year.
+- recurring: what comes or is given every month, and when it's next expected.
+
+of: which entries. "Gave", "donated", תרמתי and נתתי mean donations, whatever their type. Use
+maser_donations, tax_only_donations or tax_credit_donations only when the question says so.
+maser_from_income is the maser that income added ("how much maser did I have to give for March").
+everything is only for list, count and recurring.
+
+name: the payer or organisation the question names, exactly as written there, without a Hebrew
+prefix such as ל, מ or ב that isn't part of it. Leave it out if the question names none.
+
+period: when it's about; all_time if it doesn't say. Prefer today, this_month, last_month,
+this_year and last_year when the question says it that way. last_months needs months, and counts
+the current one. specific_year needs year. specific_month needs month, and year only if the question
+says it. between needs from and to, both included.
+
+min_amount and max_amount: only for amounts the question gives as a limit.
+group_by: for "by month", "each year", "which month", "to whom", "which organisation".
+compare_with: for "more than last year" or "compared to last month"; period is the later one.
+sort and limit: for "the most", "biggest", "last 5", "first". "Which month did I give the most" is
+total, group_by month, sort largest, limit 1. "Who did I give the most" is the same by name. "My
+last donation" is list, sort newest, limit 1. Leave limit out if the question gives no number and
+isn't about a single one.
+
+Leave out every field the question doesn't need.
+""".trim()
+
+/** The question as sent, after the [earlier] ones with their forms. Answers are never sent. */
+internal fun framedPlan(question: String, earlier: List<AskedQuestion>, today: LocalDate): String =
+    buildString {
+        append("Today is $today.\n")
+        val last = earlier.takeLast(EARLIER_QUESTIONS)
+        if (last.isNotEmpty()) {
+            append("\nEarlier questions:\n")
+            last.forEach {
+                append("- ${it.question.oneLine()}\n  ${it.query?.toJson() ?: "no form"}\n")
+            }
+        }
+        append("\nQuestion:\n$question")
+    }
+
+private fun String.oneLine() = replace(Regex("\\s+"), " ")
+
+class GeminiQueryPlanner(context: Context) : QueryPlanner {
+
+    private val appContext = context.applicationContext
+
+    private val models by lazy {
+        val ai = geminiOrNull(appContext) ?: return@lazy emptyList()
+        CHAT_MODELS.map { name ->
+            ai.generativeModel(
+                modelName = name,
+                generationConfig = generationConfig {
+                    responseMimeType = "application/json"
+                    responseSchema = formSchema
+                },
+                systemInstruction = content { text(QUERY_PROMPT) },
+                requestOptions = requestOptions(name, CHAT_MODELS)
+            )
+        }
+    }
+
+    override suspend fun plan(
+        question: String,
+        earlier: List<AskedQuestion>,
+        today: LocalDate
+    ): AiResult<QueryPlan> {
+        if (models.isEmpty()) return AiResult.Error(AiError.NotConfigured)
+        val request = framedPlan(question, earlier, today)
+        return geminiWithFallback(models) { model ->
+            val started = System.currentTimeMillis()
+            val reply = model.generateContent(request).text
+            val plan = reply?.let { parseQueryPlan(it, today) }
+            Log.d(
+                AI_LOG_TAG,
+                "form: ${System.currentTimeMillis() - started} ms, " +
+                    "measure=${plan?.query?.measure}, standalone=${plan?.standalone}"
+            )
+            if (plan == null) AiResult.Error(AiError.Failed) else AiResult.Success(plan)
+        }
+    }
+
+    private companion object {
+        val formSchema: Schema = with(QueryFields) {
+            val optional = mapOf(
+                STANDALONE to Schema.boolean(),
+                MEASURE to Schema.enumeration(QueryMeasure.entries.map { it.key }),
+                OF to Schema.enumeration(QuerySubject.entries.map { it.key }),
+                NAME to Schema.string(),
+                PERIOD to Schema.enumeration(PERIODS),
+                MONTHS to Schema.integer(),
+                MONTH to Schema.integer("1 to 12"),
+                YEAR to Schema.integer("Four digits"),
+                FROM to Schema.string("YYYY-MM-DD"),
+                TO to Schema.string("YYYY-MM-DD"),
+                MIN to Schema.double(),
+                MAX to Schema.double(),
+                GROUP_BY to Schema.enumeration(QueryGrouping.entries.map { it.key }),
+                COMPARE_WITH to Schema.enumeration(QueryComparison.entries.map { it.key }),
+                SORT to Schema.enumeration(QuerySort.entries.map { it.key }),
+                LIMIT to Schema.integer("1 to $MAX_QUERY_ROWS")
+            )
+            Schema.obj(
+                properties = mapOf(FITS to Schema.boolean()) + optional,
+                optionalProperties = optional.keys.toList()
+            )
+        }
+    }
+}

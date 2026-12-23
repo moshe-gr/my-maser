@@ -87,8 +87,8 @@ fun HistoryScreen(
     onTaxYearClaimed: (year: Int, claimed: Boolean) -> Unit = { _, _ -> },
     originalOf: (History) -> History = { it },
     maserPercentage: Float = DEFAULT_MASER_PERCENTAGE,
-    requestedType: TypeFilter? = null,
-    onRequestedTypeShown: () -> Unit = {},
+    requested: HistoryQuery? = null,
+    onRequestedShown: () -> Unit = {},
     notice: @Composable () -> Unit = {}
 ) {
     if (history == null) return
@@ -126,14 +126,19 @@ fun HistoryScreen(
     }
 
     // Waits for an open edit, as closing it would lose what was typed.
-    LaunchedEffect(requestedType, editing == null) {
-        if (requestedType == null || editing != null) return@LaunchedEffect
+    LaunchedEffect(requested, editing == null) {
+        if (requested == null || editing != null) return@LaunchedEffect
         clearFilters()
         selectedId = null
         showOverview = false
         showTaxCredit = false
-        typeFilter = requestedType
-        onRequestedTypeShown()
+        searchText = requested.text
+        nameOnly = requested.nameOnly
+        typeFilter = requested.type
+        timeFilter = requested.time
+        monthText = requested.month?.toString()
+        year = requested.year
+        onRequestedShown()
     }
 
     val now = remember(history, rememberToday()) { ZonedDateTime.now() }

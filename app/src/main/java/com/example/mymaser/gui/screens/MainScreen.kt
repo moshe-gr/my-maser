@@ -48,6 +48,7 @@ import com.example.mymaser.R
 import com.example.mymaser.ai.ChatViewModel
 import com.example.mymaser.ai.ChosenChanges
 import com.example.mymaser.ai.ImportViewModel
+import com.example.mymaser.ai.QueryAnswer
 import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.AnimatedPresence
@@ -65,9 +66,10 @@ import com.example.mymaser.gui.components.QuickAddField
 import com.example.mymaser.gui.components.RatesNotice
 import com.example.mymaser.gui.components.ReminderPromptCard
 import com.example.mymaser.gui.components.rememberAmountInput
-import com.example.mymaser.gui.text
 import com.example.mymaser.gui.theme.MaserMotion
+import com.example.mymaser.gui.words
 import com.example.mymaser.history.History
+import com.example.mymaser.history.HistoryQuery
 import com.example.mymaser.history.HistoryViewModel
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.TaxCreditViewModel
@@ -312,7 +314,7 @@ fun MainScreen(
             }
             composable(ScreenTypes.History.route) {
                 val taxYears by taxViewModel.years.collectAsStateWithLifecycle()
-                val requestedType by navigationViewModel.historyFilter.collectAsStateWithLifecycle()
+                val requested by navigationViewModel.historyFilter.collectAsStateWithLifecycle()
                 val claimedTaxYears by taxViewModel.claimedYears.collectAsStateWithLifecycle()
                 HistoryScreen(
                     history = history,
@@ -325,8 +327,8 @@ fun MainScreen(
                     onTaxYearClaimed = taxViewModel::setClaimed,
                     originalOf = viewModel::original,
                     maserPercentage = maserPercentage,
-                    requestedType = requestedType,
-                    onRequestedTypeShown = navigationViewModel::consumeHistoryFilter,
+                    requested = requested,
+                    onRequestedShown = navigationViewModel::consumeHistoryFilter,
                     notice = ratesNotice
                 )
             }
@@ -334,22 +336,28 @@ fun MainScreen(
                 val messages by chatViewModel.messages.collectAsStateWithLifecycle()
                 val thinking by chatViewModel.thinking.collectAsStateWithLifecycle()
                 val draft by chatViewModel.draft.collectAsStateWithLifecycle()
+
+                fun describe(answer: QueryAnswer) =
+                    answer.words(resources, viewModel.chatData()?.currency ?: DEFAULT_CURRENCY).text
                 ChatScreen(
                     messages = messages,
                     thinking = thinking,
                     draft = draft,
                     onAttach = chatViewModel::attach,
                     onRemoveAttachment = chatViewModel::removeAttachment,
-                    onAsk = { chatViewModel.ask(it, viewModel.chatData()) },
+                    onAsk = { chatViewModel.ask(it, viewModel.chatData(), ::describe) },
                     onAskSuggested = { question, text ->
                         val data = viewModel.chatData()
-                        chatViewModel.askSuggested(question, text, data) {
-                            it.text(resources, data?.currency ?: DEFAULT_CURRENCY)
-                        }
+                        chatViewModel.askSuggested(question, text, data, ::describe)
                     },
-                    onRetry = { chatViewModel.retry(viewModel.chatData()) },
+                    onRetry = { chatViewModel.retry(viewModel.chatData(), ::describe) },
                     onReview = { chatViewModel.openReview(it, viewModel.chatData()) },
                     onOpenSettings = ::openSettings,
+                    onOpenHistory = navigationViewModel::requestHistory,
+                    onPickName = {
+                        chatViewModel.askAbout(it, viewModel.chatData(), ::describe)
+                    },
+                    onNotMeant = { chatViewModel.askInstead(viewModel.chatData()) },
                     enabled = aiEnabled
                 )
             }
@@ -466,7 +474,9 @@ private fun HomeActions(
     AnimatedPresence(followUps.takeIf { it > 0 }) { count ->
         FollowUpCard(
             entries = count,
-            onShow = { navigationViewModel.requestHistory(TypeFilter.FollowUp) },
+            onShow = {
+                navigationViewModel.requestHistory(HistoryQuery(type = TypeFilter.FollowUp))
+            },
             onRemind = if (followUpRemindersOn) null else viewModel::enableFollowUpReminders
         )
     }

@@ -1,6 +1,7 @@
 package com.example.mymaser.gui.screens
 
 import androidx.lifecycle.ViewModel
+import com.example.mymaser.history.HistoryQuery
 import com.example.mymaser.history.Prefill
 import com.example.mymaser.history.TypeFilter
 import com.example.mymaser.reminders.AppDestination
@@ -22,12 +23,12 @@ class NavigationViewModel : ViewModel() {
     /** A screen a notification asked to open. */
     val destinationRequest: StateFlow<AppDestination?> = _destinationRequest.asStateFlow()
 
-    private val _historyFilter = MutableStateFlow<TypeFilter?>(null)
+    private val _historyFilter = MutableStateFlow<HistoryQuery?>(null)
 
-    /** What History should open filtered by, from a card on Home. */
-    val historyFilter: StateFlow<TypeFilter?> = _historyFilter.asStateFlow()
+    /** What History should open filtered by, from a card on Home or an answer. */
+    val historyFilter: StateFlow<HistoryQuery?> = _historyFilter.asStateFlow()
 
-    fun requestHistory(filter: TypeFilter) {
+    fun requestHistory(filter: HistoryQuery) {
         _historyFilter.value = filter
         _destinationRequest.value = AppDestination.History
     }
@@ -49,7 +50,7 @@ class NavigationViewModel : ViewModel() {
             is DeepLink.OpenForm -> requestPrefill(link.prefill)
 
             is DeepLink.Open -> if (link.destination == AppDestination.FollowUps) {
-                requestHistory(TypeFilter.FollowUp)
+                requestHistory(HistoryQuery(type = TypeFilter.FollowUp))
             } else {
                 _destinationRequest.value = link.destination
             }

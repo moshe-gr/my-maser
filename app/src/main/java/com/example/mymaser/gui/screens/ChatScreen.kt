@@ -67,11 +67,13 @@ import com.example.mymaser.gui.components.DocumentMenu
 import com.example.mymaser.gui.components.EmptyState
 import com.example.mymaser.gui.components.LockedNote
 import com.example.mymaser.gui.components.Note
+import com.example.mymaser.gui.components.QueryAnswerCard
 import com.example.mymaser.gui.components.SkippedNote
 import com.example.mymaser.gui.components.messageRes
 import com.example.mymaser.gui.textRes
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
+import com.example.mymaser.history.HistoryQuery
 
 private const val INTRO_KEY = "intro"
 private const val THINKING_KEY = "thinking"
@@ -89,6 +91,9 @@ fun ChatScreen(
     onRetry: () -> Unit,
     onReview: (message: Int) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenHistory: (HistoryQuery) -> Unit,
+    onPickName: (String) -> Unit,
+    onNotMeant: () -> Unit,
     enabled: Boolean = true
 ) {
     if (!enabled) {
@@ -143,7 +148,17 @@ fun ChatScreen(
                         is ChatMessage.Answer -> Column(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Bubble(message.text, mine = false)
+                            if (message.result == null) {
+                                Bubble(message.text, mine = false)
+                            } else {
+                                QueryAnswerCard(
+                                    answer = message.result,
+                                    isLast = index == messages.lastIndex && !busy,
+                                    onOpenHistory = onOpenHistory,
+                                    onPickName = onPickName,
+                                    onNotMeant = onNotMeant
+                                )
+                            }
                             message.proposal?.let { proposal ->
                                 Proposal(proposal, message.saved, onReview = { onReview(index) })
                             }
@@ -385,7 +400,10 @@ private fun ChatScreenPreview() {
             onAskSuggested = { _, _ -> },
             onRetry = {},
             onReview = {},
-            onOpenSettings = {}
+            onOpenSettings = {},
+            onOpenHistory = {},
+            onPickName = {},
+            onNotMeant = {}
         )
     }
 }

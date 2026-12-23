@@ -7,8 +7,6 @@ import com.example.mymaser.history.TAX_CLAIM_YEARS
 import com.example.mymaser.history.TAX_CREDIT_INCOME_CAP
 import com.example.mymaser.history.TAX_CREDIT_RATE
 import com.example.mymaser.history.YearEndForecast
-import com.example.mymaser.history.bySource
-import com.example.mymaser.history.detectRecurrences
 import com.example.mymaser.history.isMaserDonation
 import com.example.mymaser.history.isTaxCreditDonation
 import com.example.mymaser.history.isTaxOnlyDonation
@@ -27,7 +25,6 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeParseException
 import kotlin.math.abs
 import kotlin.math.roundToLong
-import kotlin.math.ulp
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -179,12 +176,6 @@ object ChatTools {
 
     /** Documents often print a total rounded to a whole shekel. */
     private const val STATED_TOTAL_TOLERANCE = 1.01
-
-    /** Years a question or document can be about; anything else is a misread, e.g. 26 for 2026. */
-    private val YEARS = 1900..2100
-
-    /** Amounts are shown to the cent, so filters by amount allow for what rounding hides. */
-    private const val HALF_CENT = 0.005
 
     private const val KIND_INCOME = "income"
     private const val KIND_DONATION = "donation"
@@ -600,50 +591,25 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         failed("A date or number is out of range")
     }
 
-    private class EntryFilter(
-        val from: LocalDate?,
-        val to: LocalDate,
-        val kind: String?,
-        val category: String?,
-        val name: String?,
-        val min: Double?,
-        val max: Double?,
-        val receipt: String?,
-        val followUp: Boolean
-    ) {
-        fun select(data: ChatData): List<History> = data.entries.filter { entry ->
-            val day = entry.localDate(data.now.zone)
-            (from == null || !day.isBefore(from)) && !day.isAfter(to) &&
-                (kind == null || entry.isDonation == (kind == KIND_DONATION)) &&
-                (category == null || entry.isIn(category)) &&
-                (name == null || searchKey(entry.name).contains(name)) &&
-                (min == null || entry.amount + entry.slack >= min) &&
-                (max == null || entry.amount - entry.slack <= max) &&
-                (receipt == null || receiptKey(entry.receipt) == receipt) &&
-                (!followUp || entry.followUp)
-        }
-
-        /** Large amounts are stored less precisely than to the cent. */
-        private val History.slack: Double get() = maxOf(HALF_CENT, amount.ulp.toDouble())
-
-        private fun History.isIn(category: String) = when (category) {
-            CATEGORY_MASER -> isMaserDonation
-            CATEGORY_TAX_ONLY -> isTaxOnlyDonation
-            else -> isTaxCreditDonation
-        }
-    }
-
     private fun Map<String, JsonElement>.filter(data: ChatData): EntryFilter {
         val year = year()
         val from = text("from")?.let(::date) ?: year?.let { LocalDate.of(it, 1, 1) }
         val to = text("to")?.let(::date) ?: year?.let { LocalDate.of(it, 12, 31) }
             ?: data.now.toLocalDate()
         return EntryFilter(
-            from = from,
-            to = to,
-            kind = choice("kind", KINDS),
-            category = choice("category", CATEGORIES),
-            name = text("name")?.let(::searchKey),
+            range = DayRange(from, to),
+            subjects = listOfNotNull(
+                choice("kind", KINDS)?.let {
+                    if (it == KIND_DONATION) QuerySubject.Donations else QuerySubject.Income
+                },
+                when (choice("category", CATEGORIES)) {
+                    null -> null
+                    CATEGORY_MASER -> QuerySubject.MaserDonations
+                    CATEGORY_TAX_ONLY -> QuerySubject.TaxOnlyDonations
+                    else -> QuerySubject.TaxCreditDonations
+                }
+            ),
+            name = text("name"),
             min = number("min_amount"),
             max = number("max_amount"),
             receipt = text(RECEIPT_NUMBER)?.let {
@@ -664,8 +630,8 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         val recipients = donations.distinctBy { spellingKey(it.name) }.size
         return mapOf(
             "currency" to data.currency,
-            "from" to (filter.from?.toString() ?: "all records"),
-            "to" to filter.to.toString(),
+            "from" to (filter.range.from?.toString() ?: "all records"),
+            "to" to filter.range.to?.toString(),
             "income_total" to incomes.total(),
             "income_count" to incomes.size,
             "maser_from_income" to round(incomes.sumOf { it.maserDelta.toDouble() }),
@@ -717,8 +683,8 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         }
         return mapOf(
             "currency" to data.currency,
-            "from" to (filter.from?.toString() ?: "all records"),
-            "to" to filter.to.toString(),
+            "from" to (filter.range.from?.toString() ?: "all records"),
+            "to" to filter.range.to?.toString(),
             "overall" to matching.sums(data),
             "groups_count" to sorted.size,
             "groups" to sorted.take(MAX_GROUPS).map { [key, group] ->
@@ -1616,24 +1582,19 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             data.waitingNote()
     }
 
-    private fun recurring(data: ChatData): Map<String, Any?> {
-        val zone = data.now.zone
-        val items = data.entries.bySource().values.flatMap { entries ->
-            val name = entries.maxBy { it.timeStamp }.name.trim()
-            detectRecurrences(entries, data.now).map { recurrence ->
-                val latest = recurrence.entries.maxBy { it.timeStamp }
-                mapOf(
-                    "name" to name,
-                    "kind" to if (latest.isDonation) KIND_DONATION else KIND_INCOME,
-                    "usual_day_of_month" to recurrence.typicalDay,
-                    "last_amount" to round(latest.amount.toDouble()),
-                    "last_date" to latest.localDate(zone).toString(),
-                    "next_expected" to recurrence.nextExpected.toString()
-                )
-            }
+    private fun recurring(data: ChatData): Map<String, Any?> = mapOf(
+        "currency" to data.currency,
+        "recurring" to recurringSources(data.entries, data).map {
+            mapOf(
+                "name" to it.name,
+                "kind" to if (it.isDonation) KIND_DONATION else KIND_INCOME,
+                "usual_day_of_month" to it.typicalDay,
+                "last_amount" to round(it.lastAmount),
+                "last_date" to it.lastDate.toString(),
+                "next_expected" to it.nextExpected.toString()
+            )
         }
-        return mapOf("currency" to data.currency, "recurring" to items)
-    }
+    )
 
     private fun taxCredit(args: Map<String, JsonElement>, data: ChatData): Map<String, Any?> {
         val year = args.year() ?: data.now.year
@@ -1775,7 +1736,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
     private fun Map<String, JsonElement>.wholeNumber(key: String): Int? = number(key)?.toInt()
 
     private fun Map<String, JsonElement>.year(): Int? = wholeNumber("year")?.also {
-        require(it in YEARS) { "year must be a calendar year like 2026, got $it" }
+        require(it in QUERY_YEARS) { "year must be a calendar year like 2026, got $it" }
     }
 
     private fun Map<String, JsonElement>.choice(key: String, values: List<String>): String? =
@@ -1798,7 +1759,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
     }
 
     private fun inRange(date: LocalDate): LocalDate = date.also {
-        require(it.year in YEARS) { "dates must be in $YEARS, got $it" }
+        require(it.year in QUERY_YEARS) { "dates must be in $QUERY_YEARS, got $it" }
     }
 
     private fun round(value: Double): Double = (value * 100).roundToLong() / 100.0

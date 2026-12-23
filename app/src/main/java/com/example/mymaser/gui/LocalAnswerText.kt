@@ -36,7 +36,7 @@ fun LocalAnswer.text(resources: Resources, currency: String): String {
     return (lines + listOfNotNull(waiting)).joinToString("\n")
 }
 
-private fun money(amount: Double, currency: String) =
+internal fun money(amount: Double, currency: String) =
     formatCurrency(amount, trimWholeDecimals = true, currencyCode = currency)
 
 private fun LocalAnswer.GivenThisYear.lines(resources: Resources, currency: String) =
@@ -74,15 +74,20 @@ private fun LocalAnswer.TaxCredit.lines(resources: Resources): List<String> {
 
     if (current.eligible <= 0) return listOf(resources.getString(R.string.tax_credit_none))
     return listOfNotNull(
-        if (current.reachedMinimum) {
-            resources.getString(
-                R.string.answer_tax_so_far,
+        when {
+            current.reachedMinimum -> resources.getString(
+                if (isOver) R.string.answer_tax_year else R.string.answer_tax_so_far,
                 shekels(current.credit),
                 current.year,
                 shekels(current.eligible)
             )
-        } else {
-            resources.getString(
+
+            isOver -> resources.getString(
+                R.string.tax_credit_year_below_minimum,
+                shekels(current.eligible)
+            )
+
+            else -> resources.getString(
                 R.string.tax_credit_min_progress,
                 shekels(current.eligible),
                 shekels(current.minimum)

@@ -37,6 +37,8 @@ sealed interface LocalAnswer {
     data class TaxCredit(
         val current: TaxYearCredit,
         val projected: TaxYearCredit,
+        /** The year is over, so nothing can be added to it. */
+        val isOver: Boolean = false,
         override val waitingForRates: Int = 0
     ) : LocalAnswer
 
@@ -64,7 +66,7 @@ fun answerLocally(question: SuggestedQuestion, data: ChatData): LocalAnswer = wh
     SuggestedQuestion.TaxCredit -> LocalAnswer.TaxCredit(
         taxYearCredit(data.shekelEntries, data.now.year, data.now),
         data.projectedTaxCredit(),
-        data.shekelsWaitingForRates
+        waitingForRates = data.shekelsWaitingForRates
     )
 
     SuggestedQuestion.BestMonth -> {
