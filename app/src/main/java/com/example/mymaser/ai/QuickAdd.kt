@@ -2,18 +2,36 @@ package com.example.mymaser.ai
 
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.history.Prefill
+import java.time.LocalDate
 
 /** What a typed or spoken note like "180 to Yad Eliezer" turned into. */
 sealed interface QuickAdd {
-    data class Parsed(val prefill: Prefill) : QuickAdd
+    /** [date] is the past day the note gives, or null for today. */
+    data class Parsed(val prefill: Prefill, val date: LocalDate? = null) : QuickAdd
 
     /** Too free-form to read locally; worth asking the model. */
     data object NeedsAi : QuickAdd
 }
 
-/** A number not followed by more digits, so a decimal comma like 180,50 is left to the model rather than read as 180. */
-private val NUMBER = Regex("""(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![.,]?\d)""")
-private const val CURRENCY_SYMBOLS = "₪$€£"
+/**
+ * An amount: `1,400.50`, `180.5`, or `180,50` with a decimal comma. Not followed by more digits, so
+ * a mistyped 1,2000 is left to the model rather than read as 1.
+ */
+internal val NUMBER = Regex(
+    """(?<![\d.,])(?:(\d{1,3}(?:,\d{3})+)(?:\.(\d+))?|(\d+)(?:\.(\d+)|,(\d{2}))?)(?![.,]?\d)"""
+)
+
+internal fun MatchResult.toAmount(): Float? {
+    val [grouped, groupedPart, plain, plainPart, commaPart] = groupValues.drop(1)
+    val whole = grouped.replace(",", "") + plain
+    val part = (groupedPart + plainPart + commaPart).ifEmpty { "0" }
+    return "$whole.$part".toFloatOrNull()?.takeIf { it > 0F && it.isFinite() }
+}
+
+internal const val CURRENCY_SYMBOLS = "₪$€£"
+
+internal fun currencyOf(symbol: Char): String? =
+    SupportedCurrency.fromSymbol(symbol.toString())?.code
 
 private val DONATION_WORDS = setOf(
     "gave", "give", "donated", "donate", "donation", "tzedakah", "תרמתי", "תרומה", "נתתי", "צדקה"
@@ -25,12 +43,32 @@ private val INCOME_WORDS =
 private val INCOME_NOUNS =
     setOf("salary", "paycheck", "wage", "wages", "bonus", "משכורת", "שכר", "בונוס")
 
-/** The form saves entries as of now, so a note about another day is left to the model. */
-private val PAST_DAY_WORDS = setOf("yesterday", "אתמול", "שלשום")
-private val FILLER_WORDS =
+/** Times [findDay] doesn't work out, the months in Hebrew also with "in", "from" or "to" joined. */
+private val UNCLEAR_TIME_WORDS = setOf(
+    "last", "ago", "week", "month", "morning", "evening", "night", "tomorrow", "sunday", "monday",
+    "tuesday", "wednesday", "thursday", "friday", "saturday", "לפני", "שעבר", "שעברה", "שבוע",
+    "חודש", "בחודש", "בבוקר", "בערב", "בלילה", "בצהריים", "מחר", "השבוע", "החודש", "בשבת"
+) + MONTH_NAMES.keys.flatMap { listOf(it, "ב$it", "מ$it", "ל$it") }
+
+/** Weekdays only after a word for "day", as names have words like ראשון and שני in them. */
+private val HEBREW_DAY = setOf("יום", "ביום", "מיום")
+private val HEBREW_WEEKDAYS = setOf(
+    "ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "א", "ב", "ג", "ד", "ה", "ו"
+)
+
+/** Whether [words] of a note say a time only the model can work out. */
+internal fun sayUnclearTime(words: List<String>): Boolean =
+    words.any { it in UNCLEAR_TIME_WORDS } || words.zipWithNext().any { [day, which] ->
+        day in HEBREW_DAY && which.trim('\'', '׳') in HEBREW_WEEKDAYS
+    }
+
+internal val FILLER_WORDS =
     setOf("to", "for", "from", "the", "a", "an", "of", "on", "ל", "עבור", "של", "מ", "ב", "-")
 
-private val CURRENCY_WORDS = mapOf(
+/** Words before a date, dropped only when the note has one. */
+private val DATE_WORDS = setOf("date", "תאריך", "בתאריך", "ביום")
+
+internal val CURRENCY_WORDS = mapOf(
     "ils" to "ILS", "nis" to "ILS", "shekel" to "ILS", "shekels" to "ILS", "ש\"ח" to "ILS",
     "ש״ח" to "ILS", "שח" to "ILS", "שקל" to "ILS", "שקלים" to "ILS",
     "usd" to "USD", "dollar" to "USD", "dollars" to "USD", "דולר" to "USD", "דולרים" to "USD",
@@ -39,21 +77,29 @@ private val CURRENCY_WORDS = mapOf(
 )
 
 /**
- * Reads a short note offline: an amount, an optional currency, a name, and whether it's income or
- * a donation from keywords or from the names the user already has. Anything unclear is left to
- * the model, including notes with both kinds of keyword, or with another number, such as a second
- * amount or a date, that isn't part of a known name.
+ * Reads a short note offline: an amount, an optional currency and day, a name, and whether it's
+ * income or a donation from keywords or from the names the user already has. Anything unclear is
+ * left to the model, including notes with both kinds of keyword, or with another number, such as a
+ * second amount, that isn't part of a known name.
  */
-fun parseQuickAdd(text: String, incomeNames: List<String>, donationNames: List<String>): QuickAdd {
-    val match = NUMBER.find(text) ?: return QuickAdd.NeedsAi
-    val amount =
-        (match.groupValues[1].replace(",", "") + "." + match.groupValues[2].ifEmpty { "0" })
-            .toFloatOrNull()?.takeIf { it > 0F && it.isFinite() } ?: return QuickAdd.NeedsAi
+fun parseQuickAdd(
+    text: String,
+    incomeNames: List<String>,
+    donationNames: List<String>,
+    today: LocalDate
+): QuickAdd {
+    val [undated, date] = when (val day = findDay(text, today, incomeNames + donationNames)) {
+        NoteDay.None -> text to null
+        NoteDay.Unclear -> return QuickAdd.NeedsAi
+        is NoteDay.Found -> text.replaceRange(day.range, " ") to day.date
+    }
+    val match = NUMBER.find(undated) ?: return QuickAdd.NeedsAi
+    val amount = match.toAmount() ?: return QuickAdd.NeedsAi
 
     var currency: String? = null
-    val rest = text.removeRange(match.range).map { char ->
+    val rest = undated.removeRange(match.range).map { char ->
         if (char in CURRENCY_SYMBOLS) {
-            currency = SupportedCurrency.fromSymbol(char.toString())?.code
+            currency = currencyOf(char)
             ' '
         } else {
             char
@@ -62,7 +108,6 @@ fun parseQuickAdd(text: String, incomeNames: List<String>, donationNames: List<S
 
     val kinds = mutableSetOf<Boolean>()
     var incomeNoun: String? = null
-    var pastDay = false
     val nameWords = rest.split(Regex("\\s+")).filter { it.isNotBlank() }.filter { word ->
         val key = word.lowercase().trim(',', '.', '!', '?')
         when {
@@ -87,26 +132,31 @@ fun parseQuickAdd(text: String, incomeNames: List<String>, donationNames: List<S
                 false
             }
 
-            key in PAST_DAY_WORDS -> {
-                pastDay = true
-                false
-            }
-
             key in FILLER_WORDS -> false
+
+            key in DATE_WORDS -> date == null
 
             else -> true
         }
     }
-    if (pastDay || kinds.size > 1) return QuickAdd.NeedsAi
+    if (kinds.size > 1) return QuickAdd.NeedsAi
     val typed = nameWords.joinToString(" ").trim(',', '.', ' ')
 
     val [name, kind] = resolveName(typed, kinds.singleOrNull(), incomeNames, donationNames)
         ?: return QuickAdd.NeedsAi
     val isKnown = name in (if (kind) donationNames else incomeNames)
-    if (!isKnown && NUMBER.containsMatchIn(rest)) return QuickAdd.NeedsAi
+    if (!isKnown) {
+        // Any digit left: a date such as 5/12 or 1,2000 isn't a number by itself.
+        if (rest.any { it.isDigit() }) return QuickAdd.NeedsAi
+        val words = rest.split(Regex("\\s+")).map { it.lowercase().trim(',', '.', '!', '?') }
+        if (sayUnclearTime(words)) return QuickAdd.NeedsAi
+    }
     val finalName = name.ifEmpty { incomeNoun.orEmpty() }
     if (finalName.isEmpty()) return QuickAdd.NeedsAi
-    return QuickAdd.Parsed(Prefill(finalName, amount, currency, kind))
+    return QuickAdd.Parsed(
+        Prefill(finalName, amount, currency, kind),
+        date?.takeIf { it != today }
+    )
 }
 
 /**

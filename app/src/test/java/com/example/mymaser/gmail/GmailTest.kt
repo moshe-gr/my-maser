@@ -4,9 +4,9 @@ import com.example.mymaser.ai.AiClient
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.ai.AiInput
 import com.example.mymaser.ai.AiResult
+import com.example.mymaser.ai.DocumentEntry
 import com.example.mymaser.ai.DocumentImporter
 import com.example.mymaser.ai.ExtractedEntry
-import com.example.mymaser.ai.KnownNames
 import com.example.mymaser.ai.MAX_FILE_BYTES
 import com.example.mymaser.ai.Unlocked
 import com.example.mymaser.ai.entriesFromJson
@@ -79,7 +79,7 @@ class GmailTest {
         // 2026-12-08 07:47 UTC, already the 8th in Israel.
         val arrived = 1796716057000L
         val source =
-            FakeSource(mapOf("1" to GmailMessage("1", "slip", "body", emptyList(), arrived)))
+            FakeSource(mapOf("1" to GmailMessage("1", "slip", "body ₪100", emptyList(), arrived)))
         val store = FakeStore()
         val client = ScriptedClient(
             mapOf(
@@ -100,8 +100,7 @@ class GmailTest {
                     "q",
                     MaserBasis.Net,
                     "ILS",
-                    KnownNames(emptyList(), emptyList()),
-                    nowMillis = 1
+                    nowMillis = arrived
                 )
         }
         assertEquals(
@@ -119,10 +118,42 @@ class GmailTest {
     }
 
     @Test
+    fun `characters written as numbers are read, so their amounts are found`() {
+        val text =
+            htmlToText("&#1514;&#1512;&#1493;&#1502;&#1492;&#160;&#8362;180 &#x20AC;5")
+        assertEquals("תרומה ₪180 €5", text)
+        assertEquals("&#9999999;", htmlToText("&#9999999;"))
+    }
+
+    @Test
+    fun `an email with no amount is settled without being sent`() {
+        var sent = 0
+        val client = object : AiClient {
+            override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
+                sent++
+                return AiResult.Success("""{"entries":[]}""")
+            }
+        }
+        val pdf = listOf(GmailMessage.PdfRef(null, "AQ", 1))
+        val source = FakeSource(
+            mapOf(
+                "1" to GmailMessage("1", "Your receipt", "Attached. Sent 12/2026", emptyList()),
+                "2" to GmailMessage("2", "Your receipt", "It's attached", pdf),
+                "3" to GmailMessage("3", "קבלה", "סכום התרומה: 180", emptyList())
+            )
+        )
+        val store = FakeStore()
+        assertEquals(GmailRun(found = 0), run(source, store, client))
+        assertEquals(2, sent)
+        assertEquals(PendingImport.DONE, store.items.getValue("1").status)
+    }
+
+    @Test
     fun `entries survive storage`() {
         val entries = listOf(
             ExtractedEntry(false, "Acme", 9000F, "ILS", LocalDate.of(2026, 10, 31)),
-            ExtractedEntry(true, "יד אליעזר", 180F, "USD", null, knownName = "Yad Eliezer")
+            ExtractedEntry(true, "יד אליעזר", 180F, "USD", null, knownName = "Yad Eliezer"),
+            ExtractedEntry(true, "Shul", 50F, "ILS", null, onPhone = true)
         )
         assertEquals(entries, entriesFromJson(entriesToJson(entries)))
     }
@@ -159,8 +190,10 @@ class GmailTest {
         }
     }
 
+    private val receipt = DocumentEntry(isDonation = true, name = "Shul", amount = 180.0)
+
     private fun message(id: String, subject: String) =
-        GmailMessage(id, subject, "body", emptyList())
+        GmailMessage(id, subject, "body ₪100", emptyList())
 
     private fun run(source: GmailSource, store: FakeStore, client: AiClient) = runBlocking {
         GmailImporter(store, DocumentImporter(client) { true })
@@ -169,7 +202,6 @@ class GmailTest {
                 "q",
                 MaserBasis.Net,
                 "ILS",
-                KnownNames(emptyList(), emptyList()),
                 nowMillis = 1
             )
     }
@@ -230,7 +262,6 @@ class GmailTest {
                     "q",
                     MaserBasis.Net,
                     "ILS",
-                    KnownNames(emptyList(), emptyList()),
                     nowMillis = 1
                 )
         }
@@ -267,11 +298,96 @@ class GmailTest {
                     "q",
                     MaserBasis.Net,
                     "ILS",
-                    KnownNames(emptyList(), emptyList()),
                     nowMillis = 1
                 )
         }
         assertEquals(GmailRun(found = 1, locked = 12), run)
+    }
+
+    @Test
+    fun `an email whose receipt was read on the phone is found without the AI`() {
+        val store = FakeStore()
+        val run = runBlocking {
+            GmailImporter(
+                store,
+                DocumentImporter(ScriptedClient(emptyMap())) { error("Nothing is sent") },
+                unlock = { Unlocked(emptyList(), 0, 0, entries = listOf(receipt)) }
+            )
+                .run(
+                    FakeSource(mapOf("1" to message("1", "receipt"))),
+                    "q",
+                    MaserBasis.Net,
+                    "ILS",
+                    nowMillis = 1
+                )
+        }
+        assertEquals(GmailRun(found = 1), run)
+        val stored = store.items.values.single()
+        assertEquals(PendingImport.PENDING, stored.status)
+        val entry = entriesFromJson(stored.entriesJson).single()
+        assertEquals(180f, entry.amount)
+        assertTrue(entry.onPhone)
+    }
+
+    /** Runs over one email that has [receipt] read on the phone, and [others] besides. */
+    private fun runPartly(
+        others: List<AiInput>,
+        store: FakeStore,
+        client: AiClient = ScriptedClient(emptyMap()),
+        entries: List<DocumentEntry> = listOf(receipt)
+    ) = runBlocking {
+        GmailImporter(
+            store,
+            DocumentImporter(client) { true },
+            unlock = { Unlocked(others, 0, 0, entries = entries) },
+            zone = ZoneId.of("Asia/Jerusalem")
+        )
+            // 2026-12-08 in Israel.
+            .run(
+                FakeSource(mapOf("1" to message("1", "receipt"))),
+                "q",
+                MaserBasis.Net,
+                "ILS",
+                nowMillis = 1796716057000L
+            )
+    }
+
+    private fun FakeStore.entries() = entriesFromJson(items.values.single().entriesJson)
+
+    @Test
+    fun `what was read on the phone is kept when the rest of the email states no amount`() {
+        val store = FakeStore()
+        val run = runPartly(listOf(AiInput.Text("Dear donor")), store)
+        assertEquals(GmailRun(found = 1), run)
+        assertEquals(PendingImport.PENDING, store.items.values.single().status)
+        assertEquals(180f, store.entries().single().amount)
+    }
+
+    @Test
+    fun `what was read on the phone is kept when the AI gives up on the rest`() {
+        val rest = listOf(AiInput.Text("slip ₪100"))
+        val store = FakeStore()
+        val failing = ScriptedClient(mapOf("slip" to AiResult.Error(AiError.Failed)))
+        assertEquals(GmailRun(found = 0), runPartly(rest, store, failing))
+        assertEquals(PendingImport.RETRY, store.items.values.single().status)
+        assertEquals(GmailRun(found = 1), runPartly(rest, store, failing))
+        assertEquals(PendingImport.PENDING, store.items.values.single().status)
+        assertEquals(listOf("Shul"), store.entries().map { it.name })
+
+        val reply = """{"entries":[{"kind":"donation","name":"Kollel","amount":100}]}"""
+        val reading = ScriptedClient(mapOf("slip" to AiResult.Success(reply)))
+        val both = FakeStore()
+        assertEquals(GmailRun(found = 1), runPartly(rest, both, reading))
+        assertEquals(listOf("Shul", "Kollel"), both.entries().map { it.name })
+    }
+
+    @Test
+    fun `a receipt read on the phone keeps its date, and a later one becomes today`() {
+        val store = FakeStore()
+        val today = LocalDate.of(2026, 12, 8)
+        val dated = listOf(today.minusDays(3), today.plusDays(1)).map { receipt.copy(date = it) }
+        runPartly(emptyList(), store, entries = dated)
+        assertEquals(listOf(today.minusDays(3), today), store.entries().map { it.date })
     }
 
     @Test

@@ -21,8 +21,16 @@ const val MAX_FILE_BYTES = 14 * 1024 * 1024
 /** How much text fits in a request beside [MAX_FILE_BYTES] of files, with some room to spare. */
 const val TEXT_ROOM_BYTES = 256 * 1024
 
-/** What could be read from a share or a picker, and how many items were left out. */
-data class ReadDocuments(val inputs: List<AiInput>, val skipped: Int)
+/**
+ * What could be read from a share or a picker, and how many items were left out. [entries] were
+ * already read from documents on the phone, and [page] is as in [Unlocked].
+ */
+data class ReadDocuments(
+    val inputs: List<AiInput>,
+    val skipped: Int,
+    val entries: List<DocumentEntry> = emptyList(),
+    val page: List<PdfCell>? = null
+)
 
 fun isSupportedMimeType(mimeType: String?): Boolean =
     mimeType != null && (mimeType.startsWith("image/") || mimeType == MIME_PDF)

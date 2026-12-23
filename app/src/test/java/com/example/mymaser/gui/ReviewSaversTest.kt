@@ -6,14 +6,26 @@ import androidx.compose.runtime.toMutableStateList
 import com.example.mymaser.ai.ChangeReview
 import com.example.mymaser.ai.EntryChange
 import com.example.mymaser.ai.ExtractedEntry
+import com.example.mymaser.ai.LayoutLesson
+import com.example.mymaser.ai.LearnedAmount
+import com.example.mymaser.ai.LearnedLayout
+import com.example.mymaser.ai.NameSuggestion
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.gui.components.ReviewRow
+import com.example.mymaser.gui.components.reviewRows
 import com.example.mymaser.gui.components.reviewRowsSaver
+import com.example.mymaser.gui.components.selectEdit
 import com.example.mymaser.gui.components.selectSplit
 import com.example.mymaser.gui.components.selectionSaver
+import com.example.mymaser.gui.components.toSaved
 import com.example.mymaser.history.History
+import java.io.ByteArrayOutputStream
+import java.io.ObjectInputStream
+import java.io.ObjectOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Choices made in one review mustn't be applied to another that opens after a restart. */
@@ -49,6 +61,54 @@ class ReviewSaversTest {
     }
 
     @Test
+    fun `only a reading the user left right confirms its layout`() {
+        val layout = LearnedLayout(
+            isDonation = true,
+            amountIs = LearnedAmount.Paid,
+            name = "name",
+            nameLength = 4,
+            currency = "ILS",
+            currenciesShown = setOf("ILS"),
+            taxCredit = true,
+            words = emptySet(),
+            amount = emptySet(),
+            lastDocument = "one"
+        )
+
+        fun row(layout: LearnedLayout?) = ReviewRow(
+            added("Shul").let {
+                it.copy(
+                    entry = it.entry.copy(
+                        taxCredit = layout?.taxCredit == true,
+                        receipt = "12",
+                        onPhone = true,
+                        layout = layout
+                    )
+                )
+            }
+        )
+
+        fun ReviewRow.lesson() = toNewEntry(0)!!.lesson
+        val read = row(layout)
+        assertEquals(LayoutLesson(layout, wasRight = true, wasOnPhone = true), read.lesson())
+        assertTrue(read.copy(name = "My shul", receipt = " 12 ").lesson()!!.wasRight)
+        assertFalse(read.copy(amountText = "90").lesson()!!.wasRight)
+        assertFalse(read.copy(receipt = "13").lesson()!!.wasRight)
+        assertFalse(read.copy(taxCredit = false).lesson()!!.wasRight)
+        val unmarked = row(layout.copy(taxCredit = false))
+        assertTrue(unmarked.copy(taxCredit = true).lesson()!!.wasRight)
+        assertNull(row(null).lesson())
+    }
+
+    @Test
+    fun `a suggested name brings its tax credit, and never takes one away`() {
+        val row = ReviewRow(added("Shul"))
+        val credited = row.named(NameSuggestion("My shul", taxCredit = true))
+        assertEquals("My shul" to true, credited.name to credited.taxCredit)
+        assertTrue(credited.named(NameSuggestion("Other", taxCredit = false)).taxCredit)
+    }
+
+    @Test
     fun `the parts of a split are chosen together, and nothing else with them`() {
         val changes = listOf(1, 2).map { EntryChange(History(it), History(it, amount = 5F)) }
         val items = listOf(added("Vaad").copy(splitOf = 1), added("Shul"))
@@ -61,5 +121,42 @@ class ReviewSaversTest {
         selectSplit(1, true, review, edits, adds)
         assertEquals(listOf(true, true), edits)
         assertEquals(listOf(true, true), adds.map { it.selected })
+    }
+
+    @Test
+    fun `a receipt number goes on one of the donations offered`() {
+        fun review(chooseFrom: Boolean) = ChangeReview(
+            emptyList(),
+            listOf(1, 2, 3).map { EntryChange(History(it), History(it, receipt = "77")) },
+            emptyList(),
+            emptyList(),
+            chooseFrom
+        )
+        val edits = mutableListOf(false, true, false)
+        selectEdit(2, true, review(chooseFrom = true), edits)
+        assertEquals(listOf(false, false, true), edits)
+        selectEdit(2, false, review(chooseFrom = true), edits)
+        assertEquals(listOf(false, false, false), edits)
+        selectEdit(0, true, review(chooseFrom = false), edits)
+        selectEdit(1, true, review(chooseFrom = false), edits)
+        assertEquals(listOf(true, true, false), edits)
+    }
+
+    @Test
+    fun `corrections stay when reading again brings the same entries`() {
+        val items = listOf(added("Shul"), added("Kollel"))
+        val corrected = items.map { ReviewRow(it, selected = false, name = "My ${it.entry.name}") }
+        val saved = corrected.map { it.toSaved() }
+        assertEquals(corrected, reviewRows(items, saved))
+        // As they're kept while the screen is rebuilt.
+        val bytes = ByteArrayOutputStream().also { ObjectOutputStream(it).writeObject(saved) }
+        val restored = ObjectInputStream(bytes.toByteArray().inputStream()).readObject()
+        assertEquals(saved, restored)
+        val other = listOf(items[0], added("Yeshiva"), added("Kollel"))
+        assertEquals(
+            listOf("My Shul", "Yeshiva", "Kollel"),
+            reviewRows(other, saved).map { it.name }
+        )
+        assertEquals(listOf("Shul", "Kollel"), reviewRows(items, emptyList()).map { it.name })
     }
 }

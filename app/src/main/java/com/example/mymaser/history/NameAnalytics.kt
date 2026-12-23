@@ -62,7 +62,7 @@ private const val RECURRENCE_MAX_PER_MONTH = 3
 private const val RECURRENCE_STALE_DAYS = 62L
 
 /** An entry up to this long before the expected date is that occurrence logged early. */
-private const val EARLY_LOG_DAYS = 5
+internal const val EARLY_LOG_DAYS = 5
 
 /** An occurrence is offered for logging, and an entry counts as it logged late, up to this long after. */
 internal const val LATE_LOG_DAYS = 10
@@ -281,7 +281,7 @@ fun entriesToCsv(
 ): String = buildString {
     appendLine(
         "date,name,type,amount,currency,original_amount,original_currency," +
-            "maser_percentage,maser_effect,tax_only,tax_credit,receipt_number,note,to_take_care_of"
+            "maser_percentage,maser_effect,tax_only,tax_credit,receipt_number,note,to_take_care_of,remind_on"
     )
     entries.sortedBy { it.timeStamp }.forEach { entry ->
         val original = originalOf(entry)
@@ -300,7 +300,8 @@ fun entriesToCsv(
                 entry.isTaxCreditDonation.toString(),
                 csvField(entry.receipt),
                 csvField(entry.note),
-                entry.followUp.toString()
+                entry.followUp.toString(),
+                entry.followUpDay?.toString().orEmpty()
             ).joinToString(",")
         )
     }

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.ai.QuickNote
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.theme.MaserMotion
@@ -63,9 +64,17 @@ import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
 
 private const val MAX_SUGGESTIONS = 5
 
-/** The typed amount and its currency, held outside the form so they outlive a change of entry type. */
+/**
+ * The typed amount, its currency and the note they came from, held outside the form so they outlive
+ * a change of entry type.
+ */
 @Stable
-class AmountInput(text: String = "", currency: String? = null, autoFilled: String? = null) {
+class AmountInput(
+    text: String = "",
+    currency: String? = null,
+    autoFilled: String? = null,
+    note: QuickNote? = null
+) {
     var text by mutableStateOf(text)
 
     /** Null for the display currency. */
@@ -74,7 +83,13 @@ class AmountInput(text: String = "", currency: String? = null, autoFilled: Strin
     /** The amount last suggested for a name, replaced freely unless the user changed it. */
     var autoFilled by mutableStateOf(autoFilled)
 
-    fun clear() = set("", null)
+    /** The quick-add note the form was filled in from, to learn its wording once it's saved. */
+    var note by mutableStateOf(note)
+
+    fun clear() {
+        set("", null)
+        note = null
+    }
 
     fun set(text: String, currency: String?) {
         this.text = text
@@ -83,13 +98,37 @@ class AmountInput(text: String = "", currency: String? = null, autoFilled: Strin
     }
 
     companion object {
-        val Saver = listSaver<AmountInput, String?>(
-            save = { listOf(it.text, it.currency, it.autoFilled) },
-            restore = { [text, currency, autoFilled] ->
-                AmountInput(text.orEmpty(), currency, autoFilled)
+        val Saver = listSaver<AmountInput, Any?>(
+            save = { listOf(it.text, it.currency, it.autoFilled) + it.note.toSaved() },
+            restore = { saved ->
+                AmountInput(
+                    text = saved[0] as String,
+                    currency = saved[1] as String?,
+                    autoFilled = saved[2] as String?,
+                    note = noteFrom(saved.drop(3))
+                )
             }
         )
     }
+}
+
+/** Of what the app makes of the note by itself, only what learning its wording needs. */
+private fun QuickNote?.toSaved(): List<Any?> = if (this == null) {
+    emptyList()
+} else {
+    listOf(template, amount, currency, namesCurrency, readAs?.name, readAs?.isDonation)
+}
+
+private fun noteFrom(saved: List<Any?>): QuickNote? = if (saved.isEmpty()) {
+    null
+} else {
+    QuickNote(
+        template = saved[0] as String,
+        amount = saved[1] as Float,
+        currency = saved[2] as String?,
+        namesCurrency = saved[3] as Boolean,
+        readAs = (saved[4] as String?)?.let { Prefill(it, null, null, saved[5] as Boolean) }
+    )
 }
 
 @Composable
@@ -158,6 +197,7 @@ fun EntryForm(
         taxCreditChosen = false
         chosenRate = null
         menuOpen = false
+        amountInput.note = prefill.note
         onPrefillConsumed()
     }
 
@@ -168,7 +208,8 @@ fun EntryForm(
         isDonation = isDonation,
         isTaxOnly = isDonation && isTaxOnly,
         taxCredit = isDonation && taxCredit,
-        rate = chosenRate.takeIf { !isDonation }
+        rate = chosenRate.takeIf { !isDonation },
+        typedAs = amountInput.note
     )
 
     fun save() {

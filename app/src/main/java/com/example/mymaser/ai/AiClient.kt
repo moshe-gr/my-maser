@@ -31,7 +31,8 @@ import kotlinx.coroutines.delay
 
 /** Something to read: free text, or a file such as a photo or a PDF. */
 sealed interface AiInput {
-    data class Text(val text: String) : AiInput
+    /** [isReady] when it can be sent as it is: already redacted, or the user's own note. */
+    data class Text(val text: String, val isReady: Boolean = false) : AiInput
 
     class File(val bytes: ByteArray, val mimeType: String) : AiInput
 }
@@ -237,10 +238,6 @@ class GeminiAiClient private constructor(context: Context) : AiClient {
                                 CURRENCY to Schema.string("ISO 4217 code"),
                                 DATE to Schema.string("YYYY-MM-DD"),
                                 PAY_MONTH to Schema.string("YYYY-MM, the month a payslip is for"),
-                                KNOWN_NAME to
-                                    Schema.string(
-                                        "One of the user's listed names, only if clearly the same source"
-                                    ),
                                 TAX_CREDIT to
                                     Schema.boolean("Donation recognised under section 46"),
                                 RECEIPT to Schema.string("Number of a donation receipt")
@@ -251,7 +248,6 @@ class GeminiAiClient private constructor(context: Context) : AiClient {
                                 CURRENCY,
                                 DATE,
                                 PAY_MONTH,
-                                KNOWN_NAME,
                                 TAX_CREDIT,
                                 RECEIPT
                             )

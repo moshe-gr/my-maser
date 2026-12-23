@@ -1,5 +1,6 @@
 package com.example.mymaser.gui.components
 
+import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,9 +19,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.formatPercent
 import com.example.mymaser.history.YearEndForecast
@@ -30,19 +33,22 @@ private const val CLEAR_TOLERANCE = 0.5
 private const val PACE_DIGITS = 1
 
 @Composable
-fun forecastText(forecast: YearEndForecast): String = when {
-    forecast.balance > CLEAR_TOLERANCE -> stringResource(
+fun forecastText(forecast: YearEndForecast): String =
+    forecastText(forecast, LocalResources.current, LocalDisplayCurrency.current)
+
+fun forecastText(forecast: YearEndForecast, resources: Resources, currency: String): String = when {
+    forecast.balance > CLEAR_TOLERANCE -> resources.getString(
         R.string.forecast_owed,
-        formatCurrency(forecast.balance, trimWholeDecimals = true),
-        formatCurrency(forecast.monthlyToClear, trimWholeDecimals = true)
+        formatCurrency(forecast.balance, trimWholeDecimals = true, currency),
+        formatCurrency(forecast.monthlyToClear, trimWholeDecimals = true, currency)
     )
 
-    forecast.balance < -CLEAR_TOLERANCE -> stringResource(
+    forecast.balance < -CLEAR_TOLERANCE -> resources.getString(
         R.string.forecast_ahead,
-        formatCurrency(-forecast.balance, trimWholeDecimals = true)
+        formatCurrency(-forecast.balance, trimWholeDecimals = true, currency)
     )
 
-    else -> stringResource(R.string.forecast_clear)
+    else -> resources.getString(R.string.forecast_clear)
 }
 
 /** A maser balance in words: owed, given ahead, or all given. */

@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
 import com.example.mymaser.history.Prefill
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -9,10 +10,19 @@ class QuickAddTest {
     private val incomes = listOf("Acme Ltd", "משכורת")
     private val donations = listOf("Yad Eliezer", "יד אליעזר", "Kupat Ha'ir")
 
-    private fun parse(text: String) = parseQuickAdd(text, incomes, donations)
+    private val today = LocalDate.of(2026, 11, 12)
 
-    private fun parsed(name: String, amount: Float, currency: String?, isDonation: Boolean) =
-        QuickAdd.Parsed(Prefill(name, amount, currency, isDonation))
+    private fun parse(text: String) = parseQuickAdd(text, incomes, donations, today)
+
+    private fun parsed(
+        name: String,
+        amount: Float,
+        currency: String?,
+        isDonation: Boolean,
+        date: LocalDate? = null
+    ) = QuickAdd.Parsed(Prefill(name, amount, currency, isDonation), date)
+
+    private fun gave(date: LocalDate?) = parsed("Yad Eliezer", 180F, null, true, date)
 
     @Test
     fun `english donation with keyword`() {
@@ -40,18 +50,96 @@ class QuickAddTest {
     }
 
     @Test
-    fun `several amounts, both kinds or another day go to the model`() {
+    fun `several amounts or both kinds go to the model`() {
         assertEquals(QuickAdd.NeedsAi, parse("got 2000 salary and gave 200 to yad eliezer"))
-        assertEquals(QuickAdd.NeedsAi, parse("on 5.12 gave 180 to yad eliezer"))
-        assertEquals(QuickAdd.NeedsAi, parse("gave 180 to yad eliezer on december 1"))
-        assertEquals(QuickAdd.NeedsAi, parse("תרמתי 180 ליד אליעזר אתמול"))
+        assertEquals(QuickAdd.NeedsAi, parse("gave 180 and 200 to yad eliezer"))
+    }
+
+    @Test
+    fun `yesterday and today are read`() {
+        val yesterday = LocalDate.of(2026, 11, 11)
+        assertEquals(gave(yesterday), parse("yesterday gave 180 to yad eliezer"))
+        assertEquals(
+            gave(LocalDate.of(2026, 11, 10)),
+            parse("gave 180 to yad eliezer the day before yesterday")
+        )
+        assertEquals(gave(null), parse("gave 180 to yad eliezer today"))
+        assertEquals(
+            parsed("יד אליעזר", 180F, null, true, yesterday),
+            parse("תרמתי 180 ליד אליעזר אתמול")
+        )
+        assertEquals(parsed("ישיבה", 100F, null, true), parse("נתתי 100 לישיבה היום"))
+    }
+
+    @Test
+    fun `a date is read day first, as the last time it came round`() {
+        assertEquals(gave(LocalDate.of(2025, 12, 5)), parse("on 5.12 gave 180 to yad eliezer"))
+        assertEquals(gave(LocalDate.of(2026, 11, 5)), parse("gave 180 to yad eliezer 5/11"))
+        assertEquals(gave(LocalDate.of(2026, 3, 8)), parse("8.3.26 gave 180 to yad eliezer"))
+        assertEquals(
+            gave(LocalDate.of(2025, 12, 1)),
+            parse("gave 180 to yad eliezer on december 1")
+        )
+        assertEquals(
+            gave(LocalDate.of(2026, 9, 3)),
+            parse("gave 180 on the 3rd of sept to yad eliezer")
+        )
+        assertEquals(gave(LocalDate.of(2024, 3, 2)), parse("gave 180 to yad eliezer Mar 2nd, 2024"))
+        val hebrew = parsed("יד אליעזר", 180F, "ILS", true, LocalDate.of(2026, 10, 5))
+        assertEquals(hebrew, parse("ב-5.10 תרמתי 180 ש\"ח ליד אליעזר"))
+        assertEquals(hebrew, parse("תרמתי 180 ש\"ח ליד אליעזר ב-5 באוקטובר"))
+        assertEquals(hebrew, parse("בתאריך 5/10/2026 תרמתי 180 שקל ליד אליעזר"))
+    }
+
+    @Test
+    fun `a day that isn't clear or can't be goes to the model`() {
+        listOf(
+            "gave 180 to yad eliezer on 31/2",
+            "gave 180 to yad eliezer on 5/13",
+            "gave 180 to yad eliezer on 1/12/2026",
+            "gave 18 december 1 to yad eliezer",
+            "gave 180 to yad eliezer yesterday 5/11",
+            "gave 180 to yad eliezer last week",
+            "gave 180 to yad eliezer on monday",
+            "gave 180 to yad eliezer yesterday evening",
+            "gave 180 to yad eliezer in october",
+            "תרמתי 180 ליד אליעזר לפני שבוע",
+            "תרמתי ליד אליעזר 180 באוקטובר",
+            "תרמתי 180 ליד אליעזר ביום ראשון",
+            "תרמתי 180 ליד אליעזר ביום ב'",
+            "תרמתי 180 ליד אליעזר בשבת",
+            "תרמתי 180 לישיבה השבוע",
+            "gave to yad eliezer on 5.11"
+        ).forEach { assertEquals(it, QuickAdd.NeedsAi, parse(it)) }
+    }
+
+    @Test
+    fun `an amount with a dot isn't taken for a date, nor is a day in a known name`() {
+        assertEquals(parsed("Yad Eliezer", 5.12F, null, true), parse("gave 5.12 to yad eliezer"))
+        assertEquals(
+            QuickAdd.Parsed(Prefill("Torah Today", 180F, null, true)),
+            parseQuickAdd("gave 180 to torah today", incomes, donations + "Torah Today", today)
+        )
+        assertEquals(
+            NoteDay.Found(today.minusDays(1), 32..40),
+            findDay("gave 180 to the Yesterday Fund, yesterday", today, listOf("Yesterday Fund"))
+        )
+    }
+
+    @Test
+    fun `a word that's also a weekday is only one after the word for day`() {
+        assertEquals(parsed("ראשון לציון", 100F, null, true), parse("נתתי 100 לראשון לציון"))
+        assertEquals(
+            QuickAdd.Parsed(Prefill("יום שני", 180F, null, true)),
+            parseQuickAdd("תרמתי 180 ליום שני", incomes, donations + "יום שני", today)
+        )
     }
 
     @Test
     fun `a number inside a known name is fine`() {
         assertEquals(
             QuickAdd.Parsed(Prefill("Gan 7", 180F, null, true)),
-            parseQuickAdd("gave 180 to gan 7", incomes, donations + "Gan 7")
+            parseQuickAdd("gave 180 to gan 7", incomes, donations + "Gan 7", today)
         )
     }
 
@@ -64,8 +152,9 @@ class QuickAddTest {
     }
 
     @Test
-    fun `a decimal comma or a mistyped thousands group goes to the model`() {
-        assertEquals(QuickAdd.NeedsAi, parse("gave 180,50 to yad eliezer"))
+    fun `a decimal comma is read, a mistyped thousands group goes to the model`() {
+        assertEquals(parsed("Yad Eliezer", 180.5F, null, true), parse("gave 180,50 to yad eliezer"))
+        assertEquals(QuickAdd.NeedsAi, parse("gave 1,23,456 to yad eliezer"))
         assertEquals(QuickAdd.NeedsAi, parse("gave 1,2000 to yad eliezer"))
         assertEquals(parsed("Yad Eliezer", 180F, null, true), parse("gave 180, to yad eliezer"))
     }

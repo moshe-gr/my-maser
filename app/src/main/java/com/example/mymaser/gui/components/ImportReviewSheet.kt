@@ -3,6 +3,7 @@ package com.example.mymaser.gui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,12 +19,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
@@ -36,15 +41,21 @@ import com.example.mymaser.R
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.ImportState
+import com.example.mymaser.ai.LayoutLesson
+import com.example.mymaser.ai.NameSuggestion
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.ai.canRetry
 import com.example.mymaser.ai.documentTimeStamp
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.gui.formatCurrency
+import com.example.mymaser.gui.label
+import com.example.mymaser.gui.theme.MaserPreview
+import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.formatAmountInput
 import com.example.mymaser.history.sanitizeAmountInput
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -76,9 +87,46 @@ internal data class ReviewRow(
             taxCredit = entry.isDonation && taxCredit,
             receipt = receipt,
             note = item.note,
-            followUp = item.followUp
+            followUp = item.followUp,
+            remindOn = item.remindOn,
+            lesson = entry.layout?.let {
+                LayoutLesson(it, wasRight = isAsRead(amount), wasOnPhone = entry.onPhone)
+            }
         )
     }
+
+    /** As if the phone had found the name itself. */
+    fun named(suggestion: NameSuggestion) = copy(
+        name = suggestion.name,
+        taxCredit = taxCredit || (entry.isDonation && suggestion.taxCredit)
+    )
+
+    /**
+     * The name is the user's to choose, but another amount or receipt number was a misreading. So
+     * is a tax credit the document doesn't give, though one it doesn't mention may be added.
+     */
+    private fun isAsRead(amount: Float) =
+        formatAmountInput(amount) == formatAmountInput(entry.amount) &&
+            receipt.trim() == entry.receipt.orEmpty().trim() &&
+            (taxCredit || entry.layout?.taxCredit != true)
+}
+
+/** The user's changes to a row, in a form that outlives the screen, and which entry they're to. */
+internal fun ReviewRow.toSaved(): List<Any> =
+    listOf(item.hashCode(), selected, name, amountText, isTaxOnly, taxCredit, receipt)
+
+/** The row with the changes [saved] for it, or null when they're to another entry. */
+private fun ReviewEntry.withChanges(saved: List<Any>): ReviewRow? {
+    if (saved[0] != hashCode()) return null
+    return ReviewRow(
+        item = this,
+        selected = saved[1] as Boolean,
+        name = saved[2] as String,
+        amountText = saved[3] as String,
+        isTaxOnly = saved[4] as Boolean,
+        taxCredit = saved[5] as Boolean,
+        receipt = saved[6] as String
+    )
 }
 
 /**
@@ -87,34 +135,18 @@ internal data class ReviewRow(
  */
 internal fun reviewRowsSaver(items: List<ReviewEntry>) =
     listSaver<SnapshotStateList<ReviewRow>, List<Any>>(
-        save = { rows ->
-            listOf(listOf<Any>(items.hashCode())) + rows.map {
-                listOf(
-                    it.selected,
-                    it.name,
-                    it.amountText,
-                    it.isTaxOnly,
-                    it.taxCredit,
-                    it.receipt
-                )
-            }
-        },
+        save = { rows -> rows.map { it.toSaved() } },
         restore = { saved ->
-            if (saved.first().single() != items.hashCode()) return@listSaver null
-            items.zip(saved.drop(1)) { item, values ->
-                val [selected, name, amountText, isTaxOnly, taxCredit] = values
-                ReviewRow(
-                    item = item,
-                    selected = selected as Boolean,
-                    name = name as String,
-                    amountText = amountText as String,
-                    isTaxOnly = isTaxOnly as Boolean,
-                    taxCredit = taxCredit as Boolean,
-                    receipt = values.last() as String
-                )
-            }.toMutableStateList()
+            items.zip(saved) { item, changes -> item.withChanges(changes) }.filterNotNull()
+                .takeIf { it.size == items.size && it.size == saved.size }?.toMutableStateList()
         }
     )
+
+/** A row for each of [entries], with the user's [corrected] ones when it's the same entry again. */
+internal fun reviewRows(entries: List<ReviewEntry>, corrected: List<List<Any>>): List<ReviewRow> =
+    entries.mapIndexed { index, entry ->
+        corrected.getOrNull(index)?.let(entry::withChanges) ?: ReviewRow(entry)
+    }
 
 /** Shows what's happening with a document import, and lets the user confirm what to save. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -124,10 +156,13 @@ fun ImportReviewSheet(
     onCheck: (NewEntry) -> EntryWarning?,
     onConfirm: (List<NewEntry>) -> Unit,
     onRetry: () -> Unit,
+    onReadWithGemini: () -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     if (state == ImportState.Idle) return
+    // What the user corrected before asking to read again, as that can bring the same entries back.
+    var corrected by rememberSaveable { mutableStateOf(emptyList<List<Any>>()) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberSheetState()
@@ -155,7 +190,16 @@ fun ImportReviewSheet(
 
                 is ImportState.Failed -> Failure(state.error, onRetry, onOpenSettings, onDismiss)
 
-                is ImportState.Review -> Review(state, onCheck, onConfirm, onDismiss)
+                is ImportState.Review -> Review(
+                    state,
+                    corrected,
+                    onCorrected = { corrected = it },
+                    onCheck,
+                    onConfirm,
+                    onRetry,
+                    onReadWithGemini,
+                    onDismiss
+                )
             }
         }
     }
@@ -230,12 +274,21 @@ private fun ColumnScope.Failure(
 @Composable
 private fun ColumnScope.Review(
     state: ImportState.Review,
+    corrected: List<List<Any>>,
+    onCorrected: (List<List<Any>>) -> Unit,
     onCheck: (NewEntry) -> EntryWarning?,
     onConfirm: (List<NewEntry>) -> Unit,
+    onRetry: () -> Unit,
+    onReadWithGemini: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val rows = rememberSaveable(state, saver = reviewRowsSaver(state.entries)) {
-        state.entries.map { ReviewRow(it) }.toMutableStateList()
+        reviewRows(state.entries, corrected).toMutableStateList()
+    }
+
+    fun readAgain(read: () -> Unit) {
+        onCorrected(rows.map { it.toSaved() })
+        read()
     }
     val nowMillis = remember(state) { System.currentTimeMillis() }
     val entries = rows.map { it.toNewEntry(nowMillis) }
@@ -243,6 +296,8 @@ private fun ColumnScope.Review(
     val allChosenValid = chosen.none { it == null }
 
     Text(stringResource(R.string.import_review_title), style = MaterialTheme.typography.titleLarge)
+    ReadOnPhone(state, onReadWithGemini = { readAgain(onReadWithGemini) })
+    state.failure?.let { Unfinished(it, onRetry = { readAgain(onRetry) }) }
     LockedNote(state.locked)
     SkippedNote(state.skipped)
     Column(
@@ -269,6 +324,103 @@ private fun ColumnScope.Review(
         ) {
             Text(stringResource(R.string.import_add_selected))
         }
+    }
+}
+
+/** Says when Gemini didn't read a document, and lets the user have it read there instead. */
+@Composable
+private fun ColumnScope.ReadOnPhone(state: ImportState.Review, onReadWithGemini: () -> Unit) {
+    val onPhone = state.entries.count { it.entry.onPhone }
+    if (onPhone == 0) return
+    Text(
+        stringResource(
+            if (onPhone == state.entries.size) {
+                R.string.import_read_on_phone
+            } else {
+                R.string.import_partly_on_phone
+            }
+        ),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    if (state.canUseGemini) {
+        TextButton(onClick = onReadWithGemini, modifier = Modifier.align(Alignment.Start)) {
+            Text(stringResource(R.string.import_read_with_gemini))
+        }
+    }
+}
+
+/** Says that Gemini didn't read everything and why, as entries may be missing from the review. */
+@Composable
+internal fun ColumnScope.Unfinished(error: AiError, onRetry: () -> Unit) {
+    val reason = error.messageRes(R.string.import_unfinished)
+    listOf(R.string.import_unfinished, reason).distinct().forEach {
+        Text(
+            stringResource(it),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error
+        )
+    }
+    if (error.canRetry) {
+        TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.Start)) {
+            Text(stringResource(R.string.retry))
+        }
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun UnfinishedPreview() {
+    MaserPreview { Column { Unfinished(AiError.Network, onRetry = {}) } }
+}
+
+@ScreenPreviews
+@Composable
+private fun ReadOnPhonePreview() {
+    val entry = ExtractedEntry(
+        isDonation = true,
+        name = "Yad Eliezer",
+        amount = 180F,
+        currency = "ILS",
+        date = null,
+        onPhone = true
+    )
+    MaserPreview {
+        Column {
+            ReadOnPhone(
+                ImportState.Review(
+                    entries = listOf(ReviewEntry(entry, documentName = null)),
+                    skipped = 0,
+                    canUseGemini = true
+                ),
+                onReadWithGemini = {}
+            )
+        }
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun ReviewRowSuggestionPreview() {
+    val entry = ExtractedEntry(
+        isDonation = true,
+        name = "יד שרה",
+        amount = 180F,
+        currency = "ILS",
+        date = LocalDate.of(2026, 9, 14)
+    )
+    MaserPreview {
+        ReviewRowCard(
+            row = ReviewRow(
+                ReviewEntry(
+                    entry,
+                    documentName = entry.name,
+                    suggestions = listOf(NameSuggestion("Yad Sarah", taxCredit = true))
+                )
+            ),
+            warning = null,
+            onChange = {}
+        )
     }
 }
 
@@ -310,6 +462,23 @@ internal fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Re
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (row.selected && row.name.trim() == row.item.documentName?.trim()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.item.suggestions.forEach { suggestion ->
+                            SuggestionChip(
+                                onClick = { onChange(row.named(suggestion)) },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            R.string.import_is_this,
+                                            isolated(suggestion.name)
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = row.amountText,
                     onValueChange = { input ->
@@ -359,6 +528,12 @@ internal fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Re
                 if (row.item.followUp) {
                     Text(
                         stringResource(R.string.change_follow_up),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                row.item.remindOn?.let {
+                    Text(
+                        stringResource(R.string.change_remind_on, it.label()),
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }

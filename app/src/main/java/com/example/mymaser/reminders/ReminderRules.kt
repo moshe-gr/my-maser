@@ -3,6 +3,7 @@ package com.example.mymaser.reminders
 import com.example.mymaser.history.DueStatus
 import com.example.mymaser.history.History
 import com.example.mymaser.history.Prediction
+import com.example.mymaser.history.followUpDay
 import com.example.mymaser.history.isMaserDonation
 import com.example.mymaser.history.localDate
 import java.time.LocalDate
@@ -20,6 +21,9 @@ data class ReminderSettings(
 /** Something worth a notification. [key] makes sure each one is sent once. */
 sealed interface Reminder {
     val key: String
+
+    /** What's remembered once it's sent. */
+    val sentKeys: List<String> get() = listOf(key)
 
     data class ExpectedEntry(val prediction: Prediction) : Reminder {
         override val key = "expected|${prediction.key}"
@@ -47,12 +51,26 @@ sealed interface Reminder {
     data class FollowUps(val count: Int, val month: YearMonth) : Reminder {
         override val key = "follow-up|$month"
     }
+
+    /** The [entries] the user asked to be reminded about on [day]. */
+    data class FollowUpDay(val entries: List<History>, val day: LocalDate) : Reminder {
+        /** One for each entry, as another may be set for a day that has come already. */
+        override val sentKeys = entries.map { sentKey(it, day) }
+
+        // Not the day alone: a later one would take the place of the notification still there.
+        override val key = sentKeys.joinToString()
+
+        companion object {
+            /** The day comes last, for [pruneSentKeys] to find its year. */
+            fun sentKey(entry: History, day: LocalDate) = "follow-up-on|${entry.id}|$day"
+        }
+    }
 }
 
 /**
  * Everything the rules look at; [history] is already in [displayCurrency] and convertible.
  * [unconverted] entries still wait for an exchange rate and are missing from [balance], but
- * [followUps] counts every marked entry.
+ * [followUps] counts every marked entry, and [followUpDays] has the ones with a day to be reminded.
  */
 data class ReminderInput(
     val history: List<History>,
@@ -63,11 +81,15 @@ data class ReminderInput(
     val alreadySent: Set<String>,
     val now: ZonedDateTime,
     val unconverted: Int = 0,
-    val followUps: Int = 0
+    val followUps: Int = 0,
+    val followUpDays: List<History> = emptyList()
 )
 
 private const val MIN_BALANCE = 0.5
 private const val QUIET_DONATION_DAYS = 30L
+
+/** How late the reminder of a certain day is still sent, e.g. when the phone was off. */
+private const val MISSED_DAYS = 30L
 private val MONTHLY_WINDOW = 1..7
 private val YEAR_END_WINDOW = 15..31
 private val REVIEW_WINDOW = 2..14
@@ -112,6 +134,16 @@ fun computeReminders(input: ReminderInput): List<Reminder> {
     if (settings.followUps && input.followUps > 0 && today.dayOfMonth in MONTHLY_WINDOW) {
         reminders += Reminder.FollowUps(input.followUps, YearMonth.from(today))
     }
+
+    // Not a setting of its own: the user asked for each of these.
+    input.followUpDays.filter { it.followUp }
+        .groupBy { it.followUpDay }
+        .forEach { [day, entries] ->
+            if (day == null || day !in today.minusDays(MISSED_DAYS)..today) return@forEach
+            val unsent =
+                entries.filter { Reminder.FollowUpDay.sentKey(it, day) !in input.alreadySent }
+            if (unsent.isNotEmpty()) reminders += Reminder.FollowUpDay(unsent, day)
+        }
 
     if (settings.yearInReview && today.monthValue == 1 && today.dayOfMonth in REVIEW_WINDOW) {
         fun donatedIn(year: Int) = input.history

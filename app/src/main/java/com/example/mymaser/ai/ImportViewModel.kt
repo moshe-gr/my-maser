@@ -14,9 +14,13 @@ import com.example.mymaser.settings.aiEnabledFlow
 import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.nameAliasesFlow
+import com.example.mymaser.settings.notePatterns
 import com.example.mymaser.settings.rememberNameAliases
+import com.example.mymaser.settings.updateLearnedLayouts
+import com.example.mymaser.settings.updateNotePatterns
 import java.time.LocalDate
 import java.time.ZonedDateTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -36,12 +40,18 @@ sealed interface ImportState {
 
     data object Reading : ImportState
 
-    /** [emailIds] are the emails these entries came from, marked done once the user saves. */
+    /**
+     * [emailIds] are the emails these entries came from, marked done once the user saves. With
+     * [canUseGemini], what the phone read itself can be sent to Gemini instead. After a [failure]
+     * Gemini hasn't read the rest, or hasn't read it again.
+     */
     data class Review(
         val entries: List<ReviewEntry>,
         val skipped: Int,
         val emailIds: List<String> = emptyList(),
-        val locked: Int = 0
+        val locked: Int = 0,
+        val canUseGemini: Boolean = false,
+        val failure: AiError? = null
     ) : ImportState
 
     /** [locked] PDFs couldn't be opened with the saved password. */
@@ -53,6 +63,17 @@ sealed interface ImportState {
 val AiError.canRetry: Boolean
     get() = this == AiError.Network || this == AiError.Failed || this == AiError.QuotaExceeded ||
         this == AiError.Busy
+
+/**
+ * What Gemini failing with [error] leaves to review: what was shown [before] it was asked to read
+ * that again, or else what was read [onPhone] beside what it couldn't read.
+ */
+internal fun afterFailure(
+    error: AiError,
+    before: ImportState.Review?,
+    onPhone: ImportState.Review?
+): ImportState = (before ?: onPhone)?.copy(canUseGemini = false, failure = error)
+    ?: ImportState.Failed(error)
 
 /** Reads shared, scanned or picked documents into entries for the review sheet. */
 class ImportViewModel(application: Application) : AndroidViewModel(application) {
@@ -67,7 +88,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     private val importer = DocumentImporter(GeminiAiClient.getInstance(application)) {
         application.aiEnabledFlow().first()
     }
-    private val lockedPdfs = LockedPdfOpener(application)
+    private val pdfs = LockedPdfOpener(application)
 
     private val _state = MutableStateFlow<ImportState>(ImportState.Idle)
     val state: StateFlow<ImportState> = _state.asStateFlow()
@@ -80,11 +101,22 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     val aiEnabled: StateFlow<Boolean> = application.aiEnabledFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
-    /** A failed read to run again; [locked] PDFs were already left out of [documents]. */
-    private class Retry(val documents: ReadDocuments, val locked: Int, val singleToForm: Boolean)
+    /**
+     * A failed read to run again, of a quick-add note or of documents; [locked] PDFs were already
+     * left out of [documents]. [before] is what to go back to if it fails again.
+     */
+    private class Retry(
+        val documents: ReadDocuments,
+        val locked: Int,
+        val note: String?,
+        val before: ImportState.Review?
+    )
 
     /** Kept only while a retryable failure is on screen. */
     private var pendingRetry: Retry? = null
+
+    /** What the phone read by itself, kept while its review is open. */
+    private var readOnPhone: ReadDocuments? = null
     private var job: Job? = null
 
     fun readShare(intent: Intent) = start { readShare(app, intent) }
@@ -93,18 +125,30 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         if (uris.isNotEmpty()) start { readFiles(app, uris) }
     }
 
-    /** Reads a typed or spoken note offline when possible, else with the model. */
+    /** Reads a typed or spoken note offline when possible or its wording is known, else with the model. */
     fun quickAdd(text: String) {
         val note = text.trim()
         if (note.isEmpty()) return
         viewModelScope.launch {
-            val known = knownNamesOf(history.observeHistory().first())
-            when (val local = parseQuickAdd(note, known.incomes, known.donations)) {
-                is QuickAdd.Parsed -> _prefills.emit(local.prefill)
+            val entries = history.observeHistory().first()
+            val incomes = entries.names(isDonation = false)
+            val donations = entries.names(isDonation = true)
+            val today = LocalDate.now()
+            val names = incomes + donations
+            val read = parseQuickAdd(note, incomes, donations, today)
+            val readAs = (read as? QuickAdd.Parsed)?.prefill
+            when (val local = fromPatterns(note, app.notePatterns(), names, today) ?: read) {
+                is QuickAdd.Parsed ->
+                    // The form saves entries as of now, so one from another day goes to the review.
+                    if (local.date == null) {
+                        _prefills.emit(local.prefill.withNote(note, names, today, readAs))
+                    } else {
+                        review(local.prefill, local.date)
+                    }
 
-                QuickAdd.NeedsAi -> start(singleToForm = true) {
+                QuickAdd.NeedsAi -> start(note = note) {
                     ReadDocuments(
-                        listOf(AiInput.Text(noteForModel(note, LocalDate.now()))),
+                        listOf(AiInput.Text(noteForModel(note, today), isReady = true)),
                         skipped = 0
                     )
                 }
@@ -112,15 +156,52 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun review(prefill: Prefill, date: LocalDate) {
+        val amount = prefill.amount ?: return
+        clear()
+        job = viewModelScope.launch {
+            val entry = ExtractedEntry(
+                isDonation = prefill.isDonation,
+                name = prefill.name,
+                amount = amount,
+                currency = prefill.currency ?: app.displayCurrencyFlow().first(),
+                date = date
+            )
+            _state.value = ImportState.Review(prepare(listOf(entry)), skipped = 0)
+        }
+    }
+
     fun retry() {
         val retry = pendingRetry ?: return
-        start(retry.singleToForm, retry.locked) { retry.documents }
+        start(retry.note, retry.locked, before = retry.before) { retry.documents }
+    }
+
+    /** The user doubts what the phone read, so a layout it learned for that is dropped too. */
+    fun readWithGemini() {
+        val documents = readOnPhone ?: return
+        val shown = _state.value as? ImportState.Review
+        val doubted = shown?.entries.orEmpty()
+            .filter { it.entry.onPhone }.mapNotNull { it.entry.layout }
+            .map { LayoutLesson(it, wasRight = false, wasOnPhone = true) }
+        learn(doubted)
+        start(readHere = false, before = shown) { documents }
+    }
+
+    private fun learn(lessons: List<LayoutLesson>) {
+        if (lessons.isEmpty()) return
+        runChange { app.updateLearnedLayouts { it.after(lessons) } }
+    }
+
+    /** The wording [saved] was typed as in quick add means it from now on. */
+    fun learnNote(saved: NewEntry) {
+        if (saved.typedAs == null) return
+        runChange { app.updateNotePatterns { it.learning(saved) } }
     }
 
     fun reviewEmails() {
         val emails = pendingEmails.value
         if (emails.isEmpty()) return
-        job?.cancel()
+        clear()
         job = viewModelScope.launch {
             _state.value = ImportState.Review(
                 entries = prepare(emails.flatMap { entriesFromJson(it.entriesJson) }),
@@ -138,11 +219,12 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     /**
      * Closes the sheet after the user saved, and returns the emails the entries came from, to be
      * marked reviewed together with saving them. Names the user gave in place of the document's
-     * are used for that source from now on.
+     * are used for that source from now on, and so is how the document was laid out.
      */
     fun finishReview(saved: List<NewEntry>): List<String> {
         val ids = (_state.value as? ImportState.Review)?.emailIds.orEmpty()
         runChange { app.rememberNameAliases(aliasesFrom(saved, app.nameAliasesFlow().first())) }
+        learn(saved.mapNotNull { it.lesson })
         dismiss()
         return ids
     }
@@ -153,78 +235,109 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun dismiss() {
-        job?.cancel()
-        pendingRetry = null
+        clear()
         _state.value = ImportState.Idle
     }
 
-    private fun start(
-        singleToForm: Boolean = false,
-        lockedBefore: Int = 0,
-        load: suspend () -> ReadDocuments
-    ) {
+    /** Stops what's running, and lets go of the documents kept to read again. */
+    private fun clear() {
         job?.cancel()
         pendingRetry = null
+        readOnPhone = null
+    }
+
+    /**
+     * A single entry read from a quick-add [note] opens in the form instead of the review. [before]
+     * is the review whose documents are read again, to go back to if that fails.
+     */
+    private fun start(
+        note: String? = null,
+        lockedBefore: Int = 0,
+        readHere: Boolean = true,
+        before: ImportState.Review? = null,
+        load: suspend () -> ReadDocuments
+    ) {
+        clear()
         _state.value = ImportState.Reading
         job = viewModelScope.launch {
             val loaded = load()
-            val opened = lockedPdfs.open(loaded.inputs)
-            val documents = ReadDocuments(opened.inputs, loaded.skipped + opened.unreadable)
+            val opened = pdfs.openRedacted(loaded.inputs, readHere)
+            val documents = ReadDocuments(
+                opened.inputs,
+                loaded.skipped + opened.unreadable,
+                loaded.entries + opened.entries,
+                opened.page ?: loaded.page
+            )
             val locked = lockedBefore + opened.locked
+            val basis = app.maserBasisFlow().first()
+            val currency = app.displayCurrencyFlow().first()
+            val onPhone = documents.entries
+                .toExtracted(basis, currency, LocalDate.now(), onPhone = true)
+            // Not after a failed read, when the files the phone read aren't at hand any more.
+            val canUseGemini = opened.entries.isNotEmpty() && app.aiEnabledFlow().first()
+            if (canUseGemini) readOnPhone = loaded
+
+            suspend fun review(entries: List<ExtractedEntry>) = ImportState.Review(
+                entries = prepare(entries),
+                skipped = documents.skipped,
+                locked = locked,
+                canUseGemini = canUseGemini
+            )
+            if (documents.inputs.isEmpty() && onPhone.isNotEmpty()) {
+                _state.value = review(onPhone)
+                return@launch
+            }
             if (documents.inputs.isEmpty()) {
                 _state.value = ImportState.Empty(documents.skipped, locked)
                 return@launch
             }
             val result = importer.read(
                 inputs = documents.inputs,
-                basis = app.maserBasisFlow().first(),
-                fallbackCurrency = app.displayCurrencyFlow().first(),
-                knownNames = knownNamesOf(history.observeHistory().first())
+                basis = basis,
+                fallbackCurrency = currency,
+                page = documents.page
             )
-            val found = (result as? AiResult.Success)?.value?.let { prepare(it) }.orEmpty()
-            // The form saves entries as of now and without a receipt number, so one from another day
-            // or with a number goes to the review instead.
-            val single = found.singleOrNull()?.entry?.takeIf {
-                (it.date == null || it.date == LocalDate.now()) && it.receipt == null
-            }
-            if (singleToForm && single != null) {
-                _state.value = ImportState.Idle
-                _prefills.emit(
-                    Prefill(
-                        single.name,
-                        single.amount,
-                        single.currency,
-                        single.isDonation,
-                        taxCredit = single.taxCredit
-                    )
-                )
-                return@launch
+            val found = (result as? AiResult.Success)?.value?.let { onPhone + it }.orEmpty()
+            val single = found.singleOrNull()
+            if (note != null && single != null) {
+                val stored = history.observeHistory().first()
+                val aliases = app.nameAliasesFlow().first()
+                val names = stored.map { it.name.trim() }.distinct()
+                val prefill = withContext(Dispatchers.Default) {
+                    formPrefill(single, stored, aliases, ZonedDateTime.now())
+                }
+                if (prefill != null) {
+                    _state.value = ImportState.Idle
+                    _prefills.emit(prefill.withNote(note, names, LocalDate.now(), readAs = null))
+                    return@launch
+                }
             }
             _state.value = when (result) {
                 is AiResult.Error -> {
                     if (result.reason.canRetry) {
-                        pendingRetry =
-                            Retry(documents, locked, singleToForm)
+                        pendingRetry = Retry(documents, locked, note, before)
                     }
-                    ImportState.Failed(result.reason)
+                    val read = if (onPhone.isEmpty()) null else review(onPhone)
+                    afterFailure(result.reason, before, read)
                 }
 
                 is AiResult.Success ->
                     if (found.isEmpty()) {
                         ImportState.Empty(documents.skipped, locked)
                     } else {
-                        ImportState.Review(found, documents.skipped, locked = locked)
+                        review(found)
                     }
             }
         }
     }
 
-    private suspend fun prepare(entries: List<ExtractedEntry>): List<ReviewEntry> = prepareReview(
-        entries = entries,
-        history = history.observeHistory().first(),
-        aliases = app.nameAliasesFlow().first(),
-        now = ZonedDateTime.now()
-    )
+    private suspend fun prepare(entries: List<ExtractedEntry>): List<ReviewEntry> {
+        val stored = history.observeHistory().first()
+        val aliases = app.nameAliasesFlow().first()
+        return withContext(Dispatchers.Default) {
+            prepareReview(entries, stored, aliases, ZonedDateTime.now())
+        }
+    }
 
     private companion object {
         const val STOP_TIMEOUT_MS = 5_000L

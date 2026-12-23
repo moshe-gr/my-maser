@@ -26,6 +26,7 @@ import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.history.EntryEdit
 import com.example.mymaser.history.History
+import com.example.mymaser.history.followUpDay
 import com.example.mymaser.history.formatAmountInput
 import com.example.mymaser.history.maserDelta
 import com.example.mymaser.history.sanitizeAmountInput
@@ -47,6 +48,7 @@ fun EditEntryDialog(
     var receipt by rememberSaveable(entry.id) { mutableStateOf(entry.receipt) }
     var note by rememberSaveable(entry.id) { mutableStateOf(entry.note) }
     var followUp by rememberSaveable(entry.id) { mutableStateOf(entry.followUp) }
+    var remindOn by rememberSaveable(entry.id) { mutableStateOf(entry.followUpDay) }
     val amount = amountText.toFloatOrNull() ?: 0F
     val isValid = amount > 0F && name.isNotBlank()
 
@@ -113,6 +115,7 @@ fun EditEntryDialog(
                 }
                 NoteField(note, onChange = { note = it }, Modifier.fillMaxWidth())
                 FollowUpSwitch(followUp, onChange = { followUp = it })
+                if (followUp) ReminderDayRow(remindOn, onChange = { remindOn = it })
             }
         },
         confirmButton = {
@@ -127,7 +130,8 @@ fun EditEntryDialog(
                             rate = rate,
                             receipt = receipt,
                             note = note,
-                            followUp = followUp
+                            followUp = followUp,
+                            remindOn = remindOn.takeIf { followUp }
                         )
                     )
                 },

@@ -24,10 +24,28 @@ import kotlinx.serialization.json.JsonPrimitive
 /** An answer, with the changes it suggests for the user to review when they asked for any. */
 data class ChatAnswer(val text: String, val proposal: ChatProposal? = null)
 
+/**
+ * Questions about the records are answered from the tools or a form, so the lighter model with the
+ * larger free quota leads; once a file is attached, reading it well matters more.
+ */
+internal val CHAT_MODELS = listOf(GEMINI_FLASH_LITE, GEMINI_FLASH)
+
 /** A conversation about the user's records; [ChatData] is read fresh for every question. */
 interface AiChat {
+    /** A file was attached to a question before, which later ones may be about. */
+    val hasFiles: Boolean
+
     /** [files] were attached to this question; later questions can refer to them too. */
     suspend fun send(question: String, files: List<AiInput>, data: ChatData): AiResult<ChatAnswer>
+
+    /**
+     * Keeps a question answered on the phone in the conversation. It's sent only if the user asks
+     * another one, which may be about it.
+     */
+    suspend fun remember(question: String, answer: String, data: ChatData)
+
+    /** Takes back what [remember] just kept, as the answer wasn't to what was asked. */
+    fun forgetLast()
 }
 
 internal const val DROPPED_FILE = "(A file attached here earlier is no longer available.)"
@@ -146,7 +164,8 @@ private fun Part.textSize(): Int = when (this) {
 /**
  * Gemini answers by calling [ChatTools] on the phone, so only the totals it asks for, the entries a
  * question is about, in capped lists (100 entries, or 200 totals by name, month or year), and the
- * files the user attached are sent. The conversation lives only as long as this object.
+ * files the user attached are sent. Saved names are sent as [NameCodes], except in a conversation
+ * with a file. The conversation lives only as long as this object.
  */
 class GeminiChat(context: Context) : AiChat {
 
@@ -156,7 +175,14 @@ class GeminiChat(context: Context) : AiChat {
     /** Files attached in [history]; later questions may still be about them. */
     private var fileCount = 0
 
+    override val hasFiles: Boolean get() = fileCount > 0
+
     private var documents: DocumentReads = emptyMap()
+
+    /** Whether the last two messages came from [remember]. */
+    private var remembered = false
+
+    private val codes = NameCodes()
 
     private val models by lazy { modelsFor(CHAT_MODELS) }
 
@@ -179,10 +205,20 @@ class GeminiChat(context: Context) : AiChat {
         files: List<AiInput>,
         data: ChatData
     ): AiResult<ChatAnswer> {
-        val framed = ChatTools.framedQuestion(question, data.now.toLocalDate(), files.size)
-        val asking = files.sumOf { it.sentBytes } + framed.utf8Size()
-        val earlier = keepLatestFiles(history, MAX_FILE_BYTES - asking, pdfTextLeft(files))
-        val inConversation = filesInConversation(files.size, earlier, fileCount)
+        val today = data.now.toLocalDate()
+        val plain = ChatTools.framedQuestion(question, today, files.size)
+        val asking = files.sumOf { it.sentBytes } + plain.utf8Size()
+        val kept = keepLatestFiles(history, MAX_FILE_BYTES - asking, pdfTextLeft(files))
+        val inConversation = filesInConversation(files.size, kept, fileCount)
+        // Gemini has to match a document's names to the user's, sometimes across languages.
+        val hidesNames = inConversation == 0
+        val [earlier, framed] = withContext(Dispatchers.Default) {
+            codes.know(data.savedNames())
+            val earlier = if (hidesNames) kept.hidingNames(codes) else kept.mapText(codes::reveal)
+            val framed =
+                if (hidesNames) ChatTools.framedQuestion(question, today, codes = codes) else plain
+            earlier to framed
+        }
         val chosen = if (inConversation > 0) documentModels else models
         if (chosen.isEmpty()) return AiResult.Error(AiError.NotConfigured)
         return geminiWithFallback(chosen) { model ->
@@ -210,7 +246,8 @@ class GeminiChat(context: Context) : AiChat {
                 val calls = reply.parts.filterIsInstance<FunctionCallPart>()
                 if (calls.isEmpty()) {
                     val text = reply.parts.filterIsInstance<TextPart>().filterNot { it.isThought }
-                    val answer = ChatTools.cleanAnswer(text.joinToString("") { it.text })
+                    val answer =
+                        ChatTools.cleanAnswer(codes.reveal(text.joinToString("") { it.text }))
                     if (answer.isEmpty()) {
                         Log.w(AI_LOG_TAG, "chat reply had no text")
                         return@geminiWithFallback AiResult.Error(AiError.Failed)
@@ -219,12 +256,14 @@ class GeminiChat(context: Context) : AiChat {
                     history += earlier + turn
                     fileCount = inConversation
                     documents = read
+                    remembered = false
                     return@geminiWithFallback AiResult.Success(ChatAnswer(answer, proposal))
                 }
                 val results = withContext(Dispatchers.Default) {
                     calls.map { call ->
+                        val args = call.args.mapValues { it.value.mapText(codes::reveal) }
                         val [returned, known, proposed] =
-                            runTool(call.name, call.args, data, read, inConversation)
+                            runTool(call.name, args, data, read, inConversation)
                         read = known
                         val result = if (call.name == ChatTools.PROPOSE) {
                             notingEarlier(returned, proposed, proposal)
@@ -239,7 +278,12 @@ class GeminiChat(context: Context) : AiChat {
                                 "items=${(call.args["items"] as? JsonArray)?.size}) " +
                                 "-> ${if ("error" in result) "failed" else "ok"}"
                         )
-                        FunctionResponsePart(call.name, result.toJsonObject(), call.id)
+                        val response = result.toJsonObject()
+                        FunctionResponsePart(
+                            call.name,
+                            if (hidesNames) response.mapText(codes::hide) else response,
+                            call.id
+                        )
                     }
                 }
                 turn += content("user") { results.forEach { part(it) } }
@@ -249,14 +293,22 @@ class GeminiChat(context: Context) : AiChat {
         }
     }
 
+    override suspend fun remember(question: String, answer: String, data: ChatData) {
+        // Now, as a name deleted before the next question is sent would no longer be known.
+        withContext(Dispatchers.Default) { codes.know(data.savedNames()) }
+        history += content { text(ChatTools.framedQuestion(question, data.now.toLocalDate())) }
+        history += content("model") { text(answer) }
+        remembered = true
+    }
+
+    override fun forgetLast() {
+        if (!remembered) return
+        repeat(2) { history.removeAt(history.lastIndex) }
+        remembered = false
+    }
+
     private companion object {
         const val MAX_TOOL_ROUNDS = 6
-
-        /**
-         * Questions about the records are answered from the tools, so the lighter model with the
-         * larger free quota leads; once a file is attached, reading it well matters more.
-         */
-        val CHAT_MODELS = listOf(GEMINI_FLASH_LITE, GEMINI_FLASH)
 
         fun ChatTool.toDeclaration() = FunctionDeclaration(
             name = name,

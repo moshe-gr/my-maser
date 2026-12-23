@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -64,6 +65,7 @@ import com.example.mymaser.currency.countable
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.formatPercent
+import com.example.mymaser.gui.label
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.gui.theme.maserColors
@@ -73,6 +75,7 @@ import com.example.mymaser.history.NameAnalytics
 import com.example.mymaser.history.SummaryPeriod
 import com.example.mymaser.history.computeNameAnalytics
 import com.example.mymaser.history.entriesToCsv
+import com.example.mymaser.history.followUpDay
 import com.example.mymaser.history.isTaxOnlyDonation
 import com.example.mymaser.history.nameKey
 import com.example.mymaser.settings.formatPercentage
@@ -346,6 +349,12 @@ private fun EntryNotes(history: History, onFollowedUp: () -> Unit, modifier: Mod
                 icon = Icons.Outlined.EditNote,
                 text = history.note,
                 textDirection = TextDirection.Content
+            )
+        }
+        history.followUpDay?.let {
+            InfoLine(
+                icon = Icons.Outlined.NotificationsActive,
+                text = stringResource(R.string.reminder_day, it.label())
             )
         }
         if (history.followUp) {

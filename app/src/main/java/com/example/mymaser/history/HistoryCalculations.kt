@@ -48,7 +48,7 @@ val History.isTaxOnlyDonation: Boolean get() = isDonation && isTaxOnly
 
 val History.isTaxCreditDonation: Boolean get() = isDonation && taxCredit
 
-enum class TypeFilter { All, FollowUp, Income, Donations, TaxOnly }
+enum class TypeFilter { All, FollowUp, Income, Donations, TaxOnly, NoReceipt }
 
 enum class TimeFilter {
     AllTime,
@@ -91,6 +91,7 @@ fun filterHistory(
             TypeFilter.Donations -> entry.isDonation
             TypeFilter.TaxOnly -> entry.isTaxOnlyDonation
             TypeFilter.FollowUp -> entry.followUp
+            TypeFilter.NoReceipt -> entry.isMissingReceipt
         }
         val matchesTime = when (query.time) {
             TimeFilter.AllTime -> true
@@ -109,6 +110,9 @@ fun filterHistory(
 private fun History.mentions(text: String, nameOnly: Boolean): Boolean =
     (if (nameOnly) listOf(name) else listOf(name, receipt, note))
         .any { it.contains(text, ignoreCase = true) }
+
+/** Counts for the tax credit, which needs a receipt, but no receipt number was saved. */
+val History.isMissingReceipt: Boolean get() = isTaxCreditDonation && receipt.isBlank()
 
 data class HomeStats(
     val donatedThisMonth: Double = 0.0,

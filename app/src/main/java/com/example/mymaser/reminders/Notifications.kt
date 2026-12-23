@@ -169,6 +169,27 @@ fun postReminder(context: Context, reminder: Reminder): Boolean {
             )
             .setContentIntent(context.openIntent(DeepLink.Open(AppDestination.FollowUps), id))
 
+        is Reminder.FollowUpDay -> {
+            val single = reminder.entries.singleOrNull()
+            val count = reminder.entries.size
+            NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+                .setContentTitle(
+                    single?.name ?: context.resources.getQuantityString(
+                        R.plurals.follow_up_card,
+                        count,
+                        count
+                    )
+                )
+                .setContentText(
+                    when {
+                        single == null -> reminder.entries.joinToString(", ") { it.name }
+                        single.note.isNotBlank() -> single.note
+                        else -> context.getString(R.string.notify_follow_up_day_text)
+                    }
+                )
+                .setContentIntent(context.openIntent(DeepLink.Open(AppDestination.FollowUps), id))
+        }
+
         is Reminder.YearInReview -> {
             val total = formatCurrency(reminder.total, true, reminder.currency)
             val text = if (reminder.previousTotal > 0) {

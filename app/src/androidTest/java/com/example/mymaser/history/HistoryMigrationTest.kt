@@ -4,6 +4,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,6 +65,26 @@ class HistoryMigrationTest {
             )
         }
         assertEquals(listOf<Any>("Fund", 100F, 20F, "USD", 1, 1, "", "", 0), row)
+    }
+
+    @Test
+    fun markedEntriesStartWithoutADayToBeRemindedAfterUpgrade() {
+        helper.createDatabase(DB, 9).use { db ->
+            db.execSQL(
+                "INSERT INTO History" +
+                    "(timeStamp, name, amount, isDonation, maserPercentage, currency, isTaxOnly, " +
+                    "taxCredit, receipt, note, followUp) " +
+                    "VALUES (1, 'Fund', 100, 1, 20, 'USD', 0, 0, '12', 'Ask', 1)"
+            )
+        }
+        val db = helper.runMigrationsAndValidate(DB, 10, true)
+        db.query("SELECT receipt, note, followUp, followUpOn FROM History").use { cursor ->
+            cursor.moveToFirst()
+            assertEquals("12", cursor.getString(0))
+            assertEquals("Ask", cursor.getString(1))
+            assertEquals(1, cursor.getInt(2))
+            assertTrue(cursor.isNull(3))
+        }
     }
 
     private companion object {

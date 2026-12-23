@@ -37,8 +37,12 @@ data class History(
     val note: String = "",
     /** Something is still to be done about it, such as asking the tax authority why it's missing. */
     @ColumnInfo(defaultValue = "0")
-    val followUp: Boolean = false
+    val followUp: Boolean = false,
+    /** The day to be reminded about a [followUp] entry, as an epoch day; null for no certain day. */
+    val followUpOn: Long? = null
 )
+
+val History.followUpDay: LocalDate? get() = followUpOn?.let(LocalDate::ofEpochDay)
 
 fun History.localDate(zone: ZoneId): LocalDate =
     Instant.ofEpochMilli(timeStamp).atZone(zone).toLocalDate()

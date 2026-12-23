@@ -234,15 +234,15 @@ class NameAnalyticsTest {
         ).lines()
         assertEquals(
             "date,name,type,amount,currency,original_amount,original_currency," +
-                "maser_percentage,maser_effect,tax_only,tax_credit,receipt_number,note,to_take_care_of",
+                "maser_percentage,maser_effect,tax_only,tax_credit,receipt_number,note,to_take_care_of,remind_on",
             csv[0]
         )
         assertEquals(
-            "2026-10-01 12:00,\"'=SUM(A1)\",income,1000.00,ILS,1000.00,ILS,20.00,200.00,false,false,\"\",\"\",false",
+            "2026-10-01 12:00,\"'=SUM(A1)\",income,1000.00,ILS,1000.00,ILS,20.00,200.00,false,false,\"\",\"\",false,",
             csv[1]
         )
         assertEquals(
-            "2026-11-02 12:00,\"Fund \"\"A\"\", Inc\",donation,12.50,ILS,12.50,ILS,10.00,-12.50,false,false,\"\",\"\",false",
+            "2026-11-02 12:00,\"Fund \"\"A\"\", Inc\",donation,12.50,ILS,12.50,ILS,10.00,-12.50,false,false,\"\",\"\",false,",
             csv[2]
         )
     }
@@ -253,7 +253,7 @@ class NameAnalyticsTest {
         val shown = stored.copy(amount = 3700F, currency = "ILS")
         val csv = entriesToCsv(listOf(shown), zone) { stored }.lines()
         assertEquals(
-            "2026-10-01 12:00,\"Salary\",income,3700.00,ILS,1000.00,USD,10.00,370.00,false,false,\"\",\"\",false",
+            "2026-10-01 12:00,\"Salary\",income,3700.00,ILS,1000.00,USD,10.00,370.00,false,false,\"\",\"\",false,",
             csv[1]
         )
     }
@@ -266,11 +266,12 @@ class NameAnalyticsTest {
                 taxCredit = true,
                 receipt = "10234",
                 note = "=ask",
-                followUp = true
+                followUp = true,
+                followUpOn = LocalDate.of(2026, 11, 15).toEpochDay()
             )
         val csv = entriesToCsv(listOf(entry), zone).lines()
         assertEquals(
-            "2026-11-02 12:00,\"Hospital\",donation,100.00,ILS,100.00,ILS,10.00,0.00,true,true,\"10234\",\"'=ask\",true",
+            "2026-11-02 12:00,\"Hospital\",donation,100.00,ILS,100.00,ILS,10.00,0.00,true,true,\"10234\",\"'=ask\",true,2026-11-15",
             csv[1]
         )
     }

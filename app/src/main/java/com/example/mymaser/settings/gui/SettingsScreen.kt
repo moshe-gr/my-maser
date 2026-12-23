@@ -120,6 +120,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     onEnabledChange = viewModel::setAiEnabled,
                     onBasisChange = viewModel::setMaserBasis
                 )
+                if (state.hasLearned) {
+                    SettingsDivider()
+                    LearnedSetting(onForget = viewModel::forgetLearned)
+                }
                 SettingsDivider()
                 PdfPasswordSetting(
                     saved = state.hasPdfPassword,

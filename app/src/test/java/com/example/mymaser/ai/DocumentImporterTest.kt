@@ -26,7 +26,6 @@ class DocumentImporterTest {
             inputs = listOf(AiInput.Text("doc")),
             basis = MaserBasis.Net,
             fallbackCurrency = "ILS",
-            knownNames = KnownNames(incomes = listOf("Acme"), donations = listOf("Yad Eliezer")),
             today = LocalDate.of(2026, 11, 12)
         )
     }
@@ -54,16 +53,52 @@ class DocumentImporterTest {
     }
 
     @Test
-    fun `known names go first, labelled, and the model's pick is kept apart from the name`() {
-        val json =
-            """{"entries":[{"kind":"donation","name":"יד אליעזר ע\"ר","amount":180,""" +
-                """"knownName":"Yad Eliezer"}]}"""
+    fun `only the document is sent, and its own name comes back`() {
+        val json = """{"entries":[{"kind":"donation","name":"יד אליעזר ע\"ר","amount":180}]}"""
         val client = FakeClient(AiResult.Success(json))
         val entry = (read(client) as AiResult.Success).value.single()
         assertEquals("יד אליעזר ע\"ר", entry.name)
-        assertEquals("Yad Eliezer", entry.knownName)
-        val hint = (client.sent.first() as AiInput.Text).text
-        assertTrue(hint.contains("Income: Acme") && hint.contains("Donations: Yad Eliezer"))
-        assertEquals(AiInput.Text("doc"), client.sent.last())
+        assertEquals(listOf<AiInput>(AiInput.Text("doc")), client.sent)
+    }
+
+    private fun review(name: String) = ImportState.Review(
+        entries = listOf(
+            ReviewEntry(
+                ExtractedEntry(true, name, 180F, "ILS", date = null, onPhone = true),
+                documentName = null
+            )
+        ),
+        skipped = 1,
+        locked = 2,
+        canUseGemini = true
+    )
+
+    @Test
+    fun `what the phone read stays when Gemini fails on the rest`() {
+        val onPhone = review("Shul")
+        assertEquals(
+            onPhone.copy(canUseGemini = false, failure = AiError.QuotaExceeded),
+            afterFailure(AiError.QuotaExceeded, before = null, onPhone = onPhone)
+        )
+    }
+
+    @Test
+    fun `the review that was open comes back when Gemini fails to read it again`() {
+        val before = review("Shul")
+        val again = afterFailure(AiError.Network, before, onPhone = null)
+        assertEquals(before.copy(canUseGemini = false, failure = AiError.Network), again)
+        // Also when trying again fails for another reason.
+        assertEquals(
+            before.copy(canUseGemini = false, failure = AiError.Busy),
+            afterFailure(AiError.Busy, again as ImportState.Review, onPhone = null)
+        )
+    }
+
+    @Test
+    fun `with nothing read it only says why`() {
+        assertEquals(
+            ImportState.Failed(AiError.Failed),
+            afterFailure(AiError.Failed, before = null, onPhone = null)
+        )
     }
 }

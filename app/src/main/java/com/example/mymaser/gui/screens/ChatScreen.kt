@@ -32,6 +32,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
@@ -50,29 +51,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.ai.AiInput
+import com.example.mymaser.ai.AppAction
 import com.example.mymaser.ai.ChatAttachment
 import com.example.mymaser.ai.ChatDraft
 import com.example.mymaser.ai.ChatFile
 import com.example.mymaser.ai.ChatMessage
 import com.example.mymaser.ai.ChatProposal
 import com.example.mymaser.ai.NameLink
+import com.example.mymaser.ai.SuggestedQuestion
 import com.example.mymaser.ai.canRetry
+import com.example.mymaser.gui.components.AnswerButtons
 import com.example.mymaser.gui.components.DocumentMenu
 import com.example.mymaser.gui.components.EmptyState
 import com.example.mymaser.gui.components.LockedNote
 import com.example.mymaser.gui.components.Note
+import com.example.mymaser.gui.components.QueryAnswerCard
 import com.example.mymaser.gui.components.SkippedNote
 import com.example.mymaser.gui.components.messageRes
+import com.example.mymaser.gui.textRes
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
+import com.example.mymaser.history.HistoryQuery
+import java.time.LocalDate
 
 private const val INTRO_KEY = "intro"
 private const val THINKING_KEY = "thinking"
+private const val MAX_SUGGESTIONS = 6
 
 /** Ask questions about your own records, and about photos or PDFs attached to a question. */
 @Composable
@@ -83,10 +93,17 @@ fun ChatScreen(
     onAttach: (List<Uri>) -> Unit,
     onRemoveAttachment: (ChatAttachment) -> Unit,
     onAsk: (String) -> Unit,
+    onAskSuggested: (SuggestedQuestion, String) -> Unit,
     onRetry: () -> Unit,
     onReview: (message: Int) -> Unit,
     onOpenSettings: () -> Unit,
-    enabled: Boolean = true
+    onOpenHistory: (HistoryQuery) -> Unit,
+    onPickName: (String) -> Unit,
+    onNotMeant: () -> Unit,
+    onAction: (AppAction) -> Unit,
+    onRemind: (id: Int, day: LocalDate) -> Unit,
+    enabled: Boolean = true,
+    mostAsked: List<String> = emptyList()
 ) {
     if (!enabled) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -105,10 +122,13 @@ fun ChatScreen(
     var text by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
     val busy = thinking || draft.reading
+    val suggestions = SuggestedQuestion.entries.associateBy { stringResource(it.textRes) }
 
+    /** A suggested question typed out is answered like a tapped one. */
     fun ask(question: String) {
         if (question.isBlank() || busy) return
-        onAsk(question)
+        val suggested = suggestions[question.trim()]
+        if (suggested == null) onAsk(question) else onAskSuggested(suggested, question.trim())
         text = ""
     }
 
@@ -125,7 +145,12 @@ fun ChatScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (messages.isEmpty()) {
-                item(key = INTRO_KEY) { Box(Modifier.animateItem()) { Intro(onAsk = ::ask) } }
+                item(key = INTRO_KEY) {
+                    Box(Modifier.animateItem()) {
+                        // The user's own first, then the built-in ones for the rest.
+                        Intro((mostAsked + suggestions.keys).take(MAX_SUGGESTIONS), onAsk = ::ask)
+                    }
+                }
             }
             itemsIndexed(messages, key = { index, _ -> index }) { index, message ->
                 Box(Modifier.fillMaxWidth().animateItem()) {
@@ -135,7 +160,21 @@ fun ChatScreen(
                         is ChatMessage.Answer -> Column(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Bubble(message.text, mine = false)
+                            val isLast = index == messages.lastIndex && !busy
+                            if (message.result == null) {
+                                Bubble(message.text, mine = false)
+                            } else {
+                                QueryAnswerCard(
+                                    answer = message.result,
+                                    isLast = isLast && !message.isUsed,
+                                    onOpenHistory = onOpenHistory,
+                                    onPickName = onPickName,
+                                    onNotMeant = onNotMeant
+                                )
+                            }
+                            if (isLast && message.actions.isNotEmpty()) {
+                                AnswerButtons(message.actions, onAction, onRemind)
+                            }
                             message.proposal?.let { proposal ->
                                 Proposal(proposal, message.saved, onReview = { onReview(index) })
                             }
@@ -265,7 +304,7 @@ private fun FileIcon(file: ChatFile) = Icon(
 )
 
 @Composable
-private fun Intro(onAsk: (String) -> Unit) {
+private fun Intro(suggestions: List<String>, onAsk: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             stringResource(R.string.chat_intro),
@@ -273,16 +312,19 @@ private fun Intro(onAsk: (String) -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                R.string.chat_suggestion_year,
-                R.string.chat_suggestion_balance,
-                R.string.chat_suggestion_tax,
-                R.string.chat_suggestion_month
-            )
-                .forEach { res ->
-                    val suggestion = stringResource(res)
-                    SuggestionChip(onClick = { onAsk(suggestion) }, label = { Text(suggestion) })
-                }
+            suggestions.forEach { suggestion ->
+                SuggestionChip(
+                    onClick = { onAsk(suggestion) },
+                    label = {
+                        // The user's own may be in the other language than the app.
+                        Text(
+                            suggestion,
+                            style = LocalTextStyle.current
+                                .copy(textDirection = TextDirection.Content)
+                        )
+                    }
+                )
+            }
         }
     }
 }
@@ -381,9 +423,15 @@ private fun ChatScreenPreview() {
             onAttach = {},
             onRemoveAttachment = {},
             onAsk = {},
+            onAskSuggested = { _, _ -> },
             onRetry = {},
             onReview = {},
-            onOpenSettings = {}
+            onOpenSettings = {},
+            onOpenHistory = {},
+            onPickName = {},
+            onNotMeant = {},
+            onAction = {},
+            onRemind = { _, _ -> }
         )
     }
 }

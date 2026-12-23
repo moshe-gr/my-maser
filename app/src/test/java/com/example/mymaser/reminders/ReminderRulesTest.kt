@@ -164,4 +164,43 @@ class ReminderRulesTest {
             computeReminders(marked.copy(settings = on.copy(followUps = false))).isEmpty()
         )
     }
+
+    @Test
+    fun `a chosen day is reminded once, on the day or soon after when it was missed`() {
+        fun marked(id: Int, day: LocalDate) = History(
+            id = id,
+            name = "Fund $id",
+            amount = 50F,
+            isDonation = true,
+            followUp = true,
+            followUpOn = day.toEpochDay()
+        )
+        val day = LocalDate.of(2026, 11, 15)
+        val first = marked(1, day)
+        val second = marked(2, day)
+        val later = marked(3, day.plusDays(5))
+        // Asked for one by one, so the setting about all of them doesn't matter.
+        val asked = input(now(2026, 11, 14), settings = on.copy(followUps = false))
+            .copy(followUpDays = listOf(first, second, later))
+        assertTrue(computeReminders(asked).isEmpty())
+        val reminder = Reminder.FollowUpDay(listOf(first, second), day)
+        assertEquals(listOf(reminder), computeReminders(asked.copy(now = now(2026, 11, 15))))
+        val missed = asked.copy(now = now(2026, 11, 17))
+        assertEquals(listOf(reminder), computeReminders(missed))
+        val sent = missed.copy(alreadySent = reminder.sentKeys.toSet())
+        assertTrue(computeReminders(sent).isEmpty())
+        assertEquals(sent.alreadySent, pruneSentKeys(sent.alreadySent, day))
+        // Another one set for the same day, after it was sent.
+        val added = marked(2026, day)
+        assertEquals(
+            listOf(Reminder.FollowUpDay(listOf(added), day)),
+            computeReminders(sent.copy(followUpDays = listOf(first, second, added)))
+        )
+        assertTrue(computeReminders(asked.copy(now = now(2027, 2, 1))).isEmpty())
+        val done = asked.copy(
+            now = now(2026, 11, 15),
+            followUpDays = listOf(first.copy(followUp = false))
+        )
+        assertTrue(computeReminders(done).isEmpty())
+    }
 }

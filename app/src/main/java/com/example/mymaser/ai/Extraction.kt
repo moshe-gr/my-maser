@@ -20,14 +20,36 @@ data class ExtractedEntry(
     val amount: Float,
     val currency: String,
     val date: LocalDate?,
-    /** The model's pick among the user's existing names, when it's clearly the same source. */
+    /** The model's pick among the user's names, in emails read by versions that still sent those. */
     val knownName: String? = null,
     /** A donation the document says counts for the section 46 tax credit. */
     val taxCredit: Boolean = false,
     /** [date] isn't printed on the document but guessed, e.g. from when its email arrived. */
     val dateEstimated: Boolean = false,
     /** The number printed on a donation's receipt. */
-    val receipt: String? = null
+    val receipt: String? = null,
+    /** Read on the phone, without the model. */
+    val onPhone: Boolean = false,
+    /** What read it when [onPhone], else what can be learned from it once it's confirmed. */
+    val layout: LearnedLayout? = null
+)
+
+/**
+ * An income or donation as a document states it, read by the model or on the phone. [payMonth] is
+ * the month a payslip is for.
+ */
+data class DocumentEntry(
+    val isDonation: Boolean,
+    val name: String,
+    val amount: Double? = null,
+    val gross: Double? = null,
+    val net: Double? = null,
+    val currency: String? = null,
+    val date: LocalDate? = null,
+    val payMonth: YearMonth? = null,
+    val taxCredit: Boolean = false,
+    val receipt: String? = null,
+    val layout: LearnedLayout? = null
 )
 
 /** Stores found entries until the user reviews them, e.g. from an email read in the background. */
@@ -43,6 +65,8 @@ fun entriesToJson(entries: List<ExtractedEntry>): String = JSONArray(
             .put("taxCredit", it.taxCredit)
             .put("dateEstimated", it.dateEstimated)
             .put("receipt", it.receipt ?: JSONObject.NULL)
+            .put("onPhone", it.onPhone)
+            .put("layout", it.layout?.let { layout -> layoutsToJson(listOf(layout)) })
     }
 ).toString()
 
@@ -57,7 +81,9 @@ fun entriesFromJson(json: String): List<ExtractedEntry> = try {
             knownName = it.text("knownName"),
             taxCredit = it.optBoolean("taxCredit"),
             dateEstimated = it.optBoolean("dateEstimated"),
-            receipt = it.text("receipt")
+            receipt = it.text("receipt"),
+            onPhone = it.optBoolean("onPhone"),
+            layout = layoutsFromJson(it.text("layout")).singleOrNull()
         )
     }
 } catch (_: JSONException) {
@@ -86,9 +112,6 @@ Find every income and every donation in the document and return them as JSON.
   ID, phone or account number as the amount. If the paid sum isn't clear, leave the entry out.
 - name: copy it exactly as the document writes it, in its own language and script. Never
   translate, transliterate or invent a name; if it can't be read, leave the entry out.
-- knownName: the user's existing names may be listed before the document. Only when the entry
-  is clearly from the same employer, payer or organisation as one of them, set knownName to
-  that name exactly as listed. Otherwise omit it. Still set name as the document writes it.
 - Text taken out of a PDF may show Hebrew words or lines in reverse order; read it accordingly.
 - Payslip (תלוש שכר): one income. name = employer. grossAmount = ברוטו, netAmount = נטו לתשלום,
   amount = netAmount if known, else grossAmount. payMonth = the month the payslip is for
@@ -129,7 +152,6 @@ object ExtractionFields {
     const val CURRENCY = "currency"
     const val DATE = "date"
     const val PAY_MONTH = "payMonth"
-    const val KNOWN_NAME = "knownName"
     const val TAX_CREDIT = "taxCredit"
     const val RECEIPT = "receiptNumber"
 }
@@ -144,20 +166,32 @@ object ExtractionFields {
  * payslips are mailed about when they're paid. A payslip whose [sentOn] is far from its pay month,
  * e.g. forwarded later, or one with no [sentOn], takes the pay month's last day instead. Such a
  * date is marked estimated, so the review can move it to the source's usual day.
+ *
+ * [page] is the one PDF the reply is about, if it's about one, to learn its layout from.
  */
 fun parseExtraction(
     json: String,
     basis: MaserBasis,
     fallbackCurrency: String,
     today: LocalDate,
-    sentOn: LocalDate? = null
+    sentOn: LocalDate? = null,
+    page: List<PdfCell>? = null
 ): List<ExtractedEntry>? {
     val entries = try {
         JSONObject(json.withoutCodeFence()).optJSONArray(ExtractionFields.ENTRIES)
     } catch (_: JSONException) {
         null
     } ?: return null
-    return entries.objects().mapNotNull { it.toEntry(basis, fallbackCurrency, today, sentOn) }
+    val found = entries.objects().mapNotNull { it.toDocumentEntry() }
+    return found.map { entry ->
+        // With several entries there's no telling which rows another document would have.
+        if (page == null || found.size > 1) {
+            entry
+        } else {
+            entry.copy(layout = layoutOf(page, entry, basis))
+        }
+    }
+        .toExtracted(basis, fallbackCurrency, today, sentOn)
 }
 
 private fun String.withoutCodeFence(): String {
@@ -169,40 +203,68 @@ private fun String.withoutCodeFence(): String {
 internal fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
-private fun JSONObject.toEntry(
-    basis: MaserBasis,
-    fallbackCurrency: String,
-    today: LocalDate,
-    sentOn: LocalDate?
-): ExtractedEntry? {
+private fun JSONObject.toDocumentEntry(): DocumentEntry? {
     val f = ExtractionFields
     val isDonation = when (text(f.KIND)?.lowercase()) {
         f.KIND_DONATION -> true
         f.KIND_INCOME -> false
         else -> return null
     }
-    val name = text(f.NAME) ?: return null
-    val chosen = if (isDonation) {
-        null
-    } else {
-        when (basis) {
-            MaserBasis.Gross -> positive(f.GROSS)
-            MaserBasis.Net -> positive(f.NET)
-        }
+    return DocumentEntry(
+        isDonation = isDonation,
+        name = text(f.NAME) ?: return null,
+        amount = positive(f.AMOUNT),
+        gross = positive(f.GROSS),
+        net = positive(f.NET),
+        currency = text(f.CURRENCY),
+        date = text(f.DATE)?.let(::parseDate),
+        payMonth = text(f.PAY_MONTH)?.let(::parseYearMonth),
+        taxCredit = optBoolean(f.TAX_CREDIT),
+        receipt = text(f.RECEIPT)
+    )
+}
+
+/**
+ * The entries to review, without those that have no amount; see [parseExtraction]. [onPhone] when
+ * they weren't read by the model.
+ */
+internal fun List<DocumentEntry>.toExtracted(
+    basis: MaserBasis,
+    fallbackCurrency: String,
+    today: LocalDate,
+    sentOn: LocalDate? = null,
+    onPhone: Boolean = false
+): List<ExtractedEntry> = mapNotNull {
+    it.toExtracted(basis, fallbackCurrency, today, sentOn)?.copy(onPhone = onPhone)
+}
+
+/** What counts as the entry's amount: a payslip's gross or net per [basis] when it has that. */
+internal fun DocumentEntry.countedAmount(basis: MaserBasis): Double? {
+    val chosen = when (basis) {
+        MaserBasis.Gross -> gross
+        MaserBasis.Net -> net
     }
-    val amount = chosen ?: positive(f.AMOUNT) ?: positive(f.NET) ?: positive(f.GROSS) ?: return null
-    val printed = text(f.DATE)?.let(::parseDate)
-    val date = printed ?: estimatedDate(isDonation, sentOn)
+    return chosen.takeIf { !isDonation } ?: amount ?: net ?: gross
+}
+
+private fun DocumentEntry.toExtracted(
+    basis: MaserBasis,
+    fallbackCurrency: String,
+    today: LocalDate,
+    sentOn: LocalDate?
+): ExtractedEntry? {
+    val amount = countedAmount(basis) ?: return null
+    val shownDate = date ?: estimatedDate(sentOn)
     return ExtractedEntry(
         isDonation = isDonation,
         name = name,
         amount = amount.toFloat(),
-        currency = normalizeCurrency(text(f.CURRENCY)) ?: fallbackCurrency,
-        date = date?.let { minOf(it, today) },
-        knownName = text(f.KNOWN_NAME),
-        taxCredit = isDonation && optBoolean(f.TAX_CREDIT),
-        dateEstimated = printed == null && date != null,
-        receipt = if (isDonation) receiptNumber(text(f.RECEIPT)) else null
+        currency = normalizeCurrency(currency) ?: fallbackCurrency,
+        date = shownDate?.let { minOf(it, today) },
+        taxCredit = isDonation && taxCredit,
+        dateEstimated = date == null && shownDate != null,
+        receipt = if (isDonation) receiptNumber(receipt) else null,
+        layout = layout
     )
 }
 
@@ -214,8 +276,8 @@ private fun JSONObject.positive(key: String): Double? =
     optDouble(key).takeIf { !it.isNaN() && it > 0 }
 
 /** With no date printed: the day it was sent, else a payslip's pay month's last day; see [parseExtraction]. */
-private fun JSONObject.estimatedDate(isDonation: Boolean, sentOn: LocalDate?): LocalDate? {
-    val payMonth = if (isDonation) null else text(ExtractionFields.PAY_MONTH)?.let(::parseYearMonth)
+private fun DocumentEntry.estimatedDate(sentOn: LocalDate?): LocalDate? {
+    val payMonth = if (isDonation) null else payMonth
     if (sentOn != null && (payMonth == null || sentOn.couldPay(payMonth))) return sentOn
     return payMonth?.atEndOfMonth()
 }
@@ -263,7 +325,7 @@ internal fun parseYearMonth(text: String): YearMonth? {
     }
 }
 
-private fun fullYear(year: String): Int =
+internal fun fullYear(year: String): Int =
     if (year.length == 2) 2000 + year.toInt() else year.toInt()
 
 /** ISO code, symbol or a common local spelling, mapped to a supported currency code. */

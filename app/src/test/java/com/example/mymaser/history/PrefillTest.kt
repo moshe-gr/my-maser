@@ -1,5 +1,6 @@
 package com.example.mymaser.history
 
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -120,5 +121,23 @@ class PrefillTest {
             entry.copy(followUp = false),
             entry.applyEdit(entry.toEdit().copy(followUp = false))
         )
+    }
+
+    @Test
+    fun `a new entry's day to be reminded needs the mark`() {
+        val day = LocalDate.of(2026, 11, 15)
+        val new = NewEntry("Fund", 50F, "ILS", true, followUp = true, remindOn = day)
+        assertEquals(day, new.toHistory(10F).followUpDay)
+        assertEquals(null, new.copy(followUp = false).toHistory(10F).followUpDay)
+    }
+
+    @Test
+    fun `the day to be reminded goes with the mark`() {
+        val day = LocalDate.of(2026, 11, 15)
+        val entry = History(name = "Fund", amount = 50F, isDonation = true)
+        val marked = entry.applyEdit(entry.toEdit().copy(followUp = true, remindOn = day))
+        assertEquals(day, marked.followUpDay)
+        assertEquals(marked, marked.applyEdit(marked.toEdit()))
+        assertEquals(entry, marked.applyEdit(marked.toEdit().copy(followUp = false)))
     }
 }

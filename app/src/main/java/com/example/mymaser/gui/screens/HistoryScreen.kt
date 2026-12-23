@@ -56,6 +56,7 @@ import com.example.mymaser.history.TimeFilter
 import com.example.mymaser.history.TypeFilter
 import com.example.mymaser.history.filterHistory
 import com.example.mymaser.history.groupByPeriod
+import com.example.mymaser.history.isMissingReceipt
 import com.example.mymaser.history.localDate
 import com.example.mymaser.history.toEdit
 import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
@@ -87,8 +88,8 @@ fun HistoryScreen(
     onTaxYearClaimed: (year: Int, claimed: Boolean) -> Unit = { _, _ -> },
     originalOf: (History) -> History = { it },
     maserPercentage: Float = DEFAULT_MASER_PERCENTAGE,
-    requestedType: TypeFilter? = null,
-    onRequestedTypeShown: () -> Unit = {},
+    requested: HistoryQuery? = null,
+    onRequestedShown: () -> Unit = {},
     notice: @Composable () -> Unit = {}
 ) {
     if (history == null) return
@@ -126,14 +127,19 @@ fun HistoryScreen(
     }
 
     // Waits for an open edit, as closing it would lose what was typed.
-    LaunchedEffect(requestedType, editing == null) {
-        if (requestedType == null || editing != null) return@LaunchedEffect
+    LaunchedEffect(requested, editing == null) {
+        if (requested == null || editing != null) return@LaunchedEffect
         clearFilters()
         selectedId = null
         showOverview = false
         showTaxCredit = false
-        typeFilter = requestedType
-        onRequestedTypeShown()
+        searchText = requested.text
+        nameOnly = requested.nameOnly
+        typeFilter = requested.type
+        timeFilter = requested.time
+        monthText = requested.month?.toString()
+        year = requested.year
+        onRequestedShown()
     }
 
     val now = remember(history, rememberToday()) { ZonedDateTime.now() }
@@ -192,8 +198,13 @@ fun HistoryScreen(
                     }
                 )
                 val hasFollowUps = remember(history) { history.any { it.followUp } }
+                val hasNoReceipt = remember(history) { history.any { it.isMissingReceipt } }
                 TypeFilter.entries.filter {
-                    it != TypeFilter.FollowUp || hasFollowUps || typeFilter == it
+                    when (it) {
+                        TypeFilter.FollowUp -> hasFollowUps || typeFilter == it
+                        TypeFilter.NoReceipt -> hasNoReceipt || typeFilter == it
+                        else -> true
+                    }
                 }.forEach { option ->
                     FilterChip(
                         selected = typeFilter == option,

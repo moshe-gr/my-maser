@@ -2,6 +2,7 @@ package com.example.mymaser.ai
 
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
+import com.example.mymaser.history.Prefill
 import com.example.mymaser.history.atDayClamped
 import com.example.mymaser.history.circularDayDistance
 import com.example.mymaser.history.detectRecurrences
@@ -28,14 +29,21 @@ data class ReviewEntry(
     val isTaxOnly: Boolean = false,
     val note: String = "",
     val followUp: Boolean = false,
+    val remindOn: LocalDate? = null,
     /**
      * The stored entry that was logged for this one too. Its amount is lowered as this is added, so
      * only one of the two would change how much was given.
      */
-    val splitOf: Int? = null
+    val splitOf: Int? = null,
+    /** The user's names that sound like the document's, to ask about when none was found. */
+    val suggestions: List<NameSuggestion> = emptyList()
 )
 
+/** One of the user's names, with whether its donations count for the tax credit. */
+data class NameSuggestion(val name: String, val taxCredit: Boolean)
+
 private const val LOGGED_WINDOW_DAYS = 3
+private const val RECEIPT_WINDOW_DAYS = 180
 private const val PATTERN_DAY_TOLERANCE = 3
 private const val PATTERN_RECENT_AMOUNTS = 3
 private const val MIN_MATCHED_CHARS = 3
@@ -74,10 +82,7 @@ fun prepareReview(
     return entries.map { entry ->
         val sameKind = history.filter { it.isDonation == entry.isDonation }
         val name = resolveName(entry, sameKind, aliases, now)
-        val lastTaxCredit = entry.isDonation && sameKind
-            .filter { nameKey(it.name) == nameKey(name) }
-            .maxByOrNull { it.timeStamp }
-            ?.taxCredit == true
+        val lastTaxCredit = entry.isDonation && sameKind.lastTaxCredit(name)
         val date =
             if (entry.dateEstimated) usualDate(entry.date, name, sameKind, now) else entry.date
         val resolved =
@@ -89,15 +94,60 @@ fun prepareReview(
             entry = resolved,
             documentName = entry.name,
             loggedAs = findLogged(resolved, sameKind, now),
-            repeat = !seen.add(identity)
+            repeat = !seen.add(identity),
+            suggestions = suggestionsFor(entry.name, name, sameKind)
         )
     }
 }
 
 /**
+ * What a quick-add [entry] read by Gemini starts the form with: under the user's own name for it,
+ * and with that source's tax credit, as in the review. Null when it belongs in the review: the form
+ * saves entries as of now and without a receipt number.
+ */
+internal fun formPrefill(
+    entry: ExtractedEntry,
+    history: List<History>,
+    aliases: Map<String, String>,
+    now: ZonedDateTime
+): Prefill? {
+    val resolved = prepareReview(listOf(entry), history, aliases, now).single().entry
+    val isToday = resolved.date == null || resolved.date == now.toLocalDate()
+    if (!isToday || resolved.receipt != null) return null
+    return Prefill(
+        resolved.name,
+        resolved.amount,
+        resolved.currency,
+        resolved.isDonation,
+        taxCredit = resolved.taxCredit
+    )
+}
+
+private fun List<History>.lastTaxCredit(name: String): Boolean =
+    filter { nameKey(it.name) == nameKey(name) }.maxByOrNull { it.timeStamp }?.taxCredit == true
+
+/** Names to ask about when [name] is only the document's own, and new to the user. */
+private fun suggestionsFor(
+    documentName: String,
+    name: String,
+    sameKind: List<History>
+): List<NameSuggestion> {
+    val key = nameKey(name)
+    if (key != nameKey(documentName) || sameKind.any { nameKey(it.name) == key }) return emptyList()
+    val names = sameKind.sortedByDescending { it.timeStamp }.map { it.name.trim() }
+        .distinctBy(::nameKey)
+    return alikeNames(documentName, names).map { NameSuggestion(it, sameKind.lastTaxCredit(it)) }
+}
+
+/** The names the user gave to entries of one kind, most recently used first. */
+internal fun List<History>.names(isDonation: Boolean): List<String> =
+    sortedByDescending { it.timeStamp }.filter { it.isDonation == isDonation }
+        .map { it.name.trim() }.distinct()
+
+/**
  * The user's name for [entry]'s source, tried in order: a rename they made before, the same name,
- * one name containing the other, a monthly entry with this amount around this day, then the
- * model's pick from the user's names. Falls back to the document's name.
+ * one name containing the other, a monthly entry with this amount around this day, then a name
+ * that sounds the same in the other alphabet. Falls back to the document's name.
  */
 internal fun resolveName(
     entry: ExtractedEntry,
@@ -110,7 +160,7 @@ internal fun resolveName(
     byPattern(entry, sameKind, now)?.let { return it }
     entry.knownName?.let(::nameKey)?.let { pick -> names.firstOrNull { nameKey(it) == pick } }
         ?.let { return it }
-    return entry.name.trim()
+    return sameSound(entry.name, names) ?: entry.name.trim()
 }
 
 /** The user's name for [documentName] going by the name alone; null when none of [names] fits. */
@@ -202,6 +252,15 @@ internal fun findLogged(
 ): History? {
     val date = entry.date ?: return null
     val key = nameKey(entry.name)
+    // A tax report rounds amounts, so the receipt's number says more than its amount.
+    val receipt = entry.receipt?.let(::receiptKey)
+    sameKind.firstOrNull { record ->
+        receipt != null && receiptKey(record.receipt) == receipt &&
+            nameKey(record.name) == key && record.currency == entry.currency &&
+            abs(record.amount - entry.amount) < 1 &&
+            // Some start their receipts from 1 again every year.
+            abs(ChronoUnit.DAYS.between(record.localDate(now.zone), date)) <= RECEIPT_WINDOW_DAYS
+    }?.let { return it }
     return sameKind
         .filter {
             nameKey(it.name) == key && it.currency == entry.currency && it.amount == entry.amount

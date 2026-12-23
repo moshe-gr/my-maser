@@ -2,22 +2,33 @@ package com.example.mymaser.ai
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.mymaser.settings.StoredPatterns
 import com.example.mymaser.settings.aiEnabledFlow
 import com.example.mymaser.settings.claimedTaxYearsFlow
 import com.example.mymaser.settings.dismissedPredictionsFlow
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.maserPercentageFlow
 import com.example.mymaser.settings.nameAliasesFlow
+import com.example.mymaser.settings.questionPatternsFlow
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface ChatMessage {
     data class Question(val text: String, val files: List<ChatFile> = emptyList()) : ChatMessage
@@ -29,9 +40,18 @@ sealed interface ChatMessage {
         val saved: Int = 0,
         /** The stored ids of the proposal's added entries saved so far, by their place in it. */
         val savedAdds: Map<Int, Int> = emptyMap(),
+        /** The entries whose suggested change was saved, and not undone. */
+        val savedEdits: Set<Int> = emptySet(),
         /** Being saved: until it is, what's saved already would be offered again. */
-        val saving: Boolean = false
-    ) : ChatMessage
+        val saving: Boolean = false,
+        /** What the phone worked out from the records itself; [text] then sums it up. */
+        val result: QueryAnswer? = null,
+        /** What the user may want to do next about it. */
+        val actions: List<AnswerAction> = emptyList()
+    ) : ChatMessage {
+        /** Changes were saved from it, so it can't be replaced by another answer. */
+        val isUsed: Boolean get() = saving || saved > 0
+    }
 
     data class Problem(val error: AiError) : ChatMessage
 }
@@ -50,8 +70,13 @@ internal fun List<ChatMessage>.withAnswer(
 internal fun ChatMessage.Answer.withSaved(chosen: ChosenChanges, applied: AppliedChanges) = copy(
     saved = applied.size.takeIf { it > 0 } ?: saved,
     savedAdds = savedAdds + savedAdds(chosen, applied),
+    savedEdits = savedEdits + applied.edits.map { it.after.id },
     saving = false
 )
+
+/** The answer once the change to each of the [undone] entries was taken back. */
+internal fun ChatMessage.Answer.withUndone(before: ChatMessage.Answer, undone: Set<Int>) =
+    copy(saved = before.saved, savedEdits = savedEdits - (undone - before.savedEdits))
 
 /** How an attached file is shown; [name] is null when the phone doesn't give one. */
 data class ChatFile(val name: String?, val isPdf: Boolean)
@@ -67,8 +92,11 @@ data class ChatDraft(
     val locked: Int = 0
 )
 
-/** The changes suggested by the answer at [message] in the conversation, open for review. */
-data class OpenReview(val message: Int, val review: ChangeReview)
+/**
+ * Suggested changes open for review. [message] is the place in the conversation of the answer that
+ * suggests them, by itself or with a button; null when it's a card on Home that does.
+ */
+data class OpenReview(val message: Int?, val review: ChangeReview)
 
 /**
  * Questions about the user's own records and files they attach. The conversation isn't saved, and
@@ -78,6 +106,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application
     private val chat: AiChat = GeminiChat(application)
+    private val questions =
+        RecordQuestions(GeminiQueryPlanner(application), StoredPatterns(application)) {
+            Log.w(AI_LOG_TAG, "Couldn't read or save learned questions", it)
+        }
     private val lockedPdfs = LockedPdfOpener(application)
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
@@ -89,6 +121,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _draft = MutableStateFlow(ChatDraft())
     val draft: StateFlow<ChatDraft> = _draft.asStateFlow()
 
+    /** The records [mostAsked] has to be answerable from. */
+    private val askedAbout = MutableStateFlow<ChatData?>(null)
+
+    /** The user's own most-asked questions, which the phone answers without Gemini. */
+    val mostAsked: StateFlow<List<String>> =
+        combine(app.questionPatternsFlow(), askedAbout.filterNotNull()) { patterns, data ->
+            mostAsked(patterns, withSettings(data))
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private val _review = MutableStateFlow<OpenReview?>(null)
 
     /** Suggested changes open for review, or null when none are. */
@@ -97,7 +140,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** The review being opened; dropped when another is, or once one is saved. */
     private var opening: Job? = null
 
+    /** The last question skipped the form, which a retry should too. */
+    private var withoutForm = false
+
     private val busy get() = _thinking.value || _draft.value.reading
+
+    fun loadMostAsked(data: ChatData?) {
+        if (data != null) askedAbout.value = data
+    }
 
     /** Reads picked or scanned files on the phone; they're sent only with the next question. */
     fun attach(uris: List<Uri>) {
@@ -131,54 +181,221 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _draft.update { it.copy(attachments = it.attachments - attachment) }
 
     /** Asks the last question again after it failed, with its files, which went back to the draft. */
-    fun retry(data: ChatData?) {
+    fun retry(data: () -> ChatData?, describe: (QueryAnswer) -> String) {
         val messages = _messages.value
         if (messages.lastOrNull() !is ChatMessage.Problem || busy) return
         val question = messages.dropLast(1).lastOrNull() as? ChatMessage.Question ?: return
         _messages.value = messages.dropLast(2)
-        ask(question.text, data)
+        ask(question.text, data, describe.takeUnless { withoutForm })
     }
 
-    fun ask(question: String, data: ChatData?) {
+    /**
+     * [describe] puts an answer the phone worked out into words; without it the question goes
+     * straight to the conversation with Gemini. [data] gives the records as they are, as they may
+     * change while the answer is on its way.
+     */
+    fun ask(question: String, data: () -> ChatData?, describe: ((QueryAnswer) -> String)?) {
         val text = question.trim()
         if (text.isEmpty() || busy) return
         val sent = _draft.value
         _draft.value = ChatDraft()
         _messages.update { it + ChatMessage.Question(text, sent.attachments.map { a -> a.file }) }
-        send(text, sent, data)
+        send(text, sent, data, describe)
     }
 
-    private fun send(text: String, sent: ChatDraft, data: ChatData?) {
+    /** Asks the last question again in the conversation with Gemini, as its form was wrong. */
+    fun askInstead(data: () -> ChatData?) {
+        val last = _messages.value.lastOrNull() as? ChatMessage.Answer
+        if (last?.result == null || last.isUsed || busy) return
+        val current = data() ?: return
+        val question =
+            _messages.value.dropLast(1).lastOrNull() as? ChatMessage.Question ?: return
+        chat.forgetLast()
+        viewModelScope.launch { questions.misunderstood(current) }
+        _messages.update { it.dropLast(1) }
+        send(question.text, ChatDraft(), data, describe = null)
+    }
+
+    /**
+     * Answers the last question about [name], picked from the names suggested for it. What the
+     * phone can't answer about it either goes on to Gemini.
+     */
+    fun askAbout(name: String, data: () -> ChatData?, describe: (QueryAnswer) -> String) {
+        val unknown = lastResult() as? QueryAnswer.UnknownName ?: return
+        if (busy) return
+        val now = data() ?: return
+        val question =
+            _messages.value.dropLast(1).lastOrNull() as? ChatMessage.Question ?: return
         _thinking.value = true
         viewModelScope.launch {
-            val result = when {
-                !app.aiEnabledFlow().first() -> AiResult.Error(AiError.Disabled)
-                data == null -> AiResult.Error(AiError.Failed)
-                else -> chat.send(text, sent.attachments.map { it.input }, withSettings(data))
+            val current = withSettings(now)
+            val answer = withContext(Dispatchers.Default) {
+                questions.answerAbout(unknown, name, current)
             }
-            val reply = when (result) {
-                is AiResult.Success -> result.value.toMessage()
-                is AiResult.Error -> ChatMessage.Problem(result.reason)
+            chat.forgetLast()
+            if (answer == null) {
+                val meant = unknown.askedAbout(question.text, name)
+                _messages.update { it.dropLast(2) + ChatMessage.Question(meant) }
+                send(meant, ChatDraft(), data, describe = null)
+                return@launch
+            }
+            val reply = remembered(question.text, answer, current, describe)
+            _messages.update { it.dropLast(1) + reply }
+            openIfAsked(reply, data)
+            _thinking.value = false
+        }
+    }
+
+    private fun lastResult(): QueryAnswer? =
+        (_messages.value.lastOrNull() as? ChatMessage.Answer)?.result
+
+    /** The answer's words are kept for a later question to Gemini, but not its table. */
+    private suspend fun remembered(
+        question: String,
+        answer: QueryAnswer,
+        data: ChatData,
+        describe: (QueryAnswer) -> String
+    ): ChatMessage.Answer {
+        val text = describe(answer)
+        chat.remember(question, text, data)
+        return ChatMessage.Answer(
+            text,
+            proposal = (answer as? QueryAnswer.Changes)?.proposal,
+            result = answer,
+            actions = actionsFor(answer, data)
+        )
+    }
+
+    /**
+     * Answers one of the suggested questions on the phone, in the words [describe] gives. With files
+     * attached the question may be about them, so it's asked like any other.
+     */
+    fun askSuggested(
+        question: SuggestedQuestion,
+        text: String,
+        data: () -> ChatData?,
+        describe: (QueryAnswer) -> String
+    ) {
+        val now = data()
+        if (now == null || _draft.value.attachments.isNotEmpty()) {
+            ask(text, data, describe)
+            return
+        }
+        if (busy) return
+        _thinking.value = true
+        _messages.update { it + ChatMessage.Question(text) }
+        viewModelScope.launch {
+            val current = withSettings(now)
+            val answer = QueryAnswer.Known(answerLocally(question, current))
+            val words = describe(answer)
+            withContext(Dispatchers.Default) { questions.note(text, current) }
+            chat.remember(text, words, current)
+            _messages.update {
+                it + ChatMessage.Answer(words, actions = actionsFor(answer, current))
+            }
+            _thinking.value = false
+        }
+    }
+
+    private fun send(
+        text: String,
+        sent: ChatDraft,
+        data: () -> ChatData?,
+        describe: ((QueryAnswer) -> String)?
+    ) {
+        _thinking.value = true
+        withoutForm = describe == null
+        viewModelScope.launch {
+            val asked = data()
+            val reply = when {
+                !app.aiEnabledFlow().first() -> ChatMessage.Problem(AiError.Disabled)
+                asked == null -> ChatMessage.Problem(AiError.Failed)
+                else -> reply(text, sent, withSettings(asked), describe)
             }
             // The files weren't answered about, so they stay for a retry or a reworded question.
-            if (result is AiResult.Error) _draft.value = sent
+            if (reply is ChatMessage.Problem) _draft.value = sent
             _messages.update { it + reply }
             _thinking.value = false
+            openIfAsked(reply, data)
+        }
+    }
+
+    /**
+     * A change the user asked for opens right away, as reviewing it is all that's left to do,
+     * unless they opened another review meanwhile. Its own button opens it then.
+     */
+    private fun openIfAsked(reply: ChatMessage, data: () -> ChatData?) {
+        if (_review.value != null || opening?.isActive == true) return
+        if ((reply as? ChatMessage.Answer)?.result is QueryAnswer.Changes) {
+            openReview(_messages.value.lastIndex, data())
+        }
+    }
+
+    private suspend fun reply(
+        text: String,
+        sent: ChatDraft,
+        data: ChatData,
+        describe: ((QueryAnswer) -> String)?
+    ): ChatMessage {
+        // A question with a file, or after one, may be about it, which the form can't tell.
+        val withFiles = sent.attachments.isNotEmpty() || chat.hasFiles
+        if (describe != null && !withFiles) {
+            val outcome = withContext(Dispatchers.Default) { questions.answer(text, data) }
+            val remembered = outcome is QuestionOutcome.Answered && outcome.fromMemory
+            Log.d(
+                AI_LOG_TAG,
+                "question: ${outcome::class.simpleName}, remembered=$remembered"
+            )
+            when (outcome) {
+                is QuestionOutcome.Answered ->
+                    return remembered(text, outcome.answer, data, describe)
+
+                is QuestionOutcome.Failed -> return ChatMessage.Problem(outcome.error)
+
+                QuestionOutcome.NotForTheForm -> Unit
+            }
+        } else if (describe != null) {
+            withContext(Dispatchers.Default) { questions.note(text, data) }
+        }
+        return when (val result = chat.send(text, sent.attachments.map { it.input }, data)) {
+            is AiResult.Success -> result.value.toMessage()
+            is AiResult.Error -> ChatMessage.Problem(result.reason)
         }
     }
 
     /** Opens the changes the answer at [index] suggests, checked against the records as they are. */
     fun openReview(index: Int, data: ChatData?) {
         val answer = _messages.value.getOrNull(index) as? ChatMessage.Answer
-        val proposal = answer?.proposal ?: return
-        if (data == null || answer.saving) return
+        openReview(answer?.proposal ?: return, data, message = index)
+    }
+
+    /** Opens changes that a button under the last answer suggests, which count as saved from it. */
+    fun openFromAnswer(proposal: ChatProposal, data: ChatData?) =
+        openReview(proposal, data, message = _messages.value.lastIndex)
+
+    /** Opens changes that a card suggests, or a button under the answer at [message]. */
+    fun openReview(proposal: ChatProposal, data: ChatData?, message: Int? = null) {
+        val answer = message?.let { _messages.value.getOrNull(it) as? ChatMessage.Answer }
+        if (data == null || answer?.saving == true) return
         opening?.cancel()
         opening = viewModelScope.launch {
             val aliases = app.nameAliasesFlow().first()
-            val review =
-                reviewChanges(proposal, data.stored, aliases, data.now, answer.savedAdds)
-            _review.value = OpenReview(index, review)
+            val review = reviewChanges(
+                proposal,
+                data.stored,
+                aliases,
+                data.now,
+                answer?.savedAdds.orEmpty(),
+                answer?.savedEdits.orEmpty()
+            )
+            _review.value = OpenReview(message, review)
         }
+    }
+
+    /** Opens a reminder about the entry [id] on [day] for review. */
+    fun remind(id: Int, day: LocalDate, data: ChatData?) {
+        if (data == null) return
+        openFromAnswer(data.marking(listOf(id), EntryPatch(remindOn = day)), data)
     }
 
     fun closeReview() {
@@ -190,7 +407,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // From a double tap on the answer: it would offer what's being saved again.
         opening?.cancel()
         val open = _review.getAndUpdate { null } ?: return false
-        _messages.update { it.withAnswer(open.message) { answer -> answer.copy(saving = true) } }
+        open.message?.let { index ->
+            _messages.update { it.withAnswer(index) { answer -> answer.copy(saving = true) } }
+        }
         return true
     }
 
@@ -207,10 +426,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Goes back to what was saved [before], as an earlier part of the answer may still be. The ids of
      * added entries stay known: one the user edited since is kept, and one that's gone is offered
-     * again anyway.
+     * again anyway. Of the changed ones only those [undone] are forgotten.
      */
-    fun undoSaved(index: Int, before: ChatMessage.Answer) =
-        _messages.update { it.withAnswer(index) { answer -> answer.copy(saved = before.saved) } }
+    fun undoSaved(index: Int, before: ChatMessage.Answer, undone: Set<Int>) =
+        _messages.update { it.withAnswer(index) { answer -> answer.withUndone(before, undone) } }
 
     private suspend fun withSettings(data: ChatData) = data.copy(
         aliases = app.nameAliasesFlow().first(),

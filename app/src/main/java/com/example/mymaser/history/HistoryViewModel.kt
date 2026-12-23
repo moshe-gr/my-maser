@@ -27,7 +27,9 @@ import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
 import com.example.mymaser.settings.SettingsKeys
 import com.example.mymaser.settings.balanceSetupFlow
 import com.example.mymaser.settings.dismissPrediction
+import com.example.mymaser.settings.dismissStep
 import com.example.mymaser.settings.dismissedPredictionsFlow
+import com.example.mymaser.settings.dismissedStepsFlow
 import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserPercentageFlow
 import com.example.mymaser.settings.nameAliasesFlow
@@ -38,6 +40,7 @@ import com.example.mymaser.settings.setPreference
 import java.io.IOException
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +48,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -148,6 +152,27 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             predictDueEntries(list, dismissed, ZonedDateTime.now())
         }.stateIn(viewModelScope, WhileShown, emptyList())
 
+    /** What's worth doing now, besides what's due. */
+    val nextSteps: StateFlow<List<NextStep>> = combine(
+        originals.filterNotNull(),
+        display.filterNotNull(),
+        displayCurrency,
+        totalMaser.filterNotNull(),
+        combine(dismissedFlow, app.dismissedStepsFlow(), ::Pair)
+    ) { list, shown, currency, balance, [predictions, steps] ->
+        nextSteps(
+            NextStepInput(
+                stored = list,
+                balance = balance.toDouble(),
+                currency = currency,
+                balanceKnown = shown.unconverted == 0,
+                dismissedPredictions = predictions,
+                dismissedSteps = steps,
+                now = ZonedDateTime.now()
+            )
+        )
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, WhileShown, emptyList())
+
     /** How many entries the user marked to take care of. */
     val followUps: StateFlow<Int> = originals.filterNotNull()
         .map { all -> all.count { it.followUp } }
@@ -157,6 +182,10 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
     val followUpRemindersOn: StateFlow<Boolean> = app.reminderSettingsFlow()
         .map { it.enabled && it.followUps }
         .stateIn(viewModelScope, WhileShown, true)
+
+    val remindersOn: StateFlow<Boolean> = app.reminderSettingsFlow()
+        .map { it.enabled }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     /**
      * A recurring source to mention when inviting the user to turn on reminders, or null when the
@@ -210,6 +239,15 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun dismissPrediction(prediction: Prediction) =
         runChange { app.dismissPrediction(prediction.key) }
+
+    /** A regular entry that didn't come is skipped like one that's due, everywhere it's expected. */
+    fun dismissStep(step: NextStep) = runChange {
+        if (step is NextStep.Missed) {
+            app.dismissPrediction(step.prediction.key)
+        } else {
+            app.dismissStep(step.key)
+        }
+    }
 
     /** What the chat may look at right now, or null until everything has loaded. */
     fun chatData(): ChatData? {
@@ -318,15 +356,19 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /**
      * Undoes [applyChanges], putting every entry and remembered name back as it was, except an entry
-     * the user edited again since, along with the rest of a split it's part of.
+     * the user edited again since, along with the rest of a split it's part of. [onUndone] gets the
+     * ids of the edited entries that were put back.
      */
-    fun undoChanges(applied: AppliedChanges) = runChange {
-        db.withTransaction {
+    fun undoChanges(applied: AppliedChanges, onUndone: (Set<Int>) -> Unit) = runChange {
+        val edits = db.withTransaction {
             val stored = repository.getAll()
-            repository.updateAll(editsToUndo(applied, stored))
+            val edits = editsToUndo(applied, stored)
+            repository.updateAll(edits)
             repository.deleteAll(addsToUndo(applied, stored))
             repository.insertAll(applied.deleted)
+            edits
         }
+        onUndone(edits.map { it.id }.toSet())
         app.restoreNameAliases(applied.aliases, applied.previousAliases)
     }
 

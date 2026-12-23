@@ -3,13 +3,25 @@ package com.example.mymaser.settings
 import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.example.mymaser.ai.LearnedLayout
+import com.example.mymaser.ai.NotePattern
+import com.example.mymaser.ai.PatternStore
+import com.example.mymaser.ai.QuestionPattern
+import com.example.mymaser.ai.layoutsFromJson
+import com.example.mymaser.ai.layoutsToJson
+import com.example.mymaser.ai.notesFromJson
+import com.example.mymaser.ai.notesToJson
+import com.example.mymaser.ai.patternsFromJson
+import com.example.mymaser.ai.patternsToJson
 import com.example.mymaser.currency.BalanceAdjustment
 import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.dataStore
 import com.example.mymaser.gmail.DEFAULT_GMAIL_KEYWORDS
+import com.example.mymaser.history.dismissing
 import com.example.mymaser.history.formatAmountInput
 import com.example.mymaser.history.pruneDismissed
 import com.example.mymaser.reminders.ReminderSettings
@@ -17,6 +29,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONException
 import org.json.JSONObject
@@ -234,6 +247,76 @@ private fun decodeAliases(json: String?): Map<String, String> {
     }
 }
 
+/** Leaves the key out when nothing is learned, as [hasLearned] goes by it. */
+private fun <T> MutablePreferences.setLearned(
+    key: Preferences.Key<String>,
+    before: List<T>,
+    after: List<T>,
+    toJson: (List<T>) -> String
+) {
+    if (after == before) return
+    if (after.isEmpty()) remove(key) else this[key] = toJson(after)
+}
+
+/** Ask's learned questions as they change. */
+fun Context.questionPatternsFlow(): Flow<List<QuestionPattern>> = dataStore.data
+    .map { it[SettingsKeys.QUESTION_PATTERNS] }
+    .distinctUntilChanged()
+    .map { patternsFromJson(it, LocalDate.now()) }
+
+/** Ask's learned questions, in the phone's own storage. */
+class StoredPatterns(private val context: Context) : PatternStore {
+
+    override suspend fun load(): List<QuestionPattern> = context.questionPatternsFlow().first()
+
+    override suspend fun update(change: (List<QuestionPattern>) -> List<QuestionPattern>) {
+        context.dataStore.edit {
+            val before = patternsFromJson(it[SettingsKeys.QUESTION_PATTERNS], LocalDate.now())
+            it.setLearned(
+                SettingsKeys.QUESTION_PATTERNS,
+                before,
+                change(before),
+                ::patternsToJson
+            )
+        }
+    }
+}
+
+/** The document layouts learned from what the user confirmed. */
+suspend fun Context.learnedLayouts(): List<LearnedLayout> =
+    layoutsFromJson(dataStore.data.first()[SettingsKeys.LEARNED_LAYOUTS])
+
+suspend fun Context.updateLearnedLayouts(change: (List<LearnedLayout>) -> List<LearnedLayout>) {
+    dataStore.edit {
+        val before = layoutsFromJson(it[SettingsKeys.LEARNED_LAYOUTS])
+        it.setLearned(SettingsKeys.LEARNED_LAYOUTS, before, change(before), ::layoutsToJson)
+    }
+}
+
+/** The quick-add wordings learned from what the user saved. */
+suspend fun Context.notePatterns(): List<NotePattern> =
+    notesFromJson(dataStore.data.first()[SettingsKeys.NOTE_PATTERNS])
+
+suspend fun Context.updateNotePatterns(change: (List<NotePattern>) -> List<NotePattern>) {
+    dataStore.edit {
+        val before = notesFromJson(it[SettingsKeys.NOTE_PATTERNS])
+        it.setLearned(SettingsKeys.NOTE_PATTERNS, before, change(before), ::notesToJson)
+    }
+}
+
+/** What the app learned from use, which the user can have it forget. */
+private val LEARNED = listOf(
+    SettingsKeys.QUESTION_PATTERNS,
+    SettingsKeys.LEARNED_LAYOUTS,
+    SettingsKeys.NOTE_PATTERNS
+)
+
+internal fun Preferences.hasLearned(): Boolean = LEARNED.any { it in this }
+
+suspend fun Context.forgetLearned() {
+    dataStore.edit { prefs -> LEARNED.forEach { prefs.remove(it) } }
+}
+
 data class BalanceSetup(val adjustment: BalanceAdjustment?)
 
 /** Null until the multi-currency upgrade has run, so the balance is never shown half-migrated. */
@@ -289,6 +372,18 @@ suspend fun Context.dismissPrediction(key: String) {
     dataStore.edit {
         val current = it[SettingsKeys.DISMISSED_PREDICTIONS].orEmpty()
         it[SettingsKeys.DISMISSED_PREDICTIONS] = pruneDismissed(current + key, LocalDate.now())
+    }
+}
+
+fun Context.dismissedStepsFlow(): Flow<Set<String>> = dataStore.data
+    .map { it[SettingsKeys.DISMISSED_STEPS].orEmpty() }
+    .distinctUntilChanged()
+
+/** Puts a next step away (by its key) until there's something new to say. */
+suspend fun Context.dismissStep(key: String) {
+    dataStore.edit {
+        val current = it[SettingsKeys.DISMISSED_STEPS].orEmpty()
+        it[SettingsKeys.DISMISSED_STEPS] = dismissing(current, key)
     }
 }
 

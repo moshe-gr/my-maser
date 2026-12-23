@@ -13,7 +13,9 @@ import com.tom_roush.pdfbox.pdmodel.font.PDFont
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import java.io.ByteArrayOutputStream
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,6 +70,12 @@ class PdfBoxUnlockerTest {
         assertTrue(opened is PdfOpen.Text && opened.text.contains("Net 12,880.50"))
     }
 
+    @Test
+    fun aPlainPdfsTextCanBeRead() {
+        assertTrue(unlocker.read(payslip(null))?.text.orEmpty().contains("Net 12,880.50"))
+        assertNull(unlocker.read(byteArrayOf(1, 2, 3)))
+    }
+
     /** Android's regex engine differs from the JVM's that unit tests run on. */
     @Test
     fun redactionWorksOnAndroid() {
@@ -77,6 +85,23 @@ class PdfBoxUnlockerTest {
                 "בנק 12 סניף 345 חשבון 123456\n123456 ןובשח\nת.ז 1234\nNet paid November 2026 12,880.50",
                 emptyList()
             )
+        )
+        assertEquals(
+            "כתובת: ••• סכום: 180 קבלה מס' 12345678 טלפון •••",
+            redactMessage(
+                "כתובת: הרצל 5 ירושלים סכום: 180 קבלה מס' 12345678 טלפון 0521234567",
+                emptyList()
+            )
+        )
+        assertTrue(mayHoldAmount("180 ש\"ח"))
+    }
+
+    @Test
+    fun quickAddDatesAreReadOnAndroid() {
+        val today = LocalDate.of(2026, 11, 12)
+        assertEquals(
+            NoteDay.Found(LocalDate.of(2026, 10, 5), 0..11),
+            findDay("ב-5 באוקטובר תרמתי 180", today, emptyList())
         )
     }
 

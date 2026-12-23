@@ -19,6 +19,8 @@ data class EntryPatch(
     val receipt: String? = null,
     val note: String? = null,
     val followUp: Boolean? = null,
+    /** The day to be reminded about the entry, which is then one to take care of. */
+    val remindOn: LocalDate? = null,
     /** How a compared document names the entry, to show beside it. */
     val documentName: String? = null
 ) {
@@ -32,6 +34,7 @@ data class EntryPatch(
         receipt = later.receipt ?: receipt,
         note = later.note ?: note,
         followUp = later.followUp ?: followUp,
+        remindOn = later.remindOn ?: remindOn.takeIf { later.followUp != false },
         documentName = later.documentName ?: documentName
     )
 }
@@ -41,18 +44,22 @@ data class EntryPatch(
  * the tax credit unless told otherwise, and income is never either. One that already was tax-only
  * keeps its mark, as the user may have turned it off.
  */
-fun History.patched(patch: EntryPatch, zone: ZoneId): History = copy(
-    name = patch.name ?: name,
-    amount = patch.amount ?: amount,
-    timeStamp = patch.date?.takeIf { it != localDate(zone) }
-        ?.let { documentTimeStamp(it, zone, timeStamp) } ?: timeStamp,
-    isTaxOnly = isDonation && (patch.isTaxOnly ?: isTaxOnly),
-    taxCredit = isDonation &&
-        (patch.taxCredit ?: (taxCredit || (patch.isTaxOnly == true && !isTaxOnly))),
-    receipt = patch.receipt?.takeIf { isDonation }?.trim() ?: receipt,
-    note = patch.note?.trim() ?: note,
-    followUp = patch.followUp ?: followUp
-)
+fun History.patched(patch: EntryPatch, zone: ZoneId): History {
+    val isMarked = patch.followUp ?: (followUp || patch.remindOn != null)
+    return copy(
+        name = patch.name ?: name,
+        amount = patch.amount ?: amount,
+        timeStamp = patch.date?.takeIf { it != localDate(zone) }
+            ?.let { documentTimeStamp(it, zone, timeStamp) } ?: timeStamp,
+        isTaxOnly = isDonation && (patch.isTaxOnly ?: isTaxOnly),
+        taxCredit = isDonation &&
+            (patch.taxCredit ?: (taxCredit || (patch.isTaxOnly == true && !isTaxOnly))),
+        receipt = patch.receipt?.takeIf { isDonation }?.trim() ?: receipt,
+        note = patch.note?.trim() ?: note,
+        followUp = isMarked,
+        followUpOn = (patch.remindOn?.toEpochDay() ?: followUpOn).takeIf { isMarked }
+    )
+}
 
 /** A document's name for a source that's the user's [name], to use for later documents too. */
 data class NameLink(val documentName: String, val name: String, val isDonation: Boolean)
@@ -65,7 +72,9 @@ data class ChatProposal(
     val deletes: Set<Int> = emptySet(),
     val links: List<NameLink> = emptyList(),
     /** The entries stored when this was suggested; [adds] were already checked against them. */
-    val knownIds: Set<Int> = emptySet()
+    val knownIds: Set<Int> = emptySet(),
+    /** The user meant only some of these, so none are chosen to begin with. */
+    val chooseFrom: Boolean = false
 ) {
     val size: Int get() = adds.size + edits.size + deletes.size + links.size
 }
@@ -77,10 +86,15 @@ data class ChangeReview(
     val adds: List<ReviewEntry>,
     val edits: List<EntryChange>,
     val deletes: List<History>,
-    val links: List<NameLink>
+    val links: List<NameLink>,
+    val chooseFrom: Boolean = false
 ) {
     val isEmpty: Boolean
         get() = adds.isEmpty() && edits.isEmpty() && deletes.isEmpty() && links.isEmpty()
+
+    /** One receipt is for one donation, so only one of [edits] can be the one meant. */
+    val pickOne: Boolean
+        get() = chooseFrom && edits.any { it.after.receipt != it.before.receipt }
 }
 
 /** What the user chose to save from a [ChangeReview]. */
@@ -150,22 +164,30 @@ fun addsToUndo(applied: AppliedChanges, stored: List<History>): List<History> {
 
 /**
  * Checks [proposal] against what's stored by now, as it can be opened again after some of it was
- * saved or the entries were edited: changes already made and entries since deleted are left out, and
- * an added entry is marked as logged. [savedAdds] are the stored ids of those already saved from it,
- * which the user may have corrected on the way.
+ * saved or the entries were edited: changes already made and entries since deleted are left out, as
+ * are the other donations a receipt could go on once one has it. An added entry is marked as logged. [savedAdds] are the stored ids of those already saved from it,
+ * which the user may have corrected on the way, and [savedEdits] the entries whose change was saved.
  */
 fun reviewChanges(
     proposal: ChatProposal,
     stored: List<History>,
     aliases: Map<String, String>,
     now: ZonedDateTime,
-    savedAdds: Map<Int, Int> = emptyMap()
+    savedAdds: Map<Int, Int> = emptyMap(),
+    savedEdits: Set<Int> = emptySet()
 ): ChangeReview {
     val byId = stored.associateBy { it.id }
     val saved = savedAdds.values.toSet()
     val new = stored.filter { it.id !in proposal.knownIds && it.id !in saved }.toMutableList()
+    // An entry may have had the receipt before, so having it now doesn't show it's the one chosen.
+    val isGiven = proposal.chooseFrom && proposal.edits.any { [id, patch] ->
+        val entry = byId[id]
+        !patch.receipt.isNullOrBlank() && entry?.receipt == patch.receipt.trim() &&
+            (id in savedEdits || entry.patched(patch, now.zone) == entry)
+    }
     val edits = proposal.edits.mapNotNull { [id, patch] ->
-        val before = byId[id] ?: return@mapNotNull null
+        val before = byId[id]?.takeUnless { isGiven && patch.receipt != null }
+            ?: return@mapNotNull null
         val after = before.patched(patch, now.zone)
         EntryChange(before, after, patch.documentName).takeIf { after != before }
     }.sortedByDescending { it.before.timeStamp }
@@ -186,7 +208,8 @@ fun reviewChanges(
         links = proposal.links.filter { link ->
             aliases[aliasKey(link.isDonation, link.documentName)]?.let(::nameKey) !=
                 nameKey(link.name)
-        }
+        },
+        chooseFrom = proposal.chooseFrom
     )
 }
 

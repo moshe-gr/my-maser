@@ -32,6 +32,15 @@ object SettingsKeys {
     /** JSON object of renames the user made when reviewing imports. */
     val NAME_ALIASES = stringPreferencesKey("name_aliases")
 
+    /** Questions the phone can answer without Gemini, see [com.example.mymaser.ai.QuestionPattern]. */
+    val QUESTION_PATTERNS = stringPreferencesKey("question_patterns")
+
+    /** Documents the phone can read by itself, see [com.example.mymaser.ai.LearnedLayout]. */
+    val LEARNED_LAYOUTS = stringPreferencesKey("learned_layouts")
+
+    /** Quick-add wordings the phone knows, see [com.example.mymaser.ai.NotePattern]. */
+    val NOTE_PATTERNS = stringPreferencesKey("note_patterns")
+
     /** Encrypted, see [savePdfPassword]. */
     val PDF_PASSWORD = stringPreferencesKey("pdf_password")
 
@@ -46,6 +55,9 @@ object SettingsKeys {
 
     /** Prediction keys the user chose to skip, see [com.example.mymaser.history.Prediction.key]. */
     val DISMISSED_PREDICTIONS = stringSetPreferencesKey("dismissed_predictions")
+
+    /** Cards on Home the user put away, see [com.example.mymaser.history.NextStep.key]. */
+    val DISMISSED_STEPS = stringSetPreferencesKey("dismissed_next_steps")
     val TAX_CLAIMED_YEARS = stringSetPreferencesKey("tax_claimed_years")
 
     val REMINDERS_ENABLED = booleanPreferencesKey("reminders_enabled")

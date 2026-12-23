@@ -1,6 +1,8 @@
 package com.example.mymaser.ai
 
 import android.content.Context
+import com.example.mymaser.settings.learnedLayouts
+import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.pdfPasswords
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSDictionary
@@ -8,8 +10,10 @@ import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** What opening a PDF on the phone gave. */
@@ -21,18 +25,41 @@ sealed interface PdfOpen {
     /** Opened with a password but holds no readable text, e.g. a scan or a damaged file. */
     data object NoText : PdfOpen
 
-    data class Text(val text: String) : PdfOpen
+    /** [glyphs] say where the text is printed, for [readKnownDocument]. */
+    data class Text(val text: String, val glyphs: List<PdfGlyph> = emptyList()) : PdfOpen
 }
 
 fun interface PdfUnlocker {
     fun open(bytes: ByteArray, passwords: List<String>): PdfOpen
+
+    /** What's in a PDF that isn't locked, or null when it holds no readable text. */
+    fun read(bytes: ByteArray): PdfOpen.Text? = null
+
+    /** The same for its first page alone, to tell what a long file is without reading all of it. */
+    fun readFirstPage(bytes: ByteArray): PdfOpen.Text? = read(bytes)
 }
 
-/** Inputs ready to send, with locked PDFs replaced by their redacted text or left out. */
-data class Unlocked(val inputs: List<AiInput>, val locked: Int, val unreadable: Int)
+/**
+ * Inputs ready to send, with locked PDFs replaced by their redacted text or left out. [entries] were
+ * read on the phone, from documents that aren't in [inputs] any more. [page] is what's printed on
+ * the PDF in [inputs] when it's the only file there.
+ */
+data class Unlocked(
+    val inputs: List<AiInput>,
+    val locked: Int,
+    val unreadable: Int,
+    val entries: List<DocumentEntry> = emptyList(),
+    val page: List<PdfCell>? = null
+)
 
 /** For imports and the Gmail check, whose payslips and receipts are short. */
 const val MAX_PDF_TEXT_CHARS = 20_000
+
+/**
+ * For PDFs that aren't locked, which may be a long statement. Far more than any payslip or receipt,
+ * so entries aren't lost to the cut, and still within what Gemini takes at once.
+ */
+const val MAX_OPEN_PDF_TEXT_CHARS = 200_000
 
 /**
  * The chat compares whole documents, such as a year's statement, so far more is kept. It's for all
@@ -40,116 +67,11 @@ const val MAX_PDF_TEXT_CHARS = 20_000
  */
 const val MAX_CHAT_PDF_TEXT_CHARS = 200_000
 
+/** Far more than any payslip, receipt or yearly report; a whole book would take minutes to read. */
+private const val MAX_READ_PAGES = 200
+
 internal const val PDF_TEXT_CUT =
     "\n(This PDF's text is too long; the rest of it is missing here.)"
-private const val MIN_PASSWORD_LENGTH_TO_REDACT = 4
-
-/** Labels as written and as PDF text reverses them. */
-private fun hebrewLabels(vararg labels: String): String =
-    labels.flatMap { listOf(it, it.reversed()) }.joinToString("|", transform = Regex::escape)
-
-/** Labels of lines that hold the employee's ID or address. */
-private val SENSITIVE_LABEL = Regex(
-    hebrewLabels("ת.ז", "ת\"ז", "ת״ז", "תעודת זהות", "מספר זהות", "כתובת") +
-        "|\\b(?:address|id no|id number)\\b",
-    RegexOption.IGNORE_CASE
-)
-
-/**
- * Bank, branch and account numbers beside their labels, on either side since PDF text may be
- * reversed. Amounts with decimals or thousands separators, and dates like 10/2026, don't match.
- */
-private val BANK_DETAILS = run {
-    val label = "(?:" + hebrewLabels("בנק", "סניף", "חשבון") + "|\\b(?:bank|branch|account)\\b)"
-    val number = "(?<![\\d.,/])(?<!\\d-)\\d+(?:-\\d+)*(?:/\\d{2,3})?(?![.,/-]?\\d)"
-    val numbers = "$number(?: {1,3}$number){0,2}"
-    Regex("($label\\D{0,15})$numbers|$numbers(?=\\D{0,3}$label)", RegexOption.IGNORE_CASE)
-}
-
-private fun String.withoutBankDetails(): String =
-    replace(BANK_DETAILS) { it.groupValues[1] + "•••" }
-
-/** Seven or more digits, maybe dash-separated: ID, bank account and phone numbers, never amounts. */
-private val LONG_NUMBER = Regex("\\d(?:-?\\d){6,}")
-
-/**
- * Mobile numbers printed with spaces, `052 123 4567` or `+972 52 123 4567`, standing alone so a row
- * of amounts isn't taken for one.
- */
-private val SPACED_MOBILE =
-    Regex("(?<!\\d[ .,/-]?)(?:\\+972[ -]?|0)5\\d[ -]?\\d{3}[ -]?\\d{4}(?![ .,/-]?\\d)")
-
-/** The same in a Hebrew line, where PDF text has a number's groups last to first: `4567 123 052`. */
-private val SPACED_MOBILE_REVERSED = Regex(
-    "(?<!\\d[ .,/-]?)\\d{4} (?:\\d{3} (?:05\\d|5\\d \\+?972\\+?)|05\\d-?\\d{3})(?![ .,/-]?\\d)"
-)
-
-/** Card numbers as printed, `4580 1234 5678 9012` or `3782 822463 10005`, then last group first. */
-private val SPACED_CARDS = listOf(
-    "(?:[3-6]\\d{3}|2[2-7]\\d{2})(?: \\d{4}){3}|3[47]\\d{2} \\d{6} \\d{5}",
-    "(?:\\d{4} ){3}(?:[3-6]\\d{3}|2[2-7]\\d{2})|\\d{5} \\d{6} 3[47]\\d{2}"
-).map { Regex("(?<!\\d)(?<!\\d[.,/-])(?:$it)(?!\\d)(?![.,/-]\\d)") }
-
-private fun String.withoutCards(): String {
-    val [printed, reversed] = SPACED_CARDS
-    return replace(printed) { if (isCard(it.value.split(' '))) "•••" else it.value }
-        .replace(reversed) {
-            if (isCard(it.value.split(' ').asReversed())) "•••" else it.value
-        }
-}
-
-/** Tells a card from a row of amounts: its check digit fits, and amounts are mostly round. */
-private fun isCard(groups: List<String>): Boolean {
-    val sum = groups.joinToString("").reversed().mapIndexed { index, digit ->
-        val value = digit.digitToInt() * (1 + index % 2)
-        if (value > 9) value - 9 else value
-    }.sum()
-    return sum % 10 == 0 && groups.any { !it.endsWith('0') }
-}
-
-/** Street and house number before a town, e.g. `הרצל 5, ירושלים`; often on the employer's line, with no label. */
-private val STREET_AND_NUMBER = Regex("[\\p{L}\"'׳״.-]+ +\\d{1,3}(?=, *\\p{L})")
-
-/** The same as PDF text reverses it: `םילשורי ,5 לצרה`. */
-private val STREET_AND_NUMBER_REVERSED = Regex("(?<=\\p{L} {0,3},)\\d{1,3} +[\\p{L}\"'׳״.-]+")
-
-/** Street, number and town before a postal code already redacted, with no comma: `הרצל 5 ירושלים •••`. */
-private val STREET_BEFORE_POSTCODE =
-    Regex("[\\p{L}\"'׳״.-]+ +\\d{1,3} +\\p{L}+(?: \\p{L}+)? +(?=•••)")
-
-private val EMAIL = Regex("[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+")
-
-/** IBANs, also grouped by spaces as printed: `IL62 0108 0000 0009 9999 999`. */
-private val IBAN = Regex("\\b[A-Z]{2}\\d{2}(?: ?[A-Z\\d]{4}){2,7}(?: ?[A-Z\\d]{1,4})?\\b")
-
-/**
- * A locked PDF's text with what identifies the person removed: the password itself, emails, IBANs,
- * card and other long numbers, bank details, street addresses, and lines labeled as ID or address.
- */
-fun redactPdfText(
-    text: String,
-    passwords: List<String>,
-    maxChars: Int = MAX_PDF_TEXT_CHARS
-): String {
-    var result = text
-    passwords.filter {
-        it.length >= MIN_PASSWORD_LENGTH_TO_REDACT
-    }.forEach { result = result.replace(it, "•••") }
-    val redacted = result.lines()
-        .filterNot { SENSITIVE_LABEL.containsMatchIn(it) }
-        .joinToString("\n") { line ->
-            line.replace(EMAIL, "•••").replace(IBAN, "•••").withoutCards()
-                .replace(SPACED_MOBILE, "•••").replace(SPACED_MOBILE_REVERSED, "•••")
-                .withoutBankDetails()
-                .replace(LONG_NUMBER, "•••")
-                .replace(STREET_AND_NUMBER, "•••")
-                .replace(STREET_AND_NUMBER_REVERSED, "•••")
-                .replace(STREET_BEFORE_POSTCODE, "••• ")
-        }
-    if (redacted.length <= maxChars) return redacted
-    // Whole lines only: a cut amount would read as a different one.
-    return redacted.take(maxChars).substringBeforeLast('\n', "") + PDF_TEXT_CUT
-}
 
 /** Control characters never appear in a row in real text; digits read as glyph numbers become them. */
 private val GLYPH_NUMBERS = Regex("[\\u0001-\\u0008\\u000B\\u000C\\u000E-\\u001F]{4,}")
@@ -157,34 +79,123 @@ private val GLYPH_NUMBERS = Regex("[\\u0001-\\u0008\\u000B\\u000C\\u000E-\\u001F
 /** PDF text that came out as glyph numbers instead of letters; it can't be read, nor redacted. */
 fun isGarbled(text: String): Boolean = GLYPH_NUMBERS.containsMatchIn(text)
 
-/** Opens locked PDFs among [inputs]; other inputs pass through unchanged. */
+/**
+ * Opens locked PDFs among [inputs]; other inputs pass through unchanged. With [redactAll], message
+ * text and PDFs that aren't locked are sent as redacted text too, and PDFs that [readKnownDocument]
+ * or one of the learned [layouts] can read aren't sent at all, unless [readHere] is off. Photos and
+ * scans can only be read as they are. The Tax Authority's report is always sent as its table alone.
+ */
 fun unlockPdfs(
     inputs: List<AiInput>,
     unlocker: PdfUnlocker,
     passwords: List<String>,
-    maxChars: Int = MAX_PDF_TEXT_CHARS
+    maxChars: Int = MAX_PDF_TEXT_CHARS,
+    redactAll: Boolean = false,
+    readHere: Boolean = redactAll,
+    layouts: List<LearnedLayout> = emptyList()
 ): Unlocked {
-    var locked = 0
-    var unreadable = 0
+    val pdfs = inputs.filterIsInstance<AiInput.File>().filter { it.mimeType == MIME_PDF }
+        .associateWith { OpenedPdf(unlocker.open(it.bytes, passwords), it, unlocker) }
+    val known = if (readHere) readOnPhone(inputs, pdfs, layouts) else emptyMap()
+
+    fun openText(file: AiInput.File, content: PdfOpen.Text?): AiInput {
+        val text = content?.text?.takeUnless(::isOnlyStamp) ?: return file
+        val others = passwords.filter { it.length >= MIN_OTHER_PASSWORD_LENGTH }
+        val redacted = redactPdfText(text, others, MAX_OPEN_PDF_TEXT_CHARS)
+        return AiInput.Text(OPEN_PDF_HEADER + redacted, isReady = true)
+    }
+
     val opened = inputs.mapNotNull { input ->
-        if (input !is AiInput.File || input.mimeType != MIME_PDF) return@mapNotNull input
-        when (val result = unlocker.open(input.bytes, passwords)) {
-            PdfOpen.NotLocked -> input
+        if (input is AiInput.Text && redactAll && !input.isReady) {
+            // It came with the documents, so it's about what they already gave.
+            if (known.isNotEmpty()) return@mapNotNull null
+            return@mapNotNull AiInput.Text(redactMessage(input.text, passwords), isReady = true)
+        }
+        val pdf = pdfs[input] ?: return@mapNotNull input
+        if (input in known) return@mapNotNull null
+        val report = if (redactAll || pdf.mayBeTaxReport) pdf.cells?.let(::readTaxReport) else null
+        if (report != null) return@mapNotNull AiInput.Text(report.asText(), isReady = true)
+        when (pdf.result) {
+            PdfOpen.NotLocked ->
+                if (redactAll) openText(input as AiInput.File, pdf.content) else input
 
-            PdfOpen.Locked -> null.also { locked++ }
-
-            PdfOpen.NoText -> null.also { unreadable++ }
+            PdfOpen.Locked, PdfOpen.NoText -> null
 
             is PdfOpen.Text -> AiInput.Text(
-                LOCKED_PDF_HEADER + redactPdfText(result.text, passwords, maxChars)
+                LOCKED_PDF_HEADER + redactPdfText(pdf.result.text, passwords, maxChars),
+                isReady = true
             )
         }
     }
-    return Unlocked(opened, locked, unreadable)
+    val sentFile = inputs.filterIsInstance<AiInput.File>().filterNot { it in known }.singleOrNull()
+    return Unlocked(
+        inputs = opened,
+        locked = pdfs.values.count { it.result == PdfOpen.Locked },
+        unreadable = pdfs.values.count { it.result == PdfOpen.NoText },
+        entries = known.values.flatten(),
+        page = if (redactAll) pdfs[sentFile]?.cells else null
+    )
+}
+
+/** More than a scanner's own stamp or a page number adds to pages that are pictures. */
+private const val MAX_STAMP_LETTERS = 200
+
+/**
+ * Whether [text] is too little to be what the page says, so the page must be a scan. A stamp
+ * repeated on every page counts once.
+ */
+private fun isOnlyStamp(text: String): Boolean = !mayHoldAmount(text) &&
+    text.lines().map { it.trim() }.distinct()
+        .sumOf { it.count(Char::isLetter) } < MAX_STAMP_LETTERS
+
+/**
+ * [content] is what the PDF holds, whether it was locked or not; null when it can't be read. Laying
+ * a long PDF out takes a while, so it's done once and only when asked for.
+ */
+private class OpenedPdf(val result: PdfOpen, file: AiInput.File, unlocker: PdfUnlocker) {
+    val content: PdfOpen.Text? by lazy {
+        if (result == PdfOpen.NotLocked) unlocker.read(file.bytes) else result as? PdfOpen.Text
+    }
+    val cells: List<PdfCell>? by lazy { content?.let { cellsOf(it.glyphs) } }
+
+    /** Told by the first page, so a file sent as it is isn't read whole for nothing. */
+    val mayBeTaxReport: Boolean by lazy {
+        val first = if (result == PdfOpen.NotLocked) unlocker.readFirstPage(file.bytes) else content
+        first != null && hasTaxReportTitle(cellsOf(first.glyphs))
+    }
+}
+
+/**
+ * The entries of each of [pdfs] that the phone can read by itself. A message may be about any of
+ * the documents it came with, and the model needs both to tell one donation from two. So with a
+ * message it's all of the documents or none, and none when it states an amount, even one of theirs:
+ * another donation may be as much, and there's no end to the ways to tell of one.
+ */
+private fun readOnPhone(
+    inputs: List<AiInput>,
+    pdfs: Map<AiInput.File, OpenedPdf>,
+    layouts: List<LearnedLayout>
+): Map<AiInput.File, List<DocumentEntry>> {
+    val known = buildMap {
+        pdfs.forEach { [file, pdf] ->
+            val cells = pdf.cells ?: return@forEach
+            val entries = readKnownDocument(cells)
+                ?: readLearnedDocument(cells, layouts)?.let(::listOf)
+            if (entries != null) put(file, entries)
+        }
+    }
+    val messages = inputs.filterIsInstance<AiInput.Text>()
+    if (messages.isEmpty() || known.isEmpty()) return known
+    val receipts = known.values.flatten().mapNotNull { it.receipt?.toDoubleOrNull() }
+    val coversAll = inputs.all { it is AiInput.Text || it in known } &&
+        messages.all { statesNoAmount(it.text, receipts) }
+    return if (coversAll) known else emptyMap()
 }
 
 private const val LOCKED_PDF_HEADER =
     "Text of a password-protected PDF, read on the user's phone:\n"
+
+private const val OPEN_PDF_HEADER = "Text of a PDF, read on the user's phone:\n"
 
 /** How much of a locked PDF's own text [sent] holds, or null when it's any other text. */
 internal fun lockedPdfChars(sent: String): Int? = sent.takeIf { it.startsWith(LOCKED_PDF_HEADER) }
@@ -212,10 +223,8 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
             return PdfOpen.NotLocked
         }
         for (password in passwords) {
-            val text = try {
-                readText(bytes, password).let {
-                    if (isGarbled(it)) readText(bytes, password, trustUnicodeMaps = false) else it
-                }
+            val content = try {
+                readContent(bytes, password)
             } catch (_: InvalidPasswordException) {
                 continue
             } catch (_: IOException) {
@@ -223,10 +232,34 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
             } catch (_: RuntimeException) {
                 return PdfOpen.NoText
             }
-            return if (text.isBlank() || isGarbled(text)) PdfOpen.NoText else PdfOpen.Text(text)
+            return content ?: PdfOpen.NoText
         }
         return PdfOpen.Locked
     }
+
+    override fun read(bytes: ByteArray): PdfOpen.Text? = read(bytes, MAX_READ_PAGES)
+
+    override fun readFirstPage(bytes: ByteArray): PdfOpen.Text? = read(bytes, maxPages = 1)
+
+    private fun read(bytes: ByteArray, maxPages: Int): PdfOpen.Text? = try {
+        readContent(bytes, password = "", maxPages)
+    } catch (_: IOException) {
+        null
+    } catch (_: RuntimeException) {
+        null
+    }
+
+    private fun readContent(
+        bytes: ByteArray,
+        password: String,
+        maxPages: Int = MAX_READ_PAGES
+    ): PdfOpen.Text? = readText(bytes, password, maxPages).let {
+        if (isGarbled(it.text)) {
+            readText(bytes, password, maxPages, trustUnicodeMaps = false)
+        } else {
+            it
+        }
+    }.takeUnless { it.text.isBlank() || isGarbled(it.text) }
 
     /**
      * Some payroll software writes the fonts' ToUnicode maps wrongly. Without [trustUnicodeMaps]
@@ -235,19 +268,43 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
     private fun readText(
         bytes: ByteArray,
         password: String,
+        maxPages: Int,
         trustUnicodeMaps: Boolean = true
-    ): String = PDDocument.load(bytes, password).use { document ->
+    ): PdfOpen.Text = PDDocument.load(bytes, password).use { document ->
         if (!trustUnicodeMaps) {
             document.document.getObjectsByType(COSName.FONT)
                 .mapNotNull { it.`object` as? COSDictionary }
                 .filter { it.getCOSName(COSName.SUBTYPE) == COSName.TYPE0 }
                 .forEach { it.removeItem(COSName.TO_UNICODE) }
         }
-        PDFTextStripper().apply { sortByPosition = true }.getText(document)
+        val stripper = GlyphStripper().apply { endPage = maxPages }
+        val text = stripper.getText(document)
+        val isCut = document.numberOfPages > maxPages && text.isNotBlank()
+        PdfOpen.Text(if (isCut) text + PDF_TEXT_CUT else text, stripper.glyphs)
     }
 }
 
-/** Opens locked PDFs with the passwords saved in Settings, off the main thread. */
+/** Also keeps where each character is printed. */
+private class GlyphStripper : PDFTextStripper() {
+    val glyphs = mutableListOf<PdfGlyph>()
+
+    init {
+        sortByPosition = true
+    }
+
+    override fun processTextPosition(text: TextPosition) {
+        glyphs += PdfGlyph(
+            page = currentPageNo,
+            x = text.xDirAdj,
+            y = text.yDirAdj,
+            width = text.widthDirAdj,
+            text = text.unicode.orEmpty()
+        )
+        super.processTextPosition(text)
+    }
+}
+
+/** Opens PDFs with the passwords saved in Settings, off the main thread. */
 class LockedPdfOpener(private val context: Context) {
 
     private val unlocker by lazy { PdfBoxUnlocker(context) }
@@ -264,6 +321,27 @@ class LockedPdfOpener(private val context: Context) {
         val passwords = context.pdfPasswords()
         return withContext(Dispatchers.Default) {
             unlockPdfs(inputs, unlocker, passwords, maxChars)
+        }
+    }
+
+    /**
+     * For imports and the Gmail check, which only need amounts, names and dates: message text and
+     * every PDF that has text are redacted as well. With [readHere] off, documents the phone could
+     * read are sent too.
+     */
+    suspend fun openRedacted(inputs: List<AiInput>, readHere: Boolean = true): Unlocked {
+        val passwords = context.pdfPasswords()
+        val basis = context.maserBasisFlow().first()
+        val layouts = context.learnedLayouts().filter { it.suits(basis) }
+        return withContext(Dispatchers.Default) {
+            unlockPdfs(
+                inputs,
+                unlocker,
+                passwords,
+                redactAll = true,
+                readHere = readHere,
+                layouts = layouts
+            )
         }
     }
 }

@@ -1,0 +1,346 @@
+package com.example.mymaser.ai
+
+import com.example.mymaser.settings.MaserBasis
+import java.time.LocalDate
+import java.time.YearMonth
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val LETTER = 5f
+private const val SPACE = 2.5f
+
+/** Lays text out as a PDF does: each letter at its place, Hebrew from right to left. */
+private class Page {
+    val glyphs = mutableListOf<PdfGlyph>()
+
+    private fun widthOf(text: String) = text.sumOf { (if (it == ' ') SPACE else LETTER).toDouble() }
+
+    fun left(page: Int, y: Float, x: Float, text: String) {
+        var at = x
+        text.asPrinted().forEach {
+            if (it != ' ') glyphs += PdfGlyph(page, at, y, LETTER, it.toString())
+            at += if (it == ' ') SPACE else LETTER
+        }
+    }
+
+    fun right(page: Int, y: Float, x: Float, text: String) =
+        left(page, y, x - widthOf(text).toFloat(), text)
+
+    fun center(page: Int, y: Float, x: Float, text: String) =
+        left(page, y, x - widthOf(text).toFloat() / 2, text)
+
+    private fun String.asPrinted(): String {
+        if (none { it in 'א'..'ת' }) return this
+        return reversed().replace(Regex("\\d[\\d.,/]*\\d")) { it.value.reversed() }
+            .map {
+                if (it == '(') {
+                    ')'
+                } else if (it == ')') {
+                    '('
+                } else {
+                    it
+                }
+            }.joinToString("")
+    }
+}
+
+private fun receipt(
+    total: String = "₪180.00",
+    payments: List<String> = listOf("₪180.00"),
+    purpose: String = "קרן בניין",
+    legal: String? = "למוסד אישור מס הכנסה לענין תרומות לפי סעיף 46 לפקודה"
+) = Page().apply {
+    right(1, 30f, 580f, "בית חסד לדוגמה (ע\"ר)")
+    right(1, 44f, 580f, "עמותה רשומה: 580000001")
+    right(1, 56f, 580f, "הדקל 5, חיפה")
+    right(1, 134f, 580f, "לכבוד: ישראלי ישראל")
+    left(1, 134f, 15f, "[מקור]")
+    left(1, 149f, 15f, "תאריך: 03/02/2026")
+    center(1, 218f, 300f, "קבלה על תרומה מספר 1234567")
+    center(1, 234f, 300f, purpose)
+    left(1, 268f, 44f, "סכום")
+    left(1, 268f, 452f, "אמצעי תשלום")
+    left(1, 268f, 536f, "תאריך")
+    payments.forEachIndexed { index, amount ->
+        left(1, 287f + index * 5, 44f, amount)
+        left(1, 287f + index * 5, 463f, "כרטיס אשראי")
+        left(1, 287f + index * 5, 526f, "02/02/2026")
+    }
+    left(1, 306f, 44f, "סה\"כ: $total")
+    legal?.let { right(1, 392f, 580f, it) }
+}.glyphs
+
+private fun payslip(net: String = "7,700.50", employer: String = "מפעלי דוגמה") = Page().apply {
+    left(1, 53f, 330f, "מפעלי דוגמה , ת.ד.12 חיפה")
+    // Right-aligned with the employer above it.
+    right(1, 65f, glyphs.maxOf { it.x + it.width }, "תיק ניכויים: 900000001")
+    left(1, 55f, 29f, "ריכוז הנתונים בתלוש שכר זה")
+    right(1, 88f, 540f, "תלוש שכר לחודש:")
+    right(1, 88f, 450f, "נובמבר 2026")
+    listOf(
+        "10,000.00" to "סך-כל התשלומים",
+        "1,500.00" to "ניכויי חובה-מסים",
+        "600.00" to "קופות גמל בהסכם",
+        "7,900.00" to "שכר נטו",
+        "199.50" to "ניכויים אישיים",
+        net to "נטו לתשלום"
+    ).forEachIndexed { index, [amount, label] ->
+        right(1, 80f + index * 10, 90f, amount)
+        right(1, 80f + index * 10, 215f, label)
+    }
+    right(2, 60f, 580f, employer)
+}.glyphs
+
+private class Row(
+    val y: Float,
+    val amount: String,
+    val name: List<String>,
+    val receipt: List<String>,
+    val type: String = "תרומה"
+)
+
+private fun taxReport(
+    total: String = "₪ 1,834",
+    cancelled: String = "₪ 0",
+    type: String = "תרומה"
+) = Page().apply {
+    center(1, 72f, 300f, "ריכוז תרומות לשנת מס 2026")
+    center(1, 115f, 350f, "מספר זהות")
+    center(1, 133f, 350f, "123456782")
+    listOf(300f to total, 440f to cancelled, 555f to total).forEach { [x, amount] ->
+        center(1, 238f, x, amount)
+    }
+    center(1, 470f, 85f, "סכום")
+    center(1, 470f, 172f, "סוג")
+    center(1, 474f, 216f, "קבלה")
+    center(1, 474f, 261f, "הקצאה")
+    center(1, 470f, 434f, "שם העמותה")
+    center(1, 474f, 493f, "הקצאה")
+    center(1, 474f, 553f, "תרומה")
+
+    fun table(page: Int, rows: List<Row>) = rows.forEach { row ->
+        center(page, row.y, 85f, row.amount)
+        center(page, row.y, 172f, row.type)
+        row.receipt.forEachIndexed { index, line ->
+            center(page, row.y + (index - (row.receipt.size - 1) / 2f) * 10, 216f, line)
+        }
+        center(page, row.y, 261f, "77")
+        center(page, row.y, 316f, "ישראל")
+        row.name.forEachIndexed { index, line ->
+            center(page, row.y + (index - (row.name.size - 1) / 2f) * 10, 434f, line)
+        }
+        center(page, row.y, 493f, "11/02/2026")
+        center(page, row.y, 553f, "10/02/2026")
+    }
+    table(
+        1,
+        listOf(
+            Row(500f, "1,000", listOf("בית חסד", "לדוגמה", "(ע\"ר)"), listOf("5000001")),
+            Row(525f, "180", listOf("קופת", "צדקה"), listOf("RC26", "0201"), type),
+            Row(545f, "50", listOf("ישיבת", "דוגמה"), listOf("77"))
+        )
+    )
+    // The rest of the last page's name comes before this page's first row.
+    center(2, 60f, 434f, "לצעירים")
+    center(2, 70f, 434f, "ולמתמיד")
+    center(2, 80f, 434f, "ים בארץ י")
+    table(2, listOf(Row(100f, "603", listOf("קרן", "אור"), listOf("78"))))
+}.glyphs
+
+class KnownDocumentsTest {
+
+    private fun read(glyphs: List<PdfGlyph>) = readKnownDocument(cellsOf(glyphs))
+
+    @Test
+    fun `cells keep Hebrew, numbers and brackets the right way round`() {
+        val page = Page().apply {
+            right(1, 10f, 500f, "קרן (אור) 12/2026 סך 1,180.50")
+            left(1, 10f, 20f, "₪50.00")
+        }
+        assertEquals(
+            listOf("₪50.00", "קרן (אור) 12/2026 סך 1,180.50"),
+            cellsOf(page.glyphs).map { it.text }
+        )
+    }
+
+    @Test
+    fun `a donation receipt is read`() {
+        assertEquals(
+            DocumentEntry(
+                isDonation = true,
+                name = "בית חסד לדוגמה (ע\"ר)",
+                amount = 180.0,
+                currency = "ILS",
+                date = LocalDate.of(2026, 2, 2),
+                taxCredit = true,
+                receipt = "1234567"
+            ),
+            read(receipt())?.single()
+        )
+        assertFalse(read(receipt(legal = null))!!.single().taxCredit)
+    }
+
+    @Test
+    fun `a receipt that's in any way unclear is left to the model`() {
+        assertNull(read(receipt(total = "₪360.00")))
+        assertNull(read(receipt(total = "₪360.00", payments = listOf("₪180.00", "₪180.00"))))
+        assertNull(read(receipt(purpose = "שכר לימוד")))
+        assertNull(read(receipt(purpose = "מבוטל")))
+        assertNull(read(receipt(purpose = "Cancelled")))
+        assertNull(read(receipt(legal = "למוסד אין אישור לפי סעיף 46")))
+        assertNull(read(emptyList()))
+        assertNull(read(Page().apply { left(1, 10f, 10f, "Total 180.00") }.glyphs))
+    }
+
+    @Test
+    fun `a payslip gives the pay the user counts, dated by its month`() {
+        val entries = read(payslip()).orEmpty()
+        val entry = entries.single()
+        assertEquals("מפעלי דוגמה", entry.name)
+        assertEquals(YearMonth.of(2026, 11), entry.payMonth)
+
+        fun amount(basis: MaserBasis) =
+            entries.toExtracted(basis, "USD", LocalDate.of(2026, 12, 23)).single()
+        assertEquals(7_700.50f, amount(MaserBasis.Net).amount)
+        assertEquals(10_000f, amount(MaserBasis.Gross).amount)
+        assertEquals("ILS", amount(MaserBasis.Net).currency)
+        assertEquals(LocalDate.of(2026, 11, 30), amount(MaserBasis.Net).date)
+        assertTrue(amount(MaserBasis.Net).dateEstimated)
+    }
+
+    @Test
+    fun `a payslip that doesn't add up, or whose employer isn't sure, is left to the model`() {
+        assertNull(read(payslip(net = "7,900.50")))
+        assertNull(read(payslip(employer = "מפעל אחר")))
+    }
+
+    @Test
+    fun `several payslips in one file are left to the model`() {
+        val second = payslip().filter { it.page == 1 }.map { it.copy(page = 3) }
+        assertNull(read(payslip() + second))
+    }
+
+    @Test
+    fun `the tax authority's report is read row by row`() {
+        val donations = readTaxReport(cellsOf(taxReport()))!!.donations
+        assertEquals(listOf(1000.0, 180.0, 50.0, 603.0), donations.map { it.amount })
+        assertEquals(listOf("5000001", "RC260201", "77", "78"), donations.map { it.receipt })
+        assertEquals(
+            // The last word of a long name may be cut, so it's left out.
+            listOf(
+                "בית חסד לדוגמה (ע\"ר)",
+                "קופת צדקה",
+                "ישיבת דוגמה לצעירים ולמתמיד ים בארץ",
+                "קרן אור"
+            ),
+            donations.map { it.name }
+        )
+        assertTrue(donations.all { it.taxCredit && it.date == LocalDate.of(2026, 2, 10) })
+    }
+
+    @Test
+    fun `a report with cancelled donations or another total is left to the model`() {
+        assertNull(read(taxReport(total = "₪ 2,834")))
+        assertNull(read(taxReport(cancelled = "₪ 180")))
+        assertNull(read(taxReport(type = "ביטול")))
+    }
+
+    private class FakeUnlocker(private val contents: Map<Byte, List<PdfGlyph>>) : PdfUnlocker {
+        override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+
+        override fun read(bytes: ByteArray) =
+            PdfOpen.Text("Total: 77.00", contents[bytes.single()].orEmpty())
+    }
+
+    private val unlocker = FakeUnlocker(mapOf(1.toByte() to receipt(), 2.toByte() to taxReport()))
+    private val receiptPdf = AiInput.File(byteArrayOf(1), MIME_PDF)
+    private val reportPdf = AiInput.File(byteArrayOf(2), MIME_PDF)
+    private val otherPdf = AiInput.File(byteArrayOf(3), MIME_PDF)
+
+    private fun prepare(vararg inputs: AiInput, redactAll: Boolean = true) =
+        unlockPdfs(inputs.toList(), unlocker, emptyList(), redactAll = redactAll)
+
+    @Test
+    fun `documents read on the phone aren't sent, the others are`() {
+        val prepared = prepare(receiptPdf, otherPdf)
+        assertEquals(listOf(180.0), prepared.entries.map { it.amount })
+        assertTrue((prepared.inputs.single() as AiInput.Text).text.contains("77.00"))
+    }
+
+    @Test
+    fun `a message goes with its documents, unless it states an amount`() {
+        listOf(
+            "Receipt attached",
+            "קבלה מספר 1234567 מצורפת",
+            "Thank you for your donation!\nDate: 5.3.2026",
+            "תודה על תרומתך, קבלה על תרומה מספר 1234567, לפי סעיף 46 בשנת 2026",
+            "Your receipt for the year 2026 is attached. © 2026",
+            "Receipt attached. Sent on 2026-03-05 at 10:30, tel. 03-1234567, 35% back"
+        ).forEach {
+            val covered = prepare(AiInput.Text(it), receiptPdf)
+            assertTrue(it, covered.inputs.isEmpty())
+            assertEquals(it, 1, covered.entries.size)
+        }
+        // Even the receipt's own amount, ₪180: another donation may be as much.
+        listOf(
+            "₪180 and also ₪50",
+            "Receipt attached. Also gave 500 to Ezer Mizion",
+            "מצורפת קבלה. תרמתי גם 500 לעזר מציון",
+            "Receipt attached. Gave 180 to Fund B too",
+            "Receipt attached. Gave 180.5 to Fund B",
+            "Receipt attached. Fund B got a hundred shekels",
+            "קבלה מצורפת. נתתי 180 לקרן אחרת",
+            "Receipt for Fund A attached. Thank you for your donation to Fund B: ₪180.",
+            "Thank you for your donation of ₪180 on 5/3/2026. " +
+                "Thank you for your donation of ₪180 on 6/3/2026.",
+            "תודה על תרומתך ₪180, הקבלה מצורפת",
+            // It may be a year or an amount.
+            "Receipt attached. I also donated 2026 to Fund B.",
+            "Receipt attached. I donated:500 to Fund B.",
+            "Receipt attached. I donated:180.5 to Fund B.",
+            "Receipt attached. Fund B-500",
+            "Receipt attached. Fund B and Fund C got 100/200"
+        ).forEach {
+            val sent = prepare(AiInput.Text(it), receiptPdf)
+            assertTrue(it, sent.entries.isEmpty())
+            assertEquals(it, 2, sent.inputs.size)
+        }
+        assertTrue(statesNoAmount("Receipt no. 77 attached", listOf(77.0)))
+        assertFalse(statesNoAmount("Receipt no. 78 attached", listOf(77.0)))
+        assertFalse(statesNoAmount("Receipt attached. Gave 77 to Fund B", listOf(77.0)))
+        // Nor when one of the documents wasn't read.
+        val unread = prepare(AiInput.Text("Receipts attached"), receiptPdf, otherPdf)
+        assertTrue(unread.entries.isEmpty())
+        assertEquals(3, unread.inputs.size)
+    }
+
+    @Test
+    fun `a question gets the report's table without who it's for, and other PDFs as files`() {
+        val prepared = prepare(reportPdf, receiptPdf, redactAll = false)
+        assertTrue(prepared.entries.isEmpty())
+        val text = (prepared.inputs[0] as AiInput.Text).text
+        assertTrue(text.contains("2026-02-10 | בית חסד לדוגמה (ע\"ר) | 5000001 | 1000.0"))
+        assertFalse(text.contains("123456782"))
+        assertFalse(text.contains("ישראל |"))
+        assertEquals(receiptPdf, prepared.inputs[1])
+    }
+
+    @Test
+    fun `a question's PDF that isn't the report is only read as far as its first page`() {
+        val read = mutableListOf<Byte>()
+        val counting = object : PdfUnlocker by unlocker {
+            override fun read(bytes: ByteArray) =
+                unlocker.read(bytes).also { read += bytes.single() }
+
+            override fun readFirstPage(bytes: ByteArray) = unlocker.read(bytes)
+        }
+        val inputs = listOf(receiptPdf, reportPdf)
+        val sent = unlockPdfs(inputs, counting, emptyList()).inputs
+        assertEquals(receiptPdf, sent[0])
+        assertTrue(sent[1] is AiInput.Text)
+        assertEquals(listOf<Byte>(2), read)
+    }
+}
