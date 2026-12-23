@@ -9,7 +9,6 @@ import com.example.mymaser.history.TAX_CREDIT_RATE
 import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.bySource
 import com.example.mymaser.history.detectRecurrences
-import com.example.mymaser.history.forecastYearEnd
 import com.example.mymaser.history.isMaserDonation
 import com.example.mymaser.history.isTaxCreditDonation
 import com.example.mymaser.history.isTaxOnlyDonation
@@ -17,7 +16,6 @@ import com.example.mymaser.history.localDate
 import com.example.mymaser.history.maserDelta
 import com.example.mymaser.history.nameKey
 import com.example.mymaser.history.predictionKey
-import com.example.mymaser.history.projectedTaxCredit
 import com.example.mymaser.history.taxYearCredit
 import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
 import com.example.mymaser.settings.MaserBasis
@@ -1657,15 +1655,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 (year < data.now.year && year >= data.now.year - TAX_CLAIM_YEARS)
         )
         if (year == data.now.year) {
-            // As on Home's tax credit card: donations can recur without any recurring income.
-            val forecast = forecastYearEnd(
-                data.shekelEntries,
-                currentBalance = 0.0,
-                now = data.now,
-                dismissed = data.dismissedPredictions,
-                requireRecurringIncome = false
-            )
-            val projected = projectedTaxCredit(data.shekelEntries, forecast, data.now)
+            val projected = data.projectedTaxCredit()
             result["projected_eligible_by_december_31"] = round(projected.eligible)
             result["projected_credit"] = round(projected.credit)
         }

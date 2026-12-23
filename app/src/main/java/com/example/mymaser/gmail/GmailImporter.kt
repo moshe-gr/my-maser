@@ -9,6 +9,7 @@ import com.example.mymaser.ai.MAX_FILE_BYTES
 import com.example.mymaser.ai.MIME_PDF
 import com.example.mymaser.ai.Unlocked
 import com.example.mymaser.ai.entriesToJson
+import com.example.mymaser.ai.mayHoldAmount
 import com.example.mymaser.settings.MaserBasis
 import java.io.IOException
 import java.time.Instant
@@ -48,6 +49,7 @@ data class GmailRun(
 /**
  * Reads new matching emails into [PendingImport]s. Each email is looked at once: what it holds is
  * kept for review, and emails with nothing to add are remembered so they're skipped next time.
+ * [unlock] redacts what's sent, and an email with no amount in it isn't sent at all.
  * An entry the document gives no date is dated the day the email arrived in [zone] (see
  * [parseExtraction][com.example.mymaser.ai.parseExtraction]), not the day it's reviewed.
  * [log] gets one line per step, with message ids but never mail content.
@@ -123,6 +125,11 @@ class GmailImporter(
             val inputs = opened.inputs
             if (inputs.isEmpty()) {
                 log("$id: $parts, nothing readable (${opened.unreadable} unreadable PDF(s)), done")
+                settle(id, PendingImport.DONE)
+                continue
+            }
+            if (inputs.all { it is AiInput.Text && !mayHoldAmount(it.text) }) {
+                log("$id: $parts, no amount in it, done without AI")
                 settle(id, PendingImport.DONE)
                 continue
             }

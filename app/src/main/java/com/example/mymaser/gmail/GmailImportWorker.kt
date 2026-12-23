@@ -77,7 +77,7 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
             DocumentImporter(GeminiAiClient.getInstance(context)) {
                 context.aiEnabledFlow().first()
             },
-            unlock = LockedPdfOpener(context)::open,
+            unlock = LockedPdfOpener(context)::openRedacted,
             log = { Log.i(TAG, it) }
         )
 

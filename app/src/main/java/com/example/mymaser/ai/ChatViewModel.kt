@@ -148,6 +148,31 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         send(text, sent, data)
     }
 
+    /**
+     * Answers one of the suggested questions on the phone, in the words [describe] gives. With files
+     * attached the question may be about them, so it's asked like any other.
+     */
+    fun askSuggested(
+        question: SuggestedQuestion,
+        text: String,
+        data: ChatData?,
+        describe: (LocalAnswer) -> String
+    ) {
+        if (data == null || _draft.value.attachments.isNotEmpty()) {
+            ask(text, data)
+            return
+        }
+        if (busy) return
+        _thinking.value = true
+        _messages.update { it + ChatMessage.Question(text) }
+        viewModelScope.launch {
+            val answer = describe(answerLocally(question, withSettings(data)))
+            chat.remember(text, answer, data.now.toLocalDate())
+            _messages.update { it + ChatMessage.Answer(answer) }
+            _thinking.value = false
+        }
+    }
+
     private fun send(text: String, sent: ChatDraft, data: ChatData?) {
         _thinking.value = true
         viewModelScope.launch {

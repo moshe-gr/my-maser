@@ -5,7 +5,12 @@ import com.example.mymaser.settings.MaserBasis
 import java.time.LocalDate
 
 /** The user's existing names, offered to the model so it can say which one a document is from. */
-data class KnownNames(val incomes: List<String>, val donations: List<String>)
+data class KnownNames(val incomes: List<String>, val donations: List<String>) {
+    companion object {
+        /** For a note the user typed, whose names are matched on the phone alone. */
+        val NONE = KnownNames(emptyList(), emptyList())
+    }
+}
 
 /** Each kind's names, most recently used first. */
 fun knownNamesOf(history: List<History>): KnownNames {

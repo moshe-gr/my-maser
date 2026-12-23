@@ -67,7 +67,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     private val importer = DocumentImporter(GeminiAiClient.getInstance(application)) {
         application.aiEnabledFlow().first()
     }
-    private val lockedPdfs = LockedPdfOpener(application)
+    private val pdfs = LockedPdfOpener(application)
 
     private val _state = MutableStateFlow<ImportState>(ImportState.Idle)
     val state: StateFlow<ImportState> = _state.asStateFlow()
@@ -80,8 +80,11 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     val aiEnabled: StateFlow<Boolean> = application.aiEnabledFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
-    /** A failed read to run again; [locked] PDFs were already left out of [documents]. */
-    private class Retry(val documents: ReadDocuments, val locked: Int, val singleToForm: Boolean)
+    /**
+     * A failed read to run again, of a quick-add note or of documents; [locked] PDFs were already
+     * left out of [documents].
+     */
+    private class Retry(val documents: ReadDocuments, val locked: Int, val isNote: Boolean)
 
     /** Kept only while a retryable failure is on screen. */
     private var pendingRetry: Retry? = null
@@ -99,12 +102,19 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         if (note.isEmpty()) return
         viewModelScope.launch {
             val known = knownNamesOf(history.observeHistory().first())
-            when (val local = parseQuickAdd(note, known.incomes, known.donations)) {
-                is QuickAdd.Parsed -> _prefills.emit(local.prefill)
+            val today = LocalDate.now()
+            when (val local = parseQuickAdd(note, known.incomes, known.donations, today)) {
+                is QuickAdd.Parsed ->
+                    // The form saves entries as of now, so one from another day goes to the review.
+                    if (local.date == null) {
+                        _prefills.emit(local.prefill)
+                    } else {
+                        review(local.prefill, local.date)
+                    }
 
-                QuickAdd.NeedsAi -> start(singleToForm = true) {
+                QuickAdd.NeedsAi -> start(isNote = true) {
                     ReadDocuments(
-                        listOf(AiInput.Text(noteForModel(note, LocalDate.now()))),
+                        listOf(AiInput.Text(noteForModel(note, today), isReady = true)),
                         skipped = 0
                     )
                 }
@@ -112,9 +122,25 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun review(prefill: Prefill, date: LocalDate) {
+        val amount = prefill.amount ?: return
+        job?.cancel()
+        pendingRetry = null
+        job = viewModelScope.launch {
+            val entry = ExtractedEntry(
+                isDonation = prefill.isDonation,
+                name = prefill.name,
+                amount = amount,
+                currency = prefill.currency ?: app.displayCurrencyFlow().first(),
+                date = date
+            )
+            _state.value = ImportState.Review(prepare(listOf(entry)), skipped = 0)
+        }
+    }
+
     fun retry() {
         val retry = pendingRetry ?: return
-        start(retry.singleToForm, retry.locked) { retry.documents }
+        start(retry.isNote, retry.locked) { retry.documents }
     }
 
     fun reviewEmails() {
@@ -158,8 +184,9 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         _state.value = ImportState.Idle
     }
 
+    /** A single entry read from a quick-add note opens in the form instead of the review. */
     private fun start(
-        singleToForm: Boolean = false,
+        isNote: Boolean = false,
         lockedBefore: Int = 0,
         load: suspend () -> ReadDocuments
     ) {
@@ -168,7 +195,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         _state.value = ImportState.Reading
         job = viewModelScope.launch {
             val loaded = load()
-            val opened = lockedPdfs.open(loaded.inputs)
+            val opened = pdfs.openRedacted(loaded.inputs)
             val documents = ReadDocuments(opened.inputs, loaded.skipped + opened.unreadable)
             val locked = lockedBefore + opened.locked
             if (documents.inputs.isEmpty()) {
@@ -179,7 +206,11 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 inputs = documents.inputs,
                 basis = app.maserBasisFlow().first(),
                 fallbackCurrency = app.displayCurrencyFlow().first(),
-                knownNames = knownNamesOf(history.observeHistory().first())
+                knownNames = if (isNote) {
+                    KnownNames.NONE
+                } else {
+                    knownNamesOf(history.observeHistory().first())
+                }
             )
             val found = (result as? AiResult.Success)?.value?.let { prepare(it) }.orEmpty()
             // The form saves entries as of now and without a receipt number, so one from another day
@@ -187,7 +218,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             val single = found.singleOrNull()?.entry?.takeIf {
                 (it.date == null || it.date == LocalDate.now()) && it.receipt == null
             }
-            if (singleToForm && single != null) {
+            if (isNote && single != null) {
                 _state.value = ImportState.Idle
                 _prefills.emit(
                     Prefill(
@@ -204,7 +235,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 is AiResult.Error -> {
                     if (result.reason.canRetry) {
                         pendingRetry =
-                            Retry(documents, locked, singleToForm)
+                            Retry(documents, locked, isNote)
                     }
                     ImportState.Failed(result.reason)
                 }

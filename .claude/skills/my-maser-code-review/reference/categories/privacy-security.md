@@ -8,11 +8,11 @@ Mission: make sure the user's financial and personal data only leaves the phone 
 | Destination | Allowed | Gate |
 |---|---|---|
 | frankfurter.dev | currency codes and date ranges only | always |
-| Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; Gmail message text + PDFs matching the keywords; **redacted text** of locked PDFs; known names hint; chat tool results from `ChatTools` (totals and the entries a question is about, at most `MAX_ROWS` entries or `MAX_GROUPS` totals in a list); files the user attaches to a chat question | `AI_ENABLED` on (and Gmail connected for email) |
+| Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; **redacted text** of shared text, matching Gmail messages and every PDF that has text (scans and photos as files); known names hint, except with quick-add notes; chat tool results from `ChatTools` (totals and the entries a question is about, at most `MAX_ROWS` entries or `MAX_GROUPS` totals in a list); files the user attaches to a chat question | `AI_ENABLED` on (and Gmail connected for email) |
 | Gmail API | read-only search/read with the user's token | user connected Gmail |
 | Google backup | DB, DataStore, locale file, theme mirror (no Firebase/Google ids) | Android backup |
 
-Never: entries a chat question isn't about, unredacted locked-PDF text or files, PDF passwords, tokens, email subjects stored, mail/document content or amounts-with-names in logs.
+Never: entries a chat question isn't about, unredacted locked-PDF text or files, unredacted email text, PDF passwords, tokens, email subjects stored, mail/document content or amounts-with-names in logs.
 
 ## Checklist
 

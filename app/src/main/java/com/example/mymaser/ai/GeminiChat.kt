@@ -13,6 +13,7 @@ import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.TextPart
 import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -28,6 +29,12 @@ data class ChatAnswer(val text: String, val proposal: ChatProposal? = null)
 interface AiChat {
     /** [files] were attached to this question; later questions can refer to them too. */
     suspend fun send(question: String, files: List<AiInput>, data: ChatData): AiResult<ChatAnswer>
+
+    /**
+     * Keeps a question answered on the phone in the conversation. It's sent only if the user asks
+     * another one, which may be about it.
+     */
+    fun remember(question: String, answer: String, today: LocalDate)
 }
 
 internal const val DROPPED_FILE = "(A file attached here earlier is no longer available.)"
@@ -247,6 +254,11 @@ class GeminiChat(context: Context) : AiChat {
             Log.w(AI_LOG_TAG, "chat gave up after $MAX_TOOL_ROUNDS tool rounds")
             AiResult.Error(AiError.Failed)
         }
+    }
+
+    override fun remember(question: String, answer: String, today: LocalDate) {
+        history += content { text(ChatTools.framedQuestion(question, today)) }
+        history += content("model") { text(answer) }
     }
 
     private companion object {

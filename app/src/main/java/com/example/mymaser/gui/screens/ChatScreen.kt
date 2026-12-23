@@ -61,6 +61,7 @@ import com.example.mymaser.ai.ChatFile
 import com.example.mymaser.ai.ChatMessage
 import com.example.mymaser.ai.ChatProposal
 import com.example.mymaser.ai.NameLink
+import com.example.mymaser.ai.SuggestedQuestion
 import com.example.mymaser.ai.canRetry
 import com.example.mymaser.gui.components.DocumentMenu
 import com.example.mymaser.gui.components.EmptyState
@@ -68,6 +69,7 @@ import com.example.mymaser.gui.components.LockedNote
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.SkippedNote
 import com.example.mymaser.gui.components.messageRes
+import com.example.mymaser.gui.textRes
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 
@@ -83,6 +85,7 @@ fun ChatScreen(
     onAttach: (List<Uri>) -> Unit,
     onRemoveAttachment: (ChatAttachment) -> Unit,
     onAsk: (String) -> Unit,
+    onAskSuggested: (SuggestedQuestion, String) -> Unit,
     onRetry: () -> Unit,
     onReview: (message: Int) -> Unit,
     onOpenSettings: () -> Unit,
@@ -105,10 +108,13 @@ fun ChatScreen(
     var text by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
     val busy = thinking || draft.reading
+    val suggestions = SuggestedQuestion.entries.associateBy { stringResource(it.textRes) }
 
+    /** A suggested question typed out is answered like a tapped one. */
     fun ask(question: String) {
         if (question.isBlank() || busy) return
-        onAsk(question)
+        val suggested = suggestions[question.trim()]
+        if (suggested == null) onAsk(question) else onAskSuggested(suggested, question.trim())
         text = ""
     }
 
@@ -125,7 +131,9 @@ fun ChatScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (messages.isEmpty()) {
-                item(key = INTRO_KEY) { Box(Modifier.animateItem()) { Intro(onAsk = ::ask) } }
+                item(key = INTRO_KEY) {
+                    Box(Modifier.animateItem()) { Intro(suggestions.keys, onAsk = ::ask) }
+                }
             }
             itemsIndexed(messages, key = { index, _ -> index }) { index, message ->
                 Box(Modifier.fillMaxWidth().animateItem()) {
@@ -265,7 +273,7 @@ private fun FileIcon(file: ChatFile) = Icon(
 )
 
 @Composable
-private fun Intro(onAsk: (String) -> Unit) {
+private fun Intro(suggestions: Set<String>, onAsk: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             stringResource(R.string.chat_intro),
@@ -273,16 +281,9 @@ private fun Intro(onAsk: (String) -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                R.string.chat_suggestion_year,
-                R.string.chat_suggestion_balance,
-                R.string.chat_suggestion_tax,
-                R.string.chat_suggestion_month
-            )
-                .forEach { res ->
-                    val suggestion = stringResource(res)
-                    SuggestionChip(onClick = { onAsk(suggestion) }, label = { Text(suggestion) })
-                }
+            suggestions.forEach { suggestion ->
+                SuggestionChip(onClick = { onAsk(suggestion) }, label = { Text(suggestion) })
+            }
         }
     }
 }
@@ -381,6 +382,7 @@ private fun ChatScreenPreview() {
             onAttach = {},
             onRemoveAttachment = {},
             onAsk = {},
+            onAskSuggested = { _, _ -> },
             onRetry = {},
             onReview = {},
             onOpenSettings = {}

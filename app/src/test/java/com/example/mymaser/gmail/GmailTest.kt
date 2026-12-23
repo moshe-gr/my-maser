@@ -79,7 +79,7 @@ class GmailTest {
         // 2026-12-08 07:47 UTC, already the 8th in Israel.
         val arrived = 1796716057000L
         val source =
-            FakeSource(mapOf("1" to GmailMessage("1", "slip", "body", emptyList(), arrived)))
+            FakeSource(mapOf("1" to GmailMessage("1", "slip", "body ₪100", emptyList(), arrived)))
         val store = FakeStore()
         val client = ScriptedClient(
             mapOf(
@@ -116,6 +116,37 @@ class GmailTest {
             "<style>p{}</style><p>Thank you for your donation</p><p>Total: 180&nbsp;₪</p>"
         )}"}}}"""
         assertEquals("Thank you for your donation\nTotal: 180 ₪", parseMessage(json, decode).text)
+    }
+
+    @Test
+    fun `characters written as numbers are read, so their amounts are found`() {
+        val text =
+            htmlToText("&#1514;&#1512;&#1493;&#1502;&#1492;&#160;&#8362;180 &#x20AC;5")
+        assertEquals("תרומה ₪180 €5", text)
+        assertEquals("&#9999999;", htmlToText("&#9999999;"))
+    }
+
+    @Test
+    fun `an email with no amount is settled without being sent`() {
+        var sent = 0
+        val client = object : AiClient {
+            override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
+                sent++
+                return AiResult.Success("""{"entries":[]}""")
+            }
+        }
+        val pdf = listOf(GmailMessage.PdfRef(null, "AQ", 1))
+        val source = FakeSource(
+            mapOf(
+                "1" to GmailMessage("1", "Your receipt", "It's attached. Sent 12/2026", emptyList()),
+                "2" to GmailMessage("2", "Your receipt", "It's attached", pdf),
+                "3" to GmailMessage("3", "קבלה", "סכום התרומה: 180", emptyList())
+            )
+        )
+        val store = FakeStore()
+        assertEquals(GmailRun(found = 0), run(source, store, client))
+        assertEquals(2, sent)
+        assertEquals(PendingImport.DONE, store.items.getValue("1").status)
     }
 
     @Test
@@ -160,7 +191,7 @@ class GmailTest {
     }
 
     private fun message(id: String, subject: String) =
-        GmailMessage(id, subject, "body", emptyList())
+        GmailMessage(id, subject, "body ₪100", emptyList())
 
     private fun run(source: GmailSource, store: FakeStore, client: AiClient) = runBlocking {
         GmailImporter(store, DocumentImporter(client) { true })

@@ -263,7 +263,7 @@ internal fun parseYearMonth(text: String): YearMonth? {
     }
 }
 
-private fun fullYear(year: String): Int =
+internal fun fullYear(year: String): Int =
     if (year.length == 2) 2000 + year.toInt() else year.toInt()
 
 /** ISO code, symbol or a common local spelling, mapped to a supported currency code. */

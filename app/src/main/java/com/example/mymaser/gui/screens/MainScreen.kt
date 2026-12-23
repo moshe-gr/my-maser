@@ -48,6 +48,7 @@ import com.example.mymaser.R
 import com.example.mymaser.ai.ChatViewModel
 import com.example.mymaser.ai.ChosenChanges
 import com.example.mymaser.ai.ImportViewModel
+import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.AnimatedPresence
 import com.example.mymaser.gui.components.ChangeReviewSheet
@@ -64,6 +65,7 @@ import com.example.mymaser.gui.components.QuickAddField
 import com.example.mymaser.gui.components.RatesNotice
 import com.example.mymaser.gui.components.ReminderPromptCard
 import com.example.mymaser.gui.components.rememberAmountInput
+import com.example.mymaser.gui.text
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.history.History
 import com.example.mymaser.history.HistoryViewModel
@@ -339,6 +341,12 @@ fun MainScreen(
                     onAttach = chatViewModel::attach,
                     onRemoveAttachment = chatViewModel::removeAttachment,
                     onAsk = { chatViewModel.ask(it, viewModel.chatData()) },
+                    onAskSuggested = { question, text ->
+                        val data = viewModel.chatData()
+                        chatViewModel.askSuggested(question, text, data) {
+                            it.text(resources, data?.currency ?: DEFAULT_CURRENCY)
+                        }
+                    },
                     onRetry = { chatViewModel.retry(viewModel.chatData()) },
                     onReview = { chatViewModel.openReview(it, viewModel.chatData()) },
                     onOpenSettings = ::openSettings,

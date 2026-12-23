@@ -31,7 +31,8 @@ import kotlinx.coroutines.delay
 
 /** Something to read: free text, or a file such as a photo or a PDF. */
 sealed interface AiInput {
-    data class Text(val text: String) : AiInput
+    /** [isReady] when it can be sent as it is: already redacted, or the user's own note. */
+    data class Text(val text: String, val isReady: Boolean = false) : AiInput
 
     class File(val bytes: ByteArray, val mimeType: String) : AiInput
 }

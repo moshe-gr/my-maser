@@ -90,11 +90,28 @@ fun parseMessage(json: String, decode: (String) -> String): GmailMessage {
     return GmailMessage(root.optString("id"), subject, text.take(MAX_TEXT_CHARS), pdfs, received)
 }
 
+/** `&#8362;` or `&#x20AA;`; some senders write ₪, or all their Hebrew, this way. */
+private val NUMBERED_ENTITY = Regex("&#(?:[xX]([0-9a-fA-F]{1,6})|(\\d{1,7}));")
+
+private const val NO_BREAK_SPACE = 0xA0
+
+private fun MatchResult.decoded(): String {
+    val [hex, decimal] = destructured
+    val code = if (hex.isEmpty()) decimal.toInt() else hex.toInt(radix = 16)
+    return when {
+        code == NO_BREAK_SPACE -> " "
+        Character.isValidCodePoint(code) -> String(Character.toChars(code))
+        else -> value
+    }
+}
+
 /** HTML mail as plain text: drops style/script blocks and tags, decodes a few entities. */
 fun htmlToText(html: String): String = html
     .replace(Regex("(?is)<(style|script)[^>]*>.*?</\\1>"), " ")
     .replace(Regex("(?i)<br\\s*/?>|</p>|</div>|</tr>"), "\n")
     .replace(Regex("<[^>]+>"), " ")
+    .replace(NUMBERED_ENTITY) { it.decoded() }
+    .replace("&euro;", "€").replace("&pound;", "£")
     .replace("&nbsp;", " ").replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
     .replace("&lt;", "<").replace("&gt;", ">")
     .lines()
