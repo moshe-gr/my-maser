@@ -74,75 +74,26 @@ internal fun mayHoldAmount(text: String): Boolean = text.any { it.isDigit() } &&
             WORDED_AMOUNT.containsMatchIn(text) || PAY_AMOUNT.containsMatchIn(text)
         )
 
-/** The amounts [text] clearly prints as such. */
-internal fun printedAmounts(text: String): List<Double> = PRINTED_AMOUNT.findAll(text)
-    .mapNotNull { DIGITS.find(it.value)?.value?.replace(",", "")?.toDoubleOrNull() }.toList()
-
-private val DIGITS = Regex("\\d[\\d,]*(?:\\.\\d+)?")
-
 /** A whole number standing alone: not part of a date, a time, a phone number or a percentage. */
 private val LONE_NUMBER = Regex("(?<![\\d.,/:-])\\d{1,6}(?![\\d%])(?![.,/:-]\\d)")
 private val AMOUNT_WORD_BEFORE = Regex("$AMOUNT_WORDS\\D{0,15}$", RegexOption.IGNORE_CASE)
-private val AMOUNT_WORD_AFTER = Regex("^\\D{0,10}$AMOUNT_WORDS", RegexOption.IGNORE_CASE)
 private val SECTION_BEFORE = Regex("(?:סעיף|\\bsection) *$", RegexOption.IGNORE_CASE)
 private const val AMOUNT_MARK_CHARS = 40
 
-/**
- * Whole numbers [text] seems to state as amounts by a word alone, like "gave 500". Some may be
- * other numbers, but a year and the tax credit's section 46 are left out.
- */
-internal fun wordedAmounts(text: String): List<Double> = LONE_NUMBER.findAll(text).filter {
-    val before = text.substring(0, it.range.first).takeLast(AMOUNT_MARK_CHARS)
-    val after = text.substring(it.range.last + 1).take(AMOUNT_MARK_CHARS)
-    val isWorded =
-        AMOUNT_WORD_BEFORE.containsMatchIn(before) || AMOUNT_WORD_AFTER.containsMatchIn(after)
-    isWorded && it.value.toInt() !in 2001..2099 && !SECTION_BEFORE.containsMatchIn(before)
-}.map { it.value.toDouble() }.toList()
-
-/** What an organisation writes to its donor. */
-private val TO_THE_DONOR = (
-    "you your thank thanks תודה תודתנו מודים תרמת תרמתם תרומתך תרומתכם תשלומך קבלתך"
-    ).split(' ').toSet()
-
-/** Words of a thank-you or a receipt that can't tell of anything but the donation it's for. */
-private val PLAIN_WORDS = TO_THE_DONOR + (
-    "a an the of for to in on by with is was has have been we our us this and here " +
-        "please find see dear hello hi regards sincerely total amount sum paid payment " +
-        "donation donated generous receipt received sent attached enclosed number no date " +
-        "tax סכום הסכום סך הכל סהכ תרומה התרומה תשלום לתשלום שולם קבלה הקבלה מספר מס " +
-        "תאריך על של את לפי סעיף שנת עבור לך לכם אנו אנחנו שלום רב לכבוד בברכה הנדיבה " +
-        "מצורפת המצורפת מצב להלן קיבלנו התקבלה נשלחה"
-    ).split(' ')
-
-/** `Dear David Cohen,` or `שלום דוד,` on a line of its own. */
-private val GREETING = Regex(
-    "^[ \\t]*(?:dear|hello|hi|שלום|לכבוד)(?: \\p{L}{2,}){1,2} ?[,:!]?[ \\t]*$",
-    setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
-)
-private val AND_ANOTHER = Regex("\\band (?:$CURRENCY ?)?\\d", RegexOption.IGNORE_CASE)
-private val WORDS = Regex("\\p{L}+")
-private val QUOTES_IN_WORDS = Regex("(?<=\\p{L})[\"״'׳](?=\\p{L})")
+/** One with a decimal point or comma and no currency, `180.5`. A short date looks the same. */
+private val LONE_DECIMAL = Regex("(?<![\\d.,/:-])\\d+[.,]\\d{1,2}(?![.,/:-]?\\d)")
 
 /**
- * Whether [text] is surely about the documents it came with, whose entries have these [names] and
- * [receipts]. The same amount doesn't show that, as another payment may be as much, and there's no
- * end to the ways to tell of one. So one with an amount may only thank the donor in [PLAIN_WORDS]
- * and those names; any other word, like someone else's name, leaves it unsure.
+ * Whether [text] states no amount: no currency, and no number that could be one besides years, the
+ * tax credit's section 46 and the [receipts] of the documents it came with.
  */
-internal fun isAboutTheirs(text: String, names: List<String>, receipts: List<Double>): Boolean {
-    val numbers = LONE_NUMBER.findAll(text).map { it.value.toDouble() }
-        .filter { it !in receipts && it !in 2001.0..2099.0 }
-    if (numbers.none() && printedAmounts(text).isEmpty()) return true
-    val known = PLAIN_WORDS + names.flatMap(::plainWords)
-    val words = plainWords(text.replace(GREETING, ""))
-    return !AND_ANOTHER.containsMatchIn(text) && words.any { it in TO_THE_DONOR } &&
-        // Hebrew joins words like "to" and "from" to the next one.
-        words.all { it in known || (it.first() in 'א'..'ת' && it.drop(1) in known) }
-}
-
-private fun plainWords(text: String): List<String> =
-    WORDS.findAll(ANY_CURRENCY.replace(text, " ").replace(QUOTES_IN_WORDS, ""))
-        .map { it.value.lowercase() }.toList()
+internal fun statesNoAmount(text: String, receipts: List<Double>): Boolean =
+    listOf(ANY_CURRENCY, PRINTED_AMOUNT, LONE_DECIMAL).none { it.containsMatchIn(text) } &&
+        LONE_NUMBER.findAll(text).all {
+            val number = it.value.toDouble()
+            val before = text.substring(0, it.range.first).takeLast(AMOUNT_MARK_CHARS)
+            number in receipts || number in 2001.0..2099.0 || SECTION_BEFORE.containsMatchIn(before)
+        }
 
 /**
  * Bank, branch and account numbers beside their labels, on either side since PDF text may be

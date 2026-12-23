@@ -271,59 +271,39 @@ class KnownDocumentsTest {
     }
 
     @Test
-    fun `a message goes with its documents, unless it states another amount`() {
-        val covered = prepare(AiInput.Text("תודה על תרומתך ₪180, הקבלה מצורפת"), receiptPdf)
-        assertTrue(covered.inputs.isEmpty())
-        assertEquals(1, covered.entries.size)
-        val thanks = "Thank you! You donated ₪180 and we sent your receipt."
-        assertTrue(prepare(AiInput.Text(thanks), receiptPdf).inputs.isEmpty())
+    fun `a message goes with its documents, unless it states an amount`() {
         listOf(
             "Receipt attached",
             "קבלה מספר 1234567 מצורפת",
-            "Thank you for your donation!\nAmount: ₪180.00\nDate: 5.3.2026",
-            "תודה על תרומתך!\nסה\"כ: 180 ש\"ח",
-            "Your receipt\n\nDear David Cohen,\nWe received your generous donation of ₪180.",
-            "קבלה על תרומתך\n\nשלום דוד,\nתודה על התרומה בסך 180 ש\"ח. מצ\"ב קבלה."
+            "Thank you for your donation!\nDate: 5.3.2026",
+            "תודה על תרומתך, קבלה על תרומה מספר 1234567, לפי סעיף 46 בשנת 2026"
         ).forEach {
-            assertTrue(it, prepare(AiInput.Text(it), receiptPdf).inputs.isEmpty())
+            val covered = prepare(AiInput.Text(it), receiptPdf)
+            assertTrue(it, covered.inputs.isEmpty())
+            assertEquals(it, 1, covered.entries.size)
         }
-        val numbers = "תודה על תרומתך 180, קבלה על תרומה מספר 1234567, תרומה לפי סעיף 46 בשנת 2026"
-        assertTrue(prepare(AiInput.Text(numbers), receiptPdf).inputs.isEmpty())
+        // Even the receipt's own amount, ₪180: another donation may be as much.
         listOf(
-            prepare(AiInput.Text("₪180 and also ₪50"), receiptPdf),
-            prepare(AiInput.Text("Receipt attached. Also gave 500 to Ezer Mizion"), receiptPdf),
-            prepare(AiInput.Text("מצורפת קבלה. תרמתי גם 500 לעזר מציון"), receiptPdf),
-            // As much as the receipt, but to someone else.
-            prepare(
-                AiInput.Text("Receipt attached. I also gave ₪180 to Another Fund"),
-                receiptPdf
-            ),
-            prepare(AiInput.Text("Receipt attached. I donated ₪180 to Fund B."), receiptPdf),
-            prepare(AiInput.Text("Receipt attached. Gave 180 to Fund B too"), receiptPdf),
-            prepare(AiInput.Text("קבלה מצורפת. נתתי 180 לקרן אחרת"), receiptPdf),
-            prepare(
-                AiInput.Text("Receipt for Fund A attached. Donation to Fund B: ₪180."),
-                receiptPdf
-            ),
-            prepare(AiInput.Text("Donation to Fund B\n₪180"), receiptPdf),
-            prepare(AiInput.Text("Thanks! Fund B: ₪180"), receiptPdf),
-            prepare(AiInput.Text("קבלה מצורפת. תרומה לקרן אחרת: 180"), receiptPdf),
-            prepare(AiInput.Text("תודה! לקרן אחרת ₪180"), receiptPdf),
-            prepare(
-                AiInput.Text(
-                    "Receipt for Fund A attached. Thank you for your donation to Fund B: ₪180."
-                ),
-                receiptPdf
-            ),
-            prepare(AiInput.Text("Thank you for supporting Fund B!\nAmount: ₪180"), receiptPdf),
-            prepare(AiInput.Text("Thank you!\nAmount: ₪180\nTo: Fund B"), receiptPdf),
-            prepare(AiInput.Text("Thank you for your donation of ₪180 and ₪180"), receiptPdf),
-            prepare(AiInput.Text("קבלה מצורפת. תודה על תרומתך לקרן אחרת: 180"), receiptPdf),
-            prepare(AiInput.Text("₪180"), receiptPdf, otherPdf)
+            "₪180 and also ₪50",
+            "Receipt attached. Also gave 500 to Ezer Mizion",
+            "מצורפת קבלה. תרמתי גם 500 לעזר מציון",
+            "Receipt attached. Gave 180 to Fund B too",
+            "Receipt attached. Gave 180.5 to Fund B",
+            "Receipt attached. Fund B got a hundred shekels",
+            "קבלה מצורפת. נתתי 180 לקרן אחרת",
+            "Receipt for Fund A attached. Thank you for your donation to Fund B: ₪180.",
+            "Thank you for your donation of ₪180 on 5/3/2026. " +
+                "Thank you for your donation of ₪180 on 6/3/2026.",
+            "תודה על תרומתך ₪180, הקבלה מצורפת"
         ).forEach {
-            assertTrue(it.entries.isEmpty())
-            assertTrue(it.inputs.size >= 2)
+            val sent = prepare(AiInput.Text(it), receiptPdf)
+            assertTrue(it, sent.entries.isEmpty())
+            assertEquals(it, 2, sent.inputs.size)
         }
+        // Nor when one of the documents wasn't read.
+        val unread = prepare(AiInput.Text("Receipts attached"), receiptPdf, otherPdf)
+        assertTrue(unread.entries.isEmpty())
+        assertEquals(3, unread.inputs.size)
     }
 
     @Test

@@ -168,8 +168,8 @@ private class OpenedPdf(val result: PdfOpen, file: AiInput.File, unlocker: PdfUn
 /**
  * The entries of each of [pdfs] that the phone can read by itself. A message may be about any of
  * the documents it came with, and the model needs both to tell one donation from two. So with a
- * message it's all of the documents or none, and none when it states an amount they don't, maybe
- * in words alone, like "gave 500", or isn't surely about them ([isAboutTheirs]).
+ * message it's all of the documents or none, and none when it states an amount, even one of theirs:
+ * another donation may be as much, and there's no end to the ways to tell of one.
  */
 private fun readOnPhone(
     inputs: List<AiInput>,
@@ -186,15 +186,9 @@ private fun readOnPhone(
     }
     val messages = inputs.filterIsInstance<AiInput.Text>()
     if (messages.isEmpty() || known.isEmpty()) return known
-    val entries = known.values.flatten()
-    val amounts = entries.flatMap { listOfNotNull(it.amount, it.gross, it.net) }
-    val receipts = entries.mapNotNull { it.receipt?.toDoubleOrNull() }
+    val receipts = known.values.flatten().mapNotNull { it.receipt?.toDoubleOrNull() }
     val coversAll = inputs.all { it is AiInput.Text || it in known } &&
-        messages.all {
-            isAboutTheirs(it.text, entries.map { entry -> entry.name }, receipts) &&
-                amounts.containsAll(printedAmounts(it.text)) &&
-                (amounts + receipts).containsAll(wordedAmounts(it.text))
-        }
+        messages.all { statesNoAmount(it.text, receipts) }
     return if (coversAll) known else emptyMap()
 }
 
