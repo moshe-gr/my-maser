@@ -71,10 +71,12 @@ private val DAY_THEN_MONTH = Regex(
 
 /** The day [text] gives, unless it's part of one of the [names] it mentions, like "Torah Today". */
 internal fun findDay(text: String, today: LocalDate, names: List<String>): NoteDay {
-    val mentioned = names.filter { text.contains(it, ignoreCase = true) }
+    val mentioned = names.filter { it.isNotBlank() }.flatMap { name ->
+        Regex(Regex.escape(name.trim()), RegexOption.IGNORE_CASE).findAll(text).map { it.range }
+    }
 
     fun Regex.inNote() = findAll(text).filter { match ->
-        mentioned.none { it.contains(match.value.trim(), ignoreCase = true) }
+        mentioned.none { match.range.first >= it.first && match.range.last <= it.last }
     }
 
     val relative = DAYS_AGO.flatMap { [pattern, days] ->

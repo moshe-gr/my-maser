@@ -94,6 +94,10 @@ class QuestionPatternsTest {
             total.copy(min = 20.5, max = 300.0),
             afterwards(question, query, "Donations over 20.5 and under 300 shekels")
         )
+        val over = total.copy(min = 500.0)
+        assertEquals(over, afterwards("donations > 500", over, "donations >500"))
+        assertNull(afterwards("donations > 500", over, "donations < 500"))
+        assertNull(afterwards("donations > 500", over, "donations 500"))
         val last = total.copy(
             measure = QueryMeasure.Entries,
             sort = QuerySort.Newest,

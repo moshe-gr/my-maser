@@ -41,6 +41,21 @@ class RedactionTest {
     }
 
     @Test
+    fun `an amount named by a word alone stays beside an address, and the house number doesn't`() {
+        assertEquals("••• סכום: 180", pdf("כתובת: הרצל 5 ירושלים סכום: 180").trim())
+        assertEquals("", pdf("כתובת: הרצל 5 ירושלים").trim())
+        val id = pdf("ת.ז: 123456789 תשלום: 987654321")
+        assertFalse("123456" in id || "987654" in id)
+    }
+
+    @Test
+    fun `a date written with dashes stays`() {
+        listOf("05-11-2026", "2026-11-05").forEach { assertEquals(it, message(it)) }
+        listOf("45-11-2026", "2026-31-05", "05-11-20261", "03-1234567")
+            .forEach { assertEquals("•••", message(it)) }
+    }
+
+    @Test
     fun `an address on the line after its label is removed`() {
         assertEquals("כתובת:\n•••\nסכום: 180", message("כתובת:\nהרצל 5 ירושלים\nסכום: 180"))
         assertEquals("Address:\n\n•••", message("Address:\n\n5 Herzl, Jerusalem"))
@@ -188,8 +203,13 @@ class RedactionTest {
     fun `text that may hold an amount is told apart from text that can't`() {
         listOf("₪180", "180 ש\"ח", "NIS 50", "1,200", "99.90", "סכום: 180", "Total: 5", "180 תרומה")
             .forEach { assertTrue(it, mayHoldAmount(it)) }
+        listOf("Gross pay: 15000", "Net pay\n12500", "שכר נטו: 12500", "משכורת 9800")
+            .forEach { assertTrue(it, mayHoldAmount(it)) }
         listOf(
             "",
+            "Net salary for 2026",
+            "תלוש שכר לעובד 1234",
+            "תלוש שכר 11/2026",
             "תודה על התרומה",
             "Your receipt is attached",
             "Sent 12/2026 at 10:30",

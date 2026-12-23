@@ -143,6 +143,12 @@ internal fun reviewRowsSaver(items: List<ReviewEntry>) =
         }
     )
 
+/** A row for each of [entries], as [corrected] by the user when it's the same entry again. */
+internal fun reviewRows(entries: List<ReviewEntry>, corrected: List<ReviewRow>): List<ReviewRow> =
+    entries.mapIndexed { index, entry ->
+        corrected.getOrNull(index)?.takeIf { it.item == entry } ?: ReviewRow(entry)
+    }
+
 /** Shows what's happening with a document import, and lets the user confirm what to save. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -156,6 +162,8 @@ fun ImportReviewSheet(
     onDismiss: () -> Unit
 ) {
     if (state == ImportState.Idle) return
+    // What the user corrected before asking to read again, as that can bring the same entries back.
+    val corrected = remember { mutableListOf<ReviewRow>() }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberSheetState()
@@ -185,6 +193,7 @@ fun ImportReviewSheet(
 
                 is ImportState.Review -> Review(
                     state,
+                    corrected,
                     onCheck,
                     onConfirm,
                     onRetry,
@@ -265,6 +274,7 @@ private fun ColumnScope.Failure(
 @Composable
 private fun ColumnScope.Review(
     state: ImportState.Review,
+    corrected: MutableList<ReviewRow>,
     onCheck: (NewEntry) -> EntryWarning?,
     onConfirm: (List<NewEntry>) -> Unit,
     onRetry: () -> Unit,
@@ -272,7 +282,13 @@ private fun ColumnScope.Review(
     onDismiss: () -> Unit
 ) {
     val rows = rememberSaveable(state, saver = reviewRowsSaver(state.entries)) {
-        state.entries.map { ReviewRow(it) }.toMutableStateList()
+        reviewRows(state.entries, corrected).toMutableStateList()
+    }
+
+    fun readAgain(read: () -> Unit) {
+        corrected.clear()
+        corrected += rows
+        read()
     }
     val nowMillis = remember(state) { System.currentTimeMillis() }
     val entries = rows.map { it.toNewEntry(nowMillis) }
@@ -280,8 +296,8 @@ private fun ColumnScope.Review(
     val allChosenValid = chosen.none { it == null }
 
     Text(stringResource(R.string.import_review_title), style = MaterialTheme.typography.titleLarge)
-    ReadOnPhone(state, onReadWithGemini)
-    state.failure?.let { Unfinished(it, onRetry) }
+    ReadOnPhone(state, onReadWithGemini = { readAgain(onReadWithGemini) })
+    state.failure?.let { Unfinished(it, onRetry = { readAgain(onRetry) }) }
     LockedNote(state.locked)
     SkippedNote(state.skipped)
     Column(

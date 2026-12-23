@@ -191,7 +191,7 @@ private fun readOnPhone(
     val receipts = entries.mapNotNull { it.receipt?.toDoubleOrNull() }
     val coversAll = inputs.all { it is AiInput.Text || it in known } &&
         messages.all {
-            amounts.containsAll(printedAmounts(it.text)) &&
+            !mayTellOfAnother(it.text) && amounts.containsAll(printedAmounts(it.text)) &&
                 (amounts + receipts).containsAll(wordedAmounts(it.text))
         }
     return if (coversAll) known else emptyMap()

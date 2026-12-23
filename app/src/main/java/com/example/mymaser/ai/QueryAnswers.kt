@@ -249,8 +249,10 @@ private class QueryRun(
 
             QueryGrouping.Month -> {
                 val byMonth = entries.groupBy { it.month() }
-                val months =
-                    if (query.sort == null) byMonth.keys.withGaps() else byMonth.keys.sorted()
+                // The month with the least may be one with nothing in it, which has no average.
+                val hasGaps = query.sort == null ||
+                    (query.sort == QuerySort.Smallest && query.measure != QueryMeasure.Average)
+                val months = if (hasGaps) byMonth.keys.withGaps() else byMonth.keys.sorted()
                 months.map { month ->
                     groupOf(RowLabel.Month(month), byMonth[month].orEmpty(), DayRange.of(month))
                 }

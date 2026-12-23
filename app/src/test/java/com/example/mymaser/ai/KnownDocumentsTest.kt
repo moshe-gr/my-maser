@@ -188,6 +188,8 @@ class KnownDocumentsTest {
         assertNull(read(receipt(total = "₪360.00")))
         assertNull(read(receipt(total = "₪360.00", payments = listOf("₪180.00", "₪180.00"))))
         assertNull(read(receipt(purpose = "שכר לימוד")))
+        assertNull(read(receipt(purpose = "מבוטל")))
+        assertNull(read(receipt(purpose = "Cancelled")))
         assertNull(read(receipt(legal = "למוסד אין אישור לפי סעיף 46")))
         assertNull(read(emptyList()))
         assertNull(read(Page().apply { left(1, 10f, 10f, "Total 180.00") }.glyphs))
@@ -279,6 +281,12 @@ class KnownDocumentsTest {
             prepare(AiInput.Text("₪180 and also ₪50"), receiptPdf),
             prepare(AiInput.Text("Receipt attached. Also gave 500 to Ezer Mizion"), receiptPdf),
             prepare(AiInput.Text("מצורפת קבלה. תרמתי גם 500 לעזר מציון"), receiptPdf),
+            // As much as the receipt, but to someone else.
+            prepare(
+                AiInput.Text("Receipt attached. I also gave ₪180 to Another Fund"),
+                receiptPdf
+            ),
+            prepare(AiInput.Text("קבלה מצורפת. נתתי עוד 180 לקרן אחרת"), receiptPdf),
             prepare(AiInput.Text("₪180"), receiptPdf, otherPdf)
         ).forEach {
             assertTrue(it.entries.isEmpty())

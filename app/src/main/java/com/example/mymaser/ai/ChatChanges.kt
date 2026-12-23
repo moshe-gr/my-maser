@@ -91,6 +91,10 @@ data class ChangeReview(
 ) {
     val isEmpty: Boolean
         get() = adds.isEmpty() && edits.isEmpty() && deletes.isEmpty() && links.isEmpty()
+
+    /** One receipt is for one donation, so only one of [edits] can be the one meant. */
+    val pickOne: Boolean
+        get() = chooseFrom && edits.any { it.after.receipt != it.before.receipt }
 }
 
 /** What the user chose to save from a [ChangeReview]. */

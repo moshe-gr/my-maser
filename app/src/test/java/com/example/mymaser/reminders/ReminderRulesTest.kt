@@ -187,8 +187,15 @@ class ReminderRulesTest {
         assertEquals(listOf(reminder), computeReminders(asked.copy(now = now(2026, 11, 15))))
         val missed = asked.copy(now = now(2026, 11, 17))
         assertEquals(listOf(reminder), computeReminders(missed))
-        assertTrue(computeReminders(missed.copy(alreadySent = setOf(reminder.key))).isEmpty())
-        assertEquals(setOf(reminder.key), pruneSentKeys(setOf(reminder.key), day))
+        val sent = missed.copy(alreadySent = reminder.sentKeys.toSet())
+        assertTrue(computeReminders(sent).isEmpty())
+        assertEquals(sent.alreadySent, pruneSentKeys(sent.alreadySent, day))
+        // Another one set for the same day, after it was sent.
+        val added = marked(2026, day)
+        assertEquals(
+            listOf(Reminder.FollowUpDay(listOf(added), day)),
+            computeReminders(sent.copy(followUpDays = listOf(first, second, added)))
+        )
         assertTrue(computeReminders(asked.copy(now = now(2027, 2, 1))).isEmpty())
         val done = asked.copy(
             now = now(2026, 11, 15),

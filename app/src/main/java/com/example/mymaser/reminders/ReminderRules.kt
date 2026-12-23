@@ -22,6 +22,9 @@ data class ReminderSettings(
 sealed interface Reminder {
     val key: String
 
+    /** What's remembered once it's sent. */
+    val sentKeys: List<String> get() = listOf(key)
+
     data class ExpectedEntry(val prediction: Prediction) : Reminder {
         override val key = "expected|${prediction.key}"
     }
@@ -51,7 +54,16 @@ sealed interface Reminder {
 
     /** The [entries] the user asked to be reminded about on [day]. */
     data class FollowUpDay(val entries: List<History>, val day: LocalDate) : Reminder {
-        override val key = "follow-up-on|$day"
+        /** One for each entry, as another may be set for a day that has come already. */
+        override val sentKeys = entries.map { sentKey(it, day) }
+
+        // Not the day alone: a later one would take the place of the notification still there.
+        override val key = sentKeys.joinToString()
+
+        companion object {
+            /** The day comes last, for [pruneSentKeys] to find its year. */
+            fun sentKey(entry: History, day: LocalDate) = "follow-up-on|${entry.id}|$day"
+        }
     }
 }
 
@@ -127,9 +139,10 @@ fun computeReminders(input: ReminderInput): List<Reminder> {
     input.followUpDays.filter { it.followUp }
         .groupBy { it.followUpDay }
         .forEach { [day, entries] ->
-            if (day != null && day in today.minusDays(MISSED_DAYS)..today) {
-                reminders += Reminder.FollowUpDay(entries, day)
-            }
+            if (day == null || day !in today.minusDays(MISSED_DAYS)..today) return@forEach
+            val unsent =
+                entries.filter { Reminder.FollowUpDay.sentKey(it, day) !in input.alreadySent }
+            if (unsent.isNotEmpty()) reminders += Reminder.FollowUpDay(unsent, day)
         }
 
     if (settings.yearInReview && today.monthValue == 1 && today.dayOfMonth in REVIEW_WINDOW) {

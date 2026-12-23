@@ -63,7 +63,13 @@ internal fun wordingOf(note: String, names: List<String>, today: LocalDate): Not
     if ((before + after).any(Char::isDigit)) return null
     val words = listOf(before, after).map { normalizedQuestion(it.withCurrencyCodes()) }
     val all = words.flatMap { it.split(' ') }.filter { it.isNotEmpty() }
-    if (sayUnclearTime(all)) return null
+    // A name like "May" says no time, but the word may be there for that as well.
+    val unnamed = names.filter { it.isNotBlank() }.sortedByDescending { it.length }
+        .fold(listOf(before, after).joinToString(" | ")) { rest, name ->
+            val asWord = "(?<![\\p{L}\\d])${Regex.escape(name.trim())}(?![\\p{L}\\d])"
+            rest.replaceFirst(Regex(asWord, RegexOption.IGNORE_CASE), " ")
+        }
+    if (sayUnclearTime(normalizedQuestion(unnamed).split(' '))) return null
     // Something has to be left that says what it was for.
     val telling = all.filter { it !in CURRENCY_WORDS && it !in FILLER_WORDS }
     if (telling.isEmpty()) return null

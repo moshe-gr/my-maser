@@ -79,6 +79,10 @@ class QueryAnswersTest {
         assertEquals(listOf(4), months(QuerySort.Newest, limit = 1))
         assertEquals(listOf(1, 2, 4), months(QuerySort.Oldest, limit = 3))
         assertEquals(listOf(1), months(QuerySort.Oldest, limit = 1))
+        // Nothing was given in March, which is the least there can be.
+        assertEquals(listOf(3), months(QuerySort.Smallest, limit = 1))
+        val average = byMonth.copy(QueryMeasure.Average, sort = QuerySort.Smallest, limit = 5)
+        assertEquals(3, records(average).rows.size)
     }
 
     @Test

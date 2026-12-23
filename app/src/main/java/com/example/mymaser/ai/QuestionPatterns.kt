@@ -69,6 +69,15 @@ private val MONTH_IN_TEXT = Regex("$START($PREFIX)($MONTH_PATTERN)$END")
 private val NUMBER_IN_TEXT = Regex("$START($PREFIX)($NUMBER_PATTERN)$END")
 
 private val QUOTE_MARKS = Regex("[\"'`’‘“”״׳]")
+
+/** Signs that change what's asked, which would be lost with the punctuation. */
+private val SIGN_WORDS = mapOf(
+    '>' to " over ",
+    '≥' to " over ",
+    '<' to " under ",
+    '≤' to " under ",
+    '+' to " plus "
+)
 private val THOUSANDS = Regex("(?<=\\d),(?=\\d{3}(?!\\d))")
 private val PREFIX_HYPHEN = Regex("(?<!\\p{L})([ולמבהכש])[-־](?=[\\p{L}\\p{N}])")
 private val NOT_WORDS = Regex("(?:[^\\p{L}\\p{N}.]|\\.(?!\\d)|(?<!\\d)\\.)+")
@@ -77,6 +86,7 @@ private val NOT_WORDS = Regex("(?:[^\\p{L}\\p{N}.]|\\.(?!\\d)|(?<!\\d)\\.)+")
 internal fun normalizedQuestion(question: String): String = question.lowercase()
     // Some keyboards type digits of their own, which the patterns take for digits too.
     .map { if (it.isDigit()) '0' + it.digitToInt() else it }.joinToString("")
+    .map { SIGN_WORDS[it] ?: "$it" }.joinToString("")
     .replace(QUOTE_MARKS, "")
     .replace(THOUSANDS, "")
     .replace(PREFIX_HYPHEN, "$1")

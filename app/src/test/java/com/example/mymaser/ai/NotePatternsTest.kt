@@ -48,6 +48,25 @@ class NotePatternsTest {
     }
 
     @Test
+    fun `a name that's also a month is no time, but the month beside it is`() {
+        val names = names + "May"
+
+        fun learned(note: String) = emptyList<NotePattern>().learning(
+            NewEntry(
+                "May",
+                50F,
+                "ILS",
+                true,
+                typedAs = Prefill("May", 50F, "ILS", isDonation = true)
+                    .withNote(note, names, today, readAs = null).note
+            )
+        )
+        assertEquals("May", learned("box 50 for May").single().name)
+        assertTrue(learned("box 50 for May in may").isEmpty())
+        assertTrue(learned("box 50 for May last week").isEmpty())
+    }
+
+    @Test
     fun `a currency in the wording is part of it`() {
         val dollars = learned("box \$50", currency = "USD")
         assertEquals("USD", read("box \$20", dollars)?.prefill?.currency)

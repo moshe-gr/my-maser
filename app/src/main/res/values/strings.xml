@@ -410,6 +410,7 @@
     </plurals>
     <string name="query_recurring_none">Nothing here comes every month.</string>
     <string name="query_unknown_name">No entry is named “%1$s”. Did you mean:</string>
+    <string name="query_show_in_history">Show in History</string>
     <string name="query_show_all">Show all</string>
     <string name="query_show_less">Show less</string>
     <plurals name="action_ready">

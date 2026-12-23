@@ -12,7 +12,9 @@ import com.example.mymaser.ai.LearnedLayout
 import com.example.mymaser.ai.NameSuggestion
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.gui.components.ReviewRow
+import com.example.mymaser.gui.components.reviewRows
 import com.example.mymaser.gui.components.reviewRowsSaver
+import com.example.mymaser.gui.components.selectEdit
 import com.example.mymaser.gui.components.selectSplit
 import com.example.mymaser.gui.components.selectionSaver
 import com.example.mymaser.history.History
@@ -115,5 +117,37 @@ class ReviewSaversTest {
         selectSplit(1, true, review, edits, adds)
         assertEquals(listOf(true, true), edits)
         assertEquals(listOf(true, true), adds.map { it.selected })
+    }
+
+    @Test
+    fun `a receipt number goes on one of the donations offered`() {
+        fun review(chooseFrom: Boolean) = ChangeReview(
+            emptyList(),
+            listOf(1, 2, 3).map { EntryChange(History(it), History(it, receipt = "77")) },
+            emptyList(),
+            emptyList(),
+            chooseFrom
+        )
+        val edits = mutableListOf(false, true, false)
+        selectEdit(2, true, review(chooseFrom = true), edits)
+        assertEquals(listOf(false, false, true), edits)
+        selectEdit(2, false, review(chooseFrom = true), edits)
+        assertEquals(listOf(false, false, false), edits)
+        selectEdit(0, true, review(chooseFrom = false), edits)
+        selectEdit(1, true, review(chooseFrom = false), edits)
+        assertEquals(listOf(true, true, false), edits)
+    }
+
+    @Test
+    fun `corrections stay when reading again brings the same entries`() {
+        val items = listOf(added("Shul"), added("Kollel"))
+        val corrected = items.map { ReviewRow(it, selected = false, name = "My ${it.entry.name}") }
+        assertEquals(corrected, reviewRows(items, corrected))
+        val other = listOf(items[0], added("Yeshiva"), added("Kollel"))
+        assertEquals(
+            listOf("My Shul", "Yeshiva", "Kollel"),
+            reviewRows(other, corrected).map { it.name }
+        )
+        assertEquals(listOf("Shul", "Kollel"), reviewRows(items, emptyList()).map { it.name })
     }
 }

@@ -21,9 +21,9 @@ import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.dataStore
 import com.example.mymaser.gmail.DEFAULT_GMAIL_KEYWORDS
+import com.example.mymaser.history.dismissing
 import com.example.mymaser.history.formatAmountInput
 import com.example.mymaser.history.pruneDismissed
-import com.example.mymaser.history.pruneDismissedSteps
 import com.example.mymaser.reminders.ReminderSettings
 import java.time.LocalDate
 import java.time.LocalTime
@@ -383,7 +383,7 @@ fun Context.dismissedStepsFlow(): Flow<Set<String>> = dataStore.data
 suspend fun Context.dismissStep(key: String) {
     dataStore.edit {
         val current = it[SettingsKeys.DISMISSED_STEPS].orEmpty()
-        it[SettingsKeys.DISMISSED_STEPS] = pruneDismissedSteps(current + key)
+        it[SettingsKeys.DISMISSED_STEPS] = dismissing(current, key)
     }
 }
 

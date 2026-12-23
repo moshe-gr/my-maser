@@ -113,7 +113,7 @@ class RecordActionTest {
             Triple(
                 "Remind me about this on Sunday",
                 """"action":"change","last_answer":true,"remind_on":"2026-11-15"""",
-                RecordAction.Change(ActionTarget.LastAnswer, EntryPatch(remindOn = sunday))
+                RecordAction.Change(ActionTarget.LastAnswer(), EntryPatch(remindOn = sunday))
             ),
             Triple(
                 "כל התרומות ל-N1 השנה נחשבות לזיכוי מס",
@@ -132,12 +132,17 @@ class RecordActionTest {
             Triple(
                 "Make these count from maser and not only for tax",
                 """"action":"change","last_answer":true,"set_type":"maser"""",
-                RecordAction.Change(ActionTarget.LastAnswer, EntryPatch(isTaxOnly = false))
+                RecordAction.Change(ActionTarget.LastAnswer(), EntryPatch(isTaxOnly = false))
+            ),
+            Triple(
+                "Delete the donation from these",
+                """"action":"delete","last_answer":true,"of":"donations"""",
+                RecordAction.Delete(ActionTarget.LastAnswer(QuerySubject.Donations))
             ),
             Triple(
                 "תמחק את זה",
                 """"action":"delete","last_answer":true""",
-                RecordAction.Delete(ActionTarget.LastAnswer)
+                RecordAction.Delete(ActionTarget.LastAnswer())
             )
         ).forEach { [request, fields, expected] ->
             val plan = plan(fields)

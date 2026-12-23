@@ -14,8 +14,8 @@ enum class ActionKind(val key: String) {
 
 /** Which entries a request is about. */
 sealed interface ActionTarget {
-    /** "This" or "these": what the answer before it was about. */
-    data object LastAnswer : ActionTarget
+    /** "This" or "these": what the answer before it was about, or those of the kind [of]. */
+    data class LastAnswer(val of: QuerySubject = QuerySubject.Everything) : ActionTarget
 
     /** With [every], all that match rather than one of them. */
     data class Matching(val query: RecordQuery, val every: Boolean = false) : ActionTarget
@@ -164,7 +164,7 @@ private class ActionReader(form: JsonObject, private val today: LocalDate) {
         val query = query().also { require(it.makesSense(today)) }
         if (fields.flag(ActionFields.LAST_ANSWER)) {
             require(query.isWide())
-            return ActionTarget.LastAnswer
+            return ActionTarget.LastAnswer(query.of)
         }
         return ActionTarget.Matching(query, fields.flag(ActionFields.EVERY))
     }
@@ -231,7 +231,7 @@ internal fun RecordAction.mapText(change: (String) -> String): RecordAction = wh
 }
 
 private fun ActionTarget.mapName(change: (String) -> String): ActionTarget = when (this) {
-    ActionTarget.LastAnswer -> this
+    is ActionTarget.LastAnswer -> this
     is ActionTarget.Matching -> copy(query = query.copy(name = query.name?.let(change)))
 }
 
@@ -244,6 +244,6 @@ internal fun RecordAction.about(name: String): RecordAction = when (this) {
 }
 
 private fun ActionTarget.about(name: String): ActionTarget = when (this) {
-    ActionTarget.LastAnswer -> this
+    is ActionTarget.LastAnswer -> this
     is ActionTarget.Matching -> copy(query = query.copy(name = name))
 }

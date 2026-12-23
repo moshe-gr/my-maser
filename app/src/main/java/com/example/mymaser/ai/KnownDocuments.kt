@@ -44,6 +44,7 @@ private val RECOGNISED = Regex("^למוסד אישור מס הכנסה לעני�
 internal fun readDonationReceipt(cells: List<PdfCell>): DocumentEntry? {
     val title = cells.singleOrNull { RECEIPT_TITLE.matches(it.text) } ?: return null
     if (cells.any { it.page != title.page || MAYBE_DUES.containsMatchIn(it.text) }) return null
+    if (cells.any { NOT_FINAL.containsMatchIn(it.text) }) return null
     val registered = cells.singleOrNull { it.text.startsWith("עמותה רשומה:") } ?: return null
     val name = cells
         .filter { it.y < registered.y && abs(it.right - registered.right) < ALIGNED }

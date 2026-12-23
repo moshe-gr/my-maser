@@ -110,6 +110,11 @@ fun QueryAnswerCard(
                         }
                     }
                 }
+                answer.onlyRow()?.open?.let { query ->
+                    TextButton(onClick = { onOpenHistory(query) }) {
+                        Text(stringResource(R.string.query_show_in_history))
+                    }
+                }
                 Table(answer.tableRows(), answer.cutNote(resources), onOpenHistory)
             }
         }
@@ -127,6 +132,10 @@ fun QueryAnswerCard(
         }
     }
 }
+
+/** The one row a question like "which month" asks for, which is already the figure. */
+private fun QueryAnswer.onlyRow(): AnswerRow? =
+    (this as? QueryAnswer.Records)?.takeIf { it.query.limit == 1 }?.rows?.singleOrNull()
 
 @Composable
 private fun QueryAnswer.tableRows(): Sequence<TableRow> {
@@ -146,8 +155,7 @@ private fun QueryAnswer.tableRows(): Sequence<TableRow> {
         }
 
         is QueryAnswer.Records -> {
-            // The one row a question like "which month" asks for is already the figure.
-            if (query.limit == 1) return emptySequence()
+            if (onlyRow() != null) return emptySequence()
             val figures = rows.map { row ->
                 when (query.measure) {
                     QueryMeasure.Count -> row.count.toDouble()

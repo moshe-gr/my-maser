@@ -60,7 +60,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) :
         createNotificationChannels(context)
         val sent = computeReminders(input)
             .filter { postReminder(context, it) }
-            .map { it.key }
+            .flatMap { it.sentKeys }
         if (sent.isNotEmpty()) {
             context.dataStore.edit {
                 val all = it[SettingsKeys.SENT_REMINDERS].orEmpty() + sent

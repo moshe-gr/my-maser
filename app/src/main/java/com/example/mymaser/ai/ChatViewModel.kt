@@ -87,7 +87,7 @@ data class ChatDraft(
 
 /**
  * Suggested changes open for review. [message] is the place in the conversation of the answer that
- * suggests them; null when it's a button or a card that does.
+ * suggests them, by itself or with a button; null when it's a card on Home that does.
  */
 data class OpenReview(val message: Int?, val review: ChangeReview)
 
@@ -368,21 +368,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Opens changes that a button or a card suggests rather than an answer. */
-    fun openReview(proposal: ChatProposal, data: ChatData?) {
+    /** Opens changes that a button under the last answer suggests, which count as saved from it. */
+    fun openFromAnswer(proposal: ChatProposal, data: ChatData?) =
+        openReview(proposal, data, message = _messages.value.lastIndex)
+
+    /** Opens changes that a card suggests, or a button under the answer at [message]. */
+    fun openReview(proposal: ChatProposal, data: ChatData?, message: Int? = null) {
         if (data == null) return
         opening?.cancel()
         opening = viewModelScope.launch {
             val aliases = app.nameAliasesFlow().first()
             _review.value =
-                OpenReview(null, reviewChanges(proposal, data.stored, aliases, data.now))
+                OpenReview(message, reviewChanges(proposal, data.stored, aliases, data.now))
         }
     }
 
     /** Opens a reminder about the entry [id] on [day] for review. */
     fun remind(id: Int, day: LocalDate, data: ChatData?) {
         if (data == null) return
-        openReview(data.marking(listOf(id), EntryPatch(remindOn = day)), data)
+        openFromAnswer(data.marking(listOf(id), EntryPatch(remindOn = day)), data)
     }
 
     fun closeReview() {

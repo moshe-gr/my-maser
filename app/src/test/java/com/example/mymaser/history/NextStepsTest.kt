@@ -139,10 +139,13 @@ class NextStepsTest {
     }
 
     @Test
-    fun `only the latest dismissals are kept`() {
+    fun `only the latest dismissals are kept, and always the one just made`() {
         val keys = (1..50).map { "amount|$it" }.toSet()
-        val kept = pruneDismissedSteps(keys)
-        assertEquals(30, kept.size)
-        assertTrue("amount|50" in kept && "amount|20" !in kept)
+        // Filling in the latest receipt leaves an older donation the one to ask about.
+        val kept = dismissing(keys, "receipts|7")
+        assertEquals(31, kept.size)
+        assertTrue("amount|50" in kept && "amount|20" !in kept && "receipts|7" in kept)
+        assertTrue("receipts|7" in dismissing(kept, "amount|51"))
+        assertTrue("amount|3" in dismissing(keys, "amount|3"))
     }
 }

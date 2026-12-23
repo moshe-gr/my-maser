@@ -425,6 +425,7 @@
     </plurals>
     <string name="query_recurring_none">אין כאן שום דבר שחוזר מדי חודש.</string>
     <string name="query_unknown_name">אין רשומה בשם “%1$s”. אולי התכוונת ל:</string>
+    <string name="query_show_in_history">הצגה בהיסטוריה</string>
     <string name="query_show_all">הצג הכול</string>
     <string name="query_show_less">הצג פחות</string>
     <plurals name="action_ready">

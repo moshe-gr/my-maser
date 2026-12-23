@@ -158,7 +158,13 @@ private fun NextStepInput.receiptsMissing(): NextStep? {
 
 private const val MAX_DISMISSED = 30
 
-/** Dismissed steps still worth keeping: ids only go up, so the ones of older entries can't return. */
-fun pruneDismissedSteps(keys: Set<String>): Set<String> =
-    keys.sortedByDescending { it.substringAfterLast('|').toIntOrNull() ?: 0 }
-        .take(MAX_DISMISSED).toSet()
+/**
+ * The [dismissed] steps still worth keeping, and [key]. Those of older entries hardly ever return,
+ * except for receipts, where filling in the latest one leaves an older one the latest. So each kind
+ * is kept by itself, and the one just dismissed always is.
+ */
+fun dismissing(dismissed: Set<String>, key: String): Set<String> =
+    (dismissed - key).groupBy { it.substringBefore('|') }.values.flatMapTo(mutableSetOf(key)) {
+        it.sortedByDescending { step -> step.substringAfterLast('|').toIntOrNull() ?: 0 }
+            .take(MAX_DISMISSED)
+    }

@@ -143,19 +143,21 @@ private const val MIN_NAME_LENGTH = 3
 private const val UNDER = 40f
 
 /** The same organisation may print these in the layout of its receipts. */
-private val NOT_FINAL =
+internal val NOT_FINAL =
     Regex("מבוטל|בוטל|טיוטה|(?i:\\b(?:cancel(?:l?ed)?|void|draft|refund(?:ed)?)\\b)")
 
-/** Money given back may be printed as below zero: `-75.50`, `₪-75`, `75.50-`, `(75.50)`. */
+/** Money given back may be printed as below zero: `-75.50`, `₪-75`, `₪75-`, `75.50-`, `(₪75)`. */
 private val NEGATIVE = run {
     val dash = "[-−–]"
     val currency = "(?:[₪$€£]|ש[\"״']?ח(?!\\p{L}))"
     val decimals = "\\d[\\d,]*\\.\\d{2}(?!\\d)"
     val before = "(?<![\\p{L}\\p{N}])$dash"
+    val whole = "$currency ?\\d[\\d,]*|\\d[\\d,]* ?$currency"
     Regex(
         "$before$decimals|$before ?$currency ?\\d|$before\\d[\\d,.]* ?$currency|" +
             "[₪$€£] ?$dash ?\\d|$decimals$dash(?!\\d)|" +
-            "\\((?:$currency ?)?$decimals(?: ?$currency)?\\)"
+            "\\((?:$currency ?)?$decimals(?: ?$currency)?\\)|" +
+            "(?:$whole)$dash(?!\\d)|\\((?:$whole)\\)"
     )
 }
 

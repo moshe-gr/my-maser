@@ -43,6 +43,7 @@ data class ReviewEntry(
 data class NameSuggestion(val name: String, val taxCredit: Boolean)
 
 private const val LOGGED_WINDOW_DAYS = 3
+private const val RECEIPT_WINDOW_DAYS = 180
 private const val PATTERN_DAY_TOLERANCE = 3
 private const val PATTERN_RECENT_AMOUNTS = 3
 private const val MIN_MATCHED_CHARS = 3
@@ -101,15 +102,18 @@ fun prepareReview(
 
 /**
  * What a quick-add [entry] read by Gemini starts the form with: under the user's own name for it,
- * and with that source's tax credit, as in the review.
+ * and with that source's tax credit, as in the review. Null when it belongs in the review: the form
+ * saves entries as of now and without a receipt number.
  */
 internal fun formPrefill(
     entry: ExtractedEntry,
     history: List<History>,
     aliases: Map<String, String>,
     now: ZonedDateTime
-): Prefill {
+): Prefill? {
     val resolved = prepareReview(listOf(entry), history, aliases, now).single().entry
+    val isToday = resolved.date == null || resolved.date == now.toLocalDate()
+    if (!isToday || resolved.receipt != null) return null
     return Prefill(
         resolved.name,
         resolved.amount,
@@ -253,7 +257,9 @@ internal fun findLogged(
     sameKind.firstOrNull { record ->
         receipt != null && receiptKey(record.receipt) == receipt &&
             nameKey(record.name) == key && record.currency == entry.currency &&
-            abs(record.amount - entry.amount) < 1
+            abs(record.amount - entry.amount) < 1 &&
+            // Some start their receipts from 1 again every year.
+            abs(ChronoUnit.DAYS.between(record.localDate(now.zone), date)) <= RECEIPT_WINDOW_DAYS
     }?.let { return it }
     return sameKind
         .filter {

@@ -54,6 +54,14 @@ private val WORDED_AMOUNT = run {
         RegexOption.IGNORE_CASE
     )
 }
+
+/** Pay, which a payslip may state as a whole number with no currency: `Net pay: 12500`. */
+private val PAY_AMOUNT = Regex(
+    "(?:(?<!\\p{L})(?:נטו|ברוטו|ה?משכורת|ה?שכר)(?: (?:לתשלום|לבנק|חודשי|החודש))?|" +
+        "\\b(?:gross|net|salary|wages?|pay))[\\s:=-]{1,6}(?!20\\d{2}(?!\\d))" +
+        "\\d{3,6}(?![\\d%]|[.,/:-]\\d)",
+    RegexOption.IGNORE_CASE
+)
 private val ANY_CURRENCY = Regex(CURRENCY, RegexOption.IGNORE_CASE)
 
 /**
@@ -63,7 +71,7 @@ private val ANY_CURRENCY = Regex(CURRENCY, RegexOption.IGNORE_CASE)
 internal fun mayHoldAmount(text: String): Boolean = text.any { it.isDigit() } &&
     (
         ANY_CURRENCY.containsMatchIn(text) || PRINTED_AMOUNT.containsMatchIn(text) ||
-            WORDED_AMOUNT.containsMatchIn(text)
+            WORDED_AMOUNT.containsMatchIn(text) || PAY_AMOUNT.containsMatchIn(text)
         )
 
 /** The amounts [text] clearly prints as such. */
@@ -90,6 +98,28 @@ internal fun wordedAmounts(text: String): List<Double> = LONE_NUMBER.findAll(tex
         AMOUNT_WORD_BEFORE.containsMatchIn(before) || AMOUNT_WORD_AFTER.containsMatchIn(after)
     isWorded && it.value.toInt() !in 2001..2099 && !SECTION_BEFORE.containsMatchIn(before)
 }.map { it.value.toDouble() }.toList()
+
+/** The user's own words for one more payment: "I also gave", "another 180", `תרמתי גם`. */
+private val ANOTHER = run {
+    val gave = "(?:gave|donated|paid|sent|transferred)"
+    val gaveHebrew = "(?:תרמתי|נתתי|שילמתי|העברתי|שלחתי)"
+    val more = "(?<!\\p{L})ו?(?:גם|עוד|בנוסף|בנפרד)(?!\\p{L})"
+    Regex(
+        "\\b(?:also|separately|additionally|in addition)\\b[^.\\n]{0,25}\\b$gave\\b|" +
+            "\\b$gave\\b[^.\\n]{0,60}\\b(?:too|also|as well|separately)\\b|" +
+            "\\b(?:another|plus) (?:$CURRENCY ?)?\\d|" +
+            "$more[^.\\n]{0,15}$gaveHebrew|$gaveHebrew[^.\\n]{0,60}$more|" +
+            "(?<!\\p{L})ו?עוד (?:$CURRENCY ?)?\\d",
+        RegexOption.IGNORE_CASE
+    )
+}
+
+/**
+ * Whether [text] may tell of one more payment than the documents it came with. That could be as
+ * much as theirs, so an amount they both have doesn't show it's the same one.
+ */
+internal fun mayTellOfAnother(text: String): Boolean =
+    text.any(Char::isDigit) && ANOTHER.containsMatchIn(text)
 
 /**
  * Bank, branch and account numbers beside their labels, on either side since PDF text may be
@@ -203,7 +233,14 @@ private fun String.withoutLongNumbers(): String = LONG_NUMBER.replace(this) {
     val after = substring(it.range.last + 1).take(RECEIPT_LABEL_CHARS)
     val isReceipt = RECEIPT_LABEL.containsMatchIn(before) ||
         RECEIPT_LABEL_REVERSED.containsMatchIn(after)
-    if (isReceipt) it.value else HIDDEN
+    if (isReceipt || DASHED_DATE.matches(it.value)) it.value else HIDDEN
+}
+
+/** `05-11-2026` or `2026-11-05`; not of the last century, which would be a date of birth. */
+private val DASHED_DATE = run {
+    val day = "(?:0?[1-9]|[12]\\d|3[01])"
+    val month = "(?:0?[1-9]|1[0-2])"
+    Regex("$day-$month-20\\d{2}|20\\d{2}-$month-$day")
 }
 
 /** Street and house number before a town, e.g. `הרצל 5, ירושלים`; often on the employer's line, with no label. */
@@ -313,11 +350,23 @@ fun redactPdfText(
     return redacted.take(maxChars).substringBeforeLast('\n', "") + PDF_TEXT_CUT
 }
 
+/** A whole number right after its label, `סכום: 180`, or before it where the line is reversed. */
+private val LABELED_TOTAL = run {
+    val number = "\\d{1,6}(?![\\d.,/-]*\\d)"
+    Regex(
+        "$AMOUNT_WORDS\\p{L}{0,3}[ :]{1,4}$number(?! ?$CURRENCY)|" +
+            "(?<![\\d.,/-])$number[ :]{1,4}$REVERSED_AMOUNT_WORDS(?!\\p{L})",
+        RegexOption.IGNORE_CASE
+    )
+}
+
 /** A receipt may print the donor's address on the line of its total. */
-private fun String.onlyAmounts(): String? = PRINTED_AMOUNT.findAll(this)
-    .joinToString(" ") { it.value }
-    .takeIf { it.isNotEmpty() }
-    ?.let { "$HIDDEN $it" }
+private fun String.onlyAmounts(): String? =
+    (PRINTED_AMOUNT.findAll(this) + LABELED_TOTAL.findAll(this))
+        .sortedBy { it.range.first }
+        .joinToString(" ") { it.value }
+        .takeIf { it.isNotEmpty() }
+        ?.let { "$HIDDEN $it" }
 
 private val ID_BESIDE_LABEL = Regex(
     "((?:ת\\.ז\\.?|ת[\"״]ז|תעודת זהות|מספר זהות|\\bid (?:no\\.?|number))\\D{0,10})\\d[\\d-]*",

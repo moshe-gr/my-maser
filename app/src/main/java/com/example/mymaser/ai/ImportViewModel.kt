@@ -298,11 +298,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 page = documents.page
             )
             val found = (result as? AiResult.Success)?.value?.let { onPhone + it }.orEmpty()
-            // The form saves entries as of now and without a receipt number, so one from another day
-            // or with a number goes to the review instead.
-            val single = found.singleOrNull()?.takeIf {
-                (it.date == null || it.date == LocalDate.now()) && it.receipt == null
-            }
+            val single = found.singleOrNull()
             if (note != null && single != null) {
                 val stored = history.observeHistory().first()
                 val aliases = app.nameAliasesFlow().first()
@@ -310,9 +306,11 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 val prefill = withContext(Dispatchers.Default) {
                     formPrefill(single, stored, aliases, ZonedDateTime.now())
                 }
-                _state.value = ImportState.Idle
-                _prefills.emit(prefill.withNote(note, names, LocalDate.now(), readAs = null))
-                return@launch
+                if (prefill != null) {
+                    _state.value = ImportState.Idle
+                    _prefills.emit(prefill.withNote(note, names, LocalDate.now(), readAs = null))
+                    return@launch
+                }
             }
             _state.value = when (result) {
                 is AiResult.Error -> {

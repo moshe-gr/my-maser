@@ -162,6 +162,13 @@ class ActionPlansTest {
         val delete = proposal(RecordAction.Delete(one))
         assertEquals(setOf(1, 2, 3), delete.deletes)
         assertTrue(reviewChanges(delete, data.stored, emptyMap(), now).chooseFrom)
+        // Every one of them is there to choose, and a receipt is only for one.
+        val many = dataOf(*List(120) { entry("2026-10-01", "Shul", 50) }.toTypedArray())
+        val shul = matching(donations.copy(name = "Shul"))
+        assertEquals(120, proposal(RecordAction.Delete(shul), many).deletes.size)
+        val receipt = proposal(RecordAction.Change(one, EntryPatch(receipt = "77")))
+        assertTrue(reviewChanges(receipt, data.stored, emptyMap(), now).pickOne)
+        assertFalse(reviewChanges(change, data.stored, emptyMap(), now).pickOne)
         // All of them were meant, or there's only one.
         assertFalse(proposal(RecordAction.Change(one.copy(every = true), mark)).chooseFrom)
         assertFalse(
@@ -173,7 +180,7 @@ class ActionPlansTest {
     fun `this and these are what the last answer was about`() {
         val answer = runQuery(donations.copy(name = "Yad Eliezer"), data)
         val day = LocalDate.of(2026, 11, 15)
-        val remind = RecordAction.Change(ActionTarget.LastAnswer, EntryPatch(remindOn = day))
+        val remind = RecordAction.Change(ActionTarget.LastAnswer(), EntryPatch(remindOn = day))
         val proposal = proposal(remind, last = answer)
         assertEquals(setOf(1, 2, 3), proposal.edits.keys)
         assertFalse(proposal.chooseFrom)
@@ -181,9 +188,14 @@ class ActionPlansTest {
         assertTrue(after.followUp)
         assertEquals(day, after.followUpDay)
         // "Delete this" about several is too easily misheard to start chosen.
-        val delete = RecordAction.Delete(ActionTarget.LastAnswer)
+        val delete = RecordAction.Delete(ActionTarget.LastAnswer())
         assertTrue(proposal(delete, last = answer).chooseFrom)
         assertNull(prepareAction(delete, data, null))
+        // "The tax-only one of these".
+        val taxOnly = ActionTarget.LastAnswer(QuerySubject.TaxOnlyDonations)
+        val everything = runQuery(RecordQuery(QueryMeasure.Entries), data)
+        assertEquals(setOf(4), proposal(RecordAction.Delete(taxOnly), last = everything).deletes)
+        assertNull(prepareAction(RecordAction.Delete(taxOnly), data, answer))
         assertNull(prepareAction(delete, data, QueryAnswer.Unchanged(UnchangedReason.AlreadySo)))
     }
 
@@ -209,7 +221,7 @@ class ActionPlansTest {
         val answer = runQuery(most, data) as QueryAnswer.Records
         assertEquals(RowLabel.Name("Shul"), answer.rows.single().label)
         assertEquals(listOf(4), answer.entryIds)
-        val change = RecordAction.Change(ActionTarget.LastAnswer, mark)
+        val change = RecordAction.Change(ActionTarget.LastAnswer(), mark)
         assertEquals(setOf(4), proposal(change, last = answer).edits.keys)
     }
 

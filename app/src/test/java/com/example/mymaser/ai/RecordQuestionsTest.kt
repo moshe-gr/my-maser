@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
 import com.example.mymaser.history.History
+import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -134,14 +135,16 @@ class RecordQuestionsTest {
     @Test
     fun `a misunderstood question leaves no form, and asking again isn't a follow-up to itself`() =
         runBlocking {
-            val planner = FakePlanner(plan(total))
+            // Not remembered, so each time is sent.
+            val planner = FakePlanner(AiResult.Success(QueryPlan(total, standalone = false)))
             val questions = RecordQuestions(planner, memory)
             questions.answer("how much", data)
             questions.misunderstood(data)
             questions.answer("next", data)
             assertEquals(listOf(AskedQuestion("how much", null)), planner.asked.last().second)
             questions.answer("next", data)
-            assertEquals(1, planner.asked.last().second.size)
+            assertEquals(3, planner.asked.size)
+            assertEquals(listOf(AskedQuestion("how much", null)), planner.asked.last().second)
         }
 
     @Test
@@ -162,6 +165,19 @@ class RecordQuestionsTest {
             assertEquals(2, planner.asked.size)
             assertTrue(memory.patterns.all { it.query == null })
         }
+
+    @Test
+    fun `a question is answered though it can't be remembered`() = runBlocking {
+        val full = object : PatternStore {
+            override suspend fun load(): List<QuestionPattern> = throw IOException("disk full")
+
+            override suspend fun update(change: (List<QuestionPattern>) -> List<QuestionPattern>) =
+                throw IOException("disk full")
+        }
+        val questions = RecordQuestions(FakePlanner(plan(total)), full)
+        assertTrue(questions.answer("how much did I give", data) is QuestionOutcome.Answered)
+        questions.misunderstood(data)
+    }
 
     @Test
     fun `a follow-up isn't remembered, as it means something else elsewhere`() = runBlocking {
@@ -213,7 +229,7 @@ class RecordQuestionsTest {
         runBlocking {
             val planner = FakePlanner(plan(total))
             val questions = RecordQuestions(planner, memory)
-            val delete = RecordAction.Delete(ActionTarget.LastAnswer)
+            val delete = RecordAction.Delete(ActionTarget.LastAnswer())
             questions.answer("how much did I give", data)
             planner.result = action(delete)
             val outcome = questions.answer("delete it", data) as QuestionOutcome.Answered

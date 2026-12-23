@@ -330,6 +330,16 @@ internal class FormReader(private val form: JsonObject) {
     }
 }
 
+/** These answers are about all there is, so the form may only say what they cover anyway. */
+private val MASER_LEFT_OF = setOf(
+    QuerySubject.Everything,
+    QuerySubject.Donations,
+    QuerySubject.MaserDonations,
+    QuerySubject.MaserFromIncome
+)
+private val TAX_CREDIT_OF =
+    setOf(QuerySubject.Everything, QuerySubject.Donations, QuerySubject.TaxCreditDonations)
+
 /** Whether every part of the form means something for its measure, so none is silently ignored. */
 internal fun RecordQuery.makesSense(today: LocalDate): Boolean {
     val range = period.range(today)
@@ -339,10 +349,10 @@ internal fun RecordQuery.makesSense(today: LocalDate): Boolean {
     val arranged = groupBy != null || compareWith != null || sort != null || limit != null
     return when (measure) {
         QueryMeasure.MaserLeft ->
-            isAboutNow(today) && name == null && !narrowed && !arranged
+            isAboutNow(today) && name == null && !narrowed && !arranged && of in MASER_LEFT_OF
 
         QueryMeasure.TaxCredit -> (period == QueryPeriod.AllTime || taxYear(today) != null) &&
-            name == null && !narrowed && !arranged
+            name == null && !narrowed && !arranged && of in TAX_CREDIT_OF
 
         QueryMeasure.Recurring -> isAboutNow(today) && !narrowed && !arranged &&
             of in setOf(QuerySubject.Everything, QuerySubject.Income, QuerySubject.Donations)

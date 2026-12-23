@@ -103,6 +103,17 @@ internal fun selectSplit(
     }
 }
 
+/** Chooses the edit at [index] or not, and leaves out the others when only one can be meant. */
+internal fun selectEdit(
+    index: Int,
+    selected: Boolean,
+    review: ChangeReview,
+    edits: MutableList<Boolean>
+) {
+    if (selected && review.pickOne) edits.indices.forEach { edits[it] = false }
+    edits[index] = selected
+}
+
 @Composable
 private fun ChangeReviewContent(
     review: ChangeReview,
@@ -173,7 +184,7 @@ private fun ChangeReviewContent(
                         if (isSplit) {
                             selectSplit(id, it, review, edits, adds)
                         } else {
-                            edits[index] = it
+                            selectEdit(index, it, review, edits)
                         }
                     }
                 ) {

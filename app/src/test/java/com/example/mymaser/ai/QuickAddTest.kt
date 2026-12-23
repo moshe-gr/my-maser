@@ -120,6 +120,10 @@ class QuickAddTest {
             QuickAdd.Parsed(Prefill("Torah Today", 180F, null, true)),
             parseQuickAdd("gave 180 to torah today", incomes, donations + "Torah Today", today)
         )
+        assertEquals(
+            NoteDay.Found(today.minusDays(1), 32..40),
+            findDay("gave 180 to the Yesterday Fund, yesterday", today, listOf("Yesterday Fund"))
+        )
     }
 
     @Test

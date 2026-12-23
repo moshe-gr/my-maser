@@ -146,4 +146,39 @@ class NameCodesTest {
         ).jsonObject
         assertEquals(result, result.mapText(codes::hide))
     }
+
+    @Test
+    fun `a name the user renamed or deleted stays hidden in the conversation`() {
+        val codes = codes("Yad Eliezer")
+        assertEquals("to N1", codes.hide("to Yad Eliezer"))
+        codes.know(listOf("Ezer Fund"))
+        assertEquals("to N1 and N2", codes.hide("to Yad Eliezer and Ezer Fund"))
+    }
+
+    @Test
+    fun `a question whose own calls have a saved name isn't sent again`() {
+        fun asked(question: String, name: String) = listOf(
+            content { text(question) },
+            content("model") {
+                part(
+                    FunctionCallPart(
+                        "find_entries",
+                        Json.parseToJsonElement("""{"name":"$name"}""").jsonObject,
+                        "1"
+                    )
+                )
+            },
+            content("user") {
+                part(FunctionResponsePart("find_entries", JsonObject(emptyMap()), "1"))
+            },
+            content("model") { text("Nothing") }
+        )
+        val history = asked("to Yad Eliezer?", "Yad Eliezer") + asked("and to Shul?", "Shul")
+        assertEquals(history.size, history.hidingNames(codes()).size)
+        // Saved since: the call can't be altered, so its whole question goes.
+        val hidden = history.hidingNames(codes("Yad Eliezer"))
+        assertEquals(4, hidden.size)
+        assertEquals("and to Shul?", (hidden[0].parts.single() as TextPart).text)
+        assertSame(history[5].parts.single(), hidden[1].parts.single())
+    }
 }

@@ -94,6 +94,12 @@ class LearnedLayoutsTest {
         listOf("-75.50", "75.50-", "(75.50)", "−75.50").forEach {
             assertNull(it, read(receiptPage(it, "02/06/2026", "5012")))
         }
+        listOf("₪75-", "(₪75)", "75 ₪-").forEach {
+            assertNull(it, read(THIRD + line(200f, 20f to it)))
+        }
+        listOf("₪75", "75 ₪").forEach {
+            assertNotNull(it, read(THIRD + line(200f, 20f to it)))
+        }
         val refund = FIRST + line(200f, 20f to "-₪20")
         assertNull(layoutOf(refund, FIRST_ENTRY, MaserBasis.Net))
         // Dashes that aren't a minus.

@@ -72,6 +72,15 @@ class NameMatchingTest {
             Prefill("New Fund", 180F, "ILS", isDonation = true),
             formPrefill(extracted("New Fund", 180F), history, aliases, now)
         )
+        // The form has no place for these, so they go to the review.
+        val dated = extracted("New Fund", 180F, now.toLocalDate().minusDays(3))
+        assertNull(formPrefill(dated, history, aliases, now))
+        val numbered = extracted("New Fund", 180F).copy(receipt = "77")
+        assertNull(formPrefill(numbered, history, aliases, now))
+        val monthly =
+            (1L..4L).map { donation("Rent Fund", 50F, LocalDate.of(2026, 11, 3).minusMonths(it)) }
+        val usual = extracted("Rent Fund", 50F, now.toLocalDate()).copy(dateEstimated = true)
+        assertNull(formPrefill(usual, monthly, aliases, now))
     }
 
     @Test
@@ -139,6 +148,10 @@ class NameMatchingTest {
         assertEquals(logged, loggedAs("115412"))
         assertNull(loggedAs("115413"))
         assertNull(loggedAs("115412", amount = 900F))
+        // The same number a year later is another receipt.
+        val yearAgo = donation("Shul", 853F, day.minusYears(1)).copy(receipt = "115412")
+        val again = extracted("Shul", 853F, day).copy(receipt = "115412")
+        assertNull(prepareReview(listOf(again), listOf(yearAgo), emptyMap(), now).single().loggedAs)
     }
 
     @Test

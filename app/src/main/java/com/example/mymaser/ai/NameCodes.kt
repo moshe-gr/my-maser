@@ -2,6 +2,7 @@ package com.example.mymaser.ai
 
 import com.example.mymaser.history.nameKey
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.FunctionResponsePart
 import com.google.firebase.ai.type.TextPart
 import kotlinx.serialization.json.JsonArray
@@ -86,9 +87,12 @@ class NameCodes {
     private var longest = 0
     private var known = emptySet<String>()
 
-    /** Sets the names to hide from now on; codes given before stay as they are. */
+    /**
+     * Adds the names to hide from now on; codes given before stay as they are. One the user renamed
+     * or deleted since is still in the conversation, so it stays hidden too.
+     */
     fun know(saved: Collection<String>) {
-        val all = saved.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val all = saved.map { it.trim() }.filter { it.isNotEmpty() }.toSet() + known
         if (all == known) return
         known = all
         val byPhrase = mutableMapOf<String, MutableSet<String>>()
@@ -238,4 +242,28 @@ internal fun List<Content>.mapText(change: (String) -> String): List<Content> = 
             }
         }
     )
+}
+
+/**
+ * The conversation with the names in it hidden by [codes]. A question is left out, with all that
+ * came after it up to the next, when Gemini's own calls for it have a name: one the user saved only
+ * later, or from when a file was attached. Those can't be altered, see [mapText].
+ */
+internal fun List<Content>.hidingNames(codes: NameCodes): List<Content> {
+    val turns = mutableListOf<MutableList<Content>>()
+    for (message in this) {
+        val isQuestion = message.role == "user" && message.parts.none { it is FunctionResponsePart }
+        if (isQuestion || turns.isEmpty()) turns += mutableListOf<Content>()
+        turns.last() += message
+    }
+    return turns.filterNot { turn -> turn.any { it.hasSignedName(codes) } }
+        .flatten().mapText(codes::hide)
+}
+
+private fun Content.hasSignedName(codes: NameCodes): Boolean = parts.any { part ->
+    when (part) {
+        is TextPart -> part.isThought && codes.hide(part.text) != part.text
+        is FunctionCallPart -> part.args.values.any { it.mapText(codes::hide) != it }
+        else -> false
+    }
 }

@@ -417,7 +417,13 @@ fun MainScreen(
                     onPickName = {
                         chatViewModel.askAbout(it, viewModel::chatData, ::describe)
                     },
-                    onAction = ::run,
+                    onAction = {
+                        if (it is AppAction.Review) {
+                            chatViewModel.openFromAnswer(it.proposal, viewModel.chatData())
+                        } else {
+                            run(it)
+                        }
+                    },
                     onRemind = { id, day ->
                         chatViewModel.remind(id, day, viewModel.chatData())
                     },

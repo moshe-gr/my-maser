@@ -8,9 +8,6 @@ import com.example.mymaser.history.expectedEntries
 import com.example.mymaser.history.nameKey
 import java.time.YearMonth
 
-/** Entries to pick from when a request means one and more match; the newest come first. */
-private const val MAX_CHOICES = 50
-
 /** The review sheet shows every change, so more than this can't really be gone over. */
 private const val MAX_PREPARED = 300
 
@@ -58,7 +55,7 @@ private fun ChatData.onTarget(
     prepare: ChatData.(entries: List<History>, chooseFrom: Boolean) -> QueryAnswer?
 ): QueryAnswer? {
     val answer = when (target) {
-        ActionTarget.LastAnswer -> last as? QueryAnswer.Records ?: return null
+        is ActionTarget.LastAnswer -> last as? QueryAnswer.Records ?: return null
         is ActionTarget.Matching -> runQuery(target.query, this) ?: return null
     }
     if (answer is QueryAnswer.UnknownName) return answer.copy(action = action)
@@ -66,13 +63,14 @@ private fun ChatData.onTarget(
     // An empty answer says what was looked for, and that there's none.
     if (answer.entryIds.isEmpty()) return answer.takeIf { target is ActionTarget.Matching }
     val chosen = answer.entryIds.mapNotNull { storedById[it] }
+        .filter { target !is ActionTarget.LastAnswer || target.of.includes(it) }
     val meantAll = when (target) {
-        ActionTarget.LastAnswer -> action !is RecordAction.Delete
+        is ActionTarget.LastAnswer -> action !is RecordAction.Delete
         is ActionTarget.Matching -> target.every || target.query.limit != null
     }
     val chooseFrom = !meantAll && chosen.size > 1
-    if (chosen.isEmpty() || (!chooseFrom && chosen.size > MAX_PREPARED)) return null
-    return prepare(if (chooseFrom) chosen.take(MAX_CHOICES) else chosen, chooseFrom)
+    if (chosen.size !in 1..MAX_PREPARED) return null
+    return prepare(chosen, chooseFrom)
 }
 
 private fun ChatData.changing(

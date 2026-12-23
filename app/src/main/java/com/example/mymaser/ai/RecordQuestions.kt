@@ -1,5 +1,7 @@
 package com.example.mymaser.ai
 
+import java.io.IOException
+
 /** What became of a question the phone tried to answer from the records itself. */
 sealed interface QuestionOutcome {
     /** [fromMemory] when nothing was sent for it, not even the question. */
@@ -61,9 +63,21 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
         // The name isn't the user's own, so it would never be recognized in another question.
         if (plan.query != null && plan.standalone && answer !is QueryAnswer.UnknownName) {
             patternOf(question, plan.query, data.names())?.asked(question, today)
-                ?.let { learned -> patterns.update { it.learning(learned) } }
+                ?.let { learned -> remember { it.learning(learned) } }
         }
         return QuestionOutcome.Answered(answer)
+    }
+
+    private suspend fun remembered(): List<QuestionPattern> = try {
+        patterns.load()
+    } catch (_: IOException) {
+        emptyList()
+    }
+
+    /** What can't be stored, e.g. on a full phone, is only learned again; the answer still counts. */
+    private suspend fun remember(change: (List<QuestionPattern>) -> List<QuestionPattern>) = try {
+        patterns.update(change)
+    } catch (_: IOException) {
     }
 
     private fun RecordQuery.mapName(change: (String) -> String) = copy(name = name?.let(change))
@@ -72,10 +86,10 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
         AskedQuestion(change(question), query?.mapName(change))
 
     private suspend fun answerFromMemory(question: String, data: ChatData): QueryAnswer? {
-        val query = queryFor(question, patterns.load(), data) ?: return null
+        val query = queryFor(question, remembered(), data) ?: return null
         val answer = runQuery(query, data)?.takeIf { it !is QueryAnswer.UnknownName } ?: return null
         note(question, query, answer)
-        patterns.update { it.asking(question, data) }
+        remember { it.asking(question, data) }
         return answer
     }
 
@@ -97,7 +111,7 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
         val last = asked.lastOrNull() ?: return
         note(last.question)
         val wrong = last.query?.let { patternOf(last.question, it, data.names()) } ?: return
-        patterns.update { it.rejecting(wrong) }
+        remember { it.rejecting(wrong) }
     }
 
     /** Notes a question and its [answer], or that it was answered another way, for follow-ups. */

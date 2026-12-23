@@ -215,7 +215,7 @@ class GeminiChat(context: Context) : AiChat {
         val hidesNames = inConversation == 0
         val [earlier, framed] = withContext(Dispatchers.Default) {
             codes.know(data.savedNames())
-            val earlier = kept.mapText(if (hidesNames) codes::hide else codes::reveal)
+            val earlier = if (hidesNames) kept.hidingNames(codes) else kept.mapText(codes::reveal)
             val framed =
                 if (hidesNames) ChatTools.framedQuestion(question, today, codes = codes) else plain
             earlier to framed
