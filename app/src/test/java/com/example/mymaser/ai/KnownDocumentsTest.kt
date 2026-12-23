@@ -276,7 +276,8 @@ class KnownDocumentsTest {
             "Receipt attached",
             "קבלה מספר 1234567 מצורפת",
             "Thank you for your donation!\nDate: 5.3.2026",
-            "תודה על תרומתך, קבלה על תרומה מספר 1234567, לפי סעיף 46 בשנת 2026"
+            "תודה על תרומתך, קבלה על תרומה מספר 1234567, לפי סעיף 46 בשנת 2026",
+            "Your receipt for the year 2026 is attached. © 2026"
         ).forEach {
             val covered = prepare(AiInput.Text(it), receiptPdf)
             assertTrue(it, covered.inputs.isEmpty())
@@ -294,12 +295,17 @@ class KnownDocumentsTest {
             "Receipt for Fund A attached. Thank you for your donation to Fund B: ₪180.",
             "Thank you for your donation of ₪180 on 5/3/2026. " +
                 "Thank you for your donation of ₪180 on 6/3/2026.",
-            "תודה על תרומתך ₪180, הקבלה מצורפת"
+            "תודה על תרומתך ₪180, הקבלה מצורפת",
+            // It may be a year or an amount.
+            "Receipt attached. I also donated 2026 to Fund B."
         ).forEach {
             val sent = prepare(AiInput.Text(it), receiptPdf)
             assertTrue(it, sent.entries.isEmpty())
             assertEquals(it, 2, sent.inputs.size)
         }
+        assertTrue(statesNoAmount("Receipt no. 77 attached", listOf(77.0)))
+        assertFalse(statesNoAmount("Receipt no. 78 attached", listOf(77.0)))
+        assertFalse(statesNoAmount("Receipt attached. Gave 77 to Fund B", listOf(77.0)))
         // Nor when one of the documents wasn't read.
         val unread = prepare(AiInput.Text("Receipts attached"), receiptPdf, otherPdf)
         assertTrue(unread.entries.isEmpty())

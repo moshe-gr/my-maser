@@ -77,22 +77,26 @@ internal fun mayHoldAmount(text: String): Boolean = text.any { it.isDigit() } &&
 /** A whole number standing alone: not part of a date, a time, a phone number or a percentage. */
 private val LONE_NUMBER = Regex("(?<![\\d.,/:-])\\d{1,6}(?![\\d%])(?![.,/:-]\\d)")
 private val AMOUNT_WORD_BEFORE = Regex("$AMOUNT_WORDS\\D{0,15}$", RegexOption.IGNORE_CASE)
-private val SECTION_BEFORE = Regex("(?:סעיף|\\bsection) *$", RegexOption.IGNORE_CASE)
+
+/** `section 46` of the tax credit, `בשנת 2026` or `© 2026`. */
+private val NOT_AMOUNT_BEFORE =
+    Regex("(?:סעיף|\\bsection|שנת|\\byear|©) *$", RegexOption.IGNORE_CASE)
 private const val AMOUNT_MARK_CHARS = 40
 
 /** One with a decimal point or comma and no currency, `180.5`. A short date looks the same. */
 private val LONE_DECIMAL = Regex("(?<![\\d.,/:-])\\d+[.,]\\d{1,2}(?![.,/:-]?\\d)")
 
 /**
- * Whether [text] states no amount: no currency, and no number that could be one besides years, the
- * tax credit's section 46 and the [receipts] of the documents it came with.
+ * Whether [text] states no amount: no currency, and no number that could be one. Only what's before
+ * a number shows it isn't, as 2026 may be a year or an amount. [receipts] are the numbers of the
+ * documents it came with.
  */
 internal fun statesNoAmount(text: String, receipts: List<Double>): Boolean =
     listOf(ANY_CURRENCY, PRINTED_AMOUNT, LONE_DECIMAL).none { it.containsMatchIn(text) } &&
         LONE_NUMBER.findAll(text).all {
-            val number = it.value.toDouble()
-            val before = text.substring(0, it.range.first).takeLast(AMOUNT_MARK_CHARS)
-            number in receipts || number in 2001.0..2099.0 || SECTION_BEFORE.containsMatchIn(before)
+            val before = text.substring(0, it.range.first).takeLast(RECEIPT_LABEL_CHARS)
+            NOT_AMOUNT_BEFORE.containsMatchIn(before) ||
+                (it.value.toDouble() in receipts && RECEIPT_LABEL.containsMatchIn(before))
         }
 
 /**
