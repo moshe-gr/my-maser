@@ -116,8 +116,14 @@ class GmailTest {
         val json = """{"id":"m2","payload":{"mimeType":"text/html","body":{"data":"${encode(
             "<style>p{}</style><p>Thank you for your donation</p><p>Total: 180&nbsp;₪</p>"
         )}"}}}"""
-        val word = "&#1514;&#1512;&#1493;&#1502;&#1492;"
-        assertEquals("תרומה ₪180 €5", htmlToText("$word&#160;&#8362;180 &#x20AC;5"))
+        assertEquals("Thank you for your donation\nTotal: 180 ₪", parseMessage(json, decode).text)
+    }
+
+    @Test
+    fun `characters written as numbers are read, so their amounts are found`() {
+        val text =
+            htmlToText("&#1514;&#1512;&#1493;&#1502;&#1492;&#160;&#8362;180 &#x20AC;5")
+        assertEquals("תרומה ₪180 €5", text)
         assertEquals("&#9999999;", htmlToText("&#9999999;"))
     }
 
@@ -133,7 +139,7 @@ class GmailTest {
         val pdf = listOf(GmailMessage.PdfRef(null, "AQ", 1))
         val source = FakeSource(
             mapOf(
-                "1" to GmailMessage("1", "Your receipt", "It's attached. Sent 12/2026", emptyList()),
+                "1" to GmailMessage("1", "Your receipt", "Attached. Sent 12/2026", emptyList()),
                 "2" to GmailMessage("2", "Your receipt", "It's attached", pdf),
                 "3" to GmailMessage("3", "קבלה", "סכום התרומה: 180", emptyList())
             )
