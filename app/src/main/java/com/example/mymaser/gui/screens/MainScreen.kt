@@ -50,6 +50,7 @@ import com.example.mymaser.ai.ChatViewModel
 import com.example.mymaser.ai.ChosenChanges
 import com.example.mymaser.ai.ImportViewModel
 import com.example.mymaser.ai.QueryAnswer
+import com.example.mymaser.ai.action
 import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.AnimatedPresence
@@ -63,6 +64,7 @@ import com.example.mymaser.gui.components.ForecastCard
 import com.example.mymaser.gui.components.ForecastSheet
 import com.example.mymaser.gui.components.ImportButton
 import com.example.mymaser.gui.components.ImportReviewSheet
+import com.example.mymaser.gui.components.NextStepCard
 import com.example.mymaser.gui.components.QuickAddField
 import com.example.mymaser.gui.components.RatesNotice
 import com.example.mymaser.gui.components.ReminderPromptCard
@@ -74,6 +76,7 @@ import com.example.mymaser.history.History
 import com.example.mymaser.history.HistoryQuery
 import com.example.mymaser.history.HistoryViewModel
 import com.example.mymaser.history.NewEntry
+import com.example.mymaser.history.NextStep
 import com.example.mymaser.history.TaxCreditViewModel
 import com.example.mymaser.history.TypeFilter
 import com.example.mymaser.history.YearEndForecast
@@ -347,7 +350,15 @@ fun MainScreen(
                         ratesNotice()
                     },
                     actions = {
-                        HomeActions(viewModel, importViewModel, navigationViewModel, ::saveEntry)
+                        HomeActions(
+                            viewModel,
+                            importViewModel,
+                            navigationViewModel,
+                            onSave = ::saveEntry,
+                            onStep = { step ->
+                                viewModel.chatData()?.let { run(step.action(it)) }
+                            }
+                        )
                     }
                 )
             }
@@ -497,14 +508,16 @@ private fun ForecastSummary(
     }
 }
 
-/** Emails to review, entries to take care of, quick add, entries due around now and the invitation to turn on reminders. */
+/** Emails to review, entries to take care of, quick add, entries due around now, other next steps and the invitation to turn on reminders. */
 @Composable
 private fun HomeActions(
     viewModel: HistoryViewModel,
     importViewModel: ImportViewModel,
     navigationViewModel: NavigationViewModel,
-    onSave: (NewEntry) -> Unit
+    onSave: (NewEntry) -> Unit,
+    onStep: (NextStep) -> Unit
 ) {
+    val nextSteps by viewModel.nextSteps.collectAsStateWithLifecycle()
     val pendingEmails by importViewModel.pendingEmails.collectAsStateWithLifecycle()
     val followUps by viewModel.followUps.collectAsStateWithLifecycle()
     val followUpRemindersOn by viewModel.followUpRemindersOn.collectAsStateWithLifecycle()
@@ -534,6 +547,15 @@ private fun HomeActions(
         onOpen = { navigationViewModel.requestPrefill(it.toPrefill()) },
         onSkip = viewModel::dismissPrediction
     )
+    nextSteps.forEach { step ->
+        key(step.key) {
+            NextStepCard(
+                step = step,
+                onAction = { onStep(step) },
+                onDismiss = { viewModel.dismissStep(step) }
+            )
+        }
+    }
     AnimatedPresence(reminderPrompt) { source ->
         ReminderPromptCard(
             sourceName = source,

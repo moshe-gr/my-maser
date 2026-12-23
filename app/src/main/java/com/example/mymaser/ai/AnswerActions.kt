@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
 import com.example.mymaser.history.HistoryQuery
+import com.example.mymaser.history.NextStep
 import com.example.mymaser.history.Prefill
 import com.example.mymaser.history.TimeFilter
 import com.example.mymaser.history.TypeFilter
@@ -94,4 +95,32 @@ private fun missing(answer: QueryAnswer.Recurring, data: ChatData): AnswerAction
         knownIds = data.storedById.keys.toSet()
     )
     return AnswerAction(AnswerButton.AddMissing, AppAction.Review(proposal), expected.size)
+}
+
+/** What the button on a Home card does. */
+internal fun NextStep.action(data: ChatData): AppAction = when (this) {
+    is NextStep.GiveMaser -> AppAction.Review(
+        ChatProposal(
+            adds = usual.map { data.toReview(it) },
+            knownIds = data.storedById.keys.toSet()
+        )
+    )
+
+    is NextStep.Missed -> AppAction.Review(
+        ChatProposal(
+            adds = listOf(data.toReview(prediction)),
+            knownIds = data.storedById.keys.toSet()
+        )
+    )
+
+    is NextStep.AmountChanged -> AppAction.ShowHistory(
+        HistoryQuery(
+            text = entry.name.trim(),
+            nameOnly = true,
+            type = if (entry.isDonation) TypeFilter.Donations else TypeFilter.Income
+        )
+    )
+
+    is NextStep.ReceiptsMissing ->
+        AppAction.ShowHistory(HistoryQuery(type = TypeFilter.NoReceipt))
 }

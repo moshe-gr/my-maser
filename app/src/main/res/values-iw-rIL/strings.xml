@@ -459,6 +459,20 @@
         <item quantity="other">הצג %d תרומות בלי מספר קבלה</item>
     </plurals>
     <string name="filter_no_receipt">בלי מספר קבלה</string>
+    <string name="step_give_title">נשאר לתת %1$s מעשר</string>
+    <string name="step_give_text">בדרך כלל אתה נותן ל: %1$s.</string>
+    <string name="step_give_note">זה רק רושם תרומות שכבר נתת, ולא משלם לאף אחד.</string>
+    <string name="step_give_action">רשום אותן</string>
+    <string name="step_missed_title">%1$s לא נרשם</string>
+    <string name="step_missed_text">%1$s, צפוי ב-%2$s.</string>
+    <string name="step_missed_action">הוסף</string>
+    <string name="step_missed_dismiss">דלג</string>
+    <string name="step_amount_title">%1$s: הפעם %2$s</string>
+    <string name="step_amount_text">בדרך כלל זה %1$s.</string>
+    <string name="step_amount_action">בדוק</string>
+    <string name="step_amount_dismiss">זה נכון</string>
+    <string name="step_receipts_title">חסרים מספרי קבלות</string>
+    <string name="step_receipts_text">לחלק מהתרומות לזיכוי מס לא נשמר מספר קבלה.</string>
     <string name="query_not_what_i_meant">לא לזה התכוונתי</string>
     <string name="answer_tax_year">כ־%1$s זיכוי על %2$d, מתוך %3$s תרומות מזכות.</string>
     <string name="import_from_document">קריאה ממסמך</string>

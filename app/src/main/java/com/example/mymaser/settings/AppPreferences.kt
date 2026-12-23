@@ -19,6 +19,7 @@ import com.example.mymaser.dataStore
 import com.example.mymaser.gmail.DEFAULT_GMAIL_KEYWORDS
 import com.example.mymaser.history.formatAmountInput
 import com.example.mymaser.history.pruneDismissed
+import com.example.mymaser.history.pruneDismissedSteps
 import com.example.mymaser.reminders.ReminderSettings
 import java.time.LocalDate
 import java.time.LocalTime
@@ -333,6 +334,18 @@ suspend fun Context.dismissPrediction(key: String) {
     dataStore.edit {
         val current = it[SettingsKeys.DISMISSED_PREDICTIONS].orEmpty()
         it[SettingsKeys.DISMISSED_PREDICTIONS] = pruneDismissed(current + key, LocalDate.now())
+    }
+}
+
+fun Context.dismissedStepsFlow(): Flow<Set<String>> = dataStore.data
+    .map { it[SettingsKeys.DISMISSED_STEPS].orEmpty() }
+    .distinctUntilChanged()
+
+/** Puts a next step away (by its key) until there's something new to say. */
+suspend fun Context.dismissStep(key: String) {
+    dataStore.edit {
+        val current = it[SettingsKeys.DISMISSED_STEPS].orEmpty()
+        it[SettingsKeys.DISMISSED_STEPS] = pruneDismissedSteps(current + key)
     }
 }
 

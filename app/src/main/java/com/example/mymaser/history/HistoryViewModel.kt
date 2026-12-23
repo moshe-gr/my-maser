@@ -27,7 +27,9 @@ import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
 import com.example.mymaser.settings.SettingsKeys
 import com.example.mymaser.settings.balanceSetupFlow
 import com.example.mymaser.settings.dismissPrediction
+import com.example.mymaser.settings.dismissStep
 import com.example.mymaser.settings.dismissedPredictionsFlow
+import com.example.mymaser.settings.dismissedStepsFlow
 import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserPercentageFlow
 import com.example.mymaser.settings.nameAliasesFlow
@@ -148,6 +150,27 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             predictDueEntries(list, dismissed, ZonedDateTime.now())
         }.stateIn(viewModelScope, WhileShown, emptyList())
 
+    /** What's worth doing now, besides what's due. */
+    val nextSteps: StateFlow<List<NextStep>> = combine(
+        originals.filterNotNull(),
+        display.filterNotNull(),
+        displayCurrency,
+        totalMaser.filterNotNull(),
+        combine(dismissedFlow, app.dismissedStepsFlow(), ::Pair)
+    ) { list, shown, currency, balance, [predictions, steps] ->
+        nextSteps(
+            NextStepInput(
+                stored = list,
+                balance = balance.toDouble(),
+                currency = currency,
+                balanceKnown = shown.unconverted == 0,
+                dismissedPredictions = predictions,
+                dismissedSteps = steps,
+                now = ZonedDateTime.now()
+            )
+        )
+    }.stateIn(viewModelScope, WhileShown, emptyList())
+
     /** How many entries the user marked to take care of. */
     val followUps: StateFlow<Int> = originals.filterNotNull()
         .map { all -> all.count { it.followUp } }
@@ -214,6 +237,15 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun dismissPrediction(prediction: Prediction) =
         runChange { app.dismissPrediction(prediction.key) }
+
+    /** A regular entry that didn't come is skipped like one that's due, everywhere it's expected. */
+    fun dismissStep(step: NextStep) = runChange {
+        if (step is NextStep.Missed) {
+            app.dismissPrediction(step.prediction.key)
+        } else {
+            app.dismissStep(step.key)
+        }
+    }
 
     /** What the chat may look at right now, or null until everything has loaded. */
     fun chatData(): ChatData? {

@@ -2,6 +2,7 @@ package com.example.mymaser.ai
 
 import com.example.mymaser.history.History
 import com.example.mymaser.history.Prediction
+import com.example.mymaser.history.Prefill
 import com.example.mymaser.history.expectedEntries
 import com.example.mymaser.history.nameKey
 import java.time.YearMonth
@@ -169,6 +170,19 @@ private fun ChatData.addingUsual(action: RecordAction.AddUsual): QueryAnswer? {
     if (expected.isEmpty()) return QueryAnswer.Unchanged(UnchangedReason.UsualLogged)
     return QueryAnswer.Changes(proposal(adds = expected.map { toReview(it) }))
 }
+
+/** One the user says they gave today. */
+internal fun ChatData.toReview(usual: Prefill): ReviewEntry = toReview(
+    ExtractedEntry(
+        isDonation = usual.isDonation,
+        name = usual.name,
+        amount = usual.amount ?: 0F,
+        currency = usual.currency ?: currency,
+        date = now.toLocalDate(),
+        taxCredit = usual.taxCredit
+    ),
+    usual.isTaxOnly
+)
 
 /** One the user says already happened, so it can't be dated later than today. */
 internal fun ChatData.toReview(expected: Prediction): ReviewEntry = toReview(
