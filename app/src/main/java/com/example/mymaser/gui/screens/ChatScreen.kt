@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.ai.AiInput
+import com.example.mymaser.ai.AppAction
 import com.example.mymaser.ai.ChatAttachment
 import com.example.mymaser.ai.ChatDraft
 import com.example.mymaser.ai.ChatFile
@@ -63,6 +64,7 @@ import com.example.mymaser.ai.ChatProposal
 import com.example.mymaser.ai.NameLink
 import com.example.mymaser.ai.SuggestedQuestion
 import com.example.mymaser.ai.canRetry
+import com.example.mymaser.gui.components.AnswerButtons
 import com.example.mymaser.gui.components.DocumentMenu
 import com.example.mymaser.gui.components.EmptyState
 import com.example.mymaser.gui.components.LockedNote
@@ -74,6 +76,7 @@ import com.example.mymaser.gui.textRes
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.history.HistoryQuery
+import java.time.LocalDate
 
 private const val INTRO_KEY = "intro"
 private const val THINKING_KEY = "thinking"
@@ -94,6 +97,8 @@ fun ChatScreen(
     onOpenHistory: (HistoryQuery) -> Unit,
     onPickName: (String) -> Unit,
     onNotMeant: () -> Unit,
+    onAction: (AppAction) -> Unit,
+    onRemind: (id: Int, day: LocalDate) -> Unit,
     enabled: Boolean = true
 ) {
     if (!enabled) {
@@ -148,17 +153,20 @@ fun ChatScreen(
                         is ChatMessage.Answer -> Column(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            val isLast = index == messages.lastIndex && !busy
                             if (message.result == null) {
                                 Bubble(message.text, mine = false)
                             } else {
                                 QueryAnswerCard(
                                     answer = message.result,
-                                    isLast = index == messages.lastIndex && !busy &&
-                                        !message.isUsed,
+                                    isLast = isLast && !message.isUsed,
                                     onOpenHistory = onOpenHistory,
                                     onPickName = onPickName,
                                     onNotMeant = onNotMeant
                                 )
+                            }
+                            if (isLast && message.actions.isNotEmpty()) {
+                                AnswerButtons(message.actions, onAction, onRemind)
                             }
                             message.proposal?.let { proposal ->
                                 Proposal(proposal, message.saved, onReview = { onReview(index) })
@@ -404,7 +412,9 @@ private fun ChatScreenPreview() {
             onOpenSettings = {},
             onOpenHistory = {},
             onPickName = {},
-            onNotMeant = {}
+            onNotMeant = {},
+            onAction = {},
+            onRemind = { _, _ -> }
         )
     }
 }

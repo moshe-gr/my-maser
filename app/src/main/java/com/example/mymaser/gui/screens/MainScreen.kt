@@ -45,6 +45,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.mymaser.R
+import com.example.mymaser.ai.AppAction
 import com.example.mymaser.ai.ChatViewModel
 import com.example.mymaser.ai.ChosenChanges
 import com.example.mymaser.ai.ImportViewModel
@@ -175,10 +176,11 @@ fun MainScreen(
         remindersOff = !viewModel.remindersOn.value || !canPostNotifications(context)
     }
 
-    fun saveChanges(answer: Int, chosen: ChosenChanges) {
+    /** [answer] is the place in the conversation of the answer that suggested them, if one did. */
+    fun saveChanges(answer: Int?, chosen: ChosenChanges) {
         if (!chatViewModel.finishReview()) return
         viewModel.applyChanges(chosen) { applied ->
-            val before = chatViewModel.markSaved(answer, chosen, applied)
+            val before = answer?.let { chatViewModel.markSaved(it, chosen, applied) }
             val count = applied.size
             if (count == 0) {
                 scope.launch { snackbarHostState.showSnackbar(namesNotSaved) }
@@ -199,7 +201,9 @@ fun MainScreen(
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             offerUndo(message) {
                 viewModel.undoChanges(applied)
-                before?.let { chatViewModel.undoSaved(answer, it) }
+                if (answer != null && before != null) {
+                    chatViewModel.undoSaved(answer, before)
+                }
             }
         }
     }
@@ -207,6 +211,17 @@ fun MainScreen(
     fun deleteEntry(entry: History) {
         val removed = viewModel.deleteEntry(entry)
         offerUndo(deletedMessage) { viewModel.restoreEntry(removed) }
+    }
+
+    fun run(action: AppAction) = when (action) {
+        is AppAction.OpenForm -> navigationViewModel.requestPrefill(action.prefill)
+
+        is AppAction.Review -> chatViewModel.openReview(action.proposal, viewModel.chatData())
+
+        is AppAction.ShowHistory -> navigationViewModel.requestHistory(action.query)
+
+        // Needs a day first, which the button asks for.
+        is AppAction.Remind -> Unit
     }
 
     NavigationRequests(
@@ -384,6 +399,10 @@ fun MainScreen(
                     onOpenHistory = navigationViewModel::requestHistory,
                     onPickName = {
                         chatViewModel.askAbout(it, viewModel.chatData(), ::describe)
+                    },
+                    onAction = ::run,
+                    onRemind = { id, day ->
+                        chatViewModel.remind(id, day, viewModel.chatData())
                     },
                     onNotMeant = { chatViewModel.askInstead(viewModel.chatData()) },
                     enabled = aiEnabled

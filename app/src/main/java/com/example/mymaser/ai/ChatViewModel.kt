@@ -12,6 +12,7 @@ import com.example.mymaser.settings.dismissedPredictionsFlow
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.maserPercentageFlow
 import com.example.mymaser.settings.nameAliasesFlow
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +37,9 @@ sealed interface ChatMessage {
         /** Being saved: until it is, what's saved already would be offered again. */
         val saving: Boolean = false,
         /** What the phone worked out from the records itself; [text] then sums it up. */
-        val result: QueryAnswer? = null
+        val result: QueryAnswer? = null,
+        /** What the user may want to do next about it. */
+        val actions: List<AnswerAction> = emptyList()
     ) : ChatMessage {
         /** Changes were saved from it, so it can't be replaced by another answer. */
         val isUsed: Boolean get() = saving || saved > 0
@@ -76,8 +79,11 @@ data class ChatDraft(
     val locked: Int = 0
 )
 
-/** The changes suggested by the answer at [message] in the conversation, open for review. */
-data class OpenReview(val message: Int, val review: ChangeReview)
+/**
+ * Suggested changes open for review. [message] is the place in the conversation of the answer that
+ * suggests them; null when it's a button or a card that does.
+ */
+data class OpenReview(val message: Int?, val review: ChangeReview)
 
 /**
  * Questions about the user's own records and files they attach. The conversation isn't saved, and
@@ -186,12 +192,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             _messages.value.dropLast(1).lastOrNull() as? ChatMessage.Question ?: return
         _thinking.value = true
         viewModelScope.launch {
+            val current = withSettings(data)
             val answer = withContext(Dispatchers.Default) {
-                questions.answerAbout(unknown, name, withSettings(data))
+                questions.answerAbout(unknown, name, current)
             }
             if (answer != null) {
                 chat.forgetLast()
-                val reply = remembered(question.text, answer, data, describe)
+                val reply = remembered(question.text, answer, current, describe)
                 _messages.update { it.dropLast(1) + reply }
                 openIfAsked(reply, data)
             }
@@ -214,7 +221,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return ChatMessage.Answer(
             text,
             proposal = (answer as? QueryAnswer.Changes)?.proposal,
-            result = answer
+            result = answer,
+            actions = actionsFor(answer, data)
         )
     }
 
@@ -236,11 +244,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _thinking.value = true
         _messages.update { it + ChatMessage.Question(text) }
         viewModelScope.launch {
-            val answer =
-                describe(QueryAnswer.Known(answerLocally(question, withSettings(data))))
+            val current = withSettings(data)
+            val answer = QueryAnswer.Known(answerLocally(question, current))
+            val words = describe(answer)
             questions.note(text)
-            chat.remember(text, answer, data.now.toLocalDate())
-            _messages.update { it + ChatMessage.Answer(answer) }
+            chat.remember(text, words, data.now.toLocalDate())
+            _messages.update {
+                it + ChatMessage.Answer(words, actions = actionsFor(answer, current))
+            }
             _thinking.value = false
         }
     }
@@ -320,6 +331,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Opens changes that a button or a card suggests rather than an answer. */
+    fun openReview(proposal: ChatProposal, data: ChatData?) {
+        if (data == null) return
+        opening?.cancel()
+        opening = viewModelScope.launch {
+            val aliases = app.nameAliasesFlow().first()
+            _review.value =
+                OpenReview(null, reviewChanges(proposal, data.stored, aliases, data.now))
+        }
+    }
+
+    /** Opens a reminder about the entry [id] on [day] for review. */
+    fun remind(id: Int, day: LocalDate, data: ChatData?) {
+        if (data == null) return
+        openReview(data.marking(listOf(id), EntryPatch(remindOn = day)), data)
+    }
+
     fun closeReview() {
         _review.value = null
     }
@@ -329,7 +357,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // From a double tap on the answer: it would offer what's being saved again.
         opening?.cancel()
         val open = _review.getAndUpdate { null } ?: return false
-        _messages.update { it.withAnswer(open.message) { answer -> answer.copy(saving = true) } }
+        open.message?.let { index ->
+            _messages.update { it.withAnswer(index) { answer -> answer.copy(saving = true) } }
+        }
         return true
     }
 

@@ -56,6 +56,7 @@ import com.example.mymaser.history.TimeFilter
 import com.example.mymaser.history.TypeFilter
 import com.example.mymaser.history.filterHistory
 import com.example.mymaser.history.groupByPeriod
+import com.example.mymaser.history.isMissingReceipt
 import com.example.mymaser.history.localDate
 import com.example.mymaser.history.toEdit
 import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
@@ -197,8 +198,13 @@ fun HistoryScreen(
                     }
                 )
                 val hasFollowUps = remember(history) { history.any { it.followUp } }
+                val hasNoReceipt = remember(history) { history.any { it.isMissingReceipt } }
                 TypeFilter.entries.filter {
-                    it != TypeFilter.FollowUp || hasFollowUps || typeFilter == it
+                    when (it) {
+                        TypeFilter.FollowUp -> hasFollowUps || typeFilter == it
+                        TypeFilter.NoReceipt -> hasNoReceipt || typeFilter == it
+                        else -> true
+                    }
                 }.forEach { option ->
                     FilterChip(
                         selected = typeFilter == option,

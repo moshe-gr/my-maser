@@ -447,6 +447,18 @@
     <string name="notify_follow_up_day_text">ביקשת תזכורת על זה. הקש כדי לראות.</string>
     <string name="reminders_off_title">להפעיל תזכורות?</string>
     <string name="reminders_off_text">היום נשמר, אבל התזכורות כבויות, ולכן לא תקבל תזכורת.</string>
+    <string name="answer_take_care">סמן לטיפול</string>
+    <plurals name="answer_add_missing">
+        <item quantity="one">הוסף את הרשומה החסרה</item>
+        <item quantity="two">הוסף %d רשומות חסרות</item>
+        <item quantity="other">הוסף %d רשומות חסרות</item>
+    </plurals>
+    <plurals name="answer_without_receipt">
+        <item quantity="one">הצג תרומה אחת בלי מספר קבלה</item>
+        <item quantity="two">הצג %d תרומות בלי מספר קבלה</item>
+        <item quantity="other">הצג %d תרומות בלי מספר קבלה</item>
+    </plurals>
+    <string name="filter_no_receipt">בלי מספר קבלה</string>
     <string name="query_not_what_i_meant">לא לזה התכוונתי</string>
     <string name="answer_tax_year">כ־%1$s זיכוי על %2$d, מתוך %3$s תרומות מזכות.</string>
     <string name="import_from_document">קריאה ממסמך</string>

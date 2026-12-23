@@ -46,6 +46,7 @@ internal fun TypeFilter.labelRes() = when (this) {
     TypeFilter.Donations -> R.string.donations
     TypeFilter.TaxOnly -> R.string.filter_tax_only
     TypeFilter.FollowUp -> R.string.follow_up_tag
+    TypeFilter.NoReceipt -> R.string.filter_no_receipt
 }
 
 @StringRes

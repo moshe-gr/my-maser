@@ -256,7 +256,11 @@ fun ReminderDayRow(day: LocalDate?, onChange: (LocalDate?) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReminderDayPicker(day: LocalDate?, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+internal fun ReminderDayPicker(
+    day: LocalDate?,
+    onPick: (LocalDate) -> Unit,
+    onDismiss: () -> Unit
+) {
     val tomorrow = rememberToday().plusDays(1)
     val state = rememberDatePickerState(
         initialSelectedDateMillis = (day?.takeIf { it >= tomorrow } ?: tomorrow).pickerMillis(),
