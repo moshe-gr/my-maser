@@ -2,6 +2,7 @@ package com.example.mymaser.history
 
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
@@ -25,7 +26,7 @@ sealed interface NextStep {
         override val key = prediction.key
     }
 
-    /** The last entry of a regular source isn't the [usual] amount. */
+    /** The last regular entry of a source isn't the [usual] amount. */
     data class AmountChanged(val entry: History, val usual: Float) : NextStep {
         override val key = "amount|${entry.id}"
     }
@@ -140,11 +141,19 @@ private fun NextStepInput.amountChanged(): NextStep? = stored.bySource().values
         val usual = before.map { it.amount to it.currency }.distinct().singleOrNull()
         val isChanged = before.size == SAME_BEFORE && usual != null &&
             usual.second == last.currency && usual.first != last.amount &&
-            daysAgo(last) in 0..CHANGED_DAYS
+            daysAgo(last) in 0..CHANGED_DAYS && recurrence.isRegular(last, now.zone)
         if (isChanged) NextStep.AmountChanged(last, usual.first) else null
     }
     .filterNot { it.key in dismissedSteps }
     .maxByOrNull { it.entry.timeStamp }
+
+/** Whether [entry] is the only one for some month's usual day; otherwise it's an extra one. */
+private fun Recurrence.isRegular(entry: History, zone: ZoneId): Boolean {
+    val day = entry.localDate(zone)
+    val others = entries.filter { it.id != entry.id }.map { it.localDate(zone) }
+    return (-1L..1L).map { YearMonth.from(day).plusMonths(it).atDayClamped(typicalDay) }
+        .any { listOf(day).hasEntryFor(it) && !others.hasEntryFor(it) }
+}
 
 private fun NextStepInput.receiptsMissing(): NextStep? {
     // Someone who saves no receipt numbers doesn't miss any.

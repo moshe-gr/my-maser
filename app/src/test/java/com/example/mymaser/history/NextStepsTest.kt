@@ -112,6 +112,18 @@ class NextStepsTest {
     }
 
     @Test
+    fun `an extra donation beside the regular one isn't a changed amount`() {
+        val regular = monthly("Vaad", 700, day = 15, months = 7..11)
+        for (day in listOf("2026-11-16", "2026-11-19")) {
+            val extra = entry(day, "Vaad", 50)
+            assertTrue(day, nextSteps(input(regular + extra)).isEmpty())
+            // Without this month's regular one, it may be that one with another amount.
+            val step = nextSteps(input(regular.dropLast(1) + extra)).single()
+            assertEquals(NextStep.AmountChanged(extra, 700F), step)
+        }
+    }
+
+    @Test
     fun `missing receipt numbers matter to someone who saves them`() {
         val donations = irregular("Yad Eliezer", 180).map { it.copy(taxCredit = true) }
         assertTrue(nextSteps(input(donations)).isEmpty())
