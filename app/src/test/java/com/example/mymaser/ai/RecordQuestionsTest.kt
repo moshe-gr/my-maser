@@ -6,6 +6,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,12 +48,24 @@ class RecordQuestionsTest {
         }
     }
 
+    private class MemoryPatterns : PatternStore {
+        var patterns = emptyList<QuestionPattern>()
+
+        override suspend fun load() = patterns
+
+        override suspend fun update(change: (List<QuestionPattern>) -> List<QuestionPattern>) {
+            patterns = change(patterns)
+        }
+    }
+
+    private val memory = MemoryPatterns()
+
     private fun plan(query: RecordQuery?) = AiResult.Success(QueryPlan(query, true))
 
     @Test
     fun `a question that fits is answered, and the next one is told of its form`() = runBlocking {
         val planner = FakePlanner(plan(total))
-        val questions = RecordQuestions(planner)
+        val questions = RecordQuestions(planner, memory)
         val outcome = questions.answer("how much did I give", data) as QuestionOutcome.Answered
         assertEquals(180.0, (outcome.answer as QueryAnswer.Records).total, 0.001)
         questions.answer("and last year?", data)
@@ -66,7 +79,7 @@ class RecordQuestionsTest {
     fun `a question that doesn't fit goes to the chat, and so does an unreadable reply`() =
         runBlocking {
             val planner = FakePlanner(plan(null))
-            val questions = RecordQuestions(planner)
+            val questions = RecordQuestions(planner, memory)
             assertEquals(QuestionOutcome.NotForTheForm, questions.answer("why?", data))
             planner.result = AiResult.Error(AiError.Failed)
             assertEquals(QuestionOutcome.NotForTheForm, questions.answer("why not?", data))
@@ -78,7 +91,10 @@ class RecordQuestionsTest {
 
     @Test
     fun `a failure the chat would have too is reported at once`() = runBlocking {
-        val questions = RecordQuestions(FakePlanner(AiResult.Error(AiError.QuotaExceeded)))
+        val questions = RecordQuestions(
+            FakePlanner(AiResult.Error(AiError.QuotaExceeded)),
+            memory
+        )
         assertEquals(
             QuestionOutcome.Failed(AiError.QuotaExceeded),
             questions.answer("how much", data)
@@ -88,7 +104,7 @@ class RecordQuestionsTest {
     @Test
     fun `picking a suggested name answers with it and follow-ups build on it`() = runBlocking {
         val planner = FakePlanner(plan(total.copy(name = "Yad Eliezer")))
-        val questions = RecordQuestions(planner)
+        val questions = RecordQuestions(planner, memory)
         val outcome = questions.answer("to Yad Eliezer?", data) as QuestionOutcome.Answered
         val unknown = outcome.answer as QueryAnswer.UnknownName
         val answer = questions.answerAbout(unknown, unknown.suggestions.single(), data)
@@ -101,12 +117,38 @@ class RecordQuestionsTest {
     fun `a misunderstood question leaves no form, and asking again isn't a follow-up to itself`() =
         runBlocking {
             val planner = FakePlanner(plan(total))
-            val questions = RecordQuestions(planner)
+            val questions = RecordQuestions(planner, memory)
             questions.answer("how much", data)
-            questions.misunderstood()
+            questions.misunderstood(data)
             questions.answer("next", data)
             assertEquals(listOf(AskedQuestion("how much", null)), planner.asked.last().second)
             questions.answer("next", data)
             assertEquals(1, planner.asked.last().second.size)
         }
+
+    @Test
+    fun `a question like one answered before isn't sent, until it was misunderstood`() =
+        runBlocking {
+            val planner = FakePlanner(plan(total.copy(period = QueryPeriod.Year(2025))))
+            RecordQuestions(planner, memory).answer("given in 2025?", data)
+            val questions = RecordQuestions(planner, memory)
+            val outcome = questions.answer("Given in 2026", data) as QuestionOutcome.Answered
+            assertTrue(outcome.fromMemory)
+            assertEquals(180.0, (outcome.answer as QueryAnswer.Records).total, 0.001)
+            assertEquals(1, planner.asked.size)
+
+            questions.misunderstood(data)
+            planner.result = plan(total.copy(period = QueryPeriod.Year(2024)))
+            val again = questions.answer("given in 2024", data) as QuestionOutcome.Answered
+            assertFalse(again.fromMemory)
+            assertEquals(2, planner.asked.size)
+            assertTrue(memory.patterns.all { it.query == null })
+        }
+
+    @Test
+    fun `a follow-up isn't remembered, as it means something else elsewhere`() = runBlocking {
+        val planner = FakePlanner(AiResult.Success(QueryPlan(total, standalone = false)))
+        RecordQuestions(planner, memory).answer("and altogether?", data)
+        assertTrue(memory.patterns.isEmpty())
+    }
 }

@@ -30,6 +30,8 @@ data class SettingsState(
     val aiEnabled: Boolean,
     val maserBasis: MaserBasis,
     val hasPdfPassword: Boolean,
+    /** Something was learned from use that can be forgotten. */
+    val hasLearned: Boolean,
     val gmail: GmailSettings,
     val reminders: ReminderSettings,
     val reminderMinuteOfDay: Int
@@ -48,6 +50,7 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
                 aiEnabled = prefs.aiEnabled(),
                 maserBasis = prefs.maserBasis(),
                 hasPdfPassword = prefs[SettingsKeys.PDF_PASSWORD] != null,
+                hasLearned = prefs.hasLearned(),
                 gmail = prefs.gmailSettings(),
                 reminders = prefs.reminderSettings(),
                 reminderMinuteOfDay = prefs.reminderMinuteOfDay()
@@ -119,6 +122,8 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun removePdfPassword() = runChange { app.removePdfPassword() }
+
+    fun forgetLearned() = runChange { app.forgetLearned() }
 
     fun checkGmailNow() = GmailScheduler.runNow(app)
 

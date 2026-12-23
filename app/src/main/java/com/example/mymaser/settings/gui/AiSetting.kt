@@ -2,9 +2,11 @@ package com.example.mymaser.settings.gui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.example.mymaser.R
+import com.example.mymaser.gui.components.ControlRow
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.SegmentedChoice
 import com.example.mymaser.gui.components.SwitchRow
@@ -37,4 +39,15 @@ fun AiSetting(
         onSelect = onBasisChange
     )
     Note(stringResource(R.string.maser_basis_hint))
+}
+
+/** What the app recognizes by itself after seeing it before; shown only once there is any. */
+@Composable
+fun LearnedSetting(onForget: () -> Unit) {
+    ControlRow(
+        title = stringResource(R.string.learned_title),
+        subtitle = stringResource(R.string.learned_summary)
+    ) {
+        TextButton(onClick = onForget) { Text(stringResource(R.string.learned_forget)) }
+    }
 }

@@ -5,6 +5,10 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.example.mymaser.ai.PatternStore
+import com.example.mymaser.ai.QuestionPattern
+import com.example.mymaser.ai.patternsFromJson
+import com.example.mymaser.ai.patternsToJson
 import com.example.mymaser.currency.BalanceAdjustment
 import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.currency.SupportedCurrency
@@ -17,6 +21,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONException
 import org.json.JSONObject
@@ -232,6 +237,31 @@ private fun decodeAliases(json: String?): Map<String, String> {
     } catch (_: JSONException) {
         emptyMap()
     }
+}
+
+/** Ask's learned questions, in the phone's own storage. */
+class StoredPatterns(private val context: Context) : PatternStore {
+
+    override suspend fun load(): List<QuestionPattern> =
+        patternsFromJson(context.dataStore.data.first()[SettingsKeys.QUESTION_PATTERNS], today())
+
+    override suspend fun update(change: (List<QuestionPattern>) -> List<QuestionPattern>) {
+        context.dataStore.edit {
+            val before = patternsFromJson(it[SettingsKeys.QUESTION_PATTERNS], today())
+            it[SettingsKeys.QUESTION_PATTERNS] = patternsToJson(change(before))
+        }
+    }
+
+    private fun today() = LocalDate.now()
+}
+
+/** What the app learned from use, which the user can have it forget. */
+private val LEARNED = listOf(SettingsKeys.QUESTION_PATTERNS)
+
+internal fun Preferences.hasLearned(): Boolean = LEARNED.any { it in this }
+
+suspend fun Context.forgetLearned() {
+    dataStore.edit { prefs -> LEARNED.forEach { prefs.remove(it) } }
 }
 
 data class BalanceSetup(val adjustment: BalanceAdjustment?)

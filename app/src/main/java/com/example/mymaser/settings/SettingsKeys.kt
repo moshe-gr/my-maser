@@ -32,6 +32,9 @@ object SettingsKeys {
     /** JSON object of renames the user made when reviewing imports. */
     val NAME_ALIASES = stringPreferencesKey("name_aliases")
 
+    /** Questions the phone can answer without Gemini, see [com.example.mymaser.ai.QuestionPattern]. */
+    val QUESTION_PATTERNS = stringPreferencesKey("question_patterns")
+
     /** Encrypted, see [savePdfPassword]. */
     val PDF_PASSWORD = stringPreferencesKey("pdf_password")
 

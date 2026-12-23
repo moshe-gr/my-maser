@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.mymaser.settings.StoredPatterns
 import com.example.mymaser.settings.aiEnabledFlow
 import com.example.mymaser.settings.claimedTaxYearsFlow
 import com.example.mymaser.settings.dismissedPredictionsFlow
@@ -83,7 +84,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application
     private val chat: AiChat = GeminiChat(application)
-    private val questions = RecordQuestions(GeminiQueryPlanner(application))
+    private val questions = 
+        RecordQuestions(GeminiQueryPlanner(application), StoredPatterns(application))
     private val lockedPdfs = LockedPdfOpener(application)
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
@@ -163,11 +165,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Asks the last question again in the conversation with Gemini, as its form was wrong. */
     fun askInstead(data: ChatData?) {
-        if (lastResult() == null || busy) return
+        if (lastResult() == null || data == null || busy) return
         val question =
             _messages.value.dropLast(1).lastOrNull() as? ChatMessage.Question ?: return
         chat.forgetLast()
-        questions.misunderstood()
+        viewModelScope.launch { questions.misunderstood(data) }
         _messages.update { it.dropLast(1) }
         send(question.text, ChatDraft(), data, describe = null)
     }
@@ -265,7 +267,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val withFiles = sent.attachments.isNotEmpty() || chat.hasFiles
         if (describe != null && !withFiles) {
             val outcome = withContext(Dispatchers.Default) { questions.answer(text, data) }
-            Log.d(AI_LOG_TAG, "question outcome: ${outcome::class.simpleName}")
+            val remembered = outcome is QuestionOutcome.Answered && outcome.fromMemory
+            Log.d(
+                AI_LOG_TAG,
+                "question: ${outcome::class.simpleName}, remembered=$remembered"
+            )
             when (outcome) {
                 is QuestionOutcome.Answered ->
                     return remembered(text, outcome.answer, data, describe)
