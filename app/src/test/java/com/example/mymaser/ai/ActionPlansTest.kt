@@ -196,6 +196,42 @@ class ActionPlansTest {
     }
 
     @Test
+    fun `a receipt number stays with its donation when undo leaves that alone`() {
+        val one = matching(donations.copy(name = "yad eliezer"))
+        val proposal =
+            proposal(RecordAction.Change(one, EntryPatch(receipt = "77", followUp = true)))
+
+        fun offered(answer: ChatMessage.Answer, stored: List<History>) = reviewChanges(
+            proposal,
+            stored,
+            emptyMap(),
+            now,
+            answer.savedAdds,
+            answer.savedEdits
+        ).edits.map { it.before.id }.toSet()
+
+        fun List<History>.with(entry: History) = map { if (it.id == entry.id) entry else it }
+        val before = ChatMessage.Answer("Text", proposal)
+        assertEquals(setOf(1, 2, 3), offered(before, data.stored))
+        val edit = reviewChanges(proposal, data.stored, emptyMap(), now).edits
+            .single { it.before.id == 2 }
+        val applied =
+            AppliedChanges(emptyList(), listOf(edit), emptyList(), emptyMap(), emptyMap())
+        val saved = before.withSaved(ChosenChanges(edits = listOf(edit)), applied)
+        val stored = data.stored.with(edit.after)
+
+        fun undone(stored: List<History>): Set<Int> {
+            val back = editsToUndo(applied, stored)
+            val answer = saved.withUndone(before, back.map { it.id }.toSet())
+            return offered(answer, back.fold(stored) { all, entry -> all.with(entry) })
+        }
+        assertEquals(emptySet<Int>(), offered(saved, stored))
+        assertEquals(setOf(1, 2, 3), undone(stored))
+        // Its mark was cleared before the undo, which then doesn't touch it.
+        assertEquals(emptySet<Int>(), undone(stored.with(edit.after.copy(followUp = false))))
+    }
+
+    @Test
     fun `this and these are what the last answer was about`() {
         val answer = runQuery(donations.copy(name = "Yad Eliezer"), data)
         val day = LocalDate.of(2026, 11, 15)
