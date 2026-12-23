@@ -521,11 +521,25 @@ USD $, EUR €, GBP £) and thousands separators, e.g. ₪2,760, and dates as th
 writes them. Don't give halachic rulings; suggest asking a rabbi for those.
 """
 
-    /** The question as sent, with today's date, the language to answer in and its number of [files]. */
-    fun framedQuestion(question: String, today: LocalDate, files: Int = 0): String {
+    /**
+     * The question as sent, with today's date, the language to answer in and its number of [files].
+     * With [codes], the user's saved names are hidden in it and will be in the tools' results.
+     */
+    fun framedQuestion(
+        question: String,
+        today: LocalDate,
+        files: Int = 0,
+        codes: NameCodes? = null
+    ): String {
         val language = if (question.any { it in '֐'..'׿' }) "Hebrew" else "English"
         val attached = if (files > 0) " Files attached to this question: $files." else ""
-        return "Today is $today. Answer in $language.$attached\n\n$question"
+        val start = "Today is $today. Answer in $language.$attached"
+        if (codes == null) return "$start\n\n$question"
+        val hidden = codes.hide(question)
+        val note =
+            "Names are written as codes such as N1. Use the codes as they are, in calls and " +
+                "in your answer, without mentioning that they're codes. ${codes.partsNote(hidden)}"
+        return "$start ${note.trim()}\n\n$hidden"
     }
 
     /**

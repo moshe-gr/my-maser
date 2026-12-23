@@ -52,7 +52,8 @@ maser_from_income is the maser that income added ("how much maser did I have to 
 everything is only for list, count and recurring.
 
 name: the payer or organisation the question names, exactly as written there, without a Hebrew
-prefix such as ל, מ or ב that isn't part of it. Leave it out if the question names none.
+prefix such as ל, מ or ב that isn't part of it. The app writes names it knows as codes such as N1;
+give the code alone. Leave name out if the question names none.
 
 period: when it's about; all_time if it doesn't say. Prefer today, this_month, last_month,
 this_year and last_year when the question says it that way. last_months needs months, and counts

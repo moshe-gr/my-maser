@@ -16,19 +16,23 @@ sealed interface QuestionOutcome {
 
 /**
  * Answers questions on the phone: Gemini only turns the words of a question into a [RecordQuery],
- * so nothing from the records is sent, and a question like one answered before isn't sent at all.
+ * so nothing from the records is sent, with saved names in it as [NameCodes], and a question like one answered before isn't sent at all.
  * Lives as long as the conversation.
  */
 class RecordQuestions(private val planner: QueryPlanner, private val patterns: PatternStore) {
 
     private val asked = mutableListOf<AskedQuestion>()
+    private val codes = NameCodes()
 
     suspend fun answer(question: String, data: ChatData): QuestionOutcome {
         answerFromMemory(question, data)?.let { return QuestionOutcome.Answered(it, true) }
         val today = data.now.toLocalDate()
-        val earlier = asked.filterNot { it.question == question }
-        val plan = when (val result = planner.plan(question, earlier, today)) {
-            is AiResult.Success -> result.value
+        codes.know(data.savedNames())
+        val earlier = asked.filterNot { it.question == question }.map { it.mapText(codes::hide) }
+        val plan = when (val result = planner.plan(codes.hide(question), earlier, today)) {
+            is AiResult.Success -> result.value.let { plan ->
+                plan.copy(query = plan.query?.mapName(codes::reveal))
+            }
 
             // The chat would fail the same way, only slower. A reply that made no sense may not.
             is AiResult.Error -> if (result.reason == AiError.Failed) {
@@ -47,6 +51,11 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
         }
         return QuestionOutcome.Answered(answer)
     }
+
+    private fun RecordQuery.mapName(change: (String) -> String) = copy(name = name?.let(change))
+
+    private fun AskedQuestion.mapText(change: (String) -> String) =
+        AskedQuestion(change(question), query?.mapName(change))
 
     private suspend fun answerFromMemory(question: String, data: ChatData): QueryAnswer? {
         val query = queryFor(question, patterns.load(), data) ?: return null

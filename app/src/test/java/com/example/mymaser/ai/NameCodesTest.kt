@@ -1,0 +1,127 @@
+package com.example.mymaser.ai
+
+import com.google.firebase.ai.type.FunctionCallPart
+import com.google.firebase.ai.type.FunctionResponsePart
+import com.google.firebase.ai.type.TextPart
+import com.google.firebase.ai.type.content
+import java.time.LocalDate
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NameCodesTest {
+
+    private fun codes(vararg names: String) = NameCodes().apply { know(names.toList()) }
+
+    @Test
+    fun `saved names are sent as codes and come back`() {
+        val codes = codes("Yad Eliezer Fund", "עמותת חב\"ד", "O'Neil & Co.")
+        val question = "Did I give yad eliezer fund more than O'Neil & Co?"
+        val hidden = codes.hide(question)
+        assertEquals("Did I give N1 more than N2?", hidden)
+        assertEquals("Did I give Yad Eliezer Fund more than O'Neil & Co.?", codes.reveal(hidden))
+        assertEquals("כמה נתתי ל-N3?", codes.hide("כמה נתתי לעמותת חב״ד?"))
+        assertEquals("N1", codes.hide("Yad Eliezer Fund"))
+        assertEquals("N2", codes.hide("O'Neil & Co."))
+        assertEquals("נתת ל-עמותת חב\"ד ₪5", codes.reveal("נתת ל-N3 ₪5"))
+    }
+
+    @Test
+    fun `a part of a name comes back as it was typed`() {
+        val codes = codes("Moshe Cohen")
+        val hidden = codes.hide("Add 100 to Cohen Bakery")
+        assertEquals("Add 100 to N1 Bakery", hidden)
+        assertEquals("Add 100 to Cohen Bakery", codes.reveal(hidden))
+        assertEquals("N1 is part of the name N2.", codes.partsNote(hidden))
+        assertEquals("N2", codes.hide("Moshe Cohen"))
+        assertEquals("", codes.partsNote("N2"))
+        val shared = codes("Moshe Cohen", "Cohen Bakery")
+        assertEquals("", shared.partsNote(shared.hide("to Cohen")))
+    }
+
+    @Test
+    fun `words of the question itself aren't names`() {
+        val codes = codes("Maser", "March", "Tax credit", "Donation Fund", "JP", "Yad Sarah")
+        listOf(
+            "How much maser do I have left?",
+            "Income in March?",
+            "my tax credit",
+            "every donation",
+            "a jp b",
+            "yad"
+        ).forEach { assertEquals(it, codes.hide(it)) }
+        assertEquals("to N1", codes.hide("to Donation Fund"))
+    }
+
+    @Test
+    fun `a code the user typed isn't given to a name, and unknown codes stay`() {
+        val codes = codes("Yad Eliezer")
+        assertEquals("form N1 for N2", codes.hide("form N1 for Yad Eliezer"))
+        assertEquals("N1, N9 and N22 for Yad Eliezer", codes.reveal("N1, N9 and N22 for N2"))
+    }
+
+    @Test
+    fun `hiding twice changes nothing, and codes last as names are added`() {
+        val codes = codes("Yad Eliezer")
+        val hidden = codes.hide("to Yad Eliezer and Shaarei Zedek")
+        assertEquals(hidden, codes.hide(hidden))
+        codes.know(listOf("Shaarei Zedek", "Yad Eliezer"))
+        assertEquals("to N1 and N2", codes.hide(hidden))
+    }
+
+    @Test
+    fun `a conversation is hidden but for Gemini's own calls`() {
+        val codes = codes("Yad Eliezer")
+        val args = Json.parseToJsonElement("""{"name":"N1"}""").jsonObject
+        val result = Json.parseToJsonElement(
+            """{"rows":[{"name":"Yad Eliezer","amount":180.0,"note":"call yad eliezer"}]}"""
+        ).jsonObject
+        val call = FunctionCallPart("find_entries", args, "1")
+        val history = listOf(
+            content { text("to Yad Eliezer?") },
+            content("model") { part(call) },
+            content("user") { part(FunctionResponsePart("find_entries", result, "1")) }
+        )
+        val hidden = history.mapText(codes::hide)
+        assertEquals("to N1?", (hidden[0].parts.single() as TextPart).text)
+        assertSame(call, hidden[1].parts.single())
+        val response = hidden[2].parts.single() as FunctionResponsePart
+        assertEquals("1", response.id)
+        assertEquals(
+            """{"rows":[{"name":"N1","amount":180.0,"note":"call N1"}]}""",
+            response.response.toString()
+        )
+        val back = hidden.mapText(codes::reveal)
+        assertEquals("to Yad Eliezer?", (back[0].parts.single() as TextPart).text)
+        assertTrue(
+            "Yad Eliezer" in (back[2].parts.single() as FunctionResponsePart).response.toString()
+        )
+    }
+
+    @Test
+    fun `a question is framed in its own language, its name hidden`() {
+        val codes = codes("Hebrew Academy")
+        val framed = ChatTools.framedQuestion(
+            "how much to hebrew academy",
+            LocalDate.of(2026, 11, 12),
+            codes = codes
+        )
+        assertTrue(framed.startsWith("Today is 2026-11-12. Answer in English. Names are written"))
+        assertTrue(framed.endsWith("\n\nhow much to N1"))
+        assertFalse("cademy" in framed)
+    }
+
+    @Test
+    fun `tool results keep the values Gemini needs`() {
+        val codes = codes("App", "Donation", "Income Ltd", "Yad Eliezer")
+        val result: JsonObject = Json.parseToJsonElement(
+            """{"kind":"donation","currency":"ILS","date":"2026-11-12","higher_side":"app"}"""
+        ).jsonObject
+        assertEquals(result, result.mapText(codes::hide))
+    }
+}

@@ -110,7 +110,8 @@ class RecordQuestionsTest {
         val answer = questions.answerAbout(unknown, unknown.suggestions.single(), data)
         assertEquals(180.0, (answer as QueryAnswer.Records).total, 0.001)
         questions.answer("and before?", data)
-        assertEquals("יד אליעזר", planner.asked.last().second.single().query?.name)
+        // The name picked is one of the user's own, so it's sent as a code.
+        assertEquals("N1", planner.asked.last().second.single().query?.name)
     }
 
     @Test
@@ -150,5 +151,19 @@ class RecordQuestionsTest {
         val planner = FakePlanner(AiResult.Success(QueryPlan(total, standalone = false)))
         RecordQuestions(planner, memory).answer("and altogether?", data)
         assertTrue(memory.patterns.isEmpty())
+    }
+
+    @Test
+    fun `no saved name is in what's sent, and the answer is about the right one`() = runBlocking {
+        val planner = FakePlanner(plan(total.copy(name = "N1")))
+        val questions = RecordQuestions(planner, memory)
+        val outcome = questions.answer("כמה נתתי ליד אליעזר?", data) as QuestionOutcome.Answered
+        assertEquals("יד אליעזר", (outcome.answer as QueryAnswer.Records).query.name)
+        questions.answer("ולפני שנה?", data)
+        assertEquals("כמה נתתי ל-N1?", planner.asked.first().first)
+        val sent = planner.asked.last()
+        assertEquals("N1", sent.second.single().query?.name)
+        assertFalse("אליעזר" in planner.asked.toString())
+        assertEquals("כמה נתתי ל{name}", memory.patterns.first().template)
     }
 }

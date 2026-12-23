@@ -165,7 +165,8 @@ private fun Part.textSize(): Int = when (this) {
 /**
  * Gemini answers by calling [ChatTools] on the phone, so only the totals it asks for, the entries a
  * question is about, in capped lists (100 entries, or 200 totals by name, month or year), and the
- * files the user attached are sent. The conversation lives only as long as this object.
+ * files the user attached are sent. Saved names are sent as [NameCodes], except in a conversation
+ * with a file. The conversation lives only as long as this object.
  */
 class GeminiChat(context: Context) : AiChat {
 
@@ -181,6 +182,8 @@ class GeminiChat(context: Context) : AiChat {
 
     /** Whether the last two messages came from [remember]. */
     private var remembered = false
+
+    private val codes = NameCodes()
 
     private val models by lazy { modelsFor(CHAT_MODELS) }
 
@@ -203,10 +206,17 @@ class GeminiChat(context: Context) : AiChat {
         files: List<AiInput>,
         data: ChatData
     ): AiResult<ChatAnswer> {
-        val framed = ChatTools.framedQuestion(question, data.now.toLocalDate(), files.size)
-        val asking = files.sumOf { it.sentBytes } + framed.utf8Size()
-        val earlier = keepLatestFiles(history, MAX_FILE_BYTES - asking, pdfTextLeft(files))
-        val inConversation = filesInConversation(files.size, earlier, fileCount)
+        val today = data.now.toLocalDate()
+        val plain = ChatTools.framedQuestion(question, today, files.size)
+        val asking = files.sumOf { it.sentBytes } + plain.utf8Size()
+        val kept = keepLatestFiles(history, MAX_FILE_BYTES - asking, pdfTextLeft(files))
+        val inConversation = filesInConversation(files.size, kept, fileCount)
+        // Gemini has to match a document's names to the user's, sometimes across languages.
+        val hidesNames = inConversation == 0
+        codes.know(data.savedNames())
+        val earlier = kept.mapText(if (hidesNames) codes::hide else codes::reveal)
+        val framed =
+            if (hidesNames) ChatTools.framedQuestion(question, today, codes = codes) else plain
         val chosen = if (inConversation > 0) documentModels else models
         if (chosen.isEmpty()) return AiResult.Error(AiError.NotConfigured)
         return geminiWithFallback(chosen) { model ->
@@ -234,7 +244,8 @@ class GeminiChat(context: Context) : AiChat {
                 val calls = reply.parts.filterIsInstance<FunctionCallPart>()
                 if (calls.isEmpty()) {
                     val text = reply.parts.filterIsInstance<TextPart>().filterNot { it.isThought }
-                    val answer = ChatTools.cleanAnswer(text.joinToString("") { it.text })
+                    val answer =
+                        ChatTools.cleanAnswer(codes.reveal(text.joinToString("") { it.text }))
                     if (answer.isEmpty()) {
                         Log.w(AI_LOG_TAG, "chat reply had no text")
                         return@geminiWithFallback AiResult.Error(AiError.Failed)
@@ -248,8 +259,9 @@ class GeminiChat(context: Context) : AiChat {
                 }
                 val results = withContext(Dispatchers.Default) {
                     calls.map { call ->
+                        val args = call.args.mapValues { it.value.mapText(codes::reveal) }
                         val [returned, known, proposed] =
-                            runTool(call.name, call.args, data, read, inConversation)
+                            runTool(call.name, args, data, read, inConversation)
                         read = known
                         val result = if (call.name == ChatTools.PROPOSE) {
                             notingEarlier(returned, proposed, proposal)
@@ -264,7 +276,12 @@ class GeminiChat(context: Context) : AiChat {
                                 "items=${(call.args["items"] as? JsonArray)?.size}) " +
                                 "-> ${if ("error" in result) "failed" else "ok"}"
                         )
-                        FunctionResponsePart(call.name, result.toJsonObject(), call.id)
+                        val response = result.toJsonObject()
+                        FunctionResponsePart(
+                            call.name,
+                            if (hidesNames) response.mapText(codes::hide) else response,
+                            call.id
+                        )
                     }
                 }
                 turn += content("user") { results.forEach { part(it) } }
