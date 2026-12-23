@@ -178,6 +178,14 @@ class ActionPlansTest {
         assertEquals(3, reviewChanges(offered, given, emptyMap(), now).edits.size)
         val saved = given.map { if (it.id == 2) it.copy(followUp = true) else it }
         assertTrue(reviewChanges(offered, saved, emptyMap(), now).isEmpty)
+        // Saved from this answer, and then the mark was cleared.
+        assertTrue(reviewChanges(offered, given, emptyMap(), now, savedEdits = setOf(2)).isEmpty)
+        // The receipt was taken off since, so it can go on another.
+        val without = given.map { if (it.id == 2) it.copy(receipt = "") else it }
+        assertEquals(
+            3,
+            reviewChanges(offered, without, emptyMap(), now, savedEdits = setOf(2)).edits.size
+        )
         val marked = data.stored.map { if (it.id == 2) it.copy(followUp = true) else it }
         assertEquals(2, reviewChanges(change, marked, emptyMap(), now).edits.size)
         // All of them were meant, or there's only one.

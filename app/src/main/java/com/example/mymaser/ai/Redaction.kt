@@ -74,8 +74,6 @@ internal fun mayHoldAmount(text: String): Boolean = text.any { it.isDigit() } &&
             WORDED_AMOUNT.containsMatchIn(text) || PAY_AMOUNT.containsMatchIn(text)
         )
 
-/** A whole number standing alone: not part of a date, a time, a phone number or a percentage. */
-private val LONE_NUMBER = Regex("(?<![\\d.,/:-])\\d{1,6}(?![\\d%])(?![.,/:-]\\d)")
 private val AMOUNT_WORD_BEFORE = Regex("$AMOUNT_WORDS\\D{0,15}$", RegexOption.IGNORE_CASE)
 
 /** `section 46` of the tax credit, `בשנת 2026` or `© 2026`. */
@@ -83,21 +81,27 @@ private val NOT_AMOUNT_BEFORE =
     Regex("(?:סעיף|\\bsection|שנת|\\byear|©) *$", RegexOption.IGNORE_CASE)
 private const val AMOUNT_MARK_CHARS = 40
 
-/** One with a decimal point or comma and no currency, `180.5`. A short date looks the same. */
-private val LONE_DECIMAL = Regex("(?<![\\d.,/:-])\\d+[.,]\\d{1,2}(?![.,/:-]?\\d)")
+/** Full dates, times, percentages, and numbers of seven digits or more, like a receipt's. */
+private val NOT_AMOUNT = Regex(
+    "(?<!\\d)(?<!\\d[.,/:-])(?:\\d{1,4}([./-])\\d{1,2}\\1\\d{2,4}|\\d{1,2}:\\d{2}(?::\\d{2})?|" +
+        "\\d+(?:\\.\\d+)?%|\\d(?:-?\\d){6,})(?![.,/:-]?\\d)"
+)
+private val ANY_NUMBER = Regex("\\d+(?:[.,]\\d+)*")
 
 /**
- * Whether [text] states no amount: no currency, and no number that could be one. Only what's before
- * a number shows it isn't, as 2026 may be a year or an amount. [receipts] are the numbers of the
- * documents it came with.
+ * Whether [text] states no amount in digits or with a currency; one only in words isn't noticed.
+ * Any number might be one unless its form or what's before it shows otherwise, as 2026 may be a year
+ * or an amount. [receipts] are the numbers of the documents it came with.
  */
-internal fun statesNoAmount(text: String, receipts: List<Double>): Boolean =
-    listOf(ANY_CURRENCY, PRINTED_AMOUNT, LONE_DECIMAL).none { it.containsMatchIn(text) } &&
-        LONE_NUMBER.findAll(text).all {
-            val before = text.substring(0, it.range.first).takeLast(RECEIPT_LABEL_CHARS)
-            NOT_AMOUNT_BEFORE.containsMatchIn(before) ||
-                (it.value.toDouble() in receipts && RECEIPT_LABEL.containsMatchIn(before))
-        }
+internal fun statesNoAmount(text: String, receipts: List<Double>): Boolean {
+    if (ANY_CURRENCY.containsMatchIn(text)) return false
+    val rest = NOT_AMOUNT.replace(text, " ")
+    return ANY_NUMBER.findAll(rest).all {
+        val before = rest.substring(0, it.range.first).takeLast(RECEIPT_LABEL_CHARS)
+        NOT_AMOUNT_BEFORE.containsMatchIn(before) ||
+            (it.value.toDoubleOrNull() in receipts && RECEIPT_LABEL.containsMatchIn(before))
+    }
+}
 
 /**
  * Bank, branch and account numbers beside their labels, on either side since PDF text may be

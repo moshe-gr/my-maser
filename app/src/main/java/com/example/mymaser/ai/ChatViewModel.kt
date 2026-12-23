@@ -40,6 +40,8 @@ sealed interface ChatMessage {
         val saved: Int = 0,
         /** The stored ids of the proposal's added entries saved so far, by their place in it. */
         val savedAdds: Map<Int, Int> = emptyMap(),
+        /** The entries whose suggested change was saved, and not undone. */
+        val savedEdits: Set<Int> = emptySet(),
         /** Being saved: until it is, what's saved already would be offered again. */
         val saving: Boolean = false,
         /** What the phone worked out from the records itself; [text] then sums it up. */
@@ -68,6 +70,7 @@ internal fun List<ChatMessage>.withAnswer(
 internal fun ChatMessage.Answer.withSaved(chosen: ChosenChanges, applied: AppliedChanges) = copy(
     saved = applied.size.takeIf { it > 0 } ?: saved,
     savedAdds = savedAdds + savedAdds(chosen, applied),
+    savedEdits = savedEdits + applied.edits.map { it.after.id },
     saving = false
 )
 
@@ -373,8 +376,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         opening?.cancel()
         opening = viewModelScope.launch {
             val aliases = app.nameAliasesFlow().first()
-            val savedAdds = answer?.savedAdds.orEmpty()
-            val review = reviewChanges(proposal, data.stored, aliases, data.now, savedAdds)
+            val review = reviewChanges(
+                proposal,
+                data.stored,
+                aliases,
+                data.now,
+                answer?.savedAdds.orEmpty(),
+                answer?.savedEdits.orEmpty()
+            )
             _review.value = OpenReview(message, review)
         }
     }
@@ -415,8 +424,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * added entries stay known: one the user edited since is kept, and one that's gone is offered
      * again anyway.
      */
-    fun undoSaved(index: Int, before: ChatMessage.Answer) =
-        _messages.update { it.withAnswer(index) { answer -> answer.copy(saved = before.saved) } }
+    fun undoSaved(index: Int, before: ChatMessage.Answer) = _messages.update {
+        it.withAnswer(index) { answer ->
+            answer.copy(saved = before.saved, savedEdits = before.savedEdits)
+        }
+    }
 
     private suspend fun withSettings(data: ChatData) = data.copy(
         aliases = app.nameAliasesFlow().first(),

@@ -1119,6 +1119,9 @@ class ChatChangesTest {
             AppliedChanges(emptyList(), emptyList(), emptyList(), emptyMap(), emptyMap(), links = 1)
         val one = both.withAnswer(1) { it.withSaved(chosen, applied) }
         assertEquals(listOf(answer.copy(saving = true), answer.copy(saved = 1)), one)
+        // Which entries were changed is remembered too.
+        val edited = applied.copy(edits = listOf(EntryChange(History(7), History(7, amount = 5F))))
+        assertEquals(setOf(7), answer.withSaved(chosen, edited).savedEdits)
         // Nothing was saved when the names couldn't be stored.
         val failed = both.withAnswer(0) { it.withSaved(chosen, applied.copy(links = 0)) }
         assertEquals(answer, failed.first())

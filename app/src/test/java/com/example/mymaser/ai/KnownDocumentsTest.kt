@@ -277,7 +277,8 @@ class KnownDocumentsTest {
             "קבלה מספר 1234567 מצורפת",
             "Thank you for your donation!\nDate: 5.3.2026",
             "תודה על תרומתך, קבלה על תרומה מספר 1234567, לפי סעיף 46 בשנת 2026",
-            "Your receipt for the year 2026 is attached. © 2026"
+            "Your receipt for the year 2026 is attached. © 2026",
+            "Receipt attached. Sent on 2026-03-05 at 10:30, tel. 03-1234567, 35% back"
         ).forEach {
             val covered = prepare(AiInput.Text(it), receiptPdf)
             assertTrue(it, covered.inputs.isEmpty())
@@ -297,7 +298,11 @@ class KnownDocumentsTest {
                 "Thank you for your donation of ₪180 on 6/3/2026.",
             "תודה על תרומתך ₪180, הקבלה מצורפת",
             // It may be a year or an amount.
-            "Receipt attached. I also donated 2026 to Fund B."
+            "Receipt attached. I also donated 2026 to Fund B.",
+            "Receipt attached. I donated:500 to Fund B.",
+            "Receipt attached. I donated:180.5 to Fund B.",
+            "Receipt attached. Fund B-500",
+            "Receipt attached. Fund B and Fund C got 100/200"
         ).forEach {
             val sent = prepare(AiInput.Text(it), receiptPdf)
             assertTrue(it, sent.entries.isEmpty())

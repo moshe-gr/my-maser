@@ -166,22 +166,24 @@ fun addsToUndo(applied: AppliedChanges, stored: List<History>): List<History> {
  * Checks [proposal] against what's stored by now, as it can be opened again after some of it was
  * saved or the entries were edited: changes already made and entries since deleted are left out, as
  * are the other donations a receipt could go on once one has it. An added entry is marked as logged. [savedAdds] are the stored ids of those already saved from it,
- * which the user may have corrected on the way.
+ * which the user may have corrected on the way, and [savedEdits] the entries whose change was saved.
  */
 fun reviewChanges(
     proposal: ChatProposal,
     stored: List<History>,
     aliases: Map<String, String>,
     now: ZonedDateTime,
-    savedAdds: Map<Int, Int> = emptyMap()
+    savedAdds: Map<Int, Int> = emptyMap(),
+    savedEdits: Set<Int> = emptySet()
 ): ChangeReview {
     val byId = stored.associateBy { it.id }
     val saved = savedAdds.values.toSet()
     val new = stored.filter { it.id !in proposal.knownIds && it.id !in saved }.toMutableList()
-    // Each edit changed something when it was suggested, even if its entry had the receipt already.
+    // An entry may have had the receipt before, so having it now doesn't show it's the one chosen.
     val isGiven = proposal.chooseFrom && proposal.edits.any { [id, patch] ->
-        !patch.receipt.isNullOrBlank() &&
-            byId[id]?.let { it.patched(patch, now.zone) == it } == true
+        val entry = byId[id]
+        !patch.receipt.isNullOrBlank() && entry?.receipt == patch.receipt.trim() &&
+            (id in savedEdits || entry.patched(patch, now.zone) == entry)
     }
     val edits = proposal.edits.mapNotNull { [id, patch] ->
         val before = byId[id]?.takeUnless { isGiven && patch.receipt != null }
