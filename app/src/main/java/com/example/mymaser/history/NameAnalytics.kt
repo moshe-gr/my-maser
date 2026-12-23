@@ -281,7 +281,7 @@ fun entriesToCsv(
 ): String = buildString {
     appendLine(
         "date,name,type,amount,currency,original_amount,original_currency," +
-            "maser_percentage,maser_effect,tax_only,tax_credit,receipt_number,note,to_take_care_of"
+            "maser_percentage,maser_effect,tax_only,tax_credit,receipt_number,note,to_take_care_of,remind_on"
     )
     entries.sortedBy { it.timeStamp }.forEach { entry ->
         val original = originalOf(entry)
@@ -300,7 +300,8 @@ fun entriesToCsv(
                 entry.isTaxCreditDonation.toString(),
                 csvField(entry.receipt),
                 csvField(entry.note),
-                entry.followUp.toString()
+                entry.followUp.toString(),
+                entry.followUpDay?.toString().orEmpty()
             ).joinToString(",")
         )
     }

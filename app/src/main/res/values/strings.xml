@@ -412,6 +412,24 @@
     <string name="query_unknown_name">No entry is named “%1$s”. Did you mean:</string>
     <string name="query_show_all">Show all</string>
     <string name="query_show_less">Show less</string>
+    <plurals name="action_ready">
+        <item quantity="one">%d change is ready. Nothing is saved until you review it.</item>
+        <item quantity="other">%d changes are ready. Nothing is saved until you review them.</item>
+    </plurals>
+    <plurals name="action_choose">
+        <item quantity="one">%d entry matches. Nothing is changed until you choose it.</item>
+        <item quantity="other">%d entries match. Nothing is changed until you choose the ones you mean.</item>
+    </plurals>
+    <string name="action_already_so">Nothing to change. It\'s already that way.</string>
+    <string name="action_usual_logged">Nothing to add. Your usual entries for this month are already logged.</string>
+    <string name="changes_choose">Which ones do you mean?</string>
+    <string name="change_remind_on">You\'ll be reminded on %1$s</string>
+    <string name="reminder_day">Reminder on %1$s</string>
+    <string name="reminder_day_choose">Remind me on a certain day</string>
+    <string name="reminder_day_remove">Remove the reminder</string>
+    <string name="notify_follow_up_day_text">You asked to be reminded about this. Tap to see it.</string>
+    <string name="reminders_off_title">Turn on reminders?</string>
+    <string name="reminders_off_text">The day is saved, but reminders are off, so you won\'t be reminded.</string>
     <string name="query_not_what_i_meant">Not what I meant</string>
     <string name="answer_tax_year">About %1$s back for %2$d, from %3$s in eligible donations.</string>
     <string name="import_from_document">Read from document</string>

@@ -131,7 +131,10 @@ fun QueryAnswerCard(
 private fun QueryAnswer.tableRows(): List<TableRow> {
     val resources = LocalResources.current
     return when (this) {
-        is QueryAnswer.Known, is QueryAnswer.UnknownName -> emptyList()
+        is QueryAnswer.Known,
+        is QueryAnswer.UnknownName,
+        is QueryAnswer.Changes,
+        is QueryAnswer.Unchanged -> emptyList()
 
         is QueryAnswer.Recurring -> sources.map {
             TableRow(

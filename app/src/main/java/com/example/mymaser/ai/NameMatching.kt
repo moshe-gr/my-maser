@@ -28,6 +28,7 @@ data class ReviewEntry(
     val isTaxOnly: Boolean = false,
     val note: String = "",
     val followUp: Boolean = false,
+    val remindOn: LocalDate? = null,
     /**
      * The stored entry that was logged for this one too. Its amount is lowered as this is added, so
      * only one of the two would change how much was given.

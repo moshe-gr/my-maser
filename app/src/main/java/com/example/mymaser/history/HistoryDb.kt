@@ -15,7 +15,7 @@ import com.example.mymaser.gmail.PendingImportDao
 
 @Database(
     entities = [History::class, ExchangeRate::class, PendingImport::class],
-    version = 9,
+    version = 10,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -24,7 +24,8 @@ import com.example.mymaser.gmail.PendingImportDao
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8, spec = HistoryDb.MarkTaxOnlyAsCredit::class),
-        AutoMigration(from = 8, to = 9)
+        AutoMigration(from = 8, to = 9),
+        AutoMigration(from = 9, to = 10)
     ]
 )
 abstract class HistoryDb : RoomDatabase() {

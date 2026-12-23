@@ -1,0 +1,218 @@
+package com.example.mymaser.ai
+
+import com.example.mymaser.history.History
+import com.example.mymaser.history.followUpDay
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ActionPlansTest {
+
+    private val zone = ZoneId.of("Asia/Jerusalem")
+    private val now = ZonedDateTime.of(2026, 11, 12, 10, 0, 0, 0, zone)
+    private var nextId = 1
+
+    private fun entry(day: String, name: String, amount: Int, donation: Boolean = true) = History(
+        id = nextId++,
+        timeStamp = LocalDate.parse(day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
+        name = name,
+        amount = amount.toFloat(),
+        isDonation = donation,
+        maserPercentage = 10F
+    )
+
+    private fun dataOf(vararg entries: History) = ChatData(
+        entries.toList(),
+        "ILS",
+        balance = 1200.0,
+        forecast = null,
+        now = now,
+        shekelEntries = entries.toList()
+    )
+
+    /** 1-3 Yad Eliezer, 4 Shul, 5 Acme. */
+    private val data = dataOf(
+        entry("2026-08-05", "Yad Eliezer", 180),
+        entry("2026-09-05", "Yad Eliezer", 180),
+        entry("2026-10-05", "Yad Eliezer", 180),
+        entry("2026-11-11", "Shul", 600).copy(isTaxOnly = true, taxCredit = true),
+        entry("2026-11-10", "Acme", 12_000, donation = false)
+    )
+
+    private val donations = RecordQuery(QueryMeasure.Entries, QuerySubject.Donations)
+    private val mark = EntryPatch(followUp = true)
+
+    private fun proposal(
+        action: RecordAction,
+        data: ChatData = this.data,
+        last: QueryAnswer? = null
+    ) = (prepareAction(action, data, last) as QueryAnswer.Changes).proposal
+
+    private fun matching(query: RecordQuery, every: Boolean = false) =
+        ActionTarget.Matching(query, every)
+
+    @Test
+    fun `an added entry takes after the last one of its name`() {
+        val add = proposal(
+            RecordAction.Add("shul", 50.0, date = LocalDate.of(2026, 11, 11), note = "Kiddush")
+        ).adds.single()
+        assertEquals("Shul", add.entry.name)
+        assertTrue(add.entry.isDonation && add.isTaxOnly && add.entry.taxCredit)
+        assertEquals("ILS", add.entry.currency)
+        assertEquals("Kiddush", add.note)
+        assertNull(add.loggedAs)
+        // Said outright, it isn't.
+        val maser = RecordAction.Add("Shul", 50.0, QuerySubject.MaserDonations)
+        assertFalse(proposal(maser).adds.single().isTaxOnly)
+    }
+
+    @Test
+    fun `an entry that looks logged already says so`() {
+        val action =
+            RecordAction.Add(
+                "Shul",
+                600.0,
+                QuerySubject.Donations,
+                date = LocalDate.of(2026, 11, 11)
+            )
+        assertEquals(4, proposal(action).adds.single().loggedAs?.id)
+    }
+
+    @Test
+    fun `a new name needs the kind to be said, and a day to be reminded marks it`() {
+        assertNull(prepareAction(RecordAction.Add("New Fund", 50.0), data))
+        val day = LocalDate.of(2026, 11, 15)
+        val add = proposal(
+            RecordAction.Add("New Fund", 50.0, QuerySubject.Donations, remindOn = day)
+        ).adds.single()
+        assertEquals("New Fund", add.entry.name)
+        assertEquals(now.toLocalDate(), add.entry.date)
+        assertTrue(add.followUp)
+        assertEquals(day, add.remindOn)
+    }
+
+    @Test
+    fun `the usual entries are this month's that aren't logged, never dated later than today`() {
+        val usual = dataOf(
+            *data.entries.toTypedArray(),
+            entry("2026-08-20", "Ezer Mizion", 360),
+            entry("2026-09-20", "Ezer Mizion", 360),
+            entry("2026-10-20", "Ezer Mizion", 360),
+            entry("2026-08-02", "Vaad", 70),
+            entry("2026-09-02", "Vaad", 70),
+            entry("2026-10-02", "Vaad", 70),
+            entry("2026-11-02", "Vaad", 70)
+        )
+        val adds = proposal(RecordAction.AddUsual(QuerySubject.Donations), usual).adds
+        assertEquals(
+            listOf(
+                Triple("Yad Eliezer", 180F, LocalDate.of(2026, 11, 5)),
+                Triple("Ezer Mizion", 360F, LocalDate.of(2026, 11, 12))
+            ),
+            adds.map { Triple(it.entry.name, it.entry.amount, it.entry.date) }
+        )
+        val one = RecordAction.AddUsual(QuerySubject.Everything, "ezer mizion")
+        assertEquals("Ezer Mizion", proposal(one, usual).adds.single().entry.name)
+        assertNull(prepareAction(one.copy(name = "Nobody"), usual))
+        assertEquals(
+            QueryAnswer.Unchanged(UnchangedReason.UsualLogged),
+            prepareAction(one.copy(name = "Vaad"), usual)
+        )
+        assertEquals(
+            QueryAnswer.Unchanged(UnchangedReason.UsualLogged),
+            prepareAction(RecordAction.AddUsual(QuerySubject.Income), usual)
+        )
+    }
+
+    @Test
+    fun `the last one is changed, and only it`() {
+        val last = matching(donations.copy(sort = QuerySort.Newest, limit = 1))
+        val proposal = proposal(RecordAction.Change(last, EntryPatch(amount = 200F)))
+        assertEquals(mapOf(4 to EntryPatch(amount = 200F)), proposal.edits)
+        assertFalse(proposal.chooseFrom)
+        assertEquals(data.entries.map { it.id }.toSet(), proposal.knownIds)
+    }
+
+    @Test
+    fun `when several match and one was meant, none is chosen for the user`() {
+        val one = matching(donations.copy(name = "yad eliezer"))
+        val change = proposal(RecordAction.Change(one, mark))
+        assertEquals(setOf(1, 2, 3), change.edits.keys)
+        assertTrue(change.chooseFrom)
+        val delete = proposal(RecordAction.Delete(one))
+        assertEquals(setOf(1, 2, 3), delete.deletes)
+        assertTrue(reviewChanges(delete, data.stored, emptyMap(), now).chooseFrom)
+        // All of them were meant, or there's only one.
+        assertFalse(proposal(RecordAction.Change(one.copy(every = true), mark)).chooseFrom)
+        assertFalse(
+            proposal(RecordAction.Delete(matching(donations.copy(name = "Shul")))).chooseFrom
+        )
+    }
+
+    @Test
+    fun `this and these are what the last answer was about`() {
+        val answer = runQuery(donations.copy(name = "Yad Eliezer"), data)
+        val day = LocalDate.of(2026, 11, 15)
+        val remind = RecordAction.Change(ActionTarget.LastAnswer, EntryPatch(remindOn = day))
+        val proposal = proposal(remind, last = answer)
+        assertEquals(setOf(1, 2, 3), proposal.edits.keys)
+        assertFalse(proposal.chooseFrom)
+        val after = reviewChanges(proposal, data.stored, emptyMap(), now).edits.first().after
+        assertTrue(after.followUp)
+        assertEquals(day, after.followUpDay)
+        // "Delete this" about several is too easily misheard to start chosen.
+        val delete = RecordAction.Delete(ActionTarget.LastAnswer)
+        assertTrue(proposal(delete, last = answer).chooseFrom)
+        assertNull(prepareAction(delete, data, null))
+        assertNull(prepareAction(delete, data, QueryAnswer.Unchanged(UnchangedReason.AlreadySo)))
+    }
+
+    @Test
+    fun `an answer's table and what this means are the same entries`() {
+        val biggest = donations.copy(sort = QuerySort.Largest, limit = 2)
+        val answer = runQuery(biggest, data) as QueryAnswer.Records
+        assertEquals(2, answer.rows.size)
+        assertEquals(4, answer.entryIds.first())
+        assertEquals(2, answer.entryIds.size)
+        val total = runQuery(RecordQuery(QueryMeasure.Total, QuerySubject.Donations), data)
+        assertEquals(setOf(1, 2, 3, 4), (total as QueryAnswer.Records).entryIds.toSet())
+    }
+
+    @Test
+    fun `what can't be done to an entry isn't prepared`() {
+        val income = matching(RecordQuery(QueryMeasure.Entries, QuerySubject.Income))
+        assertNull(prepareAction(RecordAction.Change(income, EntryPatch(receipt = "12")), data))
+        val dollars = RecordAction.Change(income, EntryPatch(amount = 5F), currency = "USD")
+        assertNull(prepareAction(dollars, data))
+        val everyone = matching(donations, every = true)
+        assertNull(prepareAction(RecordAction.Change(everyone, EntryPatch(receipt = "12")), data))
+    }
+
+    @Test
+    fun `nothing found, nothing to change and an unknown name each say so`() {
+        val none = matching(donations.copy(min = 5000.0))
+        val empty = prepareAction(RecordAction.Delete(none), data) as QueryAnswer.Records
+        assertEquals(0, empty.count)
+        val shul = matching(donations.copy(name = "Shul"))
+        assertEquals(
+            QueryAnswer.Unchanged(UnchangedReason.AlreadySo),
+            prepareAction(RecordAction.Change(shul, EntryPatch(isTaxOnly = true)), data)
+        )
+        val delete = RecordAction.Delete(matching(donations.copy(name = "יד אליעזר")))
+        val unknown = prepareAction(delete, data) as QueryAnswer.UnknownName
+        assertEquals(listOf("Yad Eliezer"), unknown.suggestions)
+        assertEquals(delete, unknown.action)
+        assertEquals(
+            setOf(1, 2, 3),
+            proposal(delete.about("Yad Eliezer")).deletes
+        )
+        assertNull(
+            prepareAction(RecordAction.Delete(matching(donations.copy(name = "Qwerty"))), data)
+        )
+    }
+}

@@ -158,6 +158,10 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         .map { it.enabled && it.followUps }
         .stateIn(viewModelScope, WhileShown, true)
 
+    val remindersOn: StateFlow<Boolean> = app.reminderSettingsFlow()
+        .map { it.enabled }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     /**
      * A recurring source to mention when inviting the user to turn on reminders, or null when the
      * invitation shouldn't show (already on, dismissed, or nothing recurs yet).

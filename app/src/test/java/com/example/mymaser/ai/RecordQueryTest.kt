@@ -172,7 +172,7 @@ class RecordQueryTest {
             """- question 7
   {"measure":"maser_left"""" in framed
         )
-        assertTrue(framed.startsWith("Today is 2026-11-12."))
+        assertTrue(framed.startsWith("Today is Thursday, 2026-11-12."))
         assertTrue(framed.endsWith("and last year?"))
     }
 
@@ -182,6 +182,14 @@ class RecordQueryTest {
             QueryComparison.entries.filter { it == QueryComparison.PreviousPeriod }.map {
                 "compare_with"
             }
-        values.forEach { assertTrue(it, Regex("\\b$it\\b").containsMatchIn(QUERY_PROMPT)) }
+        val actions = ActionKind.entries.map { it.key } + with(ActionFields) {
+            listOf(
+                LAST_ANSWER, EVERY, CURRENCY, SET_NAME, SET_AMOUNT, SET_DATE, SET_TYPE,
+                SET_TAX_CREDIT, SET_RECEIPT, SET_NOTE, TAKE_CARE, REMIND_ON
+            )
+        }
+        (values + actions).forEach {
+            assertTrue(it, Regex("\\b$it\\b").containsMatchIn(QUERY_PROMPT))
+        }
     }
 }

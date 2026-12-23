@@ -24,7 +24,9 @@ sealed interface QueryAnswer {
     data class UnknownName(
         val query: RecordQuery,
         val name: String,
-        val suggestions: List<String>
+        val suggestions: List<String>,
+        /** What was to be done with its entries, if it wasn't a question. */
+        val action: RecordAction? = null
     ) : QueryAnswer
 
     data class Records(
@@ -42,7 +44,9 @@ sealed interface QueryAnswer {
         val months: Int = 1,
         /** The same for the period it's compared with. */
         val before: PeriodTotal? = null,
-        val waitingForRates: Int = 0
+        val waitingForRates: Int = 0,
+        /** The entries it's about, or those in its table when that lists entries. */
+        val entryIds: List<Int> = emptyList()
     ) : QueryAnswer {
         val average: Double get() = if (count == 0) 0.0 else total / count
         val monthlyAverage: Double get() = total / months
@@ -54,6 +58,20 @@ sealed interface QueryAnswer {
         val sources: List<RecurringSource>,
         val currency: String
     ) : QueryAnswer
+
+    /** Changes the user asked for, waiting for them to review. */
+    data class Changes(val proposal: ChatProposal) : QueryAnswer
+
+    /** Changes the user asked for that aren't needed. */
+    data class Unchanged(val reason: UnchangedReason) : QueryAnswer
+}
+
+enum class UnchangedReason {
+    /** The entries already are the way they were asked to be. */
+    AlreadySo,
+
+    /** All that's usual this month is logged. */
+    UsualLogged
 }
 
 data class PeriodTotal(val range: DayRange, val total: Double, val count: Int) {
@@ -188,7 +206,12 @@ private class QueryRun(
             currency = data.currency,
             months = monthsCovered(),
             before = before,
-            waitingForRates = data.waitingForRates
+            waitingForRates = data.waitingForRates,
+            entryIds = if (query.measure == QueryMeasure.Entries) {
+                sorted(matching).take(limit)
+            } else {
+                matching
+            }.map { it.id }
         )
     }
 
@@ -267,29 +290,28 @@ private class QueryRun(
         return generateSequence(min()) { it.plusMonths(1) }.takeWhile { it <= last }.toList()
     }
 
-    private fun entryRows(entries: List<History>): List<AnswerRow> {
-        val sorted = when (query.sort) {
-            QuerySort.Oldest -> entries.sortedBy { it.timeStamp }
-            QuerySort.Largest -> entries.sortedByDescending { it.amount }
-            QuerySort.Smallest -> entries.sortedBy { it.amount }
-            QuerySort.Newest, null -> entries.sortedByDescending { it.timeStamp }
-        }
-        return sorted.map { entry ->
-            val name = entry.name.trim()
-            val day = entry.localDate(data.now.zone)
-            AnswerRow(
-                RowLabel.Entry(name, day, entry.isDonation),
-                entry.value(),
-                1,
-                HistoryQuery(
-                    text = name,
-                    nameOnly = true,
-                    type = if (entry.isDonation) TypeFilter.Donations else TypeFilter.Income,
-                    time = TimeFilter.SpecificMonth,
-                    month = YearMonth.from(day)
-                )
+    private fun sorted(entries: List<History>): List<History> = when (query.sort) {
+        QuerySort.Oldest -> entries.sortedBy { it.timeStamp }
+        QuerySort.Largest -> entries.sortedByDescending { it.amount }
+        QuerySort.Smallest -> entries.sortedBy { it.amount }
+        QuerySort.Newest, null -> entries.sortedByDescending { it.timeStamp }
+    }
+
+    private fun entryRows(entries: List<History>): List<AnswerRow> = sorted(entries).map { entry ->
+        val name = entry.name.trim()
+        val day = entry.localDate(data.now.zone)
+        AnswerRow(
+            RowLabel.Entry(name, day, entry.isDonation),
+            entry.value(),
+            1,
+            HistoryQuery(
+                text = name,
+                nameOnly = true,
+                type = if (entry.isDonation) TypeFilter.Donations else TypeFilter.Income,
+                time = TimeFilter.SpecificMonth,
+                month = YearMonth.from(day)
             )
-        }
+        )
     }
 
     private fun row(label: RowLabel, entries: List<History>, days: DayRange) = AnswerRow(

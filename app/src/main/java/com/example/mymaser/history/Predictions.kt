@@ -60,51 +60,61 @@ fun predictDueEntries(
     now: ZonedDateTime
 ): List<Prediction> {
     val today = now.toLocalDate()
-    val currentMonth = YearMonth.from(today)
+    val month = YearMonth.from(today)
+    return expectedEntries(history, dismissed, now, (-1L..1L).map(month::plusMonths))
+        .filter { statusFor(it.daysUntil(today)) != null }
+        .groupBy { Triple(it.isDonation, nameKey(it.name), it.occurrence) }
+        .values
+        .map { occurrences -> occurrences.minBy { abs(it.daysUntil(today)) } }
+        .sortedBy { it.expectedDate }
+}
+
+/**
+ * What recurring sources should have brought in each of [months] and isn't logged, however long ago
+ * or far ahead that is, except those in [dismissed]. Sorted by expected date.
+ */
+fun expectedEntries(
+    history: List<History>,
+    dismissed: Set<String>,
+    now: ZonedDateTime,
+    months: List<YearMonth>
+): List<Prediction> {
+    val today = now.toLocalDate()
     return history.bySource()
         .flatMap { [group, entries] ->
             val [isDonation, _] = group
             val recurrences = detectRecurrences(entries, now)
             val latestName = entries.maxBy { it.timeStamp }.name.trim()
 
-            recurrences.mapIndexedNotNull { index, recurrence ->
+            recurrences.flatMapIndexed { index, recurrence ->
                 val dates = recurrence.entries.map { it.localDate(now.zone) }
-                (-1L..1L)
-                    .map { offset ->
-                        currentMonth.plusMonths(offset).atDayClamped(recurrence.typicalDay)
-                    }
+                months.map { it.atDayClamped(recurrence.typicalDay) }
+                    .filterNot { dates.hasEntryFor(it) }
                     .mapNotNull { expected ->
-                        val daysUntil = ChronoUnit.DAYS.between(today, expected)
-                        val status = statusFor(daysUntil) ?: return@mapNotNull null
-                        if (dates.hasEntryFor(expected)) return@mapNotNull null
                         // Voting as of the expected day keeps one-offs logged around today from setting the amount.
-                        val suggestion =
-                            suggestAmount(
-                                recurrence.entries,
-                                latestName,
-                                isDonation,
-                                now.with(expected)
-                            )
-                                ?: return@mapNotNull null
-                        val latest =
-                            recurrence.entries.latestOfAmount(
-                                suggestion.amount,
-                                suggestion.currency
-                            )
+                        val suggestion = suggestAmount(
+                            recurrence.entries,
+                            latestName,
+                            isDonation,
+                            now.with(expected)
+                        ) ?: return@mapNotNull null
+                        val latest = recurrence.entries
+                            .latestOfAmount(suggestion.amount, suggestion.currency)
+                        val daysUntil = ChronoUnit.DAYS.between(today, expected)
                         Prediction(
                             name = latestName,
                             isDonation = isDonation,
                             expectedDate = expected,
                             amount = suggestion.amount,
                             currency = suggestion.currency,
-                            status = status,
+                            status = statusFor(daysUntil)
+                                ?: if (daysUntil > 0) DueStatus.Upcoming else DueStatus.Overdue,
                             isTaxOnly = latest.isTaxOnlyDonation,
                             taxCredit = latest.isTaxCreditDonation,
                             occurrence = occurrenceOf(index, recurrences.size)
                         )
                     }
                     .filterNot { it.key in dismissed }
-                    .minByOrNull { abs(it.daysUntil(today)) }
             }
         }
         .sortedBy { it.expectedDate }

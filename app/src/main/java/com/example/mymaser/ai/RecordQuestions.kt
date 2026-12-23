@@ -15,14 +15,18 @@ sealed interface QuestionOutcome {
 }
 
 /**
- * Answers questions on the phone: Gemini only turns the words of a question into a [RecordQuery],
- * so nothing from the records is sent, with saved names in it as [NameCodes], and a question like one answered before isn't sent at all.
- * Lives as long as the conversation.
+ * Answers questions, and prepares changes the user asks for, on the phone. Gemini only turns the
+ * words into a [RecordQuery] or a [RecordAction], with saved names in them as [NameCodes], so
+ * nothing from the records is sent. A question like one answered before isn't sent at all. Lives as
+ * long as the conversation.
  */
 class RecordQuestions(private val planner: QueryPlanner, private val patterns: PatternStore) {
 
     private val asked = mutableListOf<AskedQuestion>()
     private val codes = NameCodes()
+
+    /** What "this" and "these" in the next request refer to; null when it wasn't answered here. */
+    private var last: QueryAnswer? = null
 
     suspend fun answer(question: String, data: ChatData): QuestionOutcome {
         answerFromMemory(question, data)?.let { return QuestionOutcome.Answered(it, true) }
@@ -31,7 +35,10 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
         val earlier = asked.filterNot { it.question == question }.map { it.mapText(codes::hide) }
         val plan = when (val result = planner.plan(codes.hide(question), earlier, today)) {
             is AiResult.Success -> result.value.let { plan ->
-                plan.copy(query = plan.query?.mapName(codes::reveal))
+                plan.copy(
+                    query = plan.query?.mapName(codes::reveal),
+                    action = plan.action?.mapText(codes::reveal)
+                )
             }
 
             // The chat would fail the same way, only slower. A reply that made no sense may not.
@@ -42,10 +49,11 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
             }
         }
         val answer = plan.query?.let { runQuery(it, data) }
-        note(question, plan.query.takeIf { answer != null })
+            ?: plan.action?.let { prepareAction(it, data, last) }
+        note(question, plan.query.takeIf { answer != null }, answer)
         if (answer == null) return QuestionOutcome.NotForTheForm
         // The name isn't the user's own, so it would never be recognized in another question.
-        if (plan.standalone && answer !is QueryAnswer.UnknownName) {
+        if (plan.query != null && plan.standalone && answer !is QueryAnswer.UnknownName) {
             patternOf(question, plan.query, data.names())
                 ?.let { learned -> patterns.update { it.learning(learned) } }
         }
@@ -60,7 +68,7 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
     private suspend fun answerFromMemory(question: String, data: ChatData): QueryAnswer? {
         val query = queryFor(question, patterns.load(), data) ?: return null
         val answer = runQuery(query, data)?.takeIf { it !is QueryAnswer.UnknownName } ?: return null
-        note(question, query)
+        note(question, query, answer)
         return answer
     }
 
@@ -68,9 +76,15 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
 
     /** Answers the last question again, about a name the user picked from the suggestions. */
     fun answerAbout(answer: QueryAnswer.UnknownName, name: String, data: ChatData): QueryAnswer? {
-        val query = answer.query.copy(name = name)
-        asked.removeLastOrNull()?.let { note(it.question, query) }
-        return runQuery(query, data)
+        val action = answer.action?.about(name)
+        val query = answer.query.copy(name = name).takeIf { action == null }
+        val found = when {
+            action != null -> prepareAction(action, data)
+            query != null -> runQuery(query, data)
+            else -> null
+        }
+        asked.removeLastOrNull()?.let { note(it.question, query, found) }
+        return found
     }
 
     /** The last question was misunderstood, so neither a follow-up nor its like may use its form. */
@@ -81,8 +95,9 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
         patterns.update { it.rejecting(wrong) }
     }
 
-    /** Notes a question answered another way, for follow-ups to it. */
-    fun note(question: String, query: RecordQuery? = null) {
+    /** Notes a question and its [answer], or that it was answered another way, for follow-ups. */
+    fun note(question: String, query: RecordQuery? = null, answer: QueryAnswer? = null) {
+        last = answer
         // One asked again after a problem takes its own place.
         asked.removeAll { it.question == question }
         asked += AskedQuestion(question, query)

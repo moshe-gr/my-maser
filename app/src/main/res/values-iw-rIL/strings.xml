@@ -427,6 +427,26 @@
     <string name="query_unknown_name">אין רשומה בשם “%1$s”. אולי התכוונת ל:</string>
     <string name="query_show_all">הצג הכול</string>
     <string name="query_show_less">הצג פחות</string>
+    <plurals name="action_ready">
+        <item quantity="one">שינוי אחד מוכן. דבר לא יישמר עד שתעבור עליו.</item>
+        <item quantity="two">%d שינויים מוכנים. דבר לא יישמר עד שתעבור עליהם.</item>
+        <item quantity="other">%d שינויים מוכנים. דבר לא יישמר עד שתעבור עליהם.</item>
+    </plurals>
+    <plurals name="action_choose">
+        <item quantity="one">נמצאה רשומה אחת. דבר לא ישתנה עד שתבחר בה.</item>
+        <item quantity="two">נמצאו %d רשומות. דבר לא ישתנה עד שתבחר למה התכוונת.</item>
+        <item quantity="other">נמצאו %d רשומות. דבר לא ישתנה עד שתבחר למה התכוונת.</item>
+    </plurals>
+    <string name="action_already_so">אין מה לשנות. זה כבר כך.</string>
+    <string name="action_usual_logged">אין מה להוסיף. הרשומות הקבועות של החודש כבר נרשמו.</string>
+    <string name="changes_choose">לאילו מהן התכוונת?</string>
+    <string name="change_remind_on">תקבל תזכורת ב-%1$s</string>
+    <string name="reminder_day">תזכורת ב-%1$s</string>
+    <string name="reminder_day_choose">הזכר לי ביום מסוים</string>
+    <string name="reminder_day_remove">הסרת התזכורת</string>
+    <string name="notify_follow_up_day_text">ביקשת תזכורת על זה. הקש כדי לראות.</string>
+    <string name="reminders_off_title">להפעיל תזכורות?</string>
+    <string name="reminders_off_text">היום נשמר, אבל התזכורות כבויות, ולכן לא תקבל תזכורת.</string>
     <string name="query_not_what_i_meant">לא לזה התכוונתי</string>
     <string name="answer_tax_year">כ־%1$s זיכוי על %2$d, מתוך %3$s תרומות מזכות.</string>
     <string name="import_from_document">קריאה ממסמך</string>

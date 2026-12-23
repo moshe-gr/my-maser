@@ -166,4 +166,47 @@ class RecordQuestionsTest {
         assertFalse("אליעזר" in planner.asked.toString())
         assertEquals("כמה נתתי ל{name}", memory.patterns.first().template)
     }
+
+    private fun action(action: RecordAction) =
+        AiResult.Success(QueryPlan(null, standalone = true, action = action))
+
+    @Test
+    fun `a request is prepared with the names back in place, and isn't remembered`() = runBlocking {
+        val request = RecordAction.Add("N1", 200.0, QuerySubject.Donations, note = "של N1")
+        val planner = FakePlanner(action(request))
+        val questions = RecordQuestions(planner, memory)
+        val outcome = questions.answer("תוסיף 200 ליד אליעזר", data) as QuestionOutcome.Answered
+        val add = (outcome.answer as QueryAnswer.Changes).proposal.adds.single()
+        assertEquals("יד אליעזר", add.entry.name)
+        assertEquals("של יד אליעזר", add.note)
+        assertEquals("תוסיף 200 ל-N1", planner.asked.single().first)
+        assertTrue(memory.patterns.isEmpty())
+    }
+
+    @Test
+    fun `this is the last answer worked out here, and nothing once Gemini answered`() =
+        runBlocking {
+            val planner = FakePlanner(plan(total))
+            val questions = RecordQuestions(planner, memory)
+            val delete = RecordAction.Delete(ActionTarget.LastAnswer)
+            questions.answer("how much did I give", data)
+            planner.result = action(delete)
+            val outcome = questions.answer("delete it", data) as QuestionOutcome.Answered
+            assertEquals(setOf(1), (outcome.answer as QueryAnswer.Changes).proposal.deletes)
+
+            questions.note("what does the attached file say")
+            assertEquals(QuestionOutcome.NotForTheForm, questions.answer("delete that", data))
+        }
+
+    @Test
+    fun `a suggested name can be picked for a request too`() = runBlocking {
+        val target = ActionTarget.Matching(
+            RecordQuery(QueryMeasure.Entries, QuerySubject.Donations, name = "Yad Eliezer")
+        )
+        val questions = RecordQuestions(FakePlanner(action(RecordAction.Delete(target))), memory)
+        val outcome = questions.answer("delete Yad Eliezer", data) as QuestionOutcome.Answered
+        val unknown = outcome.answer as QueryAnswer.UnknownName
+        val answer = questions.answerAbout(unknown, unknown.suggestions.single(), data)
+        assertEquals(setOf(1), (answer as QueryAnswer.Changes).proposal.deletes)
+    }
 }

@@ -6,6 +6,7 @@ import java.time.YearMonth
 import java.time.format.DateTimeParseException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -138,11 +139,13 @@ data class RecordQuery(
     val limit: Int? = null
 )
 
-/** A question's form; [query] is null when the form can't express it. */
+/** A question's form; [query] and [action] are null when the form can't express it. */
 data class QueryPlan(
     val query: RecordQuery?,
     /** Clear on its own, rather than a follow-up to an earlier question. */
-    val standalone: Boolean = false
+    val standalone: Boolean = false,
+    /** For a request to change the records rather than a question about them. */
+    val action: RecordAction? = null
 )
 
 /** The form's fields and the values that aren't in the enums above. */
@@ -200,6 +203,9 @@ fun parseQueryPlan(reply: String, today: LocalDate): QueryPlan {
     } ?: return QueryPlan(null)
     if ((form[QueryFields.FITS] as? JsonPrimitive)?.booleanOrNull != true) return QueryPlan(null)
     val standalone = (form[QueryFields.STANDALONE] as? JsonPrimitive)?.booleanOrNull == true
+    if (form[ActionFields.ACTION].let { it != null && it !is JsonNull }) {
+        return QueryPlan(null, standalone, parseAction(form, today))
+    }
     val query = parseQuery(form, today) ?: return QueryPlan(null)
     return QueryPlan(query, standalone)
 }
@@ -213,16 +219,19 @@ internal fun parseQuery(form: JsonObject, today: LocalDate): RecordQuery? = try 
     null
 }
 
-private class FormReader(private val form: JsonObject) {
+internal class FormReader(private val form: JsonObject) {
 
-    fun query(today: LocalDate): RecordQuery {
-        val measure = requireNotNull(choice(QueryFields.MEASURE, QueryMeasure.entries) { it.key })
+    /** With [expected], the form may leave the measure out but not have another. */
+    fun query(today: LocalDate, expected: QueryMeasure? = null): RecordQuery {
+        val given = choice(QueryFields.MEASURE, QueryMeasure.entries) { it.key }
+        require(expected == null || given == null || given == expected)
+        val measure = requireNotNull(expected ?: given)
         val period = period()
         requireAgrees(period.range(today), today)
         return RecordQuery(
             measure = measure,
             of = choice(QueryFields.OF, QuerySubject.entries) { it.key } ?: QuerySubject.Everything,
-            name = text(QueryFields.NAME)?.also { require(it.length <= MAX_QUERY_NAME) },
+            name = name(),
             period = period,
             min = amount(QueryFields.MIN),
             max = amount(QueryFields.MAX),
@@ -232,6 +241,11 @@ private class FormReader(private val form: JsonObject) {
             limit = whole(QueryFields.LIMIT)?.also { require(it in 1..MAX_QUERY_ROWS) }
         )
     }
+
+    fun name(key: String = QueryFields.NAME): String? =
+        text(key)?.also { require(it.length <= MAX_QUERY_NAME) }
+
+    fun flag(key: String): Boolean = (form[key] as? JsonPrimitive)?.booleanOrNull == true
 
     private fun period(): QueryPeriod = when (text(QueryFields.PERIOD)) {
         null, QueryFields.ALL_TIME -> QueryPeriod.AllTime
@@ -272,10 +286,10 @@ private class FormReader(private val form: JsonObject) {
         day(QueryFields.TO)?.let { require(it == range.to || (it == today && it in range)) }
     }
 
-    private fun text(key: String): String? =
+    fun text(key: String): String? =
         (form[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
 
-    private fun <T> choice(key: String, values: List<T>, keyOf: (T) -> String): T? =
+    fun <T> choice(key: String, values: List<T>, keyOf: (T) -> String): T? =
         text(key)?.let { value -> requireNotNull(values.firstOrNull { keyOf(it) == value }) }
 
     /** Gemini fills in 0 for some numbers it means to leave out. */
@@ -283,7 +297,7 @@ private class FormReader(private val form: JsonObject) {
         requireNotNull(it.toDoubleOrNull()?.takeIf(Double::isFinite))
     }?.takeIf { it != 0.0 }
 
-    private fun amount(key: String): Double? = number(key)?.also { require(it > 0) }
+    fun amount(key: String): Double? = number(key)?.also { require(it > 0) }
 
     private fun whole(key: String): Int? =
         number(key)?.let { value -> value.toInt().also { require(it.toDouble() == value) } }
@@ -292,7 +306,7 @@ private class FormReader(private val form: JsonObject) {
 
     private fun month(): Int? = whole(QueryFields.MONTH)?.also { require(it in 1..12) }
 
-    private fun day(key: String): LocalDate? = text(key)?.let {
+    fun day(key: String): LocalDate? = text(key)?.let {
         try {
             LocalDate.parse(it).also { day -> require(day.year in QUERY_YEARS) }
         } catch (_: DateTimeParseException) {

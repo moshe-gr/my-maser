@@ -153,7 +153,8 @@ fun ChatScreen(
                             } else {
                                 QueryAnswerCard(
                                     answer = message.result,
-                                    isLast = index == messages.lastIndex && !busy,
+                                    isLast = index == messages.lastIndex && !busy &&
+                                        !message.isUsed,
                                     onOpenHistory = onOpenHistory,
                                     onPickName = onPickName,
                                     onNotMeant = onNotMeant

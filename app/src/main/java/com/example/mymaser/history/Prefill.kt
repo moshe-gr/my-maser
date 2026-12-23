@@ -1,6 +1,7 @@
 package com.example.mymaser.history
 
 import com.example.mymaser.ai.LayoutLesson
+import java.time.LocalDate
 
 /** Values to open the income or donation form with. */
 data class Prefill(
@@ -30,6 +31,7 @@ data class NewEntry(
     val receipt: String = "",
     val note: String = "",
     val followUp: Boolean = false,
+    val remindOn: LocalDate? = null,
     /** What saving this says about the layout of the document it was read from. */
     val lesson: LayoutLesson? = null
 )
@@ -48,7 +50,8 @@ fun NewEntry.toHistory(usualPercentage: Float) = History(
     taxCredit = isDonation && taxCredit,
     receipt = if (isDonation) receipt.trim() else "",
     note = note.trim(),
-    followUp = followUp
+    followUp = followUp,
+    followUpOn = remindOn?.toEpochDay()?.takeIf { followUp }
 )
 
 /** What the edit dialog can change on a stored entry. */
@@ -60,12 +63,22 @@ data class EntryEdit(
     val rate: Float,
     val receipt: String,
     val note: String,
-    val followUp: Boolean
+    val followUp: Boolean,
+    val remindOn: LocalDate? = null
 )
 
 /** The entry as it is, to change only some of it. */
-fun History.toEdit() =
-    EntryEdit(name, amount, isTaxOnly, taxCredit, maserPercentage, receipt, note, followUp)
+fun History.toEdit() = EntryEdit(
+    name,
+    amount,
+    isTaxOnly,
+    taxCredit,
+    maserPercentage,
+    receipt,
+    note,
+    followUp,
+    followUpDay
+)
 
 /**
  * The entry with [edit] applied; a donation keeps its stored rate, and income is never tax-only or a
@@ -79,5 +92,6 @@ fun History.applyEdit(edit: EntryEdit): History = copy(
     taxCredit = isDonation && edit.taxCredit,
     receipt = if (isDonation) edit.receipt.trim() else "",
     note = edit.note.trim(),
-    followUp = edit.followUp
+    followUp = edit.followUp,
+    followUpOn = edit.remindOn?.toEpochDay()?.takeIf { edit.followUp }
 )

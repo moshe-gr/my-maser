@@ -11,6 +11,7 @@ import com.example.mymaser.ai.QuerySubject
 import com.example.mymaser.ai.RecordQuery
 import com.example.mymaser.ai.RecurringSource
 import com.example.mymaser.ai.RowLabel
+import com.example.mymaser.ai.UnchangedReason
 import com.example.mymaser.gui.components.monthYearLabel
 import java.time.LocalDate
 import java.time.YearMonth
@@ -44,6 +45,27 @@ fun QueryAnswer.words(resources: Resources, currency: String): AnswerWords = whe
         AnswerWords(details = listOf(resources.getString(R.string.query_unknown_name, name.wrap())))
 
     is QueryAnswer.Records -> words(resources)
+
+    is QueryAnswer.Changes -> AnswerWords(
+        details = listOf(
+            resources.getQuantityString(
+                if (proposal.chooseFrom) R.plurals.action_choose else R.plurals.action_ready,
+                proposal.size,
+                proposal.size
+            )
+        )
+    )
+
+    is QueryAnswer.Unchanged -> AnswerWords(
+        details = listOf(
+            resources.getString(
+                when (reason) {
+                    UnchangedReason.AlreadySo -> R.string.action_already_so
+                    UnchangedReason.UsualLogged -> R.string.action_usual_logged
+                }
+            )
+        )
+    )
 
     is QueryAnswer.Recurring -> AnswerWords(
         asked = listOf(
@@ -186,7 +208,7 @@ private fun subject(query: RecordQuery, names: List<String>, resources: Resource
     }
 }
 
-private fun LocalDate.label(): String =
+internal fun LocalDate.label(): String =
     format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
 
 fun DayRange.label(resources: Resources): String {

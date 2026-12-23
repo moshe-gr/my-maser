@@ -6,21 +6,35 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -28,9 +42,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.gui.label
 import com.example.mymaser.settings.CHOMESH_PERCENTAGE
 import com.example.mymaser.settings.formatPercentage
 import com.example.mymaser.settings.incomeRateOptions
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /** Single-choice segmented buttons for a short, fixed set of options. */
 @Composable
@@ -201,6 +219,74 @@ fun FollowUpSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
         onCheckedChange = onChange
     )
 }
+
+/** The day to be reminded about a marked entry, if the user chose one. */
+@Composable
+fun ReminderDayRow(day: LocalDate?, onChange: (LocalDate?) -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { picking = true }) {
+            Icon(Icons.Outlined.NotificationsActive, null, Modifier.size(18.dp))
+            Text(
+                if (day == null) {
+                    stringResource(R.string.reminder_day_choose)
+                } else {
+                    stringResource(R.string.reminder_day, day.label())
+                },
+                Modifier.padding(start = 8.dp)
+            )
+        }
+        if (day != null) {
+            IconButton(onClick = { onChange(null) }) {
+                Icon(Icons.Filled.Close, stringResource(R.string.reminder_day_remove))
+            }
+        }
+    }
+    if (picking) {
+        ReminderDayPicker(
+            day = day,
+            onPick = {
+                picking = false
+                onChange(it)
+            },
+            onDismiss = { picking = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReminderDayPicker(day: LocalDate?, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    val tomorrow = rememberToday().plusDays(1)
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = (day?.takeIf { it >= tomorrow } ?: tomorrow).pickerMillis(),
+        // Today's reminders may have been sent already.
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) =
+                utcTimeMillis >= tomorrow.pickerMillis()
+
+            override fun isSelectableYear(year: Int) = year >= tomorrow.year
+        }
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = { state.selectedDateMillis?.let { onPick(it.pickedDay()) } },
+                enabled = state.selectedDateMillis != null
+            ) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    ) { DatePicker(state) }
+}
+
+/** The date picker works in UTC days. */
+private fun LocalDate.pickerMillis() = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+private fun Long.pickedDay(): LocalDate =
+    Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
 
 /** Whether a donation counts for the section 46 tax credit. */
 @Composable

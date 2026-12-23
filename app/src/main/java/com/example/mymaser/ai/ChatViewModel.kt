@@ -37,7 +37,10 @@ sealed interface ChatMessage {
         val saving: Boolean = false,
         /** What the phone worked out from the records itself; [text] then sums it up. */
         val result: QueryAnswer? = null
-    ) : ChatMessage
+    ) : ChatMessage {
+        /** Changes were saved from it, so it can't be replaced by another answer. */
+        val isUsed: Boolean get() = saving || saved > 0
+    }
 
     data class Problem(val error: AiError) : ChatMessage
 }
@@ -165,7 +168,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Asks the last question again in the conversation with Gemini, as its form was wrong. */
     fun askInstead(data: ChatData?) {
-        if (lastResult() == null || data == null || busy) return
+        val last = _messages.value.lastOrNull() as? ChatMessage.Answer
+        if (last?.result == null || last.isUsed || data == null || busy) return
         val question =
             _messages.value.dropLast(1).lastOrNull() as? ChatMessage.Question ?: return
         chat.forgetLast()
@@ -189,6 +193,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 chat.forgetLast()
                 val reply = remembered(question.text, answer, data, describe)
                 _messages.update { it.dropLast(1) + reply }
+                openIfAsked(reply, data)
             }
             _thinking.value = false
         }
@@ -206,7 +211,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     ): ChatMessage.Answer {
         val text = describe(answer)
         chat.remember(question, text, data.now.toLocalDate())
-        return ChatMessage.Answer(text, result = answer)
+        return ChatMessage.Answer(
+            text,
+            proposal = (answer as? QueryAnswer.Changes)?.proposal,
+            result = answer
+        )
     }
 
     /**
@@ -254,6 +263,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (reply is ChatMessage.Problem) _draft.value = sent
             _messages.update { it + reply }
             _thinking.value = false
+            openIfAsked(reply, data)
+        }
+    }
+
+    /** A change the user asked for opens right away, as reviewing it is all that's left to do. */
+    private fun openIfAsked(reply: ChatMessage, data: ChatData?) {
+        if ((reply as? ChatMessage.Answer)?.result is QueryAnswer.Changes) {
+            openReview(_messages.value.lastIndex, data)
         }
     }
 

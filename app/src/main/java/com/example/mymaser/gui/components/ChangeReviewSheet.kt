@@ -40,11 +40,13 @@ import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.NameLink
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.gui.formatCurrency
+import com.example.mymaser.gui.label
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
+import com.example.mymaser.history.followUpDay
 import com.example.mymaser.history.nameKey
 import java.time.LocalDate
 import java.util.Date
@@ -72,11 +74,14 @@ internal fun selectionSaver(review: ChangeReview) = listSaver<SnapshotStateList<
     }
 )
 
-/** Whether each of [size] changes is chosen; all are to begin with, since the user asked for them. */
+/**
+ * Whether each of [size] changes is chosen; all are to begin with, since the user asked for them,
+ * unless they're there to pick from.
+ */
 @Composable
 private fun rememberSelection(review: ChangeReview, size: Int): SnapshotStateList<Boolean> =
     rememberSaveable(review, saver = selectionSaver(review)) {
-        List(size) { true }.toMutableStateList()
+        List(size) { !review.chooseFrom }.toMutableStateList()
     }
 
 /**
@@ -106,7 +111,9 @@ private fun ChangeReviewContent(
     onDismiss: () -> Unit
 ) {
     val adds = rememberSaveable(review, saver = reviewRowsSaver(review.adds)) {
-        review.adds.map { ReviewRow(it) }.toMutableStateList()
+        review.adds.map { ReviewRow(it) }
+            .map { if (review.chooseFrom) it.copy(selected = false) else it }
+            .toMutableStateList()
     }
     val edits = rememberSelection(review, review.edits.size)
     val deletes = rememberSelection(review, review.deletes.size)
@@ -139,7 +146,12 @@ private fun ChangeReviewContent(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(stringResource(R.string.changes_title), style = MaterialTheme.typography.titleLarge)
+        Text(
+            stringResource(
+                if (review.chooseFrom) R.string.changes_choose else R.string.changes_title
+            ),
+            style = MaterialTheme.typography.titleLarge
+        )
         if (review.isEmpty) {
             Text(stringResource(R.string.changes_none), style = MaterialTheme.typography.bodyLarge)
             TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
@@ -347,6 +359,9 @@ private fun EditDetails(change: EntryChange) {
                 if (after.followUp) R.string.change_follow_up else R.string.change_followed_up
             )
         )
+    }
+    after.followUpDay?.takeIf { it != before.followUpDay }?.let {
+        ChangeText(stringResource(R.string.change_remind_on, it.label()))
     }
     if (documentName != null && nameKey(documentName) != nameKey(before.name)) {
         Note(stringResource(R.string.import_document_name, isolated(documentName)))

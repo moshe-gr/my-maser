@@ -65,6 +65,7 @@ import com.example.mymaser.gui.components.ImportReviewSheet
 import com.example.mymaser.gui.components.QuickAddField
 import com.example.mymaser.gui.components.RatesNotice
 import com.example.mymaser.gui.components.ReminderPromptCard
+import com.example.mymaser.gui.components.RemindersOffDialog
 import com.example.mymaser.gui.components.rememberAmountInput
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.gui.words
@@ -75,9 +76,11 @@ import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.TaxCreditViewModel
 import com.example.mymaser.history.TypeFilter
 import com.example.mymaser.history.YearEndForecast
+import com.example.mymaser.history.followUpDay
 import com.example.mymaser.history.toNewEntry
 import com.example.mymaser.history.toPrefill
 import com.example.mymaser.reminders.AppDestination
+import com.example.mymaser.reminders.canPostNotifications
 import com.example.mymaser.settings.SettingsActivity
 import kotlinx.coroutines.launch
 
@@ -122,6 +125,7 @@ fun MainScreen(
     val maserPercentage by viewModel.maserPercentage.collectAsStateWithLifecycle()
     val aiEnabled by importViewModel.aiEnabled.collectAsStateWithLifecycle()
     val importState by importViewModel.state.collectAsStateWithLifecycle()
+    var remindersOff by rememberSaveable { mutableStateOf(false) }
 
     val undoLabel = stringResource(R.string.undo)
     val savedMessage = stringResource(R.string.information_saved_successfully)
@@ -165,6 +169,12 @@ fun MainScreen(
         )
     }
 
+    /** Says so when a day to be reminded on was saved and no reminder would come. */
+    fun checkReminders(wasSet: Boolean) {
+        if (!wasSet) return
+        remindersOff = !viewModel.remindersOn.value || !canPostNotifications(context)
+    }
+
     fun saveChanges(answer: Int, chosen: ChosenChanges) {
         if (!chatViewModel.finishReview()) return
         viewModel.applyChanges(chosen) { applied ->
@@ -180,6 +190,12 @@ fun MainScreen(
             } else {
                 resources.getString(R.string.two_sentences, changesSaved, namesNotSaved)
             }
+            checkReminders(
+                applied.added.any { it.followUpOn != null } ||
+                    applied.edits.any { [before, after] ->
+                        after.followUpOn != null && after.followUpOn != before.followUpOn
+                    }
+            )
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             offerUndo(message) {
                 viewModel.undoChanges(applied)
@@ -224,6 +240,13 @@ fun MainScreen(
             onCheck = viewModel::checkNewEntry,
             onConfirm = { saveChanges(open.message, it) },
             onDismiss = chatViewModel::closeReview
+        )
+    }
+
+    if (remindersOff) {
+        RemindersOffDialog(
+            onEnable = viewModel::enableReminders,
+            onDismiss = { remindersOff = false }
         )
     }
 
@@ -319,7 +342,11 @@ fun MainScreen(
                 val claimedTaxYears by taxViewModel.claimedYears.collectAsStateWithLifecycle()
                 HistoryScreen(
                     history = history,
-                    onEdit = viewModel::editEntry,
+                    onEdit = { entry, edit ->
+                        val before = viewModel.original(entry).followUpDay
+                        viewModel.editEntry(entry, edit)
+                        checkReminders(edit.remindOn != null && edit.remindOn != before)
+                    },
                     onDelete = ::deleteEntry,
                     onAddEntry = { openForm(isDonation = false) },
                     onTaxCreditForName = viewModel::setTaxCreditForName,

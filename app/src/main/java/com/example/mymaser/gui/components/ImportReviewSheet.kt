@@ -42,6 +42,7 @@ import com.example.mymaser.ai.canRetry
 import com.example.mymaser.ai.documentTimeStamp
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.gui.formatCurrency
+import com.example.mymaser.gui.label
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.history.EntryWarning
@@ -80,6 +81,7 @@ internal data class ReviewRow(
             receipt = receipt,
             note = item.note,
             followUp = item.followUp,
+            remindOn = item.remindOn,
             lesson = entry.layout?.let {
                 LayoutLesson(it, wasRight = isAsRead(amount), wasOnPhone = entry.onPhone)
             }
@@ -427,6 +429,12 @@ internal fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Re
                 if (row.item.followUp) {
                     Text(
                         stringResource(R.string.change_follow_up),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                row.item.remindOn?.let {
+                    Text(
+                        stringResource(R.string.change_remind_on, it.label()),
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
