@@ -174,10 +174,38 @@ class RecordQuestionsTest {
             override suspend fun update(change: (List<QuestionPattern>) -> List<QuestionPattern>) =
                 throw IOException("disk full")
         }
-        val questions = RecordQuestions(FakePlanner(plan(total)), full)
+        var failures = 0
+        val questions = RecordQuestions(FakePlanner(plan(total)), full) { failures++ }
         assertTrue(questions.answer("how much did I give", data) is QuestionOutcome.Answered)
+        assertEquals(2, failures)
         questions.misunderstood(data)
+        assertEquals(3, failures)
     }
+
+    @Test
+    fun `a name deleted since is hidden in questions that were answered without sending them`() =
+        runBlocking {
+            val asked = "כמה נתתי ליד אליעזר?"
+            val planner = FakePlanner(plan(total.copy(name = "N1")))
+            RecordQuestions(planner, memory).answer(asked, data)
+            // Not remembered, so each one below is sent.
+            planner.result = AiResult.Success(QueryPlan(total, standalone = false))
+            val deleted = data.copy(
+                entries = emptyList(),
+                shekelEntries = emptyList(),
+                stored = emptyList()
+            )
+            val fromMemory = RecordQuestions(planner, memory)
+            assertTrue((fromMemory.answer(asked, data) as QuestionOutcome.Answered).fromMemory)
+            fromMemory.answer("why?", deleted)
+            assertEquals("כמה נתתי ל-N1?", planner.asked.last().second.single().question)
+            val noted = RecordQuestions(planner, memory)
+            noted.note(asked, data)
+            noted.answer("why?", deleted)
+            assertEquals("כמה נתתי ל-N1?", planner.asked.last().second.single().question)
+            assertEquals(3, planner.asked.size)
+            assertFalse("אליעזר" in planner.asked.toString())
+        }
 
     @Test
     fun `a follow-up isn't remembered, as it means something else elsewhere`() = runBlocking {
@@ -235,7 +263,7 @@ class RecordQuestionsTest {
             val outcome = questions.answer("delete it", data) as QuestionOutcome.Answered
             assertEquals(setOf(1), (outcome.answer as QueryAnswer.Changes).proposal.deletes)
 
-            questions.note("what does the attached file say")
+            questions.note("what does the attached file say", data)
             assertEquals(QuestionOutcome.NotForTheForm, questions.answer("delete that", data))
         }
 

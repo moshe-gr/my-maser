@@ -99,27 +99,29 @@ internal fun wordedAmounts(text: String): List<Double> = LONE_NUMBER.findAll(tex
     isWorded && it.value.toInt() !in 2001..2099 && !SECTION_BEFORE.containsMatchIn(before)
 }.map { it.value.toDouble() }.toList()
 
-/** The user's own words for one more payment: "I also gave", "another 180", `תרמתי גם`. */
-private val ANOTHER = run {
+/**
+ * The user's own words for a payment, "I donated" or `נתתי`, or for one more, "also gave" or "another
+ * 180". An organisation writes "you donated" and `תרמת`.
+ */
+private val OWN_PAYMENT = run {
     val gave = "(?:gave|donated|paid|sent|transferred)"
-    val gaveHebrew = "(?:תרמתי|נתתי|שילמתי|העברתי|שלחתי)"
-    val more = "(?<!\\p{L})ו?(?:גם|עוד|בנוסף|בנפרד)(?!\\p{L})"
     Regex(
-        "\\b(?:also|separately|additionally|in addition)\\b[^.\\n]{0,25}\\b$gave\\b|" +
+        "\\bI\\b[^.\\n]{0,25}\\b$gave\\b|\\bwe\\b[^.\\n]{0,25}\\b(?:gave|donated)\\b|" +
+            "\\b(?:also|separately|additionally|in addition)\\b[^.\\n]{0,25}\\b$gave\\b|" +
             "\\b$gave\\b[^.\\n]{0,60}\\b(?:too|also|as well|separately)\\b|" +
             "\\b(?:another|plus) (?:$CURRENCY ?)?\\d|" +
-            "$more[^.\\n]{0,15}$gaveHebrew|$gaveHebrew[^.\\n]{0,60}$more|" +
+            "(?<!\\p{L})ו?(?:תרמתי|נתתי|שילמתי|העברתי|שלחתי|תרמנו|נתנו)(?!\\p{L})|" +
             "(?<!\\p{L})ו?עוד (?:$CURRENCY ?)?\\d",
         RegexOption.IGNORE_CASE
     )
 }
 
 /**
- * Whether [text] may tell of one more payment than the documents it came with. That could be as
- * much as theirs, so an amount they both have doesn't show it's the same one.
+ * Whether [text] may tell of a payment other than those in the documents it came with. That could
+ * be as much as theirs, so an amount they both have doesn't show it's the same one.
  */
 internal fun mayTellOfAnother(text: String): Boolean =
-    text.any(Char::isDigit) && ANOTHER.containsMatchIn(text)
+    text.any(Char::isDigit) && OWN_PAYMENT.containsMatchIn(text)
 
 /**
  * Bank, branch and account numbers beside their labels, on either side since PDF text may be

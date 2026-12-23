@@ -26,9 +26,13 @@ internal fun QueryAnswer.UnknownName.askedAbout(question: String, picked: String
  * Answers questions, and prepares changes the user asks for, on the phone. Gemini only turns the
  * words into a [RecordQuery] or a [RecordAction], with saved names in them as [NameCodes], so
  * nothing from the records is sent. A question like one answered before isn't sent at all. Lives as
- * long as the conversation.
+ * long as the conversation. [onStorageError] is told when [patterns] can't be read or saved.
  */
-class RecordQuestions(private val planner: QueryPlanner, private val patterns: PatternStore) {
+class RecordQuestions(
+    private val planner: QueryPlanner,
+    private val patterns: PatternStore,
+    private val onStorageError: (IOException) -> Unit = {}
+) {
 
     private val asked = mutableListOf<AskedQuestion>()
     private val codes = NameCodes()
@@ -37,9 +41,10 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
     private var last: QueryAnswer? = null
 
     suspend fun answer(question: String, data: ChatData): QuestionOutcome {
+        // Before any answer, as a later question sends this one along, and the name may be gone.
+        codes.know(data.savedNames())
         answerFromMemory(question, data)?.let { return QuestionOutcome.Answered(it, true) }
         val today = data.now.toLocalDate()
-        codes.know(data.savedNames())
         val earlier = asked.filterNot { it.question == question }.map { it.mapText(codes::hide) }
         val plan = when (val result = planner.plan(codes.hide(question), earlier, today)) {
             is AiResult.Success -> result.value.let { plan ->
@@ -70,14 +75,16 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
 
     private suspend fun remembered(): List<QuestionPattern> = try {
         patterns.load()
-    } catch (_: IOException) {
+    } catch (e: IOException) {
+        onStorageError(e)
         emptyList()
     }
 
     /** What can't be stored, e.g. on a full phone, is only learned again; the answer still counts. */
     private suspend fun remember(change: (List<QuestionPattern>) -> List<QuestionPattern>) = try {
         patterns.update(change)
-    } catch (_: IOException) {
+    } catch (e: IOException) {
+        onStorageError(e)
     }
 
     private fun RecordQuery.mapName(change: (String) -> String) = copy(name = name?.let(change))
@@ -114,8 +121,13 @@ class RecordQuestions(private val planner: QueryPlanner, private val patterns: P
         remember { it.rejecting(wrong) }
     }
 
-    /** Notes a question and its [answer], or that it was answered another way, for follow-ups. */
-    fun note(question: String, query: RecordQuery? = null, answer: QueryAnswer? = null) {
+    /** Notes for follow-ups a question that is answered another way. */
+    fun note(question: String, data: ChatData) {
+        codes.know(data.savedNames())
+        note(question)
+    }
+
+    private fun note(question: String, query: RecordQuery? = null, answer: QueryAnswer? = null) {
         last = answer
         // One asked again after a problem takes its own place.
         asked.removeAll { it.question == question }

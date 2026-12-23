@@ -147,5 +147,8 @@ class NextStepsTest {
         assertTrue("amount|50" in kept && "amount|20" !in kept && "receipts|7" in kept)
         assertTrue("receipts|7" in dismissing(kept, "amount|51"))
         assertTrue("amount|3" in dismissing(keys, "amount|3"))
+        val receipts =
+            (2..50).fold(setOf("receipts|1")) { all, id -> dismissing(all, "receipts|$id") }
+        assertTrue("receipts|1" in dismissing(receipts, "amount|1"))
     }
 }

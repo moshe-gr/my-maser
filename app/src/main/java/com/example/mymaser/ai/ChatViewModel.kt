@@ -100,7 +100,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
     private val chat: AiChat = GeminiChat(application)
     private val questions =
-        RecordQuestions(GeminiQueryPlanner(application), StoredPatterns(application))
+        RecordQuestions(GeminiQueryPlanner(application), StoredPatterns(application)) {
+            Log.w(AI_LOG_TAG, "Couldn't read or save learned questions", it)
+        }
     private val lockedPdfs = LockedPdfOpener(application)
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
@@ -241,14 +243,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         (_messages.value.lastOrNull() as? ChatMessage.Answer)?.result
 
     /** The answer's words are kept for a later question to Gemini, but not its table. */
-    private fun remembered(
+    private suspend fun remembered(
         question: String,
         answer: QueryAnswer,
         data: ChatData,
         describe: (QueryAnswer) -> String
     ): ChatMessage.Answer {
         val text = describe(answer)
-        chat.remember(question, text, data.now.toLocalDate())
+        chat.remember(question, text, data)
         return ChatMessage.Answer(
             text,
             proposal = (answer as? QueryAnswer.Changes)?.proposal,
@@ -279,8 +281,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val current = withSettings(now)
             val answer = QueryAnswer.Known(answerLocally(question, current))
             val words = describe(answer)
-            questions.note(text)
-            chat.remember(text, words, current.now.toLocalDate())
+            withContext(Dispatchers.Default) { questions.note(text, current) }
+            chat.remember(text, words, current)
             _messages.update {
                 it + ChatMessage.Answer(words, actions = actionsFor(answer, current))
             }
@@ -346,7 +348,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 QuestionOutcome.NotForTheForm -> Unit
             }
         } else if (describe != null) {
-            questions.note(text)
+            withContext(Dispatchers.Default) { questions.note(text, data) }
         }
         return when (val result = chat.send(text, sent.attachments.map { it.input }, data)) {
             is AiResult.Success -> result.value.toMessage()

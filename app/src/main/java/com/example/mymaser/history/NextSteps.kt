@@ -32,7 +32,7 @@ sealed interface NextStep {
 
     /** Donations for the tax credit have no receipt number, though the user saves those. */
     data class ReceiptsMissing(val latestId: Int) : NextStep {
-        override val key = "receipts|$latestId"
+        override val key = "$RECEIPTS|$latestId"
     }
 }
 
@@ -156,15 +156,18 @@ private fun NextStepInput.receiptsMissing(): NextStep? {
     }.maxOfOrNull { it.id }?.let { NextStep.ReceiptsMissing(it) }
 }
 
+private const val RECEIPTS = "receipts"
 private const val MAX_DISMISSED = 30
 
 /**
- * The [dismissed] steps still worth keeping, and [key]. Those of older entries hardly ever return,
- * except for receipts, where filling in the latest one leaves an older one the latest. So each kind
- * is kept by itself, and the one just dismissed always is.
+ * The [dismissed] steps still worth keeping, and [key]. Only the latest of each kind are, as those
+ * of older entries hardly ever return. All those for receipts are, since filling in the latest one
+ * leaves an older one the latest.
  */
 fun dismissing(dismissed: Set<String>, key: String): Set<String> =
-    (dismissed - key).groupBy { it.substringBefore('|') }.values.flatMapTo(mutableSetOf(key)) {
-        it.sortedByDescending { step -> step.substringAfterLast('|').toIntOrNull() ?: 0 }
-            .take(MAX_DISMISSED)
-    }
+    (dismissed - key).groupBy { it.substringBefore('|') }
+        .flatMapTo(mutableSetOf(key)) { [kind, steps] ->
+            if (kind == RECEIPTS) return@flatMapTo steps
+            steps.sortedByDescending { it.substringAfterLast('|').toIntOrNull() ?: 0 }
+                .take(MAX_DISMISSED)
+        }

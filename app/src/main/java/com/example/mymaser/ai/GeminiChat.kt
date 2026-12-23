@@ -13,7 +13,6 @@ import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.TextPart
 import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
-import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -43,7 +42,7 @@ interface AiChat {
      * Keeps a question answered on the phone in the conversation. It's sent only if the user asks
      * another one, which may be about it.
      */
-    fun remember(question: String, answer: String, today: LocalDate)
+    suspend fun remember(question: String, answer: String, data: ChatData)
 
     /** Takes back what [remember] just kept, as the answer wasn't to what was asked. */
     fun forgetLast()
@@ -294,8 +293,10 @@ class GeminiChat(context: Context) : AiChat {
         }
     }
 
-    override fun remember(question: String, answer: String, today: LocalDate) {
-        history += content { text(ChatTools.framedQuestion(question, today)) }
+    override suspend fun remember(question: String, answer: String, data: ChatData) {
+        // Now, as a name deleted before the next question is sent would no longer be known.
+        withContext(Dispatchers.Default) { codes.know(data.savedNames()) }
+        history += content { text(ChatTools.framedQuestion(question, data.now.toLocalDate())) }
         history += content("model") { text(answer) }
         remembered = true
     }

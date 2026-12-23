@@ -275,6 +275,8 @@ class KnownDocumentsTest {
         val covered = prepare(AiInput.Text("תודה על תרומתך ₪180, הקבלה מצורפת"), receiptPdf)
         assertTrue(covered.inputs.isEmpty())
         assertEquals(1, covered.entries.size)
+        val thanks = "Thank you! You donated ₪180 and we sent your receipt."
+        assertTrue(prepare(AiInput.Text(thanks), receiptPdf).inputs.isEmpty())
         val numbers = "תודה על תרומתך 180, קבלה על תרומה מספר 1234567, תרומה לפי סעיף 46 בשנת 2026"
         assertTrue(prepare(AiInput.Text(numbers), receiptPdf).inputs.isEmpty())
         listOf(
@@ -286,7 +288,9 @@ class KnownDocumentsTest {
                 AiInput.Text("Receipt attached. I also gave ₪180 to Another Fund"),
                 receiptPdf
             ),
-            prepare(AiInput.Text("קבלה מצורפת. נתתי עוד 180 לקרן אחרת"), receiptPdf),
+            prepare(AiInput.Text("Receipt attached. I donated ₪180 to Fund B."), receiptPdf),
+            prepare(AiInput.Text("Receipt attached. Gave 180 to Fund B too"), receiptPdf),
+            prepare(AiInput.Text("קבלה מצורפת. נתתי 180 לקרן אחרת"), receiptPdf),
             prepare(AiInput.Text("₪180"), receiptPdf, otherPdf)
         ).forEach {
             assertTrue(it.entries.isEmpty())
