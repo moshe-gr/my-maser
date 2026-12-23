@@ -116,12 +116,47 @@ private val OWN_PAYMENT = run {
     )
 }
 
+/** What an organisation writes to its donor: "you", "thank", `תודה`, `תרומתך`. */
+private val TO_THE_READER = Regex(
+    "\\b(?:you|your|thanks?)\\b|(?<!\\p{L})[ובלמהשכ]{0,2}(?:תודה|תודתנו|מודים|תרמת|תרמתם|" +
+        "תרומתך|תרומתכם|תרומותיך|תשלומך|קבלתך)(?!\\p{L})",
+    RegexOption.IGNORE_CASE
+)
+
+/** Words that say no more about an amount than that it's one. */
+private val PLAIN_WORDS = (
+    "a an the of for to in on by is was total amount sum paid payment donation receipt number no " +
+        "date סכום הסכום סך הכל סהכ תרומה התרומה תשלום לתשלום שולם קבלה הקבלה מספר מס תאריך על של"
+    ).split(' ').toSet()
+
+private val SENTENCE_END = Regex("[!?;\\n]+|\\.(?!\\d)")
+private val WORDS = Regex("\\p{L}+")
+private val QUOTES_IN_WORDS = Regex("(?<=\\p{L})[\"״'׳](?=\\p{L})")
+
 /**
- * Whether [text] may tell of a payment other than those in the documents it came with. That could
- * be as much as theirs, so an amount they both have doesn't show it's the same one.
+ * Whether [text] is surely about the documents it came with, whose entries have these [names] and
+ * [receipts]. The same amount doesn't show that, as another payment may be as much. So one with an
+ * amount has to be written to the donor, not by them, and say nothing beside the amount that isn't
+ * in the documents, like someone else's name.
  */
-internal fun mayTellOfAnother(text: String): Boolean =
-    text.any(Char::isDigit) && OWN_PAYMENT.containsMatchIn(text)
+internal fun isAboutTheirs(text: String, names: List<String>, receipts: List<Double>): Boolean {
+    val numbers = LONE_NUMBER.findAll(text).map { it.value.toDouble() }
+        .filter { it !in receipts && it !in 2001.0..2099.0 }
+    if (numbers.none() && printedAmounts(text).isEmpty()) return true
+    if (OWN_PAYMENT.containsMatchIn(text) || !TO_THE_READER.containsMatchIn(text)) return false
+    val known = PLAIN_WORDS + names.flatMap(::plainWords)
+    return text.split(SENTENCE_END)
+        .filter { printedAmounts(it).isNotEmpty() || wordedAmounts(it).isNotEmpty() }
+        .all { sentence ->
+            TO_THE_READER.containsMatchIn(sentence) ||
+                // Hebrew joins "to" and "from" to the name.
+                plainWords(sentence).all { it in known || it.drop(1) in known }
+        }
+}
+
+private fun plainWords(text: String): List<String> =
+    WORDS.findAll(ANY_CURRENCY.replace(text, " ").replace(QUOTES_IN_WORDS, ""))
+        .map { it.value.lowercase() }.toList()
 
 /**
  * Bank, branch and account numbers beside their labels, on either side since PDF text may be

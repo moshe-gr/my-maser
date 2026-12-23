@@ -169,7 +169,7 @@ private class OpenedPdf(val result: PdfOpen, file: AiInput.File, unlocker: PdfUn
  * The entries of each of [pdfs] that the phone can read by itself. A message may be about any of
  * the documents it came with, and the model needs both to tell one donation from two. So with a
  * message it's all of the documents or none, and none when it states an amount they don't, maybe
- * in words alone, like "gave 500".
+ * in words alone, like "gave 500", or isn't surely about them ([isAboutTheirs]).
  */
 private fun readOnPhone(
     inputs: List<AiInput>,
@@ -191,7 +191,8 @@ private fun readOnPhone(
     val receipts = entries.mapNotNull { it.receipt?.toDoubleOrNull() }
     val coversAll = inputs.all { it is AiInput.Text || it in known } &&
         messages.all {
-            !mayTellOfAnother(it.text) && amounts.containsAll(printedAmounts(it.text)) &&
+            isAboutTheirs(it.text, entries.map { entry -> entry.name }, receipts) &&
+                amounts.containsAll(printedAmounts(it.text)) &&
                 (amounts + receipts).containsAll(wordedAmounts(it.text))
         }
     return if (coversAll) known else emptyMap()
