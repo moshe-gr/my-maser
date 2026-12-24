@@ -81,7 +81,7 @@ fun sortTxns(
     }
     val transfers = matchTransfers(drafts, accounts)
     val debits = matchDebits(drafts)
-    val unpaid = drafts.filter { it.txn.id !in debits }
+    val unpaid = drafts.filter { it.txn.id !in debits && it.txn.id !in transfers }
     val payments = matchCardBills(unpaid, accounts, isMoneyBack = false) +
         matchCardBills(unpaid, accounts, isMoneyBack = true)
     return drafts.map { draft ->
@@ -159,12 +159,11 @@ private fun matchTransfers(drafts: List<Draft>, accounts: List<Account>): Set<Lo
 }
 
 /**
- * Cash and purchases charged at once, which both the bank and the card list one by one: the ids of
- * both sides. The card's counts, and it's part of no bill.
+ * Cash, purchases charged at once and their refunds, which both the bank and the card list one by
+ * one: the ids of both sides. The card's counts, and it's part of no bill.
  */
 private fun matchDebits(drafts: List<Draft>): Set<Long> {
-    val [cards, banks] = drafts.filter { it.txn.amount < 0 }
-        .partition { it.kind == StatementKind.Card }
+    val [cards, banks] = drafts.partition { it.kind == StatementKind.Card }
     val onCards = cards.groupBy { it.txn.currency to it.txn.amount }
     val pairs = banks.filter { it.category != Category.CardPayment }.flatMap { bank ->
         onCards[bank.txn.currency to bank.txn.amount].orEmpty().map { card ->
@@ -271,21 +270,27 @@ private fun matchCardBills(
         counted[line.txn.id] = if (isMoneyBack) missing else -missing
     }
 
-    (named + others).forEach { line ->
-        val exact = billsFor(line).filter {
-            // One purchase as much as a line that doesn't name a card proves nothing.
-            it.left == abs(line.txn.amount) && (line in named || it.purchases > 1)
+    fun settleAll(lines: List<Draft>) {
+        lines.forEach { line ->
+            val exact = billsFor(line).filter {
+                // One purchase as much as a line that doesn't name a card proves nothing.
+                it.left == abs(line.txn.amount) && (line in named || it.purchases > 1)
+            }
+            val bill = exact.minByOrNull { it.distance(line.txn.day) } ?: return@forEach
+            settle(line, listOf(bill))
         }
-        val bill = exact.minByOrNull { it.distance(line.txn.day) } ?: return@forEach
-        settle(line, listOf(bill))
+        fun open() = lines.filter { it in named && it.txn.id !in counted }
+        // One line may pay the bills of several cards.
+        open().forEach { line ->
+            billsAddingUpTo(abs(line.txn.amount), billsFor(line))?.let { settle(line, it) }
+        }
+        open().sortedBy { it.txn.day }.forEach { settle(it, billsFor(it)) }
     }
-    // One line may pay the bills of several cards.
-    named.filter { it.txn.id !in counted }.forEach { line ->
-        billsAddingUpTo(abs(line.txn.amount), billsFor(line))?.let { settle(line, it) }
-    }
-    named.filter { it.txn.id !in counted }.sortedBy { it.txn.day }.forEach { line ->
-        settle(line, billsFor(line))
-    }
+
+    // A line that names its card goes first, or another could take the only bill it can pay.
+    val mentioning = named.filter { line -> cards.any { line.mentions(it.lastDigits) } }.toSet()
+    settleAll(mentioning.toList())
+    settleAll(named.filter { it !in mentioning } + others)
     return counted
 }
 

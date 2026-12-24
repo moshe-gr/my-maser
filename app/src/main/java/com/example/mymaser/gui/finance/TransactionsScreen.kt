@@ -98,7 +98,7 @@ internal fun TransactionsScreen(
     onlyAccount: Long?,
     onlyPart: MonthPart?,
     recorded: Set<Long>,
-    basis: MaserBasis,
+    basis: MaserBasis?,
     actions: TxnActions,
     onRename: (Account, String) -> Unit,
     onDelete: (Account) -> Unit
@@ -342,7 +342,7 @@ private fun TxnSheet(
     sorted: SortedTxn,
     account: Account?,
     isRecorded: Boolean,
-    basis: MaserBasis,
+    basis: MaserBasis?,
     actions: TxnActions,
     onDismiss: () -> Unit
 ) {
@@ -373,7 +373,7 @@ private fun TxnDetails(
     sorted: SortedTxn,
     account: Account?,
     isRecorded: Boolean,
-    basis: MaserBasis,
+    basis: MaserBasis?,
     onSetNote: (String) -> Unit,
     onSetCategory: (Category, always: Boolean) -> Unit,
     onLetAppDecide: () -> Unit,
@@ -392,7 +392,8 @@ private fun TxnDetails(
         SheetTitle(statementText(txn.description))
         SignedAmount(txn.amount, txn.currency)
         CategoryOf(sorted, onSetCategory, onLetAppDecide)
-        if (sorted.isForMaser) {
+        // Until the basis is known, a salary mustn't be offered as its net.
+        if (sorted.isForMaser && basis != null) {
             InMaser(isRecorded, basis == MaserBasis.Gross && sorted.category == Category.Salary) {
                 onAddToMaser()
             }

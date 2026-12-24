@@ -26,6 +26,9 @@ data class SavedStatement(
     val dataVersion: Int
 )
 
+/** Those the user decided about for the maser records, to undo it while the data is the same. */
+data class DecidedTxns(val ids: Set<Long>, val dataVersion: Int)
+
 @Dao
 interface FinanceDao {
 
@@ -140,6 +143,14 @@ interface FinanceDao {
 
     @Query("UPDATE Txn SET maserEntry = NULL, isNotMaser = 0 WHERE id IN (:ids)")
     suspend fun undecideMaser(ids: Set<Long>)
+
+    /** Returns whether it was undone, as [undo] does. */
+    @Transaction
+    suspend fun undecideMaser(decided: DecidedTxns, dataVersion: () -> Int): Boolean {
+        if (dataVersion() != decided.dataVersion) return false
+        undecideMaser(decided.ids)
+        return true
+    }
 
     /** Its statements and transactions go with it. */
     @Query("DELETE FROM Account WHERE id = :id")

@@ -7,6 +7,7 @@ import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.minorToAmount
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /** What went to one category, less what came back. */
@@ -46,7 +47,8 @@ class Money(
     fun month(month: YearMonth): MonthOverview =
         monthOverview(sorted, month, currency, accounts, statements) { amount, from, day ->
             rates.convert(minorToAmount(amount), from, currency, day.toEpochDay())
-                ?.let { (it * MINOR_PER_UNIT).roundToLong() }
+                // A refund is rounded as its purchase was, so that they cancel out.
+                ?.let { (abs(it) * MINOR_PER_UNIT).roundToLong() * if (it < 0) -1 else 1 }
         }
 }
 

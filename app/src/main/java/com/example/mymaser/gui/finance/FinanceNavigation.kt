@@ -25,6 +25,7 @@ import com.example.mymaser.finance.FinanceLock
 import com.example.mymaser.finance.FinanceViewModel
 import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.StatementImport
+import com.example.mymaser.finance.data.DecidedTxns
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.MonthPart
 import com.example.mymaser.gui.ScreenTypes
@@ -67,8 +68,8 @@ private fun Bundle.monthPart(): MonthPart? = getString(MONTH)?.let {
 internal class MaserLinks(
     val onCheck: (NewEntry) -> EntryWarning?,
     val onAdd: (List<NewEntry>) -> Unit,
-    /** The user said that the transactions of these ids aren't for maser. */
-    val onIgnored: (Set<Long>) -> Unit
+    /** The user said that these transactions aren't for maser. */
+    val onIgnored: (DecidedTxns) -> Unit
 )
 
 /** The Finances tab and its pages, each behind the lock. */

@@ -123,7 +123,7 @@ class MaserGapsTest {
         val added = txn(5_000, null).let { it.copy(txn = it.txn.copy(maserEntry = entry.id)) }
         val ignored = txn(5_000, null).let { it.copy(txn = it.txn.copy(isNotMaser = true)) }
         assertEquals(
-            MaserGaps(recorded = setOf(added.txn.id)),
+            MaserGaps(recorded = setOf(added.txn.id), entries = setOf(entry.id)),
             gaps(listOf(added, ignored), entry)
         )
         // Deleted there: it isn't said to be recorded, nor suggested against the user's will.
@@ -156,6 +156,40 @@ class MaserGapsTest {
         }
         assertEquals(3, gaps(parts).missing.size)
         assertEquals(0, gaps(parts, entry(1_000f, isDonation = true)).missing.size)
+    }
+
+    @Test
+    fun `one entry isn't both a donation and another's installments`() {
+        val single = txn(-120_000, Category.Donations, kind = StatementKind.Card)
+        val parts = (1..2).map { number ->
+            txn(-10_000, Category.Donations, kind = StatementKind.Card)
+                .let { it.copy(txn = it.txn.copy(installment = number, installments = 12)) }
+        }
+        val entry = entry(1_200f, isDonation = true)
+        assertEquals(parts, gaps(listOf(single) + parts, entry).missing)
+        assertEquals(emptyList<SortedTxn>(), gaps(parts, entry).missing)
+    }
+
+    @Test
+    fun `the second of two equal donations is one to add`() {
+        val [first, second] = List(2) { txn(-5_000, Category.Donations) }
+
+        fun review(txns: List<SortedTxn>, stored: List<History>, taken: Set<Int>) = toReview(
+            txns,
+            emptyList(),
+            emptyMap(),
+            stored,
+            TODAY.atStartOfDay(ZONE),
+            taken
+        )
+        val both = review(listOf(first, second), emptyList(), emptySet())
+        assertEquals(listOf(false, false), both.map { it.repeat })
+
+        val stored = entry(50f, isDonation = true).copy(name = both.first().entry.name)
+        val gaps = gaps(listOf(first, second), stored)
+        assertEquals(1, gaps.missing.size)
+        assertEquals(null, review(gaps.missing, listOf(stored), gaps.entries).single().loggedAs)
+        assertEquals(stored, review(gaps.missing, listOf(stored), emptySet()).single().loggedAs)
     }
 
     @Test

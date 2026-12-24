@@ -369,6 +369,46 @@ class SortedTxnsTest {
     }
 
     @Test
+    fun `a refund both statements list counts once, as less spent`() {
+        val sorted = sort(
+            txn(BANK, day(11, 5), 10_000, "שופרסל"),
+            txn(CARD, day(11, 5), 10_000, "שופרסל", day(11, 5))
+        )
+        assertEquals(listOf(0L), sorted.counted(BANK))
+        assertEquals(0, sorted.of(11).moneyIn)
+        assertEquals(-10_000, sorted.of(11).moneyOut)
+    }
+
+    @Test
+    fun `a transfer between own accounts doesn't pay a card's bill`() {
+        val sorted = sort(
+            txn(BANK, day(11, 10), -10_000, "העברה"),
+            txn(BANK, day(11, 10), -15_000, "ישראכרט"),
+            txn(OTHER_BANK, day(11, 10), 10_000, "זיכוי"),
+            *purchases(CARD, day(11, 10), -5_000, -5_000)
+        )
+        assertEquals(listOf(-10_000L, -5_000L), sorted.counted(BANK))
+        assertEquals(Category.Transfer, sorted.first().category)
+    }
+
+    @Test
+    fun `a line that names its card gets that card's bill, whichever comes first`() {
+        val lines = listOf(
+            txn(BANK, day(11, 11), -10_000, "כרטיסי אשראי"),
+            txn(BANK, day(11, 10), -10_000, "ויזה 3333")
+        )
+        listOf(lines, lines.reversed()).forEach { [first, second] ->
+            val sorted = sort(
+                first,
+                second,
+                *purchases(CARD, day(11, 10), -5_000, -5_000),
+                *purchases(OTHER_CARD, day(11, 10), -3_000, -3_000)
+            ).filter { it.txn.accountId == BANK }.associate { it.txn.description to it.counted }
+            assertEquals(mapOf("ויזה 3333" to 0L, "כרטיסי אשראי" to -4_000L), sorted)
+        }
+    }
+
+    @Test
     fun `debits in a statement without charge days aren't part of its bill`() {
         val sorted = sort(
             txn(BANK, day(10, 5), -50_000, "משיכת מזומן"),

@@ -17,6 +17,7 @@ import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.dataStore
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
+import com.example.mymaser.finance.data.DecidedTxns
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceStore
@@ -150,8 +151,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     val txns: StateFlow<List<SearchableTxn>?> = money.map { it?.sorted?.map(::SearchableTxn) }
         .flowOn(Dispatchers.Default).whileShown()
 
-    val maserBasis: StateFlow<MaserBasis> = app.maserBasisFlow()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), MaserBasis.Net)
+    /** Null until read, and then it isn't known whether a salary needs its payslip. */
+    val maserBasis: StateFlow<MaserBasis?> = app.maserBasisFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     /** What the maser records may be missing; null until read. */
     val maserGaps: StateFlow<MaserGaps?> =
@@ -258,8 +260,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             val rules = store.ask { it.rules() }
             val aliases = app.nameAliasesFlow().first()
             val stored = records.getAll()
+            val taken = maserGaps.value?.entries.orEmpty()
             _maserReview.value = withContext(Dispatchers.Default) {
-                toReview(txns, rules, aliases, stored, ZonedDateTime.now())
+                toReview(txns, rules, aliases, stored, ZonedDateTime.now(), taken)
             }
         }
     }
@@ -269,10 +272,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /** Closes the review once the user confirmed it, and returns the transactions it was of. */
-    fun finishMaserReview(): Set<Long> {
+    fun finishMaserReview(): DecidedTxns {
         val reviewed = _maserReview.value.orEmpty().mapNotNull { it.sourceId }.toSet()
         _maserReview.value = null
-        return reviewed
+        return DecidedTxns(reviewed, store.dataVersion)
     }
 
     /**
@@ -280,7 +283,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
      * aren't for maser. The names the user gave stay here, as names in the app's settings are in
      * Google's backup.
      */
-    fun rememberMaser(reviewed: Set<Long>, added: List<Pair<NewEntry, History>>) {
+    fun rememberMaser(reviewed: DecidedTxns, added: List<Pair<NewEntry, History>>) {
         val entries = added.mapNotNull { [entry, saved] -> entry.sourceId?.let { it to saved } }
             .toMap()
         val names = money.value?.sorted.orEmpty().mapNotNull { one ->
@@ -290,18 +293,20 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             one.txn.ruleKey(one.kind)?.let { it to saved.name }
         }.toMap()
         change { dao ->
-            dao.decideMaser(entries.mapValues { it.value.id }, reviewed - entries.keys, names)
+            dao.decideMaser(entries.mapValues { it.value.id }, reviewed.ids - entries.keys, names)
         }
     }
 
     /** The user says none of [txns] are for the records. */
-    fun ignoreForMaser(txns: List<SortedTxn>): Set<Long> {
+    fun ignoreForMaser(txns: List<SortedTxn>): DecidedTxns {
         val ids = txns.map { it.txn.id }.toSet()
+        val decided = DecidedTxns(ids, store.dataVersion)
         change { it.decideMaser(added = emptyMap(), others = ids) }
-        return ids
+        return decided
     }
 
-    fun undoMaser(ids: Set<Long>) = change { it.undecideMaser(ids) }
+    /** Does nothing once a backup was restored, whose transactions may have the same ids. */
+    fun undoMaser(decided: DecidedTxns) = changeIf { it.undecideMaser(decided, store::dataVersion) }
 
     fun setNote(txn: Txn, note: String) = change { it.setNote(txn.id, note.trim()) }
 

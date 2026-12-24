@@ -16,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mymaser.ai.readFiles
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
+import com.example.mymaser.finance.data.DecidedTxns
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceDb
@@ -155,7 +156,11 @@ class FinanceStoreTest {
         assertEquals(listOf("Bills", null, null), dao.txns().map { it.category })
         dao.forgetCategory("-invented grocer")
         assertEquals(expected.copy(category = null), dao.rule("-invented grocer"))
-        dao.undecideMaser(dao.txns().map { it.id }.toSet())
+        val decided = DecidedTxns(dao.txns().map { it.id }.toSet(), store.dataVersion)
+        // Of data that was replaced since.
+        assertFalse(dao.undecideMaser(decided) { decided.dataVersion + 1 })
+        assertTrue(dao.txns().any { it.maserEntry != null })
+        assertTrue(dao.undecideMaser(decided, store::dataVersion))
         assertTrue(dao.txns().all { it.maserEntry == null && !it.isNotMaser })
     }
 
@@ -333,10 +338,10 @@ class FinanceStoreTest {
         (store.access.value as FinanceAccess.Ready).db.close()
         val file = File(directory, "finance.db")
         RandomAccessFile(file, "rw").use {
-            // The first page is whole, so it opens.
-            val half = (it.length() / 2).toInt()
-            it.seek(it.length() / 4)
-            it.write(ByteArray(half) { 7 })
+            // The first pages, which opening it reads, are whole. The rest are of transactions.
+            val quarter = (it.length() / 4).toInt()
+            it.seek(it.length() / 2)
+            it.write(ByteArray(quarter) { 7 })
         }
         reopen()
         val db = (store.access.value as FinanceAccess.Ready).db

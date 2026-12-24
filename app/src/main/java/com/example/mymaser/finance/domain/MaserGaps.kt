@@ -29,7 +29,9 @@ data class MaserGaps(
      */
     val salaries: List<SortedTxn> = emptyList(),
     /** Those that are in the records, by id. */
-    val recorded: Set<Long> = emptySet()
+    val recorded: Set<Long> = emptySet(),
+    /** The ids of the entries that are for those, and so not for the missing ones. */
+    val entries: Set<Int> = emptySet()
 ) {
     val incomes: Int get() = missing.count { it.isIncome }
     val donations: Int get() = missing.size - incomes
@@ -71,6 +73,19 @@ private fun SortedTxn.wholeAmounts(): Set<Pair<String, Long>> = setOfNotNull(
     txn.originalAmount?.let { (txn.originalCurrency ?: txn.currency) to abs(it) }
 )
 
+/** What tells apart what was bought, which the installments of one purchase share. */
+private fun SortedTxn.purchase(): List<Any?> = if (txn.installments == null) {
+    listOf(txn.id)
+} else {
+    listOf(
+        txn.accountId,
+        txn.day,
+        txn.installments,
+        txn.originalAmount,
+        shopKey(txn.description)
+    )
+}
+
 /** An entry that may be for [one]. */
 private class Possible(val one: SortedTxn, val entry: History, val isExact: Boolean, val days: Long)
 
@@ -100,9 +115,11 @@ fun findMaserGaps(
     val byId = history.associateBy { it.id }
     val linked = sorted.filter {
         it.txn.maserEntry?.let(byId::get)?.isDonation == !it.isIncome
-    }.associate { it.txn.id to it.txn.maserEntry }
+    }.associate { it.txn.id to it.txn.maserEntry!! }
     val recorded = linked.keys.toMutableSet()
-    val taken = linked.values.toMutableSet()
+    // What each entry is for: a transaction, or a purchase with all of its installments.
+    val taken = sorted.filter { it.txn.id in linked }
+        .associate { linked.getValue(it.txn.id) to it.purchase() }.toMutableMap()
     // One entry stands for one transaction, so the second of two equal ones is still found missing.
     candidates.filter { it.txn.id !in linked }.flatMap { one ->
         val amounts = one.amounts()
@@ -117,15 +134,18 @@ fun findMaserGaps(
     }.sortedWith(compareBy({ !it.isExact }, { it.days })).forEach {
         if (it.one.txn.id in recorded || it.entry.id in taken) return@forEach
         recorded += it.one.txn.id
-        taken += it.entry.id
+        taken[it.entry.id] = it.one.purchase()
     }
     // A donation in installments may have been written down once, with all it comes to.
     candidates.filter { !it.isIncome && it.txn.installments != null }.forEach { one ->
         val whole = one.wholeAmounts()
-        val isThere = entries[true].orEmpty().any {
-            it.currency to it.minor() in whole && distance(one, it) <= DONATION_DAYS
-        }
-        if (isThere) recorded += one.txn.id
+        val purchase = one.purchase()
+        val entry = entries[true].orEmpty().firstOrNull {
+            it.currency to it.minor() in whole && distance(one, it) <= DONATION_DAYS &&
+                taken.getOrDefault(it.id, purchase) == purchase
+        } ?: return@forEach
+        recorded += one.txn.id
+        taken[entry.id] = purchase
     }
 
     val start = days.values.minOrNull()?.let { maxOf(it, today.minusYears(1)) }
@@ -137,7 +157,8 @@ fun findMaserGaps(
     return MaserGaps(
         missing = missing,
         salaries = salaries,
-        recorded = recorded
+        recorded = recorded,
+        entries = taken.keys
     )
 }
 
@@ -150,14 +171,16 @@ private fun nameIn(description: String): String =
 
 /**
  * Transactions as entries for the maser records, under the user's own names for them where known.
- * [rules] hold those the user gave before, and [aliases] the ones from documents.
+ * [rules] hold those the user gave before, and [aliases] the ones from documents. [taken] are the
+ * ids of entries that are for other transactions, so they don't say that one of these is logged.
  */
 fun toReview(
     txns: List<SortedTxn>,
     rules: List<ShopRule>,
     aliases: Map<String, String>,
     history: List<History>,
-    now: ZonedDateTime
+    now: ZonedDateTime,
+    taken: Set<Int> = emptySet()
 ): List<ReviewEntry> {
     val names = rules.associate { it.key to it.maserName }
     val entries = txns.map { one ->
@@ -174,6 +197,12 @@ fun toReview(
         aliasKey(entry.isDonation, entry.name) to name
     }
     return prepareReview(entries, history, aliases + taught, now).zip(txns) { entry, one ->
-        entry.copy(sourceId = one.txn.id, isUnsure = one.category == null)
+        entry.copy(
+            sourceId = one.txn.id,
+            isUnsure = one.category == null,
+            loggedAs = entry.loggedAs?.takeIf { it.id !in taken },
+            // A document may list a receipt twice, but these are two that were paid.
+            repeat = false
+        )
     }
 }
