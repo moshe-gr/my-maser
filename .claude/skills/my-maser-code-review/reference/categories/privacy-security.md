@@ -10,9 +10,10 @@ Mission: make sure the user's financial and personal data only leaves the phone 
 | frankfurter.dev | currency codes and date ranges only | always |
 | Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; **redacted text** of shared text, matching Gmail messages and every PDF that has text (scans and photos as files); chat questions and requests, and the forms of earlier ones; for questions that don't fit the form, chat tool results from `ChatTools` (totals and the entries a question is about, at most `MAX_ROWS` entries or `MAX_GROUPS` totals in a list); files the user attaches to a chat question | `AI_ENABLED` on (and Gmail connected for email) |
 | Gmail API | read-only search/read with the user's token | user connected Gmail |
+| A backup file of Finances | everything in `finance.db`, encrypted with the user's password | the user picks the password and the place |
 | Google backup | DB, DataStore, locale file, theme mirror (no Firebase/Google ids) | Android backup |
 
-Never: entries a chat question isn't about, unredacted locked-PDF text or files, unredacted email text, PDF passwords, tokens, email subjects stored, mail/document content or amounts-with-names in logs.
+Never: anything from `finance.db` to Gemini, Google backup, notifications or logs; a recognized statement without asking; a full account or card number stored; entries a chat question isn't about, unredacted locked-PDF text or files, unredacted email text, PDF passwords, tokens, email subjects stored, mail/document content or amounts-with-names in logs.
 
 ## Checklist
 
@@ -28,7 +29,7 @@ Never: entries a chat question isn't about, unredacted locked-PDF text or files,
 - The privacy explanation strings (Settings AI/Gmail sections) no longer matching what is actually sent.
 
 **Logs**
-- `Log.*`/`println`/exception messages containing: amounts with names, entry lists, document/email text, model replies, chat questions/answers, tokens (`Authorization` headers), PDF passwords, email addresses. House rule: ids, counts, sizes, timings, finish reasons only (`MyMaserAi`, `MyMaserGmail`).
+- `Log.*`/`println`/exception messages containing: amounts with names, entry lists, document/email text, model replies, chat questions/answers, tokens (`Authorization` headers), PDF passwords, email addresses. House rule: ids, counts, sizes, timings, finish reasons only (`MyMaserAi`, `MyMaserGmail`, `MyMaserFinance`).
 - `IOException("Gmail answered $code: $reason")` style messages carrying response bodies that might include personal data — capped at `ERROR_BODY_CHARS`; don't widen.
 - `toString()` of data classes holding sensitive fields being logged implicitly (string templates).
 
@@ -40,7 +41,7 @@ Never: entries a chat question isn't about, unredacted locked-PDF text or files,
 - Notifications showing amounts/names on the lock screen — consider `VISIBILITY_PRIVATE` for new sensitive notifications.
 - Cleartext HTTP (`http://`), `usesCleartextTraffic`, custom `TrustManager`/`HostnameVerifier`.
 - Secrets/API keys committed in source or resources (Firebase config lives in the ignored `google-services.json`).
-- Clipboard writes of sensitive data; screenshots of sensitive screens (`FLAG_SECURE` is not used — only flag if a new screen shows secrets like the PDF password).
+- Clipboard writes of sensitive data; screenshots of sensitive screens (`FLAG_SECURE` is on while Finances is shown, through the one `SecureWindow` in `MainScreen`; elsewhere only flag a new screen that shows secrets like the PDF password).
 
 **Storage**
 - Secrets stored unencrypted (passwords, tokens) — the Gmail token must never be stored; only the Keystore-encrypted PDF password may be.

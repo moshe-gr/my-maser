@@ -12,6 +12,7 @@ A personal **ma'aser** (Jewish tithe) tracker, in English and Hebrew.
 - A one-off **balance adjustment** carries over the pre-multi-currency running total.
 - **Predictions / forecast / pace**: recurring income/donations are detected, due cards and reminders are shown, and the year-end balance is projected.
 - **AI (opt-in)**: documents shared into the app, scanned (ML Kit) or picked, and a daily **Gmail** check (read-only scope) are read by **Gemini** (Firebase AI) into entries the user reviews before saving. Locked payslip PDFs are opened **on the phone** with a Keystore-encrypted password. Emails, shared text and PDFs that have text are sent only as **redacted text**; photos and scans go as files. The questions the chat suggests, and simple quick-add notes with a day, are answered on the phone. In the **chat**, Gemini turns most questions into a form (`RecordQuery`) that the phone fills in and shows as a table, so only the question is sent; a question like an earlier one isn't sent at all. Questions that don't fit the form, and those about a file, are answered by Gemini calling on-device tools that return totals, comparisons and **only the entries a question is about**, in capped lists. When the user asks, it also **proposes** adding, editing or deleting entries (`propose_changes` → `ChatProposal`), which are saved only from `ChangeReviewSheet`, with undo. A plain request ("add 180 to…", "remind me on Sunday") comes back as a form too (`RecordAction`), and the phone finds the entries and prepares the same review. Answers have buttons for the next step (`actionsFor`), and Home shows up to two next-step cards (`nextSteps`); both only open a form, a review or History.
+- **Finances**: a locked tab for bank and card statements (Excel, CSV, PDF), read **on the phone** into accounts and transactions, in an encrypted database of their own. Nothing in it is sent to Gemini, or reachable from the chat, Gmail or reminders. It shows no In/Out totals yet: a card's bill and its purchases would be counted twice.
 - **Reminders**: daily WorkManager job → notifications with deep links into a prefilled form. Entries marked to take care of are brought up once a month, in its first week. An entry can also have its own day (`remindOn`), when it's brought up once.
 
 Money is the product. A wrong balance, a lost entry, or personal data leaving the phone is the worst outcome.
@@ -21,13 +22,13 @@ Money is the product. A wrong balance, a lost entry, or personal data leaving th
 Single module `:app`, package `com.example.mymaser`, no build flavors (variants: `debug`, `release` — release is R8-minified with resource shrinking).
 - Kotlin 2.5 via AGP 9.5 built-in Kotlin, JDK 17, KSP. `minSdk 30`, `targetSdk`/`compileSdk 37`.
 - Jetpack Compose + Material 3, Navigation Compose, `lifecycle-viewmodel-compose`, AppCompat (for per-app locales and night mode), SplashScreen.
-- Room 2.8 (`HistoryDb`, version 10, `AutoMigration`s, schemas exported to `app/schemas/`).
+- Room 2.8 (`HistoryDb`, version 10, `AutoMigration`s, schemas exported to `app/schemas/`), and `FinanceDb` (version 1) opened through SQLCipher.
 - DataStore Preferences (`Context.dataStore`, file `my_maser_prefs`), one SharedPreferences file (`theme_mirror`) for synchronous start-up reads.
 - WorkManager (`GmailImportWorker`, `ReminderWorker`), notifications, one `BroadcastReceiver`.
 - Firebase AI (Gemini, `GenerativeBackend.googleAI()`), Firebase App Check (debug provider in `src/debug`, Play Integrity in `src/release`). The app must build and run **without** `google-services.json` (AI then reports `AiError.NotConfigured`).
 - Play Services Identity `AuthorizationClient` for the Gmail token; Gmail REST and frankfurter.dev over plain `HttpURLConnection`.
 - PDFBox-Android (locked PDFs), ML Kit document scanner, `org.json` (parsing), `kotlinx.serialization.json` (`JsonElement` only, for function-call args — no `@Serializable` classes).
-- **Not used** (don't recommend them as fixes): Hilt/Koin/Dagger or any DI framework, Retrofit/OkHttp, RxJava, EventBus, LiveData, Fragments, XML layouts, SQLCipher, EncryptedSharedPreferences.
+- **Not used** (don't recommend them as fixes): Hilt/Koin/Dagger or any DI framework, Retrofit/OkHttp, RxJava, EventBus, LiveData, Fragments, XML layouts, EncryptedSharedPreferences. SQLCipher is for `FinanceDb` only.
 
 ## Architecture map (`app/src/main/java/com/example/mymaser/`)
 
@@ -40,7 +41,8 @@ Single module `:app`, package `com.example.mymaser`, no build flavors (variants:
 | `gmail/` | `GmailAuth` (silent token, clear token), `GmailApi` (REST), `GmailImporter` (pure-ish, testable via `GmailSource`/`PendingImportStore` fakes), `GmailImportWorker` + `GmailScheduler`, `PendingImport` entity/DAO |
 | `reminders/` | `ReminderRules` (pure), `ReminderScheduler`, `ReminderWorker`, `Notifications`, `ReminderReceiver`, `DeepLink` |
 | `settings/` | `SettingsKeys`, `AppPreferences` (typed reads/flows/writes), `PdfPasswords` (Keystore AES-GCM), `SettingsViewModel`, `SettingsActivity`, `settings/gui/**` |
-| `gui/` | `screens/**` (Main, Home, History, Chat, bars, `NavigationViewModel`), `components/**`, `theme/**` (`MaserMotion`, `maserColors`, `ScreenPreviews`), `CurrencyFormat.kt` |
+| `finance/` | `data/` (`FinanceDb`, `FinanceKey`, `FinanceStore`: opening, backup, restore, delete), `statement/` (file → `StatementTable` → `parseStatement` → `mergeStatement`, and the guard `looksLikeStatement`), pure `domain/`, `FinanceLock`, `StatementImport`, `FinanceViewModel` |
+| `gui/` | `finance/**` (gate, own navigation graph, overview, transactions, import, backup), `screens/**` (Main, Home, History, Chat, bars, `NavigationViewModel`), `components/**`, `theme/**` (`MaserMotion`, `maserColors`, `ScreenPreviews`), `CurrencyFormat.kt` |
 
 Tests: `app/src/test` — plain JUnit 4 on the JVM (no Robolectric), fakes for `AiClient`, `GmailSource`, `PendingImportStore`, `PdfUnlocker`; `org.json` added as a test dependency. `app/src/androidTest` — `HistoryMigrationTest` (Room `MigrationTestHelper`), `PdfBoxUnlockerTest`.
 
@@ -59,9 +61,12 @@ Tests: `app/src/test` — plain JUnit 4 on the JVM (no Robolectric), fakes for `
 - Room: every entity change bumps `HistoryDb.version` and adds an `AutoMigration` (with an `AutoMigrationSpec` for deletes/renames/data fixes); new non-null columns need `@ColumnInfo(defaultValue = …)`; the new `app/schemas/.../<version>.json` must be committed; data-changing migrations get a `HistoryMigrationTest` case. **Never** `fallbackToDestructiveMigration` ("failing to open can be fixed by an update, wiped records can't").
 - DataStore keys live in `SettingsKeys`. **Their string names are persisted: never rename, reuse or change a key's type.** Reads go through `Preferences.x()` + `Context.xFlow()` with `.distinctUntilChanged()`; multi-key writes happen in **one** `dataStore.edit {}`.
 - `backup_rules.xml` (Android 11) and `data_extraction_rules.xml` (12+) must stay in step; they include the DB, the DataStore file, the locale file and `theme_mirror.xml`, and deliberately exclude Firebase/Google identifiers. Any new persisted file must be consciously included or excluded in **both**.
+- **Finance data is kept apart**: `finance.db` and its key live in `noBackupFilesDir`, so they're in no backup rule on purpose. `FinanceStore` never deletes data because it can't be read; it says so (`FinanceAccess.Unreadable`) and the user restores or starts over. The Keystore key isn't tied to the screen lock, as Android destroys such keys when the lock is removed: `FinanceLock` guards the screens, encryption guards the files.
+- Finance money is whole minor units (`Long`), not `Float`. Only an account's last 4 digits are kept, and never the statement file. `FinanceSnapshot` must hold every table (`FinanceRulesTest`), or a backup would leave one out.
 - The PDF password is AES-GCM encrypted with an AndroidKeyStore key; a key lost after restore removes the stored value.
 
 **AI & privacy**
+- `ai/`, `gmail/`, `reminders/`, `history/` and `settings/` may not import anything from `finance/` but `looksLikeStatement` (`FinanceRulesTest`). `unlockPdfs` holds back a PDF that looks like a statement: a share offers Finances, the chat asks, and Gmail sends nothing of that email. A photo of a statement can't be recognized, and the texts say so.
 - Nothing is sent to Gemini unless `AI_ENABLED` is on — `DocumentImporter.read` checks it, the chat checks it, the Gmail worker and scheduler check it.
 - A chat question without a file goes through `RecordQuestions` first: a remembered pattern, else one request to `GeminiQueryPlanner` with the question and up to `EARLIER_QUESTIONS` earlier ones and their forms, **never results or amounts from the records**. `parseQueryPlan` rejects any unknown value instead of guessing. Only a question that doesn't fit the form goes on to `GeminiChat`, without asking, as the user chose.
 - `QuestionPatterns` match exactly, with no fuzzy matching: a near miss would answer another question. "Not what I meant" stores a pattern with no query, so it isn't learned again. Each keeps a count and the user's last wording, names included, for `mostAsked`; that wording never leaves the phone except in its backup.
