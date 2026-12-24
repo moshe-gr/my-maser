@@ -1,0 +1,424 @@
+package com.example.mymaser.finance
+
+import android.content.ContentProvider
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.mymaser.ai.readFiles
+import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.BackupRead
+import com.example.mymaser.finance.data.FinanceAccess
+import com.example.mymaser.finance.data.FinanceDao
+import com.example.mymaser.finance.data.FinanceDb
+import com.example.mymaser.finance.data.FinanceKey
+import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.finance.data.Statement
+import com.example.mymaser.finance.data.StatementLayout
+import com.example.mymaser.finance.data.Txn
+import com.example.mymaser.finance.statement.StatementKind
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.security.KeyStore
+import java.text.Normalizer
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+private const val PASSWORD = "סיסמה ארוכה 12"
+private const val SECRET = "Invented Grocer"
+
+/** Not the app's own, which these tests would delete. */
+private const val KEY_ALIAS = "finance_key_test"
+private val DAY = LocalDate.of(2026, 12, 1)
+
+@RunWith(AndroidJUnit4::class)
+class FinanceStoreTest {
+
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val directory = File(context.noBackupFilesDir, "test")
+    private var store = FinanceStore(context, directory, KEY_ALIAS)
+
+    private val dao: FinanceDao get() = (store.access.value as FinanceAccess.Ready).db.dao()
+
+    private val statement = Statement(
+        accountId = 0,
+        firstDay = DAY,
+        lastDay = DAY,
+        closingBalance = 5_000,
+        closingCurrency = "ILS",
+        documentHash = "hash",
+        importedOn = DAY
+    )
+
+    private fun txns(count: Int) = List(count) {
+        Txn(
+            accountId = 0,
+            statementId = 0,
+            day = DAY,
+            amount = -1_050L - it,
+            currency = "ILS",
+            description = SECRET
+        )
+    }
+
+    private suspend fun fill(count: Int = 3) = dao.saveStatement(
+        Account(kind = StatementKind.Bank, name = "Bank", lastDigits = "1234", currency = "ILS"),
+        statement,
+        txns(count),
+        StatementLayout("key", StatementKind.Bank, "0:Date"),
+        dataVersion = store::dataVersion
+    )!!
+
+    private suspend fun read(bytes: ByteArray, password: String = PASSWORD) =
+        store.readBackup(ByteArrayInputStream(bytes), password)
+
+    /** Lets go of the file as the app closing does, and opens it again as a new start of it would. */
+    private suspend fun reopen() {
+        (store.access.value as? FinanceAccess.Ready)?.db?.close()
+        store = FinanceStore(context, directory, KEY_ALIAS)
+        store.open()
+    }
+
+    @Before
+    fun setUp() = runBlocking {
+        directory.deleteRecursively()
+        directory.mkdirs()
+        store.deleteAll()
+    }
+
+    @After
+    fun tearDown() {
+        (store.access.value as? FinanceAccess.Ready)?.db?.close()
+        directory.deleteRecursively()
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(KEY_ALIAS)
+    }
+
+    @Test
+    fun dataSurvivesARestartAndIsUnreadableInItsFiles() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        val files = directory.listFiles().orEmpty()
+        assertTrue(files.any { it.name == "finance.db" })
+        files.forEach { file ->
+            val content = String(file.readBytes(), Charsets.ISO_8859_1)
+            assertFalse(file.name, SECRET in content)
+            assertFalse(file.name, "SQLite format 3" in content)
+        }
+        reopen()
+        assertEquals(before, dao.snapshot())
+    }
+
+    @Test
+    fun aLostKeyDeletesNothing() = runBlocking {
+        fill()
+        val key = File(directory, "finance.key")
+        val file = File(directory, "finance.db")
+        val saved = key.readBytes()
+        (store.access.value as FinanceAccess.Ready).db.close()
+        val size = file.length()
+
+        key.delete()
+        reopen()
+        assertEquals(FinanceAccess.Unreadable, store.access.value)
+        key.writeBytes(ByteArray(saved.size))
+        reopen()
+        assertEquals(FinanceAccess.Unreadable, store.access.value)
+        assertEquals(size, file.length())
+
+        key.writeBytes(saved)
+        reopen()
+        assertEquals(3, dao.txns().size)
+    }
+
+    @Test
+    fun nothingIsLockedWithAKeyThatWasNotKept() = runBlocking {
+        store.deleteAll()
+        (store.access.value as FinanceAccess.Ready).db.close()
+        directory.deleteRecursively()
+        // A full folder in the key's place, which the finished key can't replace.
+        val inTheWay = File(directory, "finance.key").apply { mkdirs() }
+        File(inTheWay, "file").writeText("in the way")
+        assertThrows(IOException::class.java) { FinanceKey(inTheWay, KEY_ALIAS).create() }
+
+        directory.deleteRecursively()
+        directory.mkdirs()
+        reopen()
+        fill()
+        reopen()
+        assertEquals(3, dao.txns().size)
+    }
+
+    @Test
+    fun anotherAppFailingToGiveOrTakeAFileIsNoCrash() = runBlocking {
+        var asked = 0
+        val broken = object : ContentProvider() {
+            override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+                asked++
+                throw IllegalStateException("broken")
+            }
+
+            override fun onCreate() = true
+
+            override fun getType(uri: Uri): String = "application/pdf"
+
+            override fun query(
+                uri: Uri,
+                projection: Array<String>?,
+                selection: String?,
+                selectionArgs: Array<String>?,
+                sortOrder: String?
+            ): Cursor? = null
+
+            override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+            override fun delete(uri: Uri, where: String?, args: Array<String>?) = 0
+
+            override fun update(
+                uri: Uri,
+                values: ContentValues?,
+                where: String?,
+                args: Array<String>?
+            ) = 0
+        }
+        broken.attachInfo(context, ProviderInfo().apply { authority = "broken" })
+        val withBroken = object : ContextWrapper(context) {
+            override fun getApplicationContext() = this
+
+            override fun getContentResolver() = ContentResolver.wrap(broken)
+        }
+        val file = Uri.parse("content://broken/file")
+        (store.access.value as FinanceAccess.Ready).db.close()
+        store = FinanceStore(withBroken, directory, KEY_ALIAS)
+        store.open()
+
+        assertFalse(store.export(file, PASSWORD))
+        assertEquals(BackupRead.Failed, store.readBackup(file, PASSWORD))
+        assertNull(readStatement(withBroken, file))
+        assertEquals(1, readFiles(withBroken, listOf(file)).skipped)
+        assertEquals(4, asked)
+    }
+
+    @Test
+    fun aDamagedFileIsKept() = runBlocking {
+        fill()
+        (store.access.value as FinanceAccess.Ready).db.close()
+        val file = File(directory, "finance.db")
+        val damaged = ByteArray(file.length().toInt()) { 7 }
+        file.writeBytes(damaged)
+        reopen()
+        assertEquals(FinanceAccess.Unreadable, store.access.value)
+        assertTrue(damaged.contentEquals(file.readBytes()))
+    }
+
+    @Test
+    fun aBackupRestoresEverythingAndNeedsItsPassword() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        val copy = File(directory, "copy.db")
+        store.writeBackup(before, copy, PASSWORD)
+        val bytes = copy.readBytes()
+        assertFalse(SECRET in String(bytes, Charsets.ISO_8859_1))
+        assertFalse(File(directory, "copy.db-wal").exists())
+
+        assertEquals(BackupRead.Refused, read(bytes, "another password"))
+        assertEquals(BackupRead.Refused, read(ByteArray(0)))
+        assertEquals(BackupRead.Refused, read("not a backup".toByteArray()))
+        val cut = read(bytes.copyOf(bytes.size / 2))
+        assertTrue("$cut", cut !is BackupRead.Read)
+        assertEquals(before, dao.snapshot())
+
+        store.deleteAll()
+        assertTrue(dao.txns().isEmpty())
+        val read = read(bytes) as BackupRead.Read
+        assertTrue(store.restore(read.snapshot))
+        assertEquals(before, dao.snapshot())
+        assertFalse(File(directory, "restore.db").exists())
+    }
+
+    @Test
+    fun aBackupThatDoesNotFitChangesNothing() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        assertFalse(store.restore(before.copy(statements = emptyList())))
+        assertEquals(before, dao.snapshot())
+    }
+
+    @Test
+    fun aBackupReplacesDataWhoseKeyIsLost() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        File(directory, "finance.key").delete()
+        reopen()
+        assertTrue(store.restore(before))
+        assertEquals(before, dao.snapshot())
+        reopen()
+        assertEquals(before, dao.snapshot())
+    }
+
+    @Test
+    fun aFailedRestoreLeavesUnreadableDataAsItWas() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        val key = File(directory, "finance.key")
+        val saved = key.readBytes()
+        (store.access.value as FinanceAccess.Ready).db.close()
+        key.writeBytes(ByteArray(saved.size))
+        val file = File(directory, "finance.db").readBytes()
+        reopen()
+        assertFalse(store.restore(before.copy(statements = emptyList())))
+        assertEquals(FinanceAccess.Unreadable, store.access.value)
+        assertTrue(file.contentEquals(File(directory, "finance.db").readBytes()))
+
+        // An update that can read it again finds it all.
+        key.writeBytes(saved)
+        reopen()
+        assertEquals(before, dao.snapshot())
+    }
+
+    @Test
+    fun damageInTheMiddleIsFoundOnReadingAndKept() = runBlocking {
+        fill(count = 2_000)
+        val before = dao.snapshot()
+        (store.access.value as FinanceAccess.Ready).db.close()
+        val file = File(directory, "finance.db")
+        RandomAccessFile(file, "rw").use {
+            // The first page is whole, so it opens.
+            val half = (it.length() / 2).toInt()
+            it.seek(it.length() / 4)
+            it.write(ByteArray(half) { 7 })
+        }
+        reopen()
+        val db = (store.access.value as FinanceAccess.Ready).db
+        try {
+            db.dao().txns()
+            error("Damaged data was read")
+        } catch (e: SQLiteException) {
+            store.readFailed(db, e)
+        }
+        assertEquals(FinanceAccess.Unreadable, store.access.value)
+        assertTrue(file.exists())
+        assertTrue(store.restore(before))
+        assertEquals(before, dao.snapshot())
+    }
+
+    @Test
+    fun whatAStoppedBackupLeftIsRemoved() = runBlocking {
+        fill()
+        (store.access.value as FinanceAccess.Ready).db.close()
+        val left = listOf("export.db", "restore.db").map { File(directory, it) }
+        left.forEach { it.writeText("left") }
+        store = FinanceStore(context, directory, KEY_ALIAS)
+        store.open()
+        assertTrue(left.none { it.exists() })
+        assertEquals(3, dao.txns().size)
+    }
+
+    @Test
+    fun aBackupWithAnUnknownKindIsUnsupported() = runBlocking {
+        fill()
+        val copy = File(directory, "copy.db")
+        store.writeBackup(dao.snapshot(), copy, PASSWORD)
+        val password = Normalizer.normalize(PASSWORD, Normalizer.Form.NFC).encodeToByteArray()
+        FinanceDb.open(context, copy, password, isSingleFile = true).apply {
+            openHelper.writableDatabase.execSQL("UPDATE Account SET kind = 'Wallet'")
+            close()
+        }
+        assertEquals(BackupRead.Unsupported, read(copy.readBytes()))
+    }
+
+    @Test
+    fun aStatementComparedWithOldDataIsNotSaved() = runBlocking {
+        val saved = fill()
+        val account = dao.accounts().single()
+        val compared = dao.txnIdsOf(account.id).toSet()
+
+        suspend fun save(account: Account, comparedWith: Set<Long>) =
+            dao.saveStatement(account, statement, txns(1), null, comparedWith, store::dataVersion)
+        assertNull(save(account, emptySet()))
+        assertEquals(3, dao.txns().size)
+        assertEquals(1, save(account, compared)?.txns)
+
+        // An undo at the same time takes back only its own statement.
+        val now = dao.txnIdsOf(account.id).toSet()
+        val undoing = async(Dispatchers.IO) { dao.undo(saved, store::dataVersion) }
+        val added = async(Dispatchers.IO) { save(account, now) }
+        undoing.await()
+        val kept = 1 + if (added.await() == null) 0 else 1
+        assertEquals(listOf(account), dao.accounts())
+        assertEquals(kept, dao.statements().size)
+        assertEquals(kept, dao.txns().size)
+        assertNull(save(account, now))
+    }
+
+    @Test
+    fun undoRemovesTheStatementAndItsNewAccount() = runBlocking {
+        assertTrue(dao.undo(fill(), store::dataVersion))
+        assertTrue(dao.txns().isEmpty() && dao.accounts().isEmpty())
+        assertEquals(1, dao.layouts().size)
+    }
+
+    @Test
+    fun undoAfterARestoreLeavesTheStatementThatHasTheSameId() = runBlocking {
+        val saved = fill()
+        val before = dao.snapshot()
+        val other = before.copy(
+            statements = before.statements.map { it.copy(documentHash = "another") }
+        )
+        assertTrue(store.restore(other))
+        dao.undo(saved, store::dataVersion)
+        assertEquals(other, dao.snapshot())
+    }
+
+    @Test
+    fun undoAfterARestoreLeavesEvenTheSameStatement() = runBlocking {
+        val saved = fill()
+        val before = dao.snapshot()
+        assertTrue(store.restore(before))
+        assertFalse(dao.undo(saved, store::dataVersion))
+        assertEquals(before, dao.snapshot())
+    }
+
+    @Test
+    fun twoBackupsReadAtOnceDoNotMixUp() = runBlocking {
+        val copies = listOf(3, 500).map { count ->
+            fill(count)
+            val copy = File(directory, "copy$count.db")
+            val snapshot = dao.snapshot()
+            store.writeBackup(snapshot, copy, PASSWORD)
+            snapshot to copy.readBytes()
+        }
+        val reads = copies.map { [_, bytes] -> async(Dispatchers.IO) { read(bytes) } }
+        assertEquals(copies.map { BackupRead.Read(it.first) }, reads.map { it.await() })
+    }
+
+    @Test
+    fun deletingEverythingLeavesNothingOfItBehind() = runBlocking {
+        fill()
+        val old = File(directory, "finance.key").readBytes()
+        store.deleteAll()
+        assertTrue(dao.accounts().isEmpty() && dao.layouts().isEmpty())
+        assertFalse(old.contentEquals(File(directory, "finance.key").readBytes()))
+        assertFalse(SQLiteDatabase.deleteDatabase(File(directory, "export.db")))
+    }
+}

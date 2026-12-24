@@ -24,6 +24,29 @@ interface GmailSource {
     suspend fun pdf(messageId: String, ref: GmailMessage.PdfRef): ByteArray?
 }
 
+/** Why an email isn't sent to be read, though it may hold a payslip or a receipt. */
+enum class GmailLeftOut {
+    /** It has what looks like a bank or card statement. */
+    Statement,
+
+    /** It has a PDF too big to look at, or that the phone couldn't check all of. */
+    Unchecked
+}
+
+/**
+ * These emails that were left out, each as when it was found and its id, and [messageId] with them.
+ * One found again, as when the check was stopped before settling it, counts once.
+ */
+internal fun Set<String>.withLeftOut(messageId: String, nowMillis: Long): Set<String> =
+    filterNot { it.substringAfter(':') == messageId }.toSet() + "$nowMillis:$messageId"
+
+/** How long Settings tells of an email that was left out. */
+internal const val KEEP_LEFT_OUT_MILLIS = 7L * 24 * 60 * 60 * 1000
+
+/** Those of [withLeftOut] found at [millis] or later. */
+internal fun Set<String>.foundSince(millis: Long): Set<String> =
+    filter { (it.substringBefore(':').toLongOrNull() ?: 0) >= millis }.toSet()
+
 /** What the importer needs to store; [PendingImportDao] in the app. */
 interface PendingImportStore {
     /** Ids already settled, so not read again; emails waiting for a retry aren't among them. */
@@ -50,9 +73,12 @@ data class GmailRun(
  * Reads new matching emails into [PendingImport]s. Each email is looked at once: what it holds is
  * kept for review, and emails with nothing to add are remembered so they're skipped next time.
  * [unlock] redacts what's sent and reads the documents the phone knows by itself. An email with no
- * amount in it isn't sent at all.
+ * amount in it isn't sent at all, and neither is one with a bank or card statement, or with a PDF
+ * that's too big to tell or that the phone couldn't check all of.
  * An entry the document gives no date is dated the day the email arrived in [zone] (see
  * [parseExtraction][com.example.mymaser.ai.parseExtraction]), not the day it's reviewed.
+ * [onLeftOut] hears the id of each email left out, and why, before it's settled, as it isn't looked at
+ * again even if the run is stopped just then.
  * [log] gets one line per step, with message ids but never mail content.
  */
 class GmailImporter(
@@ -61,6 +87,7 @@ class GmailImporter(
     private val unlock: suspend (
         List<AiInput>
     ) -> Unlocked = { Unlocked(it, locked = 0, unreadable = 0) },
+    private val onLeftOut: suspend (messageId: String, GmailLeftOut) -> Unit = { _, _ -> },
     private val log: (String) -> Unit = {},
     private val zone: ZoneId = ZoneId.systemDefault()
 ) {
@@ -114,6 +141,8 @@ class GmailImporter(
                 return stoppedByNetwork(e, found, locked)
             }
             val opened = unlock(attached)
+            val leftOut = message.pdfs.size - attached.count { it is AiInput.File } +
+                opened.unchecked.size + opened.partlyRead
             val parts =
                 "text=${message.text.length} pdfs=${message.pdfs.size} attached=${attached.size}"
             if (opened.locked > 0) {
@@ -129,20 +158,28 @@ class GmailImporter(
             }
             val readHere = opened.entries
                 .toExtracted(basis, fallbackCurrency, today, sentOn, onPhone = true)
-            val nothingToSend = inputs.all { it is AiInput.Text && !mayHoldAmount(it.text) }
+            if (opened.statements.isNotEmpty()) {
+                onLeftOut(id, GmailLeftOut.Statement)
+                log("$id: a bank or card statement, not sent")
+            } else if (leftOut > 0) {
+                onLeftOut(id, GmailLeftOut.Unchecked)
+                log("$id: $leftOut PDF(s) too big or not fully checked, not sent")
+            }
+            val nothingToSend = opened.statements.isNotEmpty() || leftOut > 0 ||
+                inputs.all { it is AiInput.Text && !mayHoldAmount(it.text) }
             if (nothingToSend && readHere.isNotEmpty()) {
                 log("$id: $parts, ${readHere.size} entr(ies) read on the phone")
                 settle(id, PendingImport.PENDING, entriesToJson(readHere))
                 found++
                 continue
             }
-            if (inputs.isEmpty()) {
+            if (inputs.isEmpty() && opened.statements.isEmpty() && leftOut == 0) {
                 log("$id: $parts, nothing readable (${opened.unreadable} unreadable PDF(s)), done")
                 settle(id, PendingImport.DONE)
                 continue
             }
             if (nothingToSend) {
-                log("$id: $parts, no amount in it, done without AI")
+                log("$id: $parts, nothing to send, done without AI")
                 settle(id, PendingImport.DONE)
                 continue
             }
@@ -167,11 +204,8 @@ class GmailImporter(
                 }
 
                 is AiResult.Error -> when (result.reason) {
-                    AiError.Network -> return stoppedByNetwork(
-                        IOException("Gemini unreachable"),
-                        found,
-                        locked
-                    )
+                    AiError.Network ->
+                        return stoppedByNetwork(IOException("Gemini unreachable"), found, locked)
 
                     AiError.Failed -> {
                         val status = when {

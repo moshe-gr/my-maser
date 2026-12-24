@@ -1,0 +1,180 @@
+package com.example.mymaser.finance
+
+import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.Statement
+import com.example.mymaser.finance.data.StatementLayout
+import com.example.mymaser.finance.data.Txn
+import com.example.mymaser.finance.domain.accountFor
+import com.example.mymaser.finance.statement.ColumnMap
+import com.example.mymaser.finance.statement.KnownRow
+import com.example.mymaser.finance.statement.MergedRow
+import com.example.mymaser.finance.statement.ParsedStatement
+import com.example.mymaser.finance.statement.RowState
+import com.example.mymaser.finance.statement.StatementColumn
+import com.example.mymaser.finance.statement.StatementKind
+import com.example.mymaser.finance.statement.StatementRead
+import com.example.mymaser.finance.statement.StatementTable
+import com.example.mymaser.finance.statement.mergeStatement
+import java.time.LocalDate
+
+/** Where importing a statement stands. */
+sealed interface StatementImport {
+    data object Idle : StatementImport
+
+    data object Reading : StatementImport
+
+    /** [layout] describes a table no transactions were found in, without what it says. */
+    data class Failed(val reason: StatementRead.Reason, val layout: String? = null) :
+        StatementImport
+
+    /** The columns aren't known, so the user says which is which. */
+    data class Columns(
+        val table: StatementTable,
+        val documentHash: String,
+        /** What the user chose so far. */
+        val columns: ColumnMap,
+        val kind: StatementKind,
+        val titles: List<String>,
+        /** A few of the table's rows. */
+        val samples: List<List<String>>,
+        /** See [Review.hasMinusForOut]. */
+        val hasMinusForOut: Boolean? = null
+    ) : StatementImport {
+        /** What the user said of the minus was about the column and kind they saw it in. */
+        fun choosing(columns: ColumnMap, kind: StatementKind): Columns {
+            fun ColumnMap.amounts() = filterValues { it == StatementColumn.Amount }.keys
+            val isSame = kind == this.kind && columns.amounts() == this.columns.amounts()
+            return copy(
+                columns = columns,
+                kind = kind,
+                hasMinusForOut = hasMinusForOut.takeIf { isSame }
+            )
+        }
+    }
+
+    data class Review(
+        val table: StatementTable,
+        val documentHash: String,
+        val parsed: ParsedStatement,
+        val rows: List<MergedRow>,
+        val accounts: List<Account>,
+        /** One of [accounts], or a new one while its id is 0. */
+        val account: Account,
+        /** Columns the user pointed out, to remember once saved. */
+        val columns: ColumnMap?,
+        /** What the user said a card's minus means, or null while it's only worked out. */
+        val hasMinusForOut: Boolean? = null,
+        /** The day this very file was imported before. */
+        val importedBefore: LocalDate?,
+        /** The account's transactions [rows] were compared with. */
+        val comparedWith: Set<Long> = emptySet(),
+        /** Unsure rows the user wants, by their place in [rows]. */
+        val added: Set<Int> = emptySet(),
+        val isSaving: Boolean = false,
+        /** [rows] are still of the account chosen before. */
+        val isComparing: Boolean = false
+    ) : StatementImport {
+        /** Taking purchases for refunds would turn all of the amounts around. */
+        val isAskingOfSigns: Boolean get() = parsed.signExample != null && hasMinusForOut == null
+        val canSave: Boolean get() = !isSaving && !isComparing && !isAskingOfSigns
+        val isNewAccount: Boolean get() = account.id == 0L
+
+        /** What saving adds. */
+        val chosen: List<MergedRow>
+            get() = rows.filterIndexed { index, row ->
+                row.state == RowState.New || (row.state == RowState.Unsure && index in added)
+            }
+    }
+}
+
+/** What a card's minus means when [ParsedStatement.signExample] is a purchase, or money back. */
+internal fun ParsedStatement.minusForOutIf(isPurchase: Boolean): Boolean {
+    val isReadAsPurchase = signExample != null && signExample.amount < 0
+    return if (isPurchase == isReadAsPurchase) hasMinusForOut else !hasMinusForOut
+}
+
+internal fun newAccount(parsed: ParsedStatement) = Account(
+    kind = parsed.kind,
+    name = parsed.institution.orEmpty(),
+    lastDigits = parsed.lastDigits,
+    currency = parsed.rows.groupingBy { it.currency }.eachCount().maxBy { it.value }.key
+)
+
+/**
+ * The account to add to out of the ones there are now. When the chosen one was deleted meanwhile,
+ * it's the one the statement surely belongs to, or a new one under the name it had.
+ */
+internal fun StatementImport.Review.accountAmong(accounts: List<Account>): Account {
+    if (isNewAccount) return account
+    return accounts.firstOrNull { it.id == account.id }
+        ?: accountFor(parsed, accounts)
+        ?: newAccount(parsed).copy(name = account.name)
+}
+
+/** For [accounts] that have nothing to do with the ones there were, so what was chosen doesn't count. */
+internal fun StatementImport.Review.withAccountAmong(accounts: List<Account>) = copy(
+    account = accountFor(parsed, accounts) ?: newAccount(parsed),
+    added = emptySet()
+)
+
+/**
+ * The review compared again with what the data holds now, where [stored] are the transactions of
+ * [account]. What the user ticked stays, unless it's no longer in doubt.
+ */
+internal fun StatementImport.Review.comparedAgain(
+    accounts: List<Account>,
+    account: Account,
+    statements: List<Statement>,
+    stored: List<Txn>
+): StatementImport.Review {
+    val rows = mergeStatement(parsed.rows, stored.map { it.toKnown() })
+    return copy(
+        rows = rows,
+        accounts = accounts,
+        account = account,
+        importedBefore = statements.filter { it.documentHash == documentHash }
+            .maxOfOrNull { it.importedOn },
+        comparedWith = stored.mapTo(mutableSetOf()) { it.id },
+        added = added.filterTo(mutableSetOf()) { rows[it].state == RowState.Unsure },
+        isComparing = false
+    )
+}
+
+internal fun Txn.toKnown() = KnownRow(
+    id = id,
+    day = day,
+    amount = amount,
+    currency = currency,
+    description = description,
+    chargeDay = chargeDay,
+    reference = reference,
+    installment = installment
+)
+
+internal fun MergedRow.toTxn() = Txn(
+    accountId = 0,
+    statementId = 0,
+    day = row.day,
+    chargeDay = row.chargeDay,
+    amount = row.amount,
+    currency = row.currency,
+    originalAmount = row.originalAmount,
+    originalCurrency = row.originalCurrency,
+    description = row.description,
+    details = row.details,
+    reference = row.reference,
+    installment = row.installment?.number,
+    installments = row.installment?.of,
+    balance = row.balance
+)
+
+/** As stored in [StatementLayout.columns]: `0:Date,2:Description`. */
+internal fun ColumnMap.toText(): String =
+    entries.sortedBy { it.key }.joinToString(",") { [index, column] -> "$index:${column.name}" }
+
+/** Columns this version doesn't know are left out. */
+internal fun columnsFromText(text: String): ColumnMap = text.split(",").mapNotNull { part ->
+    val index = part.substringBefore(":").toIntOrNull() ?: return@mapNotNull null
+    val name = part.substringAfter(":", "")
+    StatementColumn.entries.firstOrNull { it.name == name }?.let { index to it }
+}.toMap()

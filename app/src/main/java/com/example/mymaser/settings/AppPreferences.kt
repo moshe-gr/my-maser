@@ -21,6 +21,8 @@ import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.dataStore
 import com.example.mymaser.gmail.DEFAULT_GMAIL_KEYWORDS
+import com.example.mymaser.gmail.KEEP_LEFT_OUT_MILLIS
+import com.example.mymaser.gmail.foundSince
 import com.example.mymaser.history.dismissing
 import com.example.mymaser.history.formatAmountInput
 import com.example.mymaser.history.pruneDismissed
@@ -156,14 +158,24 @@ data class GmailSettings(
     val connected: Boolean = false,
     val needsReconnect: Boolean = false,
     val keywords: String = DEFAULT_GMAIL_KEYWORDS,
-    val lastCheck: GmailLastCheck? = null
+    val lastCheck: GmailLastCheck? = null,
+    /** Emails recently left unread because they seem to hold a bank or card statement. */
+    val statements: Int = 0,
+    /** The same for those with a PDF that's too big or couldn't be checked. */
+    val unchecked: Int = 0
 )
 
-fun Preferences.gmailSettings(): GmailSettings = GmailSettings(
+/** Only a check of Gmail drops the old ones, and there may have been none since. */
+private fun Preferences.countLeftOut(key: Preferences.Key<Set<String>>, nowMillis: Long): Int =
+    this[key].orEmpty().foundSince(nowMillis - KEEP_LEFT_OUT_MILLIS).size
+
+fun Preferences.gmailSettings(nowMillis: Long): GmailSettings = GmailSettings(
     connected = this[SettingsKeys.GMAIL_CONNECTED] ?: false,
     needsReconnect = this[SettingsKeys.GMAIL_NEEDS_RECONNECT] ?: false,
     keywords = this[SettingsKeys.GMAIL_KEYWORDS] ?: DEFAULT_GMAIL_KEYWORDS,
-    lastCheck = gmailLastCheck()
+    lastCheck = gmailLastCheck(),
+    statements = countLeftOut(SettingsKeys.GMAIL_STATEMENT_EMAILS, nowMillis),
+    unchecked = countLeftOut(SettingsKeys.GMAIL_UNCHECKED_EMAILS, nowMillis)
 )
 
 private fun Preferences.gmailLastCheck(): GmailLastCheck? {
@@ -175,7 +187,7 @@ private fun Preferences.gmailLastCheck(): GmailLastCheck? {
 }
 
 fun Context.gmailSettingsFlow(): Flow<GmailSettings> = dataStore.data
-    .map { it.gmailSettings() }
+    .map { it.gmailSettings(System.currentTimeMillis()) }
     .distinctUntilChanged()
 
 /** Names as documents write them mapped to the user's own, see [com.example.mymaser.ai.aliasKey]. */

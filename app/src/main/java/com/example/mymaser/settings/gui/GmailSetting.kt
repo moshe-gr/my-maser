@@ -6,6 +6,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.PluralsRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
@@ -187,6 +188,8 @@ fun GmailSetting(
                         }
                     }
                     if (current == GmailState.Connected) CheckStatus(progress, settings.lastCheck)
+                    LeftOut(R.plurals.gmail_statements, settings.statements)
+                    LeftOut(R.plurals.gmail_unchecked, settings.unchecked)
                 }
             }
         }
@@ -198,6 +201,12 @@ fun GmailSetting(
             color = MaterialTheme.colorScheme.error
         )
     }
+}
+
+/** Emails that weren't sent to be read, so the user can see to them. */
+@Composable
+private fun LeftOut(@PluralsRes text: Int, count: Int) {
+    if (count > 0) Note(pluralStringResource(text, count, count))
 }
 
 /** What a running check is doing, or how the last one went and when. */

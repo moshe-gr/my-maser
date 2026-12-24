@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
 import android.content.Context
+import com.example.mymaser.finance.statement.looksLikeStatement
 import com.example.mymaser.settings.learnedLayouts
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.pdfPasswords
@@ -8,48 +9,67 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
+import com.tom_roush.pdfbox.util.Matrix
+import com.tom_roush.pdfbox.util.Vector
 import java.io.IOException
+import java.io.StringWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** What opening a PDF on the phone gave. */
 sealed interface PdfOpen {
-    data object NotLocked : PdfOpen
+    /** Also a file that can't be opened at all. [isLong] when it has over [MAX_READ_PAGES]. */
+    data class NotLocked(val isLong: Boolean = false) : PdfOpen
 
     data object Locked : PdfOpen
 
-    /** Opened with a password but holds no readable text, e.g. a scan or a damaged file. */
+    /** Opened with a password but holds no text, as a scan doesn't. */
     data object NoText : PdfOpen
 
-    /** [glyphs] say where the text is printed, for [readKnownDocument]. */
-    data class Text(val text: String, val glyphs: List<PdfGlyph> = emptyList()) : PdfOpen
+    /**
+     * [glyphs] say where the text is printed, for [readKnownDocument]. With [isPartial], a page or
+     * more couldn't be read, and what they say isn't here. With [isCut] there are more pages than
+     * are read.
+     */
+    data class Text(
+        val text: String,
+        val glyphs: List<PdfGlyph> = emptyList(),
+        val isPartial: Boolean = false,
+        val isCut: Boolean = false
+    ) : PdfOpen
 }
 
 fun interface PdfUnlocker {
     fun open(bytes: ByteArray, passwords: List<String>): PdfOpen
 
-    /** What's in a PDF that isn't locked, or null when it holds no readable text. */
+    /** What's in a PDF that isn't locked, or null when it holds no text, as a scan doesn't. */
     fun read(bytes: ByteArray): PdfOpen.Text? = null
-
-    /** The same for its first page alone, to tell what a long file is without reading all of it. */
-    fun readFirstPage(bytes: ByteArray): PdfOpen.Text? = read(bytes)
 }
 
 /**
  * Inputs ready to send, with locked PDFs replaced by their redacted text or left out. [entries] were
  * read on the phone, from documents that aren't in [inputs] any more. [page] is what's printed on
- * the PDF in [inputs] when it's the only file there.
+ * the PDF in [inputs] when it's the only file there. [statements] are bank and card statements, kept
+ * out of [inputs] as they must not be sent unless the user says so. Neither must those [unchecked],
+ * which may be statements too: the phone couldn't read all of what would be sent. A file may be in
+ * both, when a page that could be read is a statement's. [partlyRead] of the [unreadable] are locked
+ * PDFs that may be as well, but can't be sent whatever the user says, as Gemini can't open them.
  */
 data class Unlocked(
     val inputs: List<AiInput>,
     val locked: Int,
     val unreadable: Int,
     val entries: List<DocumentEntry> = emptyList(),
-    val page: List<PdfCell>? = null
+    val page: List<PdfCell>? = null,
+    val statements: List<AiInput.File> = emptyList(),
+    val unchecked: List<AiInput.File> = emptyList(),
+    val partlyRead: Int = 0
 )
 
 /** For imports and the Gmail check, whose payslips and receipts are short. */
@@ -68,7 +88,7 @@ const val MAX_OPEN_PDF_TEXT_CHARS = 200_000
 const val MAX_CHAT_PDF_TEXT_CHARS = 200_000
 
 /** Far more than any payslip, receipt or yearly report; a whole book would take minutes to read. */
-private const val MAX_READ_PAGES = 200
+internal const val MAX_READ_PAGES = 200
 
 internal const val PDF_TEXT_CUT =
     "\n(This PDF's text is too long; the rest of it is missing here.)"
@@ -84,28 +104,49 @@ fun isGarbled(text: String): Boolean = GLYPH_NUMBERS.containsMatchIn(text)
  * text and PDFs that aren't locked are sent as redacted text too, and PDFs that [readKnownDocument]
  * or one of the learned [layouts] can read aren't sent at all, unless [readHere] is off. Photos and
  * scans can only be read as they are. The Tax Authority's report is always sent as its table alone.
+ * Bank and card statements are held back, unless the user said to go on with [allowStatements]. So
+ * are PDFs that would be sent though the phone couldn't check all of them, unless they're among
+ * [sendWhole]: those the user agreed to send as they are, so they aren't read again. A message that
+ * came with a file held back, or with one that stays locked, is left out too, see [leavingOut].
  */
 fun unlockPdfs(
-    inputs: List<AiInput>,
+    given: List<AiInput>,
     unlocker: PdfUnlocker,
     passwords: List<String>,
     maxChars: Int = MAX_PDF_TEXT_CHARS,
     redactAll: Boolean = false,
     readHere: Boolean = redactAll,
-    layouts: List<LearnedLayout> = emptyList()
+    layouts: List<LearnedLayout> = emptyList(),
+    allowStatements: Boolean = false,
+    sendWhole: Set<AiInput.File> = emptySet()
 ): Unlocked {
-    val pdfs = inputs.filterIsInstance<AiInput.File>().filter { it.mimeType == MIME_PDF }
-        .associateWith { OpenedPdf(unlocker.open(it.bytes, passwords), it, unlocker) }
+    val opened = given.filterIsInstance<AiInput.File>().filter { it.mimeType == MIME_PDF }
+        .associateWith {
+            val result = unlocker.open(it.bytes, passwords)
+            OpenedPdf(result, it, unlocker, redactAll, isAgreed = it in sendWhole)
+        }
+    val unchecked = opened.filterValues { it.isUnchecked }.keys
+    val statements = if (allowStatements) {
+        emptySet()
+    } else {
+        opened.filterValues { it.isStatement(layouts) }.keys
+    }
+    val partlyRead = opened.filterValues { it.isPartlyRead }.keys - statements
+    // Nobody can tell what's in one that stays locked, so its message waits for the password too.
+    val locked = opened.filterValues { it.result == PdfOpen.Locked }.keys
+    val held = unchecked + statements + partlyRead + locked
+    val pdfs = opened - held
+    val inputs = given.leavingOut(held)
     val known = if (readHere) readOnPhone(inputs, pdfs, layouts) else emptyMap()
 
-    fun openText(file: AiInput.File, content: PdfOpen.Text?): AiInput {
-        val text = content?.text?.takeUnless(::isOnlyStamp) ?: return file
+    fun openText(file: AiInput.File, pdf: OpenedPdf): AiInput {
+        val text = pdf.text ?: return file
         val others = passwords.filter { it.length >= MIN_OTHER_PASSWORD_LENGTH }
         val redacted = redactPdfText(text, others, MAX_OPEN_PDF_TEXT_CHARS)
         return AiInput.Text(OPEN_PDF_HEADER + redacted, isReady = true)
     }
 
-    val opened = inputs.mapNotNull { input ->
+    val ready = inputs.mapNotNull { input ->
         if (input is AiInput.Text && redactAll && !input.isReady) {
             // It came with the documents, so it's about what they already gave.
             if (known.isNotEmpty()) return@mapNotNull null
@@ -113,11 +154,11 @@ fun unlockPdfs(
         }
         val pdf = pdfs[input] ?: return@mapNotNull input
         if (input in known) return@mapNotNull null
-        val report = if (redactAll || pdf.mayBeTaxReport) pdf.cells?.let(::readTaxReport) else null
+        val report = pdf.cells?.let(::readTaxReport)
         if (report != null) return@mapNotNull AiInput.Text(report.asText(), isReady = true)
         when (pdf.result) {
-            PdfOpen.NotLocked ->
-                if (redactAll) openText(input as AiInput.File, pdf.content) else input
+            is PdfOpen.NotLocked ->
+                if (redactAll) openText(input as AiInput.File, pdf) else input
 
             PdfOpen.Locked, PdfOpen.NoText -> null
 
@@ -129,13 +170,20 @@ fun unlockPdfs(
     }
     val sentFile = inputs.filterIsInstance<AiInput.File>().filterNot { it in known }.singleOrNull()
     return Unlocked(
-        inputs = opened,
-        locked = pdfs.values.count { it.result == PdfOpen.Locked },
-        unreadable = pdfs.values.count { it.result == PdfOpen.NoText },
+        inputs = ready,
+        locked = locked.size,
+        unreadable = pdfs.values.count { it.result == PdfOpen.NoText } + partlyRead.size,
         entries = known.values.flatten(),
-        page = if (redactAll) pdfs[sentFile]?.cells else null
+        page = if (redactAll) pdfs[sentFile]?.cells else null,
+        statements = statements.toList(),
+        unchecked = unchecked.toList(),
+        partlyRead = partlyRead.size
     )
 }
+
+/** Without [files], nor any message that came with them, as it may be about them. */
+internal fun List<AiInput>.leavingOut(files: Collection<AiInput.File>): List<AiInput> =
+    if (files.isEmpty()) this else filterNot { it in files || (it is AiInput.Text && !it.isReady) }
 
 /** More than a scanner's own stamp or a page number adds to pages that are pictures. */
 private const val MAX_STAMP_LETTERS = 200
@@ -149,19 +197,57 @@ private fun isOnlyStamp(text: String): Boolean = !mayHoldAmount(text) &&
         .sumOf { it.count(Char::isLetter) } < MAX_STAMP_LETTERS
 
 /**
- * [content] is what the PDF holds, whether it was locked or not; null when it can't be read. Laying
- * a long PDF out takes a while, so it's done once and only when asked for.
+ * [content] is what the PDF holds, whether it was locked or not; null when it's nothing that can be
+ * read, or there's no use in reading it. Laying a long PDF out takes a while, so it's done once and
+ * only when asked for. [isAgreed] when the user said to send it as it is.
  */
-private class OpenedPdf(val result: PdfOpen, file: AiInput.File, unlocker: PdfUnlocker) {
+private class OpenedPdf(
+    val result: PdfOpen,
+    file: AiInput.File,
+    unlocker: PdfUnlocker,
+    private val redactAll: Boolean,
+    private val isAgreed: Boolean
+) {
+    /** With [redactAll] a long PDF may go as the text that was read, else it's sent whole anyway. */
+    private val isWorthReading = !isAgreed && (redactAll || !isLong)
+    private val isLong get() = result is PdfOpen.NotLocked && result.isLong
     val content: PdfOpen.Text? by lazy {
-        if (result == PdfOpen.NotLocked) unlocker.read(file.bytes) else result as? PdfOpen.Text
+        when (result) {
+            is PdfOpen.NotLocked -> if (isWorthReading) unlocker.read(file.bytes) else null
+            is PdfOpen.Text -> result
+            PdfOpen.Locked, PdfOpen.NoText -> null
+        }
     }
     val cells: List<PdfCell>? by lazy { content?.let { cellsOf(it.glyphs) } }
 
-    /** Told by the first page, so a file sent as it is isn't read whole for nothing. */
-    val mayBeTaxReport: Boolean by lazy {
-        val first = if (result == PdfOpen.NotLocked) unlocker.readFirstPage(file.bytes) else content
-        first != null && hasTaxReportTitle(cellsOf(first.glyphs))
+    /** What its pages say, or null when they're pictures, or can't be read. */
+    val text: String? by lazy { content?.text?.takeUnless(::isOnlyStamp) }
+
+    /**
+     * Whether it may hold a statement the phone couldn't see. The part that could be read isn't
+     * sent alone either, as entries on the rest would be lost.
+     */
+    val isUnchecked: Boolean
+        get() = result is PdfOpen.NotLocked && !isAgreed &&
+            (content?.isPartial == true || (isLong && (!redactAll || text == null)))
+
+    /** Locked, with a page that couldn't be read. The rest of it would pass for all of it. */
+    val isPartlyRead: Boolean get() = result is PdfOpen.Text && result.isPartial
+
+    /**
+     * Goes by all of the pages, as a statement may come after any number of others. A document the
+     * phone knows may have a table of payments too, but that says nothing of the pages after it.
+     */
+    fun isStatement(layouts: List<LearnedLayout>): Boolean {
+        val shown = cells ?: return false
+        if (!looksLikeStatement(shown)) return false
+        // Only the report's table is sent then, whatever else is in the file.
+        if (readTaxReport(shown) != null && !isUnchecked) return false
+        val isKnown = readKnownDocument(shown) != null ||
+            readLearnedDocument(shown, layouts) != null
+        if (!isKnown) return true
+        val known = knownPages(shown, layouts)
+        return looksLikeStatement(shown.filterNot { it.page in known })
     }
 }
 
@@ -213,14 +299,14 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
 
     override fun open(bytes: ByteArray, passwords: List<String>): PdfOpen {
         try {
-            PDDocument.load(bytes).close()
-            return PdfOpen.NotLocked
+            val pages = PDDocument.load(bytes).use { it.numberOfPages }
+            return PdfOpen.NotLocked(isLong = pages > MAX_READ_PAGES)
         } catch (_: InvalidPasswordException) {
             // Needs a password; tried below.
         } catch (_: IOException) {
-            return PdfOpen.NotLocked
+            return PdfOpen.NotLocked()
         } catch (_: RuntimeException) {
-            return PdfOpen.NotLocked
+            return PdfOpen.NotLocked()
         }
         for (password in passwords) {
             val content = try {
@@ -228,70 +314,124 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
             } catch (_: InvalidPasswordException) {
                 continue
             } catch (_: IOException) {
-                return PdfOpen.NoText
+                UNREAD
             } catch (_: RuntimeException) {
-                return PdfOpen.NoText
+                UNREAD
             }
             return content ?: PdfOpen.NoText
         }
         return PdfOpen.Locked
     }
 
-    override fun read(bytes: ByteArray): PdfOpen.Text? = read(bytes, MAX_READ_PAGES)
-
-    override fun readFirstPage(bytes: ByteArray): PdfOpen.Text? = read(bytes, maxPages = 1)
-
-    private fun read(bytes: ByteArray, maxPages: Int): PdfOpen.Text? = try {
-        readContent(bytes, password = "", maxPages)
+    override fun read(bytes: ByteArray): PdfOpen.Text? = try {
+        readContent(bytes, password = "")
     } catch (_: IOException) {
-        null
+        UNREAD
     } catch (_: RuntimeException) {
-        null
+        UNREAD
     }
 
-    private fun readContent(
-        bytes: ByteArray,
-        password: String,
-        maxPages: Int = MAX_READ_PAGES
-    ): PdfOpen.Text? = readText(bytes, password, maxPages).let {
-        if (isGarbled(it.text)) {
-            readText(bytes, password, maxPages, trustUnicodeMaps = false)
-        } else {
-            it
+    private fun readContent(bytes: ByteArray, password: String): PdfOpen.Text? =
+        PDDocument.load(bytes, password).use { document ->
+            // Damaged files may open with none of their pages.
+            if (document.numberOfPages == 0) return UNREAD
+            val pages = PageStripper().read(document)
+            val hasGarbled = pages.any { it.text != null && isGarbled(it.text) }
+            val again = if (hasGarbled) readByFonts(bytes, password) else pages
+            joinPages(pages, again, isCut = document.numberOfPages > MAX_READ_PAGES)
         }
-    }.takeUnless { it.text.isBlank() || isGarbled(it.text) }
 
     /**
-     * Some payroll software writes the fonts' ToUnicode maps wrongly. Without [trustUnicodeMaps]
-     * they're dropped, and PDFBox falls back to the character table inside each embedded font.
+     * Some payroll software writes the fonts' ToUnicode maps wrongly. Without them PDFBox falls
+     * back to the character table inside each embedded font.
      */
-    private fun readText(
-        bytes: ByteArray,
-        password: String,
-        maxPages: Int,
-        trustUnicodeMaps: Boolean = true
-    ): PdfOpen.Text = PDDocument.load(bytes, password).use { document ->
-        if (!trustUnicodeMaps) {
+    private fun readByFonts(bytes: ByteArray, password: String): List<PdfPage> =
+        PDDocument.load(bytes, password).use { document ->
             document.document.getObjectsByType(COSName.FONT)
                 .mapNotNull { it.`object` as? COSDictionary }
                 .filter { it.getCOSName(COSName.SUBTYPE) == COSName.TYPE0 }
                 .forEach { it.removeItem(COSName.TO_UNICODE) }
+            PageStripper().read(document)
         }
-        val stripper = GlyphStripper().apply { endPage = maxPages }
-        val text = stripper.getText(document)
-        val isCut = document.numberOfPages > maxPages && text.isNotBlank()
-        PdfOpen.Text(if (isCut) text + PDF_TEXT_CUT else text, stripper.glyphs)
+
+    private companion object {
+        val UNREAD = PdfOpen.Text("", isPartial = true)
     }
 }
 
-/** Also keeps where each character is printed. */
-private class GlyphStripper : PDFTextStripper() {
-    val glyphs = mutableListOf<PdfGlyph>()
+/** What one page of a PDF says; [text] is null when most of it couldn't be read. */
+internal class PdfPage(val text: String?, val glyphs: List<PdfGlyph>) {
+    val isReadable get() = text != null && !isGarbled(text)
+}
+
+/**
+ * A PDF's [pages] put together, with those read [again] another way in their place where that
+ * worked. Null when no page holds any text and all could be read; [isCut] when there are more pages.
+ */
+internal fun joinPages(
+    pages: List<PdfPage>,
+    again: List<PdfPage>,
+    isCut: Boolean = false
+): PdfOpen.Text? {
+    val best = pages.zip(again) { first, second ->
+        if (second.isReadable) second else first
+    }
+    val readable = best.filter { it.isReadable }
+    val text = readable.joinToString("") { it.text.orEmpty() }
+    val isPartial = readable.size < best.size
+    if (text.isBlank() && !isPartial) return null
+    val note = if (isCut && text.isNotBlank()) PDF_TEXT_CUT else ""
+    return PdfOpen.Text(text + note, readable.flatMap { it.glyphs }, isPartial, isCut)
+}
+
+/** Reads page by page, so one that can't be read is noticed and the others are still read. */
+private class PageStripper : PDFTextStripper() {
+    private val pages = mutableListOf<PdfPage>()
+    private var glyphs = mutableListOf<PdfGlyph>()
+
+    /** How many characters the page prints, also those whose font doesn't say what they are. */
+    private var printed = 0
+    private val writer = StringWriter()
 
     init {
         sortByPosition = true
+        endPage = MAX_READ_PAGES
     }
 
+    fun read(document: PDDocument): List<PdfPage> {
+        writeText(document, writer)
+        return pages
+    }
+
+    override fun processPage(page: PDPage) {
+        if (currentPageNo > endPage) return
+        glyphs = mutableListOf()
+        printed = 0
+        writer.buffer.setLength(0)
+        val isRead = try {
+            super.processPage(page)
+            // PDFBox leaves out what it has no letter for, so the page would look like a scan.
+            glyphs.size * 2 >= printed
+        } catch (_: IOException) {
+            false
+        } catch (_: RuntimeException) {
+            false
+        }
+        pages += PdfPage(if (isRead) writer.toString() else null, glyphs)
+    }
+
+    override fun showGlyph(
+        textRenderingMatrix: Matrix,
+        font: PDFont,
+        code: Int,
+        unicode: String?,
+        displacement: Vector
+    ) {
+        printed++
+        super.showGlyph(textRenderingMatrix, font, code, unicode, displacement)
+    }
+
+    /** Also keeps where each character is printed. */
     override fun processTextPosition(text: TextPosition) {
         glyphs += PdfGlyph(
             page = currentPageNo,
@@ -310,7 +450,12 @@ class LockedPdfOpener(private val context: Context) {
     private val unlocker by lazy { PdfBoxUnlocker(context) }
 
     /** Keeps at most [maxChars] of each PDF's text. */
-    suspend fun open(inputs: List<AiInput>, maxChars: Int = MAX_PDF_TEXT_CHARS): Unlocked {
+    suspend fun open(
+        inputs: List<AiInput>,
+        maxChars: Int = MAX_PDF_TEXT_CHARS,
+        allowStatements: Boolean = false,
+        sendWhole: Set<AiInput.File> = emptySet()
+    ): Unlocked {
         if (inputs.none { it is AiInput.File && it.mimeType == MIME_PDF }) {
             return Unlocked(
                 inputs,
@@ -320,7 +465,14 @@ class LockedPdfOpener(private val context: Context) {
         }
         val passwords = context.pdfPasswords()
         return withContext(Dispatchers.Default) {
-            unlockPdfs(inputs, unlocker, passwords, maxChars)
+            unlockPdfs(
+                inputs,
+                unlocker,
+                passwords,
+                maxChars,
+                allowStatements = allowStatements,
+                sendWhole = sendWhole
+            )
         }
     }
 
@@ -329,7 +481,12 @@ class LockedPdfOpener(private val context: Context) {
      * every PDF that has text are redacted as well. With [readHere] off, documents the phone could
      * read are sent too.
      */
-    suspend fun openRedacted(inputs: List<AiInput>, readHere: Boolean = true): Unlocked {
+    suspend fun openRedacted(
+        inputs: List<AiInput>,
+        readHere: Boolean = true,
+        allowStatements: Boolean = false,
+        sendWhole: Set<AiInput.File> = emptySet()
+    ): Unlocked {
         val passwords = context.pdfPasswords()
         val basis = context.maserBasisFlow().first()
         val layouts = context.learnedLayouts().filter { it.suits(basis) }
@@ -340,7 +497,9 @@ class LockedPdfOpener(private val context: Context) {
                 passwords,
                 redactAll = true,
                 readHere = readHere,
-                layouts = layouts
+                layouts = layouts,
+                allowStatements = allowStatements,
+                sendWhole = sendWhole
             )
         }
     }

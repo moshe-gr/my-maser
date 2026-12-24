@@ -29,6 +29,12 @@ object SettingsKeys {
     val GMAIL_LAST_OUTCOME = stringPreferencesKey("gmail_last_outcome")
     val GMAIL_LAST_FOUND = intPreferencesKey("gmail_last_found")
 
+    /** Emails left unread as statements, see [com.example.mymaser.gmail.withLeftOut]. */
+    val GMAIL_STATEMENT_EMAILS = stringSetPreferencesKey("gmail_statement_emails")
+
+    /** The same for those with a PDF that's too big or couldn't be checked. */
+    val GMAIL_UNCHECKED_EMAILS = stringSetPreferencesKey("gmail_unchecked_emails")
+
     /** JSON object of renames the user made when reviewing imports. */
     val NAME_ALIASES = stringPreferencesKey("name_aliases")
 
@@ -47,6 +53,12 @@ object SettingsKeys {
     /** ISO 4217 code everything is shown in. */
     val DISPLAY_CURRENCY = stringPreferencesKey("display_currency")
     val LAST_RATES_FETCH_DAY = longPreferencesKey("last_rates_fetch_day")
+
+    /** Epoch day finance data was last exported on; the data itself is in its own database. */
+    val FINANCE_BACKED_UP_DAY = longPreferencesKey("finance_backed_up_day")
+
+    /** Epoch day finance data was last changed on, other than by importing a statement. */
+    val FINANCE_CHANGED_DAY = longPreferencesKey("finance_changed_day")
 
     val BALANCE_ADJUSTMENT = doublePreferencesKey("balance_adjustment")
     val BALANCE_ADJUSTMENT_CURRENCY = stringPreferencesKey("balance_adjustment_currency")

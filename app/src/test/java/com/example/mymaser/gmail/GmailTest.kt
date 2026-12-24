@@ -1,5 +1,6 @@
 package com.example.mymaser.gmail
 
+import androidx.datastore.preferences.core.preferencesOf
 import com.example.mymaser.ai.AiClient
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.ai.AiInput
@@ -8,10 +9,14 @@ import com.example.mymaser.ai.DocumentEntry
 import com.example.mymaser.ai.DocumentImporter
 import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.MAX_FILE_BYTES
+import com.example.mymaser.ai.PdfOpen
 import com.example.mymaser.ai.Unlocked
 import com.example.mymaser.ai.entriesFromJson
 import com.example.mymaser.ai.entriesToJson
+import com.example.mymaser.ai.unlockPdfs
 import com.example.mymaser.settings.MaserBasis
+import com.example.mymaser.settings.SettingsKeys
+import com.example.mymaser.settings.gmailSettings
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
@@ -329,6 +334,70 @@ class GmailTest {
         assertTrue(entry.onPhone)
     }
 
+    @Test
+    fun `an email with a statement is settled without sending any of it`() {
+        val store = FakeStore()
+        val statement = AiInput.File(byteArrayOf(1), "application/pdf")
+        val heard = mutableListOf<Pair<String, Int>>()
+        val run = runBlocking {
+            GmailImporter(
+                store,
+                DocumentImporter(ScriptedClient(emptyMap())) { error("Nothing is sent") },
+                unlock = {
+                    Unlocked(
+                        listOf(AiInput.Text("Your charge is ₪3,200")),
+                        locked = 0,
+                        unreadable = 0,
+                        statements = listOf(statement)
+                    )
+                },
+                onLeftOut = { id, why ->
+                    assertEquals(GmailLeftOut.Statement, why)
+                    heard += id to store.items.size
+                }
+            ).run(
+                FakeSource(
+                    mapOf("1" to message("1", "statement"), "2" to message("2", "statement"))
+                ),
+                "q",
+                MaserBasis.Net,
+                "ILS",
+                nowMillis = 1
+            )
+        }
+        assertEquals(GmailRun(found = 0), run)
+        // Told of before it's settled, or stopping the run in between would hide it for good.
+        assertEquals(listOf("1" to 0, "2" to 1), heard)
+        assertEquals(PendingImport.DONE, store.items.getValue("1").status)
+    }
+
+    @Test
+    fun `emails left out add up over checks, each counted once and for a while`() {
+        val first = emptySet<String>().withLeftOut("a", nowMillis = 100)
+            .withLeftOut("b", nowMillis = 200)
+        assertEquals(2, first.size)
+        // The next check reads one it was stopped at again.
+        val next = first.withLeftOut("b", nowMillis = 300).withLeftOut("c", nowMillis = 300)
+        assertEquals(3, next.size)
+        assertEquals(setOf("300:b", "300:c"), next.foundSince(200))
+        assertTrue(next.foundSince(301).isEmpty())
+    }
+
+    @Test
+    fun `Settings tells of an email left out for a week, even without another check`() {
+        val prefs = preferencesOf(
+            SettingsKeys.GMAIL_STATEMENT_EMAILS to emptySet<String>().withLeftOut("a", 100),
+            SettingsKeys.GMAIL_UNCHECKED_EMAILS to
+                emptySet<String>().withLeftOut("b", 100).withLeftOut("c", 200)
+        )
+
+        fun counts(nowMillis: Long) =
+            prefs.gmailSettings(nowMillis).let { it.statements to it.unchecked }
+        assertEquals(1 to 2, counts(100 + KEEP_LEFT_OUT_MILLIS))
+        assertEquals(0 to 1, counts(101 + KEEP_LEFT_OUT_MILLIS))
+        assertEquals(0 to 0, counts(201 + KEEP_LEFT_OUT_MILLIS))
+    }
+
     /** Runs over one email that has [receipt] read on the phone, and [others] besides. */
     private fun runPartly(
         others: List<AiInput>,
@@ -482,6 +551,56 @@ class GmailTest {
     }
 
     @Test
+    fun `an email with a locked PDF that's only partly read is settled with none of it sent`() {
+        val store = FakeStore()
+        val heard = mutableListOf<Pair<String, GmailLeftOut>>()
+        val pdf = GmailMessage.PdfRef("att", null, 1)
+        val email = GmailMessage("1", "charge", "Your card charge is ₪3,200", listOf(pdf))
+        runBlocking {
+            GmailImporter(
+                store,
+                DocumentImporter(ScriptedClient(emptyMap())) { error("Nothing is sent") },
+                unlock = { inputs ->
+                    val partly = PdfOpen.Text("Page 2", isPartial = true)
+                    unlockPdfs(inputs, { _, _ -> partly }, listOf("pw12"), redactAll = true)
+                },
+                onLeftOut = { id, why -> heard += id to why }
+            ).run(FakeSource(mapOf("1" to email)), "q", MaserBasis.Net, "ILS", nowMillis = 1)
+        }
+        assertEquals(listOf("1" to GmailLeftOut.Unchecked), heard)
+        assertEquals(PendingImport.DONE, store.items.getValue("1").status)
+    }
+
+    @Test
+    fun `an email with a PDF that can't be checked is settled without sending any of it`() {
+        val store = FakeStore()
+        val heard = mutableListOf<Pair<String, GmailLeftOut>>()
+        runBlocking {
+            GmailImporter(
+                store,
+                DocumentImporter(ScriptedClient(emptyMap())) { error("Nothing is sent") },
+                unlock = {
+                    Unlocked(
+                        listOf(AiInput.Text("Your charge is ₪3,200")),
+                        locked = 0,
+                        unreadable = 0,
+                        unchecked = listOf(AiInput.File(byteArrayOf(1), "application/pdf"))
+                    )
+                },
+                onLeftOut = { id, why -> heard += id to why }
+            ).run(
+                FakeSource(mapOf("1" to message("1", "statement"))),
+                "q",
+                MaserBasis.Net,
+                "ILS",
+                nowMillis = 1
+            )
+        }
+        assertEquals(PendingImport.DONE, store.items.getValue("1").status)
+        assertEquals(listOf("1" to GmailLeftOut.Unchecked), heard)
+    }
+
+    @Test
     fun `a PDF bigger than what's left of the budget isn't downloaded`() {
         val requested = mutableListOf<Int>()
         val big = GmailMessage.PdfRef("att", null, MAX_FILE_BYTES + 1)
@@ -497,8 +616,21 @@ class GmailTest {
                 return byteArrayOf(1)
             }
         }
-        val client = ScriptedClient(mapOf("slip" to AiResult.Success("""{"entries":[]}""")))
-        run(source, FakeStore(), client)
+        // It may be a statement, so nothing that came with it is sent either.
+        val client = object : AiClient {
+            override suspend fun extract(inputs: List<AiInput>) = error("Nothing is sent")
+        }
+        val store = FakeStore()
+        val heard = mutableListOf<Pair<String, GmailLeftOut>>()
+        runBlocking {
+            GmailImporter(
+                store,
+                DocumentImporter(client) { true },
+                onLeftOut = { id, why -> heard += id to why }
+            ).run(source, "q", MaserBasis.Net, "ILS", nowMillis = 1)
+        }
         assertEquals(listOf(1), requested)
+        assertEquals(PendingImport.DONE, store.items.getValue("1").status)
+        assertEquals(listOf("1" to GmailLeftOut.Unchecked), heard)
     }
 }

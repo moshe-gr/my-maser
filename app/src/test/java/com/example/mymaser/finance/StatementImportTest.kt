@@ -1,0 +1,183 @@
+package com.example.mymaser.finance
+
+import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.Statement
+import com.example.mymaser.finance.statement.Installment
+import com.example.mymaser.finance.statement.ParsedStatement
+import com.example.mymaser.finance.statement.RowState
+import com.example.mymaser.finance.statement.StatementColumn
+import com.example.mymaser.finance.statement.StatementKind
+import com.example.mymaser.finance.statement.StatementRow
+import com.example.mymaser.finance.statement.StatementTable
+import com.example.mymaser.finance.statement.SumCheck
+import com.example.mymaser.finance.statement.mergeStatement
+import com.example.mymaser.finance.statement.parseStatement
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private val DAY = LocalDate.of(2026, 12, 1)
+
+private fun row(description: String, amount: Long = -5_000) =
+    StatementRow(DAY, amount, "ILS", description)
+
+private val account = Account(1, StatementKind.Bank, "Savings", "1234", "ILS")
+
+private fun review(rows: List<StatementRow>, account: Account = newAccount(parsed(rows))) =
+    StatementImport.Review(
+        table = StatementTable(emptyList()),
+        documentHash = "hash",
+        parsed = parsed(rows),
+        rows = emptyList(),
+        accounts = emptyList(),
+        account = account,
+        columns = null,
+        importedBefore = null
+    )
+
+private fun parsed(rows: List<StatementRow>) = ParsedStatement(
+    StatementKind.Bank,
+    rows,
+    SumCheck.None,
+    lastDigits = "1234",
+    institution = "Example Bank"
+)
+
+class StatementImportTest {
+
+    private fun stored(rows: List<StatementRow>) = mergeStatement(rows, emptyList())
+        .mapIndexed { index, row -> row.toTxn().copy(id = index + 1L, accountId = account.id) }
+
+    @Test
+    fun `everything saved is known when it comes again`() {
+        val rows = listOf(
+            row("Shop").copy(reference = "0012", chargeDay = DAY.plusDays(9)),
+            row("Sofa").copy(installment = Installment(2, 12), details = "Blue"),
+            row("Far shop").copy(originalAmount = 1_300, originalCurrency = "USD", balance = 7)
+        )
+        val again = mergeStatement(rows, stored(rows).map { it.toKnown() })
+        assertTrue(again.all { it.state == RowState.Known })
+        val txn = stored(rows)[1]
+        assertEquals(2 to 12, txn.installment to txn.installments)
+    }
+
+    @Test
+    fun `another account under the same id isn't added to`() {
+        val shown = review(listOf(row("Shop")), account).copy(added = setOf(0))
+        val other = account.copy(name = "Other", lastDigits = "9999")
+        val replaced = shown.withAccountAmong(listOf(other))
+        assertTrue(replaced.isNewAccount && replaced.added.isEmpty())
+        val same = account.copy(id = 7)
+        assertEquals(same, shown.withAccountAmong(listOf(other, same)).account)
+    }
+
+    @Test
+    fun `nothing is saved before the user says which amounts are refunds`() {
+        val shown = review(listOf(row("Shop"), row("Refund", 100)), account)
+        val unsure = shown.copy(parsed = shown.parsed.copy(signExample = row("Shop")))
+        assertTrue(shown.canSave)
+        assertFalse(unsure.canSave)
+        assertTrue(unsure.copy(hasMinusForOut = true).canSave)
+    }
+
+    @Test
+    fun `the user's word on one line tells what every minus means`() {
+        fun read(vararg rows: String, hasMinusForOut: Boolean? = null) = parseStatement(
+            StatementTable(rows.map { row -> row.split("|").map { it.trim() } }),
+            DAY.plusMonths(1),
+            "ILS",
+            StatementKind.Card,
+            hasMinusForOut = hasMinusForOut
+        )!!
+        val title = "Date | Merchant | Amount"
+        val grocery = "01/12/2026 | Grocery | -50.00"
+        val refunds = arrayOf("02/12/2026 | Refund | 100.00", "03/12/2026 | Refund | 200.00")
+        val mostlyMinus = arrayOf("02/12/2026 | Books | -80.00", "03/12/2026 | Refund | 20.00")
+        listOf(refunds, mostlyMinus).forEach { others ->
+            val rows = arrayOf(title, grocery, *others)
+            val asked = read(*rows)
+            assertEquals("Grocery", asked.signExample?.description)
+            listOf(true to -5_000L, false to 5_000L).forEach { [isPurchase, amount] ->
+                val answered = read(*rows, hasMinusForOut = asked.minusForOutIf(isPurchase))
+                assertEquals(amount, answered.rows.first().amount)
+                // The same answer again changes nothing.
+                assertEquals(answered.hasMinusForOut, answered.minusForOutIf(isPurchase))
+            }
+        }
+    }
+
+    @Test
+    fun `what a minus means is kept while the amounts are read from the same column`() {
+        val columns = mapOf(0 to StatementColumn.Date, 1 to StatementColumn.Amount)
+        val shown = StatementImport.Columns(
+            StatementTable(emptyList()),
+            "hash",
+            columns,
+            StatementKind.Card,
+            titles = emptyList(),
+            samples = emptyList(),
+            hasMinusForOut = true
+        )
+        val named = columns + (2 to StatementColumn.Description)
+        assertEquals(true, shown.choosing(named, StatementKind.Card).hasMinusForOut)
+        assertNull(shown.choosing(columns, StatementKind.Bank).hasMinusForOut)
+        val moved = mapOf(0 to StatementColumn.Date, 2 to StatementColumn.Amount)
+        assertNull(shown.choosing(moved, StatementKind.Card).hasMinusForOut)
+    }
+
+    @Test
+    fun `only new rows and ticked ones in doubt are added`() {
+        val rows = listOf(row("Shop"), row("Grocery", -700), row("Other name", -900))
+        val before = stored(listOf(row("Shop"), row("Something else", -900)))
+        val shown =
+            review(rows, account).comparedAgain(listOf(account), account, emptyList(), before)
+        assertEquals(
+            listOf(RowState.Known, RowState.New, RowState.Unsure),
+            shown.rows.map { it.state }
+        )
+        assertEquals(listOf("Grocery"), shown.chosen.map { it.row.description })
+        assertEquals(2, shown.copy(added = setOf(0, 2)).chosen.size)
+        assertEquals(setOf(1L, 2L), shown.comparedWith)
+    }
+
+    @Test
+    fun `rows known from a statement that was undone are new again`() {
+        val rows = listOf(row("Shop"), row("Other name", -900))
+        val before = stored(listOf(row("Shop"), row("Something else", -900)))
+        val imported = Statement(1, 1, DAY, DAY, documentHash = "hash", importedOn = DAY)
+        val shown = review(rows, account)
+            .comparedAgain(listOf(account), account, listOf(imported), before)
+            .copy(added = setOf(1), isComparing = true)
+        assertEquals(DAY, shown.importedBefore)
+        assertFalse(shown.canSave)
+
+        // What's still in doubt stays ticked.
+        val partly = shown.comparedAgain(listOf(account), account, emptyList(), before.drop(1))
+        assertEquals(listOf(RowState.New, RowState.Unsure), partly.rows.map { it.state })
+        assertEquals(setOf(1), partly.added)
+        assertEquals(null, partly.importedBefore)
+
+        val undone = shown.comparedAgain(listOf(account), account, emptyList(), emptyList())
+        assertTrue(undone.rows.all { it.state == RowState.New } && undone.added.isEmpty())
+        assertTrue(undone.canSave)
+    }
+
+    @Test
+    fun `an account that was deleted meanwhile is chosen again`() {
+        val shown = review(listOf(row("Shop")), account)
+        val renamed = account.copy(name = "Renamed")
+        assertEquals(renamed, shown.accountAmong(listOf(renamed)))
+        val same = account.copy(id = 5)
+        assertEquals(same, shown.accountAmong(listOf(same)))
+        val fresh = shown.accountAmong(emptyList())
+        assertEquals(0L to "Savings", fresh.id to fresh.name)
+
+        val typed = review(listOf(row("Shop")))
+        val named = typed.copy(account = typed.account.copy(name = "Mine"))
+        assertEquals("Example Bank", typed.account.name)
+        assertEquals("Mine", named.accountAmong(listOf(account)).name)
+    }
+}

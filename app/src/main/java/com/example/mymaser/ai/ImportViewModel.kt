@@ -58,6 +58,18 @@ sealed interface ImportState {
     data class Empty(val skipped: Int, val locked: Int = 0) : ImportState
 
     data class Failed(val error: AiError) : ImportState
+
+    /**
+     * [count] of the documents look like bank or card statements. Nothing was sent; the user
+     * chooses between Finances and going on.
+     */
+    data class Statement(val count: Int) : ImportState
+
+    /**
+     * The phone couldn't check all of [count] PDFs, so they may be statements too. Nothing was sent;
+     * the user chooses between sending them whole and going on without them.
+     */
+    data class Unchecked(val count: Int) : ImportState
 }
 
 val AiError.canRetry: Boolean
@@ -74,6 +86,25 @@ internal fun afterFailure(
     onPhone: ImportState.Review?
 ): ImportState = (before ?: onPhone)?.copy(canUseGemini = false, failure = error)
     ?: ImportState.Failed(error)
+
+/**
+ * What the user already said about documents, for when they're read again: with [readHere] off
+ * Gemini reads even what the phone can, and [allowStatements] says they're no statements or may be
+ * sent all the same. [sendWhole] are files the phone couldn't check that may be sent as they are.
+ * [before] is the review to go back to if that fails.
+ */
+internal data class ReadOptions(
+    val readHere: Boolean = true,
+    val allowStatements: Boolean = false,
+    val before: ImportState.Review? = null,
+    val sendWhole: Set<AiInput.File> = emptySet()
+) {
+    fun anyway() = copy(allowStatements = true)
+
+    fun withWhole(files: List<AiInput.File>) = copy(sendWhole = sendWhole + files)
+
+    fun withGemini(shown: ImportState.Review?) = copy(readHere = false, before = shown)
+}
 
 /** Reads shared, scanned or picked documents into entries for the review sheet. */
 class ImportViewModel(application: Application) : AndroidViewModel(application) {
@@ -103,21 +134,33 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
     /**
      * A failed read to run again, of a quick-add note or of documents; [locked] PDFs were already
-     * left out of [documents]. [before] is what to go back to if it fails again.
+     * left out of [documents]. With the same [options], nothing is asked about twice.
      */
     private class Retry(
         val documents: ReadDocuments,
         val locked: Int,
         val note: String?,
-        val before: ImportState.Review?
+        val options: ReadOptions
     )
 
     /** Kept only while a retryable failure is on screen. */
     private var pendingRetry: Retry? = null
 
     /** What the phone read by itself, kept while its review is open. */
-    private var readOnPhone: ReadDocuments? = null
+    private var readOnPhone: Read? = null
     private var job: Job? = null
+
+    /** What was given, and how it was read. */
+    private class Read(val documents: ReadDocuments, val options: ReadOptions)
+
+    /** What was given, and what the user is asked about: [statements] first, then [unchecked]. */
+    private class Held(
+        val read: Read,
+        val statements: List<AiInput.File>,
+        val unchecked: List<AiInput.File>
+    )
+
+    private var held: Held? = null
 
     fun readShare(intent: Intent) = start { readShare(app, intent) }
 
@@ -173,18 +216,65 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
     fun retry() {
         val retry = pendingRetry ?: return
-        start(retry.note, retry.locked, before = retry.before) { retry.documents }
+        start(retry.note, retry.locked, retry.options) { retry.documents }
     }
 
     /** The user doubts what the phone read, so a layout it learned for that is dropped too. */
     fun readWithGemini() {
-        val documents = readOnPhone ?: return
+        val read = readOnPhone ?: return
         val shown = _state.value as? ImportState.Review
         val doubted = shown?.entries.orEmpty()
             .filter { it.entry.onPhone }.mapNotNull { it.entry.layout }
             .map { LayoutLesson(it, wasRight = false, wasOnPhone = true) }
         learn(doubted)
-        start(readHere = false, before = shown) { documents }
+        start(options = read.options.withGemini(shown)) { read.documents }
+    }
+
+    /** Hands over the statements for Finances, and goes on with the other documents, if any. */
+    fun takeStatements(): List<AiInput.File> {
+        val asked = held ?: return emptyList()
+        goOn(asked.read.without(asked.statements), asked.unchecked - asked.statements.toSet())
+        return asked.statements
+    }
+
+    /** The user says they're no statements, or wants them read anyway. */
+    fun readStatementsAnyway() {
+        val asked = held ?: return
+        val read = asked.read
+        goOn(Read(read.documents, read.options.anyway()), asked.unchecked)
+    }
+
+    /** The user agrees to send all of the files the phone couldn't check. */
+    fun sendUnchecked() {
+        val asked = held ?: return
+        val read = asked.read
+        goOn(Read(read.documents, read.options.withWhole(asked.unchecked)))
+    }
+
+    /** Goes on with the other documents, if any. */
+    fun skipUnchecked() {
+        val asked = held ?: return
+        goOn(asked.read.without(asked.unchecked))
+    }
+
+    private fun Read.without(files: List<AiInput.File>) =
+        Read(documents.copy(inputs = documents.inputs.leavingOut(files)), options)
+
+    /** Reads what's left to read, once the user was asked about those still [unchecked]. */
+    private fun goOn(read: Read, unchecked: List<AiInput.File> = emptyList()) {
+        when {
+            // A message that came with nothing but files left out is about them.
+            read.documents.inputs.none { it is AiInput.File } -> dismiss()
+
+            unchecked.isNotEmpty() -> askUnchecked(Held(read, emptyList(), unchecked))
+
+            else -> start(options = read.options) { read.documents }
+        }
+    }
+
+    private fun askUnchecked(asked: Held) {
+        held = asked
+        _state.value = ImportState.Unchecked(asked.unchecked.size)
     }
 
     private fun learn(lessons: List<LayoutLesson>) {
@@ -244,24 +334,38 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         job?.cancel()
         pendingRetry = null
         readOnPhone = null
+        held = null
     }
 
     /**
-     * A single entry read from a quick-add [note] opens in the form instead of the review. [before]
-     * is the review whose documents are read again, to go back to if that fails.
+     * A single entry read from a quick-add [note] opens in the form instead of the review.
      */
     private fun start(
         note: String? = null,
         lockedBefore: Int = 0,
-        readHere: Boolean = true,
-        before: ImportState.Review? = null,
+        options: ReadOptions = ReadOptions(),
         load: suspend () -> ReadDocuments
     ) {
         clear()
         _state.value = ImportState.Reading
         job = viewModelScope.launch {
             val loaded = load()
-            val opened = pdfs.openRedacted(loaded.inputs, readHere)
+            val opened = pdfs.openRedacted(
+                loaded.inputs,
+                options.readHere,
+                options.allowStatements,
+                options.sendWhole
+            )
+            val asked = Held(Read(loaded, options), opened.statements, opened.unchecked)
+            if (opened.statements.isNotEmpty()) {
+                held = asked
+                _state.value = ImportState.Statement(opened.statements.size)
+                return@launch
+            }
+            if (opened.unchecked.isNotEmpty()) {
+                askUnchecked(asked)
+                return@launch
+            }
             val documents = ReadDocuments(
                 opened.inputs,
                 loaded.skipped + opened.unreadable,
@@ -275,7 +379,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 .toExtracted(basis, currency, LocalDate.now(), onPhone = true)
             // Not after a failed read, when the files the phone read aren't at hand any more.
             val canUseGemini = opened.entries.isNotEmpty() && app.aiEnabledFlow().first()
-            if (canUseGemini) readOnPhone = loaded
+            if (canUseGemini) readOnPhone = Read(loaded, options)
 
             suspend fun review(entries: List<ExtractedEntry>) = ImportState.Review(
                 entries = prepare(entries),
@@ -316,10 +420,10 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             _state.value = when (result) {
                 is AiResult.Error -> {
                     if (result.reason.canRetry) {
-                        pendingRetry = Retry(documents, locked, note, before)
+                        pendingRetry = Retry(documents, locked, note, options)
                     }
                     val read = if (onPhone.isEmpty()) null else review(onPhone)
-                    afterFailure(result.reason, before, read)
+                    afterFailure(result.reason, options.before, read)
                 }
 
                 is AiResult.Success ->

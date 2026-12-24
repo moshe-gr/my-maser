@@ -5,14 +5,16 @@ Mission: protect the user's stored records — entity/schema changes, migrations
 
 ## App specifics
 
-- `HistoryDb` (`history/HistoryDb.kt`), file `history.db`, **version 9**, entities `History`, `ExchangeRate` (composite PK `epochDay`+`currency`), `PendingImport` (PK `messageId`).
-- Migrations are `AutoMigration(from, to[, spec])`; specs: `DropAttachments` (`@DeleteColumn`), `MarkTaxOnlyAsCredit` (data fix in `onPostMigrate`). 8→9 only adds columns with defaults.
+- `HistoryDb` (`history/HistoryDb.kt`), file `history.db`, **version 10**, entities `History`, `ExchangeRate` (composite PK `epochDay`+`currency`), `PendingImport` (PK `messageId`).
+- Migrations are `AutoMigration(from, to[, spec])`; specs: `DropAttachments` (`@DeleteColumn`), `MarkTaxOnlyAsCredit` (data fix in `onPostMigrate`). 8→9 and 9→10 only add columns, with defaults or nullable.
 - Schemas exported by KSP to `app/schemas/com.example.mymaser.history.HistoryDb/<version>.json` and must be committed; the androidTest source set reads them.
 - `HistoryMigrationTest` (androidTest, `MigrationTestHelper`) covers data-changing migrations.
 - **No `fallbackToDestructiveMigration`** — on purpose. `HistoryDb.getInstance` double-checked singleton with `applicationContext`.
 - DAOs: `suspend` writes, `Flow` reads (`observeAll`), `suspend` snapshot reads (`getAll`). `insertAll(… REPLACE)` returns row ids; `HistoryRepository.insertAll` maps to `Int`.
 - `PendingImport` status strings are interpolated into `@Query` SQL via `const val`s; one unused column (`subject`) was kept to avoid a version bump.
 - `MultiCurrencyMigration` is a one-time **data** migration driven by a DataStore flag, not a Room migration.
+
+- `FinanceDb` (`finance/data/FinanceDb.kt`), file `finance.db`, **version 1**, opened with SQLCipher's `SupportOpenHelperFactory`; entities `Account`, `Statement`, `Txn`, `StatementLayout`. Same rules: exported schema, `AutoMigration`, never destructive. A backup file is this same database under the user's password, so an old backup goes through the same migrations.
 
 ## Checklist
 

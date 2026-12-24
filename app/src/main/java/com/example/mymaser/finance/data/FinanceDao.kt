@@ -1,0 +1,167 @@
+package com.example.mymaser.finance.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+/** Everything in the database, for a backup. A new table must be added here too. */
+data class FinanceSnapshot(
+    val accounts: List<Account>,
+    val statements: List<Statement>,
+    val txns: List<Txn>,
+    val layouts: List<StatementLayout>
+)
+
+/** What an import added, to undo it while the data is still of [dataVersion]. */
+data class SavedStatement(
+    val statementId: Long,
+    val documentHash: String,
+    val newAccountId: Long?,
+    val txns: Int,
+    val dataVersion: Int
+)
+
+@Dao
+interface FinanceDao {
+
+    @Query("SELECT * FROM Account ORDER BY id")
+    fun observeAccounts(): Flow<List<Account>>
+
+    @Query("SELECT * FROM Statement")
+    fun observeStatements(): Flow<List<Statement>>
+
+    @Query("SELECT * FROM Txn ORDER BY day DESC, id")
+    fun observeTxns(): Flow<List<Txn>>
+
+    @Query("SELECT * FROM Account ORDER BY id")
+    suspend fun accounts(): List<Account>
+
+    @Query("SELECT * FROM Statement ORDER BY id")
+    suspend fun statements(): List<Statement>
+
+    @Query("SELECT * FROM Txn ORDER BY id")
+    suspend fun txns(): List<Txn>
+
+    @Query("SELECT * FROM Txn WHERE accountId = :accountId")
+    suspend fun txnsOf(accountId: Long): List<Txn>
+
+    @Query("SELECT id FROM Txn WHERE accountId = :accountId")
+    suspend fun txnIdsOf(accountId: Long): List<Long>
+
+    @Query("SELECT COUNT(*) FROM Account WHERE id = :id")
+    suspend fun countAccounts(id: Long): Int
+
+    @Query("SELECT * FROM StatementLayout")
+    suspend fun layouts(): List<StatementLayout>
+
+    @Query("SELECT * FROM StatementLayout WHERE `key` = :key")
+    suspend fun layout(key: String): StatementLayout?
+
+    @Insert
+    suspend fun insertAccount(account: Account): Long
+
+    @Insert
+    suspend fun insertStatement(statement: Statement): Long
+
+    @Insert
+    suspend fun insertAccounts(accounts: List<Account>)
+
+    @Insert
+    suspend fun insertStatements(statements: List<Statement>)
+
+    @Insert
+    suspend fun insertTxns(txns: List<Txn>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveLayouts(layouts: List<StatementLayout>)
+
+    @Update
+    suspend fun updateAccount(account: Account)
+
+    @Query("UPDATE Txn SET note = :note WHERE id = :id")
+    suspend fun setNote(id: Long, note: String)
+
+    /** Its statements and transactions go with it. */
+    @Query("DELETE FROM Account WHERE id = :id")
+    suspend fun deleteAccount(id: Long)
+
+    /** How many were deleted, as [id] alone may be another statement's after a restore. */
+    @Query("DELETE FROM Statement WHERE id = :id AND documentHash = :documentHash")
+    suspend fun deleteStatement(id: Long, documentHash: String): Int
+
+    @Query("DELETE FROM Account")
+    suspend fun deleteAccounts()
+
+    @Query("DELETE FROM StatementLayout")
+    suspend fun deleteLayouts()
+
+    /**
+     * Saves a statement with its [txns] to [account], which is new when it has no id yet, all or
+     * nothing. The ids the rows refer to each other by are filled in here.
+     *
+     * [txns] were picked by comparing with the account's transactions of ids [comparedWith]. If
+     * those aren't the ones here any more, as after an undo, nothing is saved and this is null.
+     * [dataVersion] is asked while nothing else can change the data.
+     */
+    @Transaction
+    suspend fun saveStatement(
+        account: Account,
+        statement: Statement,
+        txns: List<Txn>,
+        layout: StatementLayout?,
+        comparedWith: Set<Long> = emptySet(),
+        dataVersion: () -> Int
+    ): SavedStatement? {
+        val isNew = account.id == 0L
+        val isStale = !isNew &&
+            (countAccounts(account.id) == 0 || txnIdsOf(account.id).toSet() != comparedWith)
+        if (isStale) return null
+        val accountId = if (isNew) insertAccount(account) else account.id
+        val statementId = insertStatement(statement.copy(accountId = accountId))
+        insertTxns(txns.map { it.copy(accountId = accountId, statementId = statementId) })
+        layout?.let { saveLayouts(listOf(it)) }
+        return SavedStatement(
+            statementId = statementId,
+            documentHash = statement.documentHash,
+            newAccountId = accountId.takeIf { isNew },
+            txns = txns.size,
+            dataVersion = dataVersion()
+        )
+    }
+
+    @Query(
+        "DELETE FROM Account WHERE id = :id AND id NOT IN (SELECT accountId FROM Statement)"
+    )
+    suspend fun deleteAccountIfEmpty(id: Long)
+
+    /**
+     * The account it made stays when another statement was added to it meanwhile. Returns whether
+     * it was there to undo: not once all of the data was replaced, which [dataVersion] tells.
+     */
+    @Transaction
+    suspend fun undo(saved: SavedStatement, dataVersion: () -> Int): Boolean {
+        if (dataVersion() != saved.dataVersion) return false
+        if (deleteStatement(saved.statementId, saved.documentHash) == 0) return false
+        saved.newAccountId?.let { deleteAccountIfEmpty(it) }
+        return true
+    }
+
+    @Transaction
+    suspend fun snapshot(): FinanceSnapshot =
+        FinanceSnapshot(accounts(), statements(), txns(), layouts())
+
+    /** Puts [snapshot] in place of everything here, or changes nothing if it doesn't fit. */
+    @Transaction
+    suspend fun replaceAll(snapshot: FinanceSnapshot) {
+        deleteAccounts()
+        deleteLayouts()
+        insertAccounts(snapshot.accounts)
+        insertStatements(snapshot.statements)
+        insertTxns(snapshot.txns)
+        saveLayouts(snapshot.layouts)
+    }
+}

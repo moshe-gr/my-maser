@@ -10,6 +10,7 @@ Mission: protect settings and small stored state — DataStore keys and their me
 - `theme_mirror` SharedPreferences: written by `applyThemeMode`, read synchronously in `MaserApplication.onCreate` so the right night mode applies before Compose.
 - `PDF_PASSWORD`: AES-GCM with an AndroidKeyStore key (`settings/PdfPasswords.kt`); IV prepended; Base64 `NO_WRAP`. If the key is gone (restore to another phone) the stored value is removed so Settings asks again.
 - Backup: `res/xml/backup_rules.xml` (Android 11) and `res/xml/data_extraction_rules.xml` (cloud backup + device transfer, 12+) include the DB, the DataStore file, the AppCompat locale file and `theme_mirror.xml`; Firebase/Google identifiers are deliberately excluded. Manifest: `allowBackup="true"`, both rule files referenced.
+- Finance data is deliberately outside Google's backup (`noBackupFilesDir`). Its copy is a file the user exports (`FinanceStore.export`/`readBackup`/`restore`), an SQLCipher database under their own password; `FINANCE_BACKED_UP_DAY` is the day of the last one.
 - Sets stored as `stringSetPreferencesKey` are pruned (`pruneDismissed`, `pruneSentKeys`) so they don't grow forever.
 
 ## Checklist
@@ -30,6 +31,7 @@ Mission: protect settings and small stored state — DataStore keys and their me
 **Encryption**
 - Key generation without GCM/no-padding, IV reuse, IV not stored, tag size changed, or decrypt with a mismatched spec.
 - Password or plaintext written to logs, crash messages, exceptions, DataStore unencrypted, or `toString()` of a data class.
+- Finances: the database key, a backup password or its bytes logged or kept longer than needed; data deleted because a key was lost; a restore that replaces anything before the whole backup was read; a table missing from `FinanceSnapshot`.
 - New exception types from Keystore not caught (cross-check `crashes-anr`); a lost key not handled.
 
 **Backup & restore**

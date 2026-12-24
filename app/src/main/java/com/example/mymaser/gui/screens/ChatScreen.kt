@@ -1,6 +1,7 @@
 package com.example.mymaser.gui.screens
 
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,10 +17,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -103,6 +107,8 @@ fun ChatScreen(
     draft: ChatDraft,
     onAttach: (List<Uri>) -> Unit,
     onRemoveAttachment: (ChatAttachment) -> Unit,
+    onStatements: (attach: Boolean) -> Unit,
+    onUnchecked: (attach: Boolean) -> Unit,
     onAsk: (String) -> Unit,
     onAskSuggested: (SuggestedQuestion, String) -> Unit,
     onRetry: () -> Unit,
@@ -220,6 +226,21 @@ fun ChatScreen(
             }
         }
         Attachments(draft, onRemoveAttachment)
+        when {
+            draft.reading -> Unit
+
+            draft.statements.isNotEmpty() -> HeldDialog(
+                R.string.statement_found_title,
+                R.string.statement_chat_text,
+                onStatements
+            )
+
+            draft.unchecked.isNotEmpty() -> HeldDialog(
+                R.string.pdf_unchecked_title,
+                R.string.pdf_unchecked_chat_text,
+                onUnchecked
+            )
+        }
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
@@ -265,6 +286,31 @@ private fun AttachButton(enabled: Boolean, onAttach: (List<Uri>) -> Unit) {
         }
         DocumentMenu(menuOpen, onDismiss = { menuOpen = false }, onDocuments = onAttach)
     }
+}
+
+/** Asks before what is or may be a bank or card statement is attached, as all of it would be sent. */
+@Composable
+private fun HeldDialog(
+    @StringRes title: Int,
+    @StringRes text: Int,
+    onDecide: (attach: Boolean) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { onDecide(false) },
+        title = { Text(stringResource(title)) },
+        // On a small screen with large letters it's longer than what's shown.
+        text = { Text(stringResource(text), Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = {
+            TextButton(onClick = { onDecide(false) }) {
+                Text(stringResource(R.string.statement_leave_out))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onDecide(true) }) {
+                Text(stringResource(R.string.statement_attach_anyway))
+            }
+        }
+    )
 }
 
 /** The files going out with the next question, and why any that were picked aren't among them. */
@@ -455,6 +501,20 @@ private fun Problem(
 
 @ScreenPreviews
 @Composable
+private fun StatementDialogPreview() {
+    MaserPreview {
+        HeldDialog(R.string.statement_found_title, R.string.statement_chat_text) {}
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun UncheckedDialogPreview() {
+    MaserPreview { HeldDialog(R.string.pdf_unchecked_title, R.string.pdf_unchecked_chat_text) {} }
+}
+
+@ScreenPreviews
+@Composable
 private fun IntroPreview() {
     MaserPreview {
         Box(Modifier.padding(16.dp)) {
@@ -496,6 +556,8 @@ private fun ChatScreenPreview() {
             ),
             onAttach = {},
             onRemoveAttachment = {},
+            onStatements = {},
+            onUnchecked = {},
             onAsk = {},
             onAskSuggested = { _, _ -> },
             onRetry = {},

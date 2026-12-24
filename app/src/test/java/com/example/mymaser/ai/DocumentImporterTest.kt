@@ -101,4 +101,21 @@ class DocumentImporterTest {
             afterFailure(AiError.Failed, before = null, onPhone = null)
         )
     }
+
+    @Test
+    fun `reading again with Gemini keeps that the user allowed statements`() {
+        val shown = ImportState.Review(emptyList(), skipped = 0)
+        val options = ReadOptions().anyway().withGemini(shown)
+        assertEquals(ReadOptions(readHere = false, allowStatements = true, shown), options)
+        assertEquals(options, ReadOptions().withGemini(shown).anyway())
+    }
+
+    @Test
+    fun `agreeing to send some files whole allows no statements, and the other way round`() {
+        val file = AiInput.File(byteArrayOf(1), MIME_PDF)
+        val whole = ReadOptions().withWhole(listOf(file))
+        assertEquals(ReadOptions(sendWhole = setOf(file)), whole)
+        assertEquals(emptySet<AiInput.File>(), ReadOptions().anyway().sendWhole)
+        assertEquals(setOf(file), whole.anyway().withGemini(null).sendWhole)
+    }
 }

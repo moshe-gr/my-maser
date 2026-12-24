@@ -211,6 +211,7 @@ class ExtractionTest {
     fun `local currency spellings`() {
         assertEquals("ILS", normalizeCurrency("₪"))
         assertEquals("ILS", normalizeCurrency("ש\"ח"))
+        assertEquals("ILS", normalizeCurrency("ש''ח"))
         assertEquals("ILS", normalizeCurrency("nis"))
         assertEquals("GBP", normalizeCurrency("£"))
         assertNull(normalizeCurrency("JPY"))

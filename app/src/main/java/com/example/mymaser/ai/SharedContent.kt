@@ -9,6 +9,7 @@ import androidx.core.content.IntentCompat
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -48,20 +49,19 @@ fun isShareableUri(scheme: String?, authority: String?, ownPackage: String): Boo
     scheme == ContentResolver.SCHEME_CONTENT && authority != null &&
         authority != ownPackage && !authority.startsWith("$ownPackage.")
 
+internal fun Intent.sharedUris(): List<Uri> = if (action == Intent.ACTION_SEND_MULTIPLE) {
+    IntentCompat.getParcelableArrayListExtra(this, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+} else {
+    listOfNotNull(IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java))
+}
+
 /** The text and files another app shared, read off the main thread. */
 suspend fun readShare(context: Context, intent: Intent): ReadDocuments {
     val text = listOfNotNull(
         intent.getStringExtra(Intent.EXTRA_SUBJECT),
         intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
     ).filter { it.isNotBlank() }.joinToString("\n")
-    val uris = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-        IntentCompat
-            .getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            .orEmpty()
-    } else {
-        listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-    }
-    val [shareable, refused] = uris.partition {
+    val [shareable, refused] = intent.sharedUris().partition {
         isShareableUri(it.scheme, it.authority, context.packageName)
     }
     val files = readFiles(context, shareable, fallbackMimeType = intent.type)
@@ -82,10 +82,8 @@ suspend fun readFiles(
         val mimeType = resolver.getType(uri) ?: fallbackMimeType ?: scannedMimeType(uri.scheme)
         if (mimeType == null || !isSupportedMimeType(mimeType)) return@mapNotNull null
         val bytes = try {
-            resolver.openInputStream(uri)?.use { readAtMost(it, budget) }
+            fromOtherApp { resolver.openInputStream(uri)?.use { readAtMost(it, budget) } }
         } catch (_: IOException) {
-            null
-        } catch (_: SecurityException) {
             null
         } ?: return@mapNotNull null
         budget -= bytes.size
@@ -100,6 +98,16 @@ suspend fun readFiles(
  */
 internal fun scannedMimeType(scheme: String?): String? =
     MIME_PDF.takeIf { scheme == ContentResolver.SCHEME_FILE }
+
+/**
+ * Opens or copies a file of another app with [use]. Its provider may throw anything, which is made
+ * an [IOException], as that file failing is no reason for this app to crash.
+ */
+internal inline fun <T> fromOtherApp(use: () -> T): T = try {
+    use()
+} catch (e: RuntimeException) {
+    throw IOException(e)
+}
 
 /** The name a picked file is shown by, or null when its app doesn't give one, as for scans. */
 suspend fun displayName(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
@@ -117,11 +125,18 @@ suspend fun displayName(context: Context, uri: Uri): String? = withContext(Dispa
 /** The stream's bytes, or null when it holds more than [limit]. */
 fun readAtMost(stream: InputStream, limit: Int): ByteArray? {
     val out = ByteArrayOutputStream()
+    return if (copyAtMost(stream, out, limit)) out.toByteArray() else null
+}
+
+/** Copies up to [limit] bytes of [from]. Returns whether that was all of it. */
+fun copyAtMost(from: InputStream, to: OutputStream, limit: Int): Boolean {
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var copied = 0
     while (true) {
-        val read = stream.read(buffer)
-        if (read < 0) return out.toByteArray()
-        if (out.size() + read > limit) return null
-        out.write(buffer, 0, read)
+        val read = from.read(buffer)
+        if (read < 0) return true
+        if (read > limit - copied) return false
+        to.write(buffer, 0, read)
+        copied += read
     }
 }

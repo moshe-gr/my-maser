@@ -328,14 +328,18 @@ internal fun parseYearMonth(text: String): YearMonth? {
 internal fun fullYear(year: String): Int =
     if (year.length == 2) 2000 + year.toInt() else year.toInt()
 
+/** With any mark in the middle, or none: files often hold two apostrophes for the quote. */
+private val SHEKEL = Regex("ש[\"״'׳]{0,2}ח")
+
 /** ISO code, symbol or a common local spelling, mapped to a supported currency code. */
 fun normalizeCurrency(raw: String?): String? {
     val text = raw?.trim()?.uppercase().orEmpty()
     if (text.isEmpty()) return null
     SupportedCurrency.fromCode(text)?.let { return it.code }
     SupportedCurrency.fromSymbol(text)?.let { return it.code }
+    if (SHEKEL.matches(text)) return SupportedCurrency.ILS.code
     return when (text) {
-        "NIS", "ש\"ח", "ש״ח", "שח", "שקל", "שקלים" -> SupportedCurrency.ILS.code
+        "NIS", "שקל", "שקלים" -> SupportedCurrency.ILS.code
         else -> null
     }
 }

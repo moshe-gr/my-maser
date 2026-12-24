@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.finance.statement.looksLikeStatement
 import java.time.YearMonth
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -13,6 +14,25 @@ internal fun readKnownDocument(cells: List<PdfCell>): List<DocumentEntry>? =
     readDonationReceipt(cells)?.let(::listOf)
         ?: readTaxReport(cells)?.donations
         ?: readPayslip(cells)?.let(::listOf)
+
+/** The pages of a file that are a known document's own, rather than of something put with it. */
+internal fun knownPages(cells: List<PdfCell>, layouts: List<LearnedLayout>): Set<Int> {
+    val employer = readPayslip(cells)?.name
+    return cells.groupBy { it.page }.filterValues { page ->
+        readKnownDocument(page) != null || readLearnedDocument(page, layouts) != null ||
+            (employer != null && page.isHeadedBy(employer))
+    }.keys
+}
+
+private val DATE_OR_AMOUNT = Regex("\\d[.,/-]\\d")
+
+/** Whether [employer] stands over the page: a bank lists it too, beside the salary it paid. */
+private fun List<PdfCell>.isHeadedBy(employer: String): Boolean {
+    val name = filter { it.text == employer }.minByOrNull { it.y } ?: return false
+    val start = filter { it.y < name.y || it.isOnLineOf(name) }
+    return start.none { DATE_OR_AMOUNT.containsMatchIn(it.text) } &&
+        !looksLikeStatement(start, isPart = true)
+}
 
 private const val ILS = "ILS"
 
@@ -81,7 +101,7 @@ private const val COLUMN_WIDTH = 18f
 private const val HEADER_HEIGHT = 12f
 private const val DONATION = "תרומה"
 
-internal fun hasTaxReportTitle(cells: List<PdfCell>): Boolean =
+private fun hasTaxReportTitle(cells: List<PdfCell>): Boolean =
     cells.any { it.text.startsWith("ריכוז תרומות לשנת מס") }
 
 internal fun readTaxReport(cells: List<PdfCell>): TaxReport? {

@@ -68,6 +68,7 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
 
         val db = HistoryDb.getInstance(context)
         val pendingImports = db.getPendingImportDao()
+        dropOldLeftOut(context)
         pendingImports.clearSubjects()
         pendingImports.deleteSettled(before = started - TimeUnit.DAYS.toMillis(KEEP_SETTLED_DAYS))
         val waitingBefore = pendingImports.countPending()
@@ -77,6 +78,7 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
                 context.aiEnabledFlow().first()
             },
             unlock = { LockedPdfOpener(context).openRedacted(it) },
+            onLeftOut = { id, why -> keepLeftOut(context, id, why) },
             log = { Log.i(TAG, it) }
         )
 
@@ -152,6 +154,30 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
         context.dataStore.edit { it[SettingsKeys.GMAIL_NEEDS_RECONNECT] = true }
         return Result.success()
     }
+
+    /** Such an email isn't looked at again, so what's said about it stays for a while. */
+    private suspend fun keepLeftOut(context: Context, messageId: String, why: GmailLeftOut) {
+        val key = why.key
+        context.dataStore.edit {
+            it[key] = it[key].orEmpty().withLeftOut(messageId, System.currentTimeMillis())
+        }
+    }
+
+    private suspend fun dropOldLeftOut(context: Context) {
+        val since = System.currentTimeMillis() - KEEP_LEFT_OUT_MILLIS
+        context.dataStore.edit {
+            GmailLeftOut.entries.forEach { why ->
+                val kept = it[why.key] ?: return@forEach
+                it[why.key] = kept.foundSince(since)
+            }
+        }
+    }
+
+    private val GmailLeftOut.key
+        get() = when (this) {
+            GmailLeftOut.Statement -> SettingsKeys.GMAIL_STATEMENT_EMAILS
+            GmailLeftOut.Unchecked -> SettingsKeys.GMAIL_UNCHECKED_EMAILS
+        }
 
     private suspend fun record(
         context: Context,

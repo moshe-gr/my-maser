@@ -1,0 +1,428 @@
+package com.example.mymaser.gui.finance
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.mymaser.R
+import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.Txn
+import com.example.mymaser.finance.domain.SearchableTxn
+import com.example.mymaser.finance.domain.TxnDirection
+import com.example.mymaser.finance.domain.TxnFilter
+import com.example.mymaser.finance.domain.filterTxns
+import com.example.mymaser.finance.statement.MASK
+import com.example.mymaser.finance.statement.StatementKind
+import com.example.mymaser.finance.statement.minorToAmount
+import com.example.mymaser.gui.components.ChipRow
+import com.example.mymaser.gui.components.ContentMaxWidth
+import com.example.mymaser.gui.components.LabelValueRow
+import com.example.mymaser.gui.components.Note
+import com.example.mymaser.gui.components.SectionHeader
+import com.example.mymaser.gui.components.SheetTitle
+import com.example.mymaser.gui.components.isLargeText
+import com.example.mymaser.gui.components.isolated
+import com.example.mymaser.gui.components.rememberSheetState
+import com.example.mymaser.gui.formatSignedCurrency
+import com.example.mymaser.gui.screens.SearchField
+import com.example.mymaser.gui.theme.MaserPreview
+import com.example.mymaser.gui.theme.ScreenPreviews
+import com.example.mymaser.gui.theme.maserColors
+import com.example.mymaser.gui.theme.tabular
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlin.math.abs
+
+internal fun LocalDate.shortLabel(): String =
+    format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+
+private const val NONE = 0L
+
+/** Transactions by day, of [onlyAccount] when it's given. */
+@Composable
+internal fun TransactionsScreen(
+    txns: List<SearchableTxn>?,
+    accounts: List<Account>?,
+    onlyAccount: Long?,
+    onSetNote: (Txn, String) -> Unit,
+    onRename: (Account, String) -> Unit,
+    onDelete: (Account) -> Unit
+) {
+    if (txns == null || accounts == null) return
+    var text by rememberSaveable { mutableStateOf("") }
+    var direction by rememberSaveable { mutableStateOf(TxnDirection.All) }
+    var accountId by rememberSaveable { mutableStateOf(onlyAccount) }
+    var openId by rememberSaveable { mutableLongStateOf(NONE) }
+    val days = remember(txns, text, direction, accountId) {
+        filterTxns(txns, TxnFilter(accountId, direction, text))
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = ContentMaxWidth)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
+        ) {
+            accounts.firstOrNull { it.id == onlyAccount }?.let { account ->
+                item(key = "account") {
+                    AccountHeader(account, { onRename(account, it) }, { onDelete(account) })
+                }
+            }
+            item(key = "search") {
+                SearchField(text, stringResource(R.string.finance_search_hint)) { text = it }
+            }
+            item(key = "filters") {
+                ChipRow(Modifier.padding(vertical = 8.dp)) {
+                    TxnDirection.entries.drop(1).forEach { option ->
+                        FilterChip(
+                            selected = direction == option,
+                            onClick = {
+                                direction = if (direction == option) TxnDirection.All else option
+                            },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        if (option == TxnDirection.In) {
+                                            R.string.finance_money_in
+                                        } else {
+                                            R.string.finance_money_out
+                                        }
+                                    )
+                                )
+                            }
+                        )
+                    }
+                    if (onlyAccount == null && accounts.size > 1) {
+                        accounts.forEach { account ->
+                            FilterChip(
+                                selected = accountId == account.id,
+                                onClick = {
+                                    accountId = account.id.takeIf { it != accountId }
+                                },
+                                label = { Text(account.label()) }
+                            )
+                        }
+                    }
+                }
+            }
+            if (days.isEmpty()) {
+                item(key = "none") { Note(stringResource(R.string.finance_no_transactions)) }
+            }
+            days.forEach { [day, onDay] ->
+                item(key = "day ${day.toEpochDay()}") {
+                    SectionHeader(day.shortLabel(), Modifier.padding(top = 12.dp))
+                }
+                itemsIndexed(onDay, key = { _, txn -> txn.id }) { index, txn ->
+                    TxnItem(
+                        txn = txn,
+                        account = accounts.firstOrNull { it.id == txn.accountId }
+                            ?.takeIf { accountId == null && accounts.size > 1 },
+                        index = index,
+                        count = onDay.size,
+                        onClick = { openId = txn.id }
+                    )
+                }
+            }
+        }
+    }
+    txns.firstOrNull { it.txn.id == openId }?.txn?.let { txn ->
+        TxnSheet(
+            txn = txn,
+            account = accounts.firstOrNull { it.id == txn.accountId },
+            onSetNote = { onSetNote(txn, it) },
+            onDismiss = { openId = NONE }
+        )
+    }
+}
+
+private val MASKED = Regex("$MASK\\d*")
+
+/**
+ * What a statement says, for the screen. A number cut short keeps its dots before its digits, or in
+ * Hebrew they'd come after them, as if the first digits were kept.
+ */
+internal fun statementText(text: String): String =
+    isolated(text.replace(MASKED) { "\u2066${it.value}\u2069" })
+
+@Composable
+internal fun Account.label(): String = isolated(
+    lastDigits?.let { stringResource(R.string.finance_account_label, name, it) } ?: name
+)
+
+@Composable
+private fun AccountHeader(account: Account, onRename: (String) -> Unit, onDelete: () -> Unit) {
+    var isRenaming by rememberSaveable { mutableStateOf(false) }
+    var isDeleting by rememberSaveable { mutableStateOf(false) }
+    Column {
+        SheetTitle(account.label())
+        Row {
+            TextButton(onClick = { isRenaming = true }) {
+                Text(stringResource(R.string.finance_rename))
+            }
+            TextButton(onClick = { isDeleting = true }) { Text(stringResource(R.string.delete)) }
+        }
+    }
+    if (isRenaming) {
+        RenameDialog(account.name, onRename = {
+            isRenaming = false
+            onRename(it)
+        }, onDismiss = { isRenaming = false })
+    }
+    if (isDeleting) {
+        MessageDialog(
+            title = stringResource(R.string.finance_delete_account_title, account.label()),
+            text = stringResource(R.string.finance_delete_account_text),
+            confirm = stringResource(R.string.delete),
+            onConfirm = {
+                isDeleting = false
+                onDelete()
+            },
+            onDismiss = { isDeleting = false }
+        )
+    }
+}
+
+@Composable
+private fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit) {
+    var typed by rememberSaveable { mutableStateOf(name) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.finance_rename)) },
+        text = {
+            OutlinedTextField(
+                value = typed,
+                onValueChange = { typed = it },
+                label = { Text(stringResource(R.string.finance_account_name)) },
+                singleLine = true
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onRename(typed.trim()) }, enabled = typed.isNotBlank()) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
+}
+
+@Composable
+internal fun SignedAmount(amount: Long, currency: String) {
+    Text(
+        formatSignedCurrency(minorToAmount(abs(amount)), amount < 0, currency),
+        style = MaterialTheme.typography.titleMedium.tabular,
+        color = if (amount > 0) {
+            MaterialTheme.maserColors.income
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TxnItem(txn: Txn, account: Account?, index: Int, count: Int, onClick: () -> Unit) {
+    val isStacked = isLargeText()
+    val lines = listOfNotNull(
+        account?.label(),
+        txn.installment?.let {
+            stringResource(R.string.finance_installment, it, txn.installments ?: it)
+        },
+        txn.note.takeIf { it.isNotEmpty() }?.let(::isolated)
+    )
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index, count),
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        trailingContent = if (isStacked) {
+            null
+        } else {
+            { SignedAmount(txn.amount, txn.currency) }
+        },
+        supportingContent = if (lines.isEmpty() && !isStacked) {
+            null
+        } else {
+            {
+                Column {
+                    if (isStacked) SignedAmount(txn.amount, txn.currency)
+                    lines.forEach { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+            }
+        }
+    ) {
+        Text(statementText(txn.description), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TxnSheet(
+    txn: Txn,
+    account: Account?,
+    onSetNote: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
+        TxnDetails(txn, account) {
+            onSetNote(it)
+            onDismiss()
+        }
+    }
+}
+
+@Composable
+private fun TxnDetails(txn: Txn, account: Account?, onSetNote: (String) -> Unit) {
+    var note by rememberSaveable(txn.id) { mutableStateOf(txn.note) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SheetTitle(statementText(txn.description))
+        SignedAmount(txn.amount, txn.currency)
+        val style = MaterialTheme.typography.bodyLarge
+        LabelValueRow(stringResource(R.string.finance_day), txn.day.shortLabel(), style)
+        account?.let {
+            LabelValueRow(
+                stringResource(R.string.finance_account),
+                it.label(),
+                style,
+                wraps = true
+            )
+        }
+        txn.chargeDay?.takeIf { it != txn.day }?.let {
+            val label = if (account?.kind == StatementKind.Card) {
+                R.string.finance_charge_day
+            } else {
+                R.string.finance_value_day
+            }
+            LabelValueRow(stringResource(label), it.shortLabel(), style)
+        }
+        txn.originalAmount?.let {
+            LabelValueRow(
+                stringResource(R.string.finance_original),
+                formatMinor(it, txn.originalCurrency ?: txn.currency),
+                style
+            )
+        }
+        if (txn.installment != null) {
+            LabelValueRow(
+                stringResource(R.string.finance_installment_label),
+                stringResource(
+                    R.string.finance_installment,
+                    txn.installment,
+                    txn.installments ?: txn.installment
+                ),
+                style,
+                wraps = true
+            )
+        }
+        txn.balance?.let {
+            LabelValueRow(
+                stringResource(R.string.finance_balance_after),
+                formatMinor(it, txn.currency),
+                style
+            )
+        }
+        if (txn.reference.isNotEmpty()) {
+            LabelValueRow(
+                stringResource(R.string.finance_reference),
+                statementText(txn.reference),
+                style,
+                wraps = true
+            )
+        }
+        if (txn.details.isNotEmpty()) Text(statementText(txn.details), style = style)
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = { Text(stringResource(R.string.finance_note)) },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Button(
+            onClick = { onSetNote(note) },
+            enabled = note.trim() != txn.note,
+            modifier = Modifier.align(Alignment.End)
+        ) { Text(stringResource(R.string.save)) }
+    }
+}
+
+private val sample = Txn(
+    id = 1,
+    accountId = 1,
+    statementId = 1,
+    day = LocalDate.of(2026, 12, 1),
+    amount = -12_050,
+    currency = "ILS",
+    originalAmount = 3_300,
+    originalCurrency = "USD",
+    description = "חנות לדוגמה",
+    installment = 2,
+    installments = 12,
+    note = "A gift"
+)
+private val sampleAccount = Account(1, StatementKind.Card, "Example card", "4321", "ILS")
+
+@ScreenPreviews
+@Composable
+private fun TransactionsPreview() {
+    MaserPreview {
+        TransactionsScreen(
+            txns = listOf(sample, sample.copy(id = 2, amount = 900_000, description = "Salary"))
+                .map(::SearchableTxn),
+            accounts = listOf(sampleAccount),
+            onlyAccount = 1,
+            onSetNote = { _, _ -> },
+            onRename = { _, _ -> },
+            onDelete = {}
+        )
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun TxnDetailsPreview() {
+    MaserPreview { TxnDetails(sample, sampleAccount) {} }
+}

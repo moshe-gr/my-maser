@@ -260,9 +260,32 @@ class LearnedLayoutsTest {
     }
 
     @Test
+    fun `a learned document doesn't speak for a statement put with it`() {
+        val statement = Page().apply {
+            left(2, 40f, 100f, "Account statement")
+            listOf("01/12/2026", "02/12/2026", "03/12/2026").forEachIndexed { index, day ->
+                left(2, 60f + index * 15, 100f, day)
+                left(2, 60f + index * 15, 300f, "50.00")
+            }
+        }.glyphs
+        val both = glyphs(THIRD) + statement
+        assertEquals(setOf(1), knownPages(cellsOf(both), trusted))
+        val unlocker = object : PdfUnlocker {
+            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked()
+
+            override fun read(bytes: ByteArray) = PdfOpen.Text("Total: 75.50", both)
+        }
+        val file = AiInput.File(byteArrayOf(1), MIME_PDF)
+        val held =
+            unlockPdfs(listOf(file), unlocker, emptyList(), redactAll = true, layouts = trusted)
+        assertEquals(listOf(file), held.statements)
+        assertTrue(held.inputs.isEmpty() && held.entries.isEmpty())
+    }
+
+    @Test
     fun `a learned document isn't sent, unless the user wants Gemini to read it`() {
         val unlocker = object : PdfUnlocker {
-            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked()
 
             override fun read(bytes: ByteArray) =
                 PdfOpen.Text(THIRD.joinToString("\n") { it.text }, glyphs(THIRD))
