@@ -74,6 +74,15 @@ class StatementImportTest {
     }
 
     @Test
+    fun `nothing is saved before the user says which amounts are refunds`() {
+        val shown = review(listOf(row("Shop"), row("Refund", 100)), account)
+        val unsure = shown.copy(parsed = shown.parsed.copy(isSignUnsure = true))
+        assertTrue(shown.canSave)
+        assertFalse(unsure.canSave)
+        assertTrue(unsure.copy(hasMinusForOut = true).canSave)
+    }
+
+    @Test
     fun `what a minus means is kept while the amounts are read from the same column`() {
         val columns = mapOf(0 to StatementColumn.Date, 1 to StatementColumn.Amount)
         val shown = StatementImport.Columns(

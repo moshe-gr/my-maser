@@ -74,7 +74,9 @@ sealed interface StatementImport {
         /** [rows] are still of the account chosen before. */
         val isComparing: Boolean = false
     ) : StatementImport {
-        val canSave: Boolean get() = !isSaving && !isComparing
+        /** Taking purchases for refunds would turn all of the amounts around. */
+        val isAskingOfSigns: Boolean get() = parsed.isSignUnsure && hasMinusForOut == null
+        val canSave: Boolean get() = !isSaving && !isComparing && !isAskingOfSigns
         val isNewAccount: Boolean get() = account.id == 0L
 
         /** What saving adds. */
@@ -140,8 +142,7 @@ internal fun Txn.toKnown() = KnownRow(
     description = description,
     chargeDay = chargeDay,
     reference = reference,
-    installment = installment,
-    balance = balance
+    installment = installment
 )
 
 internal fun MergedRow.toTxn() = Txn(

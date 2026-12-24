@@ -80,6 +80,7 @@ import com.example.mymaser.gui.components.isolated
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import java.time.LocalDate
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 /** Everything between choosing a statement and saving it. Nothing is saved before the user says so. */
@@ -90,7 +91,7 @@ internal fun StatementImportScreen(
     onChooseColumns: (ColumnMap, StatementKind) -> Unit,
     onUseColumns: () -> Unit,
     onFixColumns: () -> Unit,
-    onSwapSigns: () -> Unit,
+    onSetSigns: (hasMinusForOut: Boolean) -> Unit,
     onChooseAccount: (Account?) -> Unit,
     onNameAccount: (String) -> Unit,
     onSetAdded: (Int, Boolean) -> Unit,
@@ -127,7 +128,7 @@ internal fun StatementImportScreen(
         is StatementImport.Review -> Review(
             state,
             onFixColumns,
-            onSwapSigns,
+            onSetSigns,
             onChooseAccount,
             onNameAccount,
             onSetAdded,
@@ -290,7 +291,7 @@ private fun ColumnRow(
 private fun Review(
     state: StatementImport.Review,
     onFixColumns: () -> Unit,
-    onSwapSigns: () -> Unit,
+    onSetSigns: (hasMinusForOut: Boolean) -> Unit,
     onChooseAccount: (Account?) -> Unit,
     onNameAccount: (String) -> Unit,
     onSetAdded: (Int, Boolean) -> Unit,
@@ -310,7 +311,7 @@ private fun Review(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item { AccountChoice(state, defaultName, onChooseAccount, onNameAccount) }
-            item { Findings(state, onFixColumns, onSwapSigns) }
+            item { Findings(state, onFixColumns, onSetSigns) }
             if (state.parsed.unread.isNotEmpty()) {
                 item { SectionHeader(stringResource(R.string.finance_unread_title)) }
                 items(state.parsed.unread) { Note(isolated(it)) }
@@ -346,10 +347,10 @@ private fun Review(
                 .padding(16.dp)
         ) {
             Text(
-                if (count == 0) {
-                    stringResource(R.string.finance_save_none)
-                } else {
-                    pluralStringResource(R.plurals.finance_save, count, count)
+                when {
+                    state.isAskingOfSigns -> stringResource(R.string.finance_signs_first)
+                    count == 0 -> stringResource(R.string.finance_save_none)
+                    else -> pluralStringResource(R.plurals.finance_save, count, count)
                 }
             )
         }
@@ -441,7 +442,7 @@ private fun AccountChoice(
 private fun Findings(
     state: StatementImport.Review,
     onFixColumns: () -> Unit,
-    onSwapSigns: () -> Unit
+    onSetSigns: (hasMinusForOut: Boolean) -> Unit
 ) {
     val parsed = state.parsed
     val [first, last] = remember(parsed) {
@@ -504,16 +505,38 @@ private fun Findings(
                 pluralStringResource(R.plurals.finance_pending, parsed.pending, parsed.pending)
             )
         }
-        if (parsed.isSignUnsure) {
-            Finding(Icons.Outlined.Info, stringResource(R.string.finance_signs_unsure))
-            TextButton(onClick = onSwapSigns, enabled = state.canSave) {
-                Text(stringResource(R.string.finance_swap_signs))
-            }
-        }
+        if (parsed.isSignUnsure) SignChoice(state, onSetSigns)
         TextButton(onClick = onFixColumns, enabled = !state.isSaving) {
             Text(stringResource(R.string.finance_fix_columns))
         }
     }
+}
+
+/** Asks about one of the statement's own lines, which is easier to tell than what a minus means. */
+@Composable
+private fun SignChoice(state: StatementImport.Review, onSetSigns: (Boolean) -> Unit) {
+    val parsed = state.parsed
+    val example = parsed.rows.firstOrNull { it.description.isNotBlank() } ?: parsed.rows.first()
+    val isPurchase = example.amount < 0
+    Finding(Icons.Outlined.Info, stringResource(R.string.finance_signs_unsure))
+    Text(
+        listOf(
+            isolated(example.description),
+            example.day.shortLabel(),
+            formatMinor(abs(example.amount), example.currency)
+        ).filter { it.isNotBlank() }.joinToString(" · "),
+        style = MaterialTheme.typography.titleSmall
+    )
+    SegmentedChoice<Boolean?>(
+        options = listOf(
+            true to stringResource(R.string.finance_purchase),
+            false to stringResource(R.string.finance_refund)
+        ),
+        selected = isPurchase.takeUnless { state.isAskingOfSigns },
+        onSelect = {
+            onSetSigns(if (it == isPurchase) parsed.hasMinusForOut else !parsed.hasMinusForOut)
+        }
+    )
 }
 
 @Composable

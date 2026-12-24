@@ -12,8 +12,7 @@ data class KnownRow(
     val description: String,
     val chargeDay: LocalDate? = null,
     val reference: String = "",
-    val installment: Int? = null,
-    val balance: Long? = null
+    val installment: Int? = null
 )
 
 enum class RowState {
@@ -69,8 +68,7 @@ private class Traits(
     description: String,
     reference: String,
     val chargeDay: LocalDate?,
-    val installment: Int?,
-    val balance: Long?
+    val installment: Int?
 ) {
     val name = nameKey(description)
     val isNameMasked = MASK in description
@@ -78,10 +76,9 @@ private class Traits(
     val isReferenceMasked = MASK in reference
 }
 
-private fun StatementRow.traits() =
-    Traits(description, reference, chargeDay, installment?.number, balance)
+private fun StatementRow.traits() = Traits(description, reference, chargeDay, installment?.number)
 
-private fun KnownRow.traits() = Traits(description, reference, chargeDay, installment, balance)
+private fun KnownRow.traits() = Traits(description, reference, chargeDay, installment)
 
 /** Null when both say something about themselves that can't be true of one transaction. */
 private fun likeness(row: Traits, known: Traits): Likeness? {
@@ -102,11 +99,10 @@ private fun likeness(row: Traits, known: Traits): Likeness? {
         row.name == known.name -> when {
             hasReferences -> Likeness.Both
 
-            // Two transfers of as much on one day leave different balances.
-            !row.isNameMasked || (row.balance != null && row.balance == known.balance) ->
-                Likeness.Name
+            // Nor does the balance after it tell: money back in between makes it the same.
+            row.isNameMasked -> Likeness.Masked
 
-            else -> Likeness.Masked
+            else -> Likeness.Name
         }
 
         hasReferences -> Likeness.Reference

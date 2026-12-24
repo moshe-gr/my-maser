@@ -625,8 +625,10 @@
     <string name="finance_off_around">The balance is off by %1$s around %2$s. Something may be missing or misread.</string>
     <string name="finance_imported_before">You imported this same file on %1$s.</string>
     <string name="finance_fix_columns">Fix the columns</string>
-    <string name="finance_signs_unsure">The minus signs don\'t say which amounts are purchases and which are refunds. Check a few below.</string>
-    <string name="finance_swap_signs">Swap purchases and refunds</string>
+    <string name="finance_signs_unsure">The minus signs don\'t say which amounts are purchases and which are refunds. What\'s this one?</string>
+    <string name="finance_purchase">A purchase</string>
+    <string name="finance_refund">A refund</string>
+    <string name="finance_signs_first">Answer the question above to save</string>
     <string name="finance_unread_title">Lines that couldn\'t be read</string>
     <string name="finance_unsure_title">Already here?</string>
     <string name="finance_unsure_text">The same day and amount as a transaction you have, described differently. Tick the ones to add.</string>

@@ -238,12 +238,15 @@ class StatementImporter internal constructor(
         compareAgain(shown) { it.withAccountAmong(store.ask { dao -> dao.accounts() }) }
     }
 
-    /** The user says a card's minus means the other of a purchase and a refund. */
-    fun swapSigns() {
-        val shown = review?.takeIf { !it.isSaving } ?: return
+    /** The user says whether a card's minus means a purchase, rather than money back. */
+    fun setSigns(hasMinusForOut: Boolean) {
+        val shown = review?.takeIf { !it.isSaving && !it.isComparing } ?: return
+        if (hasMinusForOut == shown.parsed.hasMinusForOut) {
+            updateReview { it.copy(hasMinusForOut = hasMinusForOut) }
+            return
+        }
         compareAgain(shown) {
             val currency = app.displayCurrencyFlow().first()
-            val hasMinusForOut = !it.parsed.hasMinusForOut
             val parsed = withContext(Dispatchers.Default) {
                 parseStatement(
                     it.table,

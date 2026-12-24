@@ -648,8 +648,10 @@
     <string name="finance_off_around">יש הפרש של %1$s ביתרה סביב %2$s. ייתכן שמשהו חסר או נקרא לא נכון.</string>
     <string name="finance_imported_before">ייבאת את אותו קובץ ב־%1$s.</string>
     <string name="finance_fix_columns">תקן את העמודות</string>
-    <string name="finance_signs_unsure">לא ברור לפי סימני המינוס אילו סכומים הם רכישות ואילו זיכויים. בדוק כמה מהם למטה.</string>
-    <string name="finance_swap_signs">החלף בין רכישות לזיכויים</string>
+    <string name="finance_signs_unsure">לא ברור לפי סימני המינוס אילו סכומים הם רכישות ואילו זיכויים. מהי השורה הזו?</string>
+    <string name="finance_purchase">רכישה</string>
+    <string name="finance_refund">זיכוי</string>
+    <string name="finance_signs_first">ענה על השאלה שלמעלה כדי לשמור</string>
     <string name="finance_unread_title">שורות שלא נקראו</string>
     <string name="finance_unsure_title">כבר כאן?</string>
     <string name="finance_unsure_text">אותו יום ואותו סכום כמו תנועה שכבר יש לך, בתיאור אחר. סמן את אלה שיש להוסיף.</string>
