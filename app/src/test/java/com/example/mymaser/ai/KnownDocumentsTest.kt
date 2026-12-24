@@ -596,6 +596,15 @@ class KnownDocumentsTest {
     }
 
     @Test
+    fun `a message stays out once the files it came with are left out`() {
+        val message = AiInput.Text("Your card charge is ₪3,200")
+        val ready = AiInput.Text("Shul 100", isReady = true)
+        val given = listOf(message, ready, receiptPdf, file)
+        assertEquals(listOf(ready, receiptPdf), given.leavingOut(listOf(file)))
+        assertEquals(given, given.leavingOut(emptyList()))
+    }
+
+    @Test
     fun `a statement is held back until the user says to send it`() {
         val pages = listOf(receipt(), taxReport(), statement())
         val fake = object : PdfUnlocker {

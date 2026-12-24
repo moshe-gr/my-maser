@@ -152,6 +152,11 @@ class StatementFilesTest {
         ).forEach {
             assertEquals(StatementRead.Reason.Picture, reason(it))
         }
+        // Nor may one with more pages than are read, whether it was locked or not.
+        val cut = whole.copy(isCut = true)
+        listOf(opening(PdfOpen.NotLocked(), cut), opening(cut)).forEach {
+            assertEquals(StatementRead.Reason.TooLarge, reason(it))
+        }
     }
 
     @Test

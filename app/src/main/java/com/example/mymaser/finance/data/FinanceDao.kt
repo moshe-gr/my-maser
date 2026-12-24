@@ -134,9 +134,13 @@ interface FinanceDao {
     )
     suspend fun deleteAccountIfEmpty(id: Long)
 
-    /** The account it made stays when another statement was added to it meanwhile. */
+    /**
+     * The account it made stays when another statement was added to it meanwhile. Nothing is undone
+     * unless [isStillHere], asked while nothing else can change the data.
+     */
     @Transaction
-    suspend fun undo(saved: SavedStatement) {
+    suspend fun undo(saved: SavedStatement, isStillHere: () -> Boolean) {
+        if (!isStillHere()) return
         if (deleteStatement(saved.statementId, saved.documentHash) == 0) return
         saved.newAccountId?.let { deleteAccountIfEmpty(it) }
     }

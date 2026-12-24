@@ -10,6 +10,7 @@ import android.database.sqlite.SQLiteOutOfMemoryException
 import android.database.sqlite.SQLiteTableLockedException
 import android.net.Uri
 import android.util.Log
+import androidx.room.withTransaction
 import com.example.mymaser.ai.copyAtMost
 import java.io.File
 import java.io.IOException
@@ -17,6 +18,7 @@ import java.io.InputStream
 import java.security.GeneralSecurityException
 import java.security.ProviderException
 import java.text.Normalizer
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -81,6 +83,10 @@ class FinanceStore internal constructor(
     private val restoreMutex = Mutex()
     private var isTidy = false
     private val _access = MutableStateFlow<FinanceAccess?>(null)
+    private val _dataVersion = AtomicInteger()
+
+    /** Goes up when all of the data is replaced, as its ids are then others'. */
+    val dataVersion: Int get() = _dataVersion.get()
 
     /** Null until it was opened. */
     val access: StateFlow<FinanceAccess?> = _access.asStateFlow()
@@ -170,6 +176,7 @@ class FinanceStore internal constructor(
         val open = _access.value as? FinanceAccess.Ready
         // Whoever is reading lets go before it's closed.
         _access.value = null
+        _dataVersion.incrementAndGet()
         _access.value = withContext(Dispatchers.IO) {
             open?.db?.close()
             listOf(file, exported, restored).forEach(SQLiteDatabase::deleteDatabase)
@@ -334,7 +341,10 @@ class FinanceStore internal constructor(
     }
 
     private suspend fun replaceAll(db: FinanceDb, snapshot: FinanceSnapshot): Boolean = try {
-        db.dao().replaceAll(snapshot)
+        db.withTransaction {
+            db.dao().replaceAll(snapshot)
+            _dataVersion.incrementAndGet()
+        }
         true
     } catch (e: SQLiteException) {
         Log.w(TAG, "Restore failed: ${e.javaClass.simpleName}")

@@ -73,6 +73,8 @@ class StatementMergeTest {
         listOf(
             "account •••7890 transfer 55" to RowState.Known,
             "account •••7891 transfer 55" to RowState.New,
+            "account: •••7890 transfer 55" to RowState.Known,
+            "account: •••7891 transfer 55" to RowState.New,
             "account •••7890 transfer 56" to RowState.New,
             "1234567890 / 55" to RowState.Known,
             "1234567891 / 55" to RowState.New,

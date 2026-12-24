@@ -126,7 +126,7 @@ class LockedPdfTest {
         val scan = listOf(page(1, "\n"), page(2, ""))
         assertEquals(null, joinPages(scan, scan))
         val long = joinPages(pages.take(1), pages.take(1), isCut = true)!!
-        assertTrue(long.text.endsWith(PDF_TEXT_CUT))
+        assertTrue(long.text.endsWith(PDF_TEXT_CUT) && long.isCut)
     }
 
     @Test

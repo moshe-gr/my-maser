@@ -525,6 +525,7 @@ class StatementParserTest {
             "Card 3782 822463 10005" to "Card •••0005",
             "Card 2223003122003222" to "Card •••3222",
             "IL62 0108 0000 0009 9999 999" to "•••9999",
+            "IL62 0108 0000 0009 9999 999 transfer 58" to "•••9999 transfer 58",
             "To DE89370400440532013000" to "To •••3000",
             "gb29 nwbk 6016 1331 9268 19 John Smith" to "•••6819 John Smith",
             "DE89 3704 0044 0532 0130 00 to GB29NWBK60161331926819" to "•••3000 to •••6819",

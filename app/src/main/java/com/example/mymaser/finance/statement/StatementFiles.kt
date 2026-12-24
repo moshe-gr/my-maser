@@ -63,6 +63,7 @@ private fun readPdf(
 
         is PdfOpen.Text -> opened
     }
+    if (content?.isCut == true) return StatementRead.Failed(StatementRead.Reason.TooLarge)
     val cells = content?.let { cellsOf(it.glyphs) }.orEmpty()
     // With hardly any text, the pages are pictures.
     if (cells.size < MIN_PDF_CELLS) return StatementRead.Failed(StatementRead.Reason.Picture)

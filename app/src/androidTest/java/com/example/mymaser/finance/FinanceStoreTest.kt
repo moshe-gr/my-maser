@@ -280,7 +280,7 @@ class FinanceStoreTest {
 
         // An undo at the same time takes back only its own statement.
         val now = dao.txnIdsOf(account.id).toSet()
-        val undoing = async(Dispatchers.IO) { dao.undo(saved) }
+        val undoing = async(Dispatchers.IO) { dao.undo(saved) { true } }
         val added = async(Dispatchers.IO) { save(account, now) }
         undoing.await()
         val kept = 1 + if (added.await() == null) 0 else 1
@@ -292,7 +292,7 @@ class FinanceStoreTest {
 
     @Test
     fun undoRemovesTheStatementAndItsNewAccount() = runBlocking {
-        dao.undo(fill())
+        dao.undo(fill()) { true }
         assertTrue(dao.txns().isEmpty() && dao.accounts().isEmpty())
         assertEquals(1, dao.layouts().size)
     }
@@ -305,8 +305,18 @@ class FinanceStoreTest {
             statements = before.statements.map { it.copy(documentHash = "another") }
         )
         assertTrue(store.restore(other))
-        dao.undo(saved)
+        dao.undo(saved) { true }
         assertEquals(other, dao.snapshot())
+    }
+
+    @Test
+    fun undoAfterARestoreLeavesEvenTheSameStatement() = runBlocking {
+        val version = store.dataVersion
+        val saved = fill()
+        val before = dao.snapshot()
+        assertTrue(store.restore(before))
+        dao.undo(saved) { store.dataVersion == version }
+        assertEquals(before, dao.snapshot())
     }
 
     @Test

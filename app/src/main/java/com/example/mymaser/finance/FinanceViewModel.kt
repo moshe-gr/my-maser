@@ -16,7 +16,6 @@ import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceStore
-import com.example.mymaser.finance.data.SavedStatement
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.AccountSummary
@@ -139,7 +138,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun importFiles(files: List<StatementFile>) = importer.add(files.map { { it } })
 
-    fun undoImport(saved: SavedStatement) = change { it.undo(saved) }
+    /** Does nothing once a backup was restored, which may have a statement of the same id. */
+    fun undoImport(done: ImportSaved.Done) = change { dao ->
+        dao.undo(done.saved) { store.dataVersion == done.dataVersion }
+    }
 
     // Accounts and transactions.
 

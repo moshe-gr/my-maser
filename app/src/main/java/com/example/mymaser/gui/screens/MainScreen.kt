@@ -193,8 +193,8 @@ fun MainScreen(
     }
 
     fun statementSaved(result: ImportSaved) {
-        val saved = when (result) {
-            is ImportSaved.Done -> result.saved
+        val done = when (result) {
+            is ImportSaved.Done -> result
 
             ImportSaved.Changed, ImportSaved.Failed -> {
                 val message =
@@ -205,8 +205,8 @@ fun MainScreen(
         }
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         val message =
-            resources.getQuantityString(R.plurals.finance_saved, saved.txns, saved.txns)
-        offerUndo(message) { financeViewModel.undoImport(saved) }
+            resources.getQuantityString(R.plurals.finance_saved, done.saved.txns, done.saved.txns)
+        offerUndo(message) { financeViewModel.undoImport(done) }
     }
 
     /** Says so when a day to be reminded on was saved and no reminder would come. */

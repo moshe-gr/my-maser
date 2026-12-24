@@ -203,6 +203,9 @@ private class Pairing(private val rows: List<Traits>, private val stored: List<T
 private val SLASH_INSIDE = Regex("(?<=\\d)/(?=\\d)")
 private val BETWEEN_DIGITS = Regex("[\\s\\-־–]")
 
+/** One kind of file may write `account: ` where another has `account `. */
+private val AFTER_LABEL = Regex("[:.#]+(?=$MASK)")
+
 /** The same reference is `0012345` in a PDF and 12345 in Excel. Empty when there's none. */
 private fun referenceKey(reference: String): String =
-    reference.visible().replace(BETWEEN_DIGITS, "").trimStart('0')
+    reference.visible().replace(BETWEEN_DIGITS, "").replace(AFTER_LABEL, "").trimStart('0')

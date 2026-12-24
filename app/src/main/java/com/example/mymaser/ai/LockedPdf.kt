@@ -34,12 +34,14 @@ sealed interface PdfOpen {
 
     /**
      * [glyphs] say where the text is printed, for [readKnownDocument]. With [isPartial], a page or
-     * more couldn't be read, and what they say isn't here.
+     * more couldn't be read, and what they say isn't here. With [isCut] there are more pages than
+     * are read.
      */
     data class Text(
         val text: String,
         val glyphs: List<PdfGlyph> = emptyList(),
-        val isPartial: Boolean = false
+        val isPartial: Boolean = false,
+        val isCut: Boolean = false
     ) : PdfOpen
 }
 
@@ -103,7 +105,7 @@ fun isGarbled(text: String): Boolean = GLYPH_NUMBERS.containsMatchIn(text)
  * Bank and card statements are held back, unless the user said to go on with [allowStatements]. So
  * are PDFs that would be sent though the phone couldn't check all of them, unless they're among
  * [sendWhole]: those the user agreed to send as they are, so they aren't read again. A message that
- * came with a file held back may be about it, so it's left out too.
+ * came with a file held back is left out too, see [leavingOut].
  */
 fun unlockPdfs(
     given: List<AiInput>,
@@ -129,9 +131,7 @@ fun unlockPdfs(
     }
     val held = unchecked + statements
     val pdfs = opened - held
-    val inputs = (given - held).filterNot {
-        held.isNotEmpty() && it is AiInput.Text && !it.isReady
-    }
+    val inputs = given.leavingOut(held)
     val known = if (readHere) readOnPhone(inputs, pdfs, layouts) else emptyMap()
 
     fun openText(file: AiInput.File, pdf: OpenedPdf): AiInput {
@@ -174,6 +174,10 @@ fun unlockPdfs(
         unchecked = unchecked.toList()
     )
 }
+
+/** Without [files], nor any message that came with them, as it may be about them. */
+internal fun List<AiInput>.leavingOut(files: Collection<AiInput.File>): List<AiInput> =
+    if (files.isEmpty()) this else filterNot { it in files || (it is AiInput.Text && !it.isReady) }
 
 /** More than a scanner's own stamp or a page number adds to pages that are pictures. */
 private const val MAX_STAMP_LETTERS = 200
@@ -369,7 +373,7 @@ internal fun joinPages(
     val isPartial = readable.size < best.size
     if (text.isBlank() && !isPartial) return null
     val note = if (isCut && text.isNotBlank()) PDF_TEXT_CUT else ""
-    return PdfOpen.Text(text + note, readable.flatMap { it.glyphs }, isPartial)
+    return PdfOpen.Text(text + note, readable.flatMap { it.glyphs }, isPartial, isCut)
 }
 
 /** Reads page by page, so one that can't be read is noticed and the others are still read. */

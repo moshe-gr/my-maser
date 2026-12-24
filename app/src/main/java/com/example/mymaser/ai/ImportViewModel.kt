@@ -258,7 +258,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun Read.without(files: List<AiInput.File>) =
-        Read(documents.copy(inputs = documents.inputs - files.toSet()), options)
+        Read(documents.copy(inputs = documents.inputs.leavingOut(files)), options)
 
     /** Reads what's left to read, once the user was asked about those still [unchecked]. */
     private fun goOn(read: Read, unchecked: List<AiInput.File> = emptyList()) {

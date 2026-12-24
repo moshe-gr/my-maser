@@ -47,6 +47,17 @@ private val ACCOUNT_NUMBER = Regex(
 private val IBAN_LIKE = Regex("\\b[A-Za-z]{2}\\d{2}(?:[ -]?[A-Za-z\\d]){11,30}")
 private const val IBAN_START = 4
 private const val SHORTEST_IBAN = 15
+
+/** How many letters and digits the IBANs of each country have, by SWIFT's registry. */
+private val IBAN_LENGTHS: Map<String, Int> = (
+    "AD24 AE23 AL28 AT20 AZ28 BA20 BE16 BG22 BH22 BI27 BR29 BY28 CH21 CR22 CY28 CZ24 DE22 " +
+        "DJ27 DK18 DO28 EE20 EG29 ES24 FI18 FK18 FO18 FR27 GB22 GE22 GI23 GL18 GR27 GT28 HN28 " +
+        "HR21 HU28 IE22 IL23 IQ23 IS26 IT27 JO30 KW30 KZ20 LB28 LC32 LI21 LT20 LU20 LV21 LY25 " +
+        "MC27 MD24 ME22 MK19 MN20 MR27 MT31 MU30 NI28 NL18 NO15 OM23 PK24 PL28 PS29 PT25 QA29 " +
+        "RO24 RS22 RU33 SA24 SC31 SD18 SE24 SI19 SK24 SM27 SO23 ST25 SV28 TL23 TN24 TR26 UA29 " +
+        "VA22 VG24 XK20 YE30"
+    ).split(" ").associate { it.take(2) to it.drop(2).toInt() }
+
 private val CARD_NUMBER = Regex(
     "(?<![\\d.,-])(?:[3-6]\\d{3}|2[2-7]\\d{2})([ -]?)(?:\\d{4}\\1\\d{4}\\1\\d{4}|\\d{6}\\1\\d{5})(?![\\d.,-]*\\d)"
 )
@@ -79,9 +90,14 @@ private fun withoutIbans(text: String): String = buildString {
     var at = 0
     while (true) {
         val start = IBAN_LIKE.find(text, at)?.range ?: break
-        // Printed in groups, only the check tells where it ends and the next word starts.
+        val length = IBAN_LENGTHS[text.substring(start.first, start.first + 2).uppercase()]
+        // Printed in groups, only its length tells where it ends and the next word starts. The
+        // check does too where that isn't known, but one of 97 other places passes it as well.
         val end = (start.last + 1 downTo start.first + SHORTEST_IBAN).firstOrNull {
-            text.getOrNull(it)?.isLetterOrDigit() != true && isIban(text.substring(start.first, it))
+            val printed = text.substring(start.first, it)
+            text.getOrNull(it)?.isLetterOrDigit() != true && printed.last().isLetterOrDigit() &&
+                (length == null || printed.count(Char::isLetterOrDigit) == length) &&
+                isIban(printed)
         }
         append(text, at, start.first)
         if (end == null) {
