@@ -1,15 +1,25 @@
 package com.example.mymaser.finance
 
+import android.content.ContentProvider
+import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ProviderInfo
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
+import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.mymaser.ai.readFiles
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceDb
+import com.example.mymaser.finance.data.FinanceKey
 import com.example.mymaser.finance.data.FinanceStore
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
@@ -17,6 +27,7 @@ import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.statement.StatementKind
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.KeyStore
 import java.text.Normalizer
@@ -28,6 +39,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -137,6 +149,74 @@ class FinanceStoreTest {
         key.writeBytes(saved)
         reopen()
         assertEquals(3, dao.txns().size)
+    }
+
+    @Test
+    fun nothingIsLockedWithAKeyThatWasNotKept() = runBlocking {
+        store.deleteAll()
+        (store.access.value as FinanceAccess.Ready).db.close()
+        directory.deleteRecursively()
+        // A full folder in the key's place, which the finished key can't replace.
+        val inTheWay = File(directory, "finance.key").apply { mkdirs() }
+        File(inTheWay, "file").writeText("in the way")
+        assertThrows(IOException::class.java) { FinanceKey(inTheWay, KEY_ALIAS).create() }
+
+        directory.deleteRecursively()
+        directory.mkdirs()
+        reopen()
+        fill()
+        reopen()
+        assertEquals(3, dao.txns().size)
+    }
+
+    @Test
+    fun anotherAppFailingToGiveOrTakeAFileIsNoCrash() = runBlocking {
+        var asked = 0
+        val broken = object : ContentProvider() {
+            override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+                asked++
+                throw IllegalStateException("broken")
+            }
+
+            override fun onCreate() = true
+
+            override fun getType(uri: Uri): String = "application/pdf"
+
+            override fun query(
+                uri: Uri,
+                projection: Array<String>?,
+                selection: String?,
+                selectionArgs: Array<String>?,
+                sortOrder: String?
+            ): Cursor? = null
+
+            override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+            override fun delete(uri: Uri, where: String?, args: Array<String>?) = 0
+
+            override fun update(
+                uri: Uri,
+                values: ContentValues?,
+                where: String?,
+                args: Array<String>?
+            ) = 0
+        }
+        broken.attachInfo(context, ProviderInfo().apply { authority = "broken" })
+        val withBroken = object : ContextWrapper(context) {
+            override fun getApplicationContext() = this
+
+            override fun getContentResolver() = ContentResolver.wrap(broken)
+        }
+        val file = Uri.parse("content://broken/file")
+        (store.access.value as FinanceAccess.Ready).db.close()
+        store = FinanceStore(withBroken, directory, KEY_ALIAS)
+        store.open()
+
+        assertFalse(store.export(file, PASSWORD))
+        assertEquals(BackupRead.Failed, store.readBackup(file, PASSWORD))
+        assertNull(readStatement(withBroken, file))
+        assertEquals(1, readFiles(withBroken, listOf(file)).skipped)
+        assertEquals(4, asked)
     }
 
     @Test

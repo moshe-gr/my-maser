@@ -80,11 +80,14 @@ internal class FinanceKey(private val file: File, private val alias: String) {
         val out = atomic.startWrite()
         try {
             out.write(sealed)
+            out.fd.sync()
             atomic.finishWrite(out)
         } catch (e: IOException) {
             atomic.failWrite(out)
             throw e
         }
+        // Finishing only logs a failure, and data locked with a key that wasn't kept is lost.
+        if (!atomic.readFully().contentEquals(sealed)) throw IOException("The key wasn't kept")
         return key
     }
 

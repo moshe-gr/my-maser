@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import com.example.mymaser.ai.MAX_FILE_BYTES
 import com.example.mymaser.ai.displayName
+import com.example.mymaser.ai.fromOtherApp
 import com.example.mymaser.ai.isDocumentShare
 import com.example.mymaser.ai.isShareableUri
 import com.example.mymaser.ai.readAtMost
@@ -74,10 +75,11 @@ suspend fun readStatement(context: Context, uri: Uri): StatementFile? {
     if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
     val bytes = withContext(Dispatchers.IO) {
         try {
-            context.contentResolver.openInputStream(uri)?.use { readAtMost(it, MAX_FILE_BYTES) }
+            fromOtherApp {
+                context.contentResolver.openInputStream(uri)
+                    ?.use { readAtMost(it, MAX_FILE_BYTES) }
+            }
         } catch (_: IOException) {
-            null
-        } catch (_: SecurityException) {
             null
         }
     } ?: return null

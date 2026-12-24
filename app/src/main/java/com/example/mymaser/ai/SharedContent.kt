@@ -82,10 +82,8 @@ suspend fun readFiles(
         val mimeType = resolver.getType(uri) ?: fallbackMimeType ?: scannedMimeType(uri.scheme)
         if (mimeType == null || !isSupportedMimeType(mimeType)) return@mapNotNull null
         val bytes = try {
-            resolver.openInputStream(uri)?.use { readAtMost(it, budget) }
+            fromOtherApp { resolver.openInputStream(uri)?.use { readAtMost(it, budget) } }
         } catch (_: IOException) {
-            null
-        } catch (_: SecurityException) {
             null
         } ?: return@mapNotNull null
         budget -= bytes.size
@@ -100,6 +98,16 @@ suspend fun readFiles(
  */
 internal fun scannedMimeType(scheme: String?): String? =
     MIME_PDF.takeIf { scheme == ContentResolver.SCHEME_FILE }
+
+/**
+ * Opens or copies a file of another app with [use]. Its provider may throw anything, which is made
+ * an [IOException], as that file failing is no reason for this app to crash.
+ */
+internal inline fun <T> fromOtherApp(use: () -> T): T = try {
+    use()
+} catch (e: RuntimeException) {
+    throw IOException(e)
+}
 
 /** The name a picked file is shown by, or null when its app doesn't give one, as for scans. */
 suspend fun displayName(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {

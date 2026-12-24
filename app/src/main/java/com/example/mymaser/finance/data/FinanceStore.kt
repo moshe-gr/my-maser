@@ -12,6 +12,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.room.withTransaction
 import com.example.mymaser.ai.copyAtMost
+import com.example.mymaser.ai.fromOtherApp
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -215,17 +216,16 @@ class FinanceStore internal constructor(
         withContext(Dispatchers.IO) {
             try {
                 writeBackup(db.dao().snapshot(), exported, password)
-                val out = appContext.contentResolver.openOutputStream(target, "wt")
-                    ?: return@withContext false
-                out.use { stream -> exported.inputStream().use { it.copyTo(stream) } }
+                fromOtherApp {
+                    val out = appContext.contentResolver.openOutputStream(target, "wt")
+                        ?: return@withContext false
+                    out.use { stream -> exported.inputStream().use { it.copyTo(stream) } }
+                }
                 true
             } catch (e: IOException) {
                 Log.w(TAG, "Backup failed: ${e.javaClass.simpleName}")
                 false
             } catch (e: SQLiteException) {
-                Log.w(TAG, "Backup failed: ${e.javaClass.simpleName}")
-                false
-            } catch (e: SecurityException) {
                 Log.w(TAG, "Backup failed: ${e.javaClass.simpleName}")
                 false
             } catch (e: IllegalStateException) {
@@ -251,12 +251,9 @@ class FinanceStore internal constructor(
     suspend fun readBackup(source: Uri, password: String): BackupRead =
         withContext(Dispatchers.IO) {
             try {
-                appContext.contentResolver.openInputStream(source)
+                fromOtherApp { appContext.contentResolver.openInputStream(source) }
                     ?.use { readBackup(it, password) } ?: BackupRead.Failed
             } catch (e: IOException) {
-                Log.w(TAG, "Backup unreadable: ${e.javaClass.simpleName}")
-                BackupRead.Failed
-            } catch (e: SecurityException) {
                 Log.w(TAG, "Backup unreadable: ${e.javaClass.simpleName}")
                 BackupRead.Failed
             }
