@@ -61,7 +61,7 @@ import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.CategoryFlow
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.ruleKey
-import com.example.mymaser.finance.domain.saysTransfer
+import com.example.mymaser.finance.domain.saysNoName
 import com.example.mymaser.finance.domain.shopKey
 import com.example.mymaser.gui.components.SwitchRow
 import com.example.mymaser.gui.theme.MaserPreview
@@ -137,20 +137,29 @@ private fun CategoryFlow.labelRes(): Int = when (this) {
 internal fun CategoryDialog(
     sorted: SortedTxn,
     onChoose: (Category, always: Boolean) -> Unit,
+    onLetAppDecide: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val description = sorted.txn.description
     val hasName = sorted.txn.ruleKey(sorted.kind) != null
     var chosen by rememberSaveable { mutableStateOf(sorted.category) }
-    // One transfer says little about the next, which may be to someone else.
+    // One transfer or cheque says little about the next, which may be to someone else.
     var always by rememberSaveable {
-        mutableStateOf(hasName && !saysTransfer(shopKey(description)))
+        mutableStateOf(
+            hasName && sorted.category != Category.CardPayment &&
+                !saysNoName(shopKey(description))
+        )
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.finance_category)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (sorted.isDecided) {
+                    TextButton(onClick = onLetAppDecide) {
+                        Text(stringResource(R.string.finance_category_automatic))
+                    }
+                }
                 CategoryList(
                     sorted,
                     chosen,

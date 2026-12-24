@@ -86,7 +86,9 @@ internal fun NavGraphBuilder.financeGraph(
             val suggestBackup by viewModel.suggestBackup.collectAsStateWithLifecycle()
             val import by viewModel.importer.state.collectAsStateWithLifecycle()
             val picker = rememberStatementPicker(viewModel::importUris)
-            LaunchedEffect(money != null, accounts?.size) { viewModel.loadRates() }
+            LaunchedEffect(money?.currencies, money?.firstDay) {
+                money?.let { viewModel.loadRates(it.currencies, it.firstDay ?: return@let) }
+            }
             MaserReview(viewModel, maser)
             FinanceOverview(
                 accounts = accounts,
@@ -164,6 +166,7 @@ internal fun NavGraphBuilder.financeGraph(
                 actions = TxnActions(
                     onSetNote = viewModel::setNote,
                     onSetCategory = viewModel::setCategory,
+                    onLetAppDecide = viewModel::letAppDecide,
                     onAddToMaser = { viewModel.reviewForMaser(listOf(it)) }
                 ),
                 onRename = viewModel::renameAccount,

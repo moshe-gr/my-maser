@@ -650,10 +650,12 @@
     <string name="finance_previous_month">Previous month</string>
     <string name="finance_next_month">Next month</string>
     <string name="finance_month_incomplete">There may be more to this month. The statements here don\'t cover all of it for: %1$s</string>
-    <string name="finance_part_title">%1$s, %2$s</string>
+    <string name="finance_part_title" translatable="false">%1$s, %2$s</string>
     <string name="finance_not_counted">Not counted</string>
     <string name="finance_category">Category</string>
     <string name="finance_category_always">Always for this name</string>
+    <string name="finance_category_automatic">Let the app decide</string>
+    <string name="finance_on_card_too">This is on your card\'s statement too, so it isn\'t counted again.</string>
     <string name="finance_category_none">No category</string>
     <string name="finance_category_groceries">Groceries</string>
     <string name="finance_category_eating_out">Eating out</string>
@@ -677,8 +679,8 @@
     <string name="finance_category_savings">Savings</string>
     <string name="finance_category_transfer">Transfer</string>
     <string name="finance_category_card">Card, not broken down</string>
-    <string name="finance_card_broken_down">This pays for card purchases that are here, so it isn\'t counted again.</string>
-    <string name="finance_card_not_here">This pays for a card whose statement isn\'t here. Import it to see what it was spent on.</string>
+    <string name="finance_card_broken_down">This settles card purchases that are here, so it isn\'t counted again.</string>
+    <string name="finance_card_not_here">This settles a card whose statement isn\'t here. Import it to see what it was spent on.</string>
     <string name="finance_card_partly">Card purchases that are here make up part of this. The other %1$s is counted as it is.</string>
     <string name="finance_in_maser">In your maser records</string>
     <string name="finance_add_to_maser">Add to maser records</string>

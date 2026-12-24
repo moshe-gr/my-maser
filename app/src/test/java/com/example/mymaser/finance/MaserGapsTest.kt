@@ -1,6 +1,5 @@
 package com.example.mymaser.finance
 
-import com.example.mymaser.finance.data.MaserMark
 import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.Category
@@ -119,10 +118,63 @@ class MaserGapsTest {
 
     @Test
     fun `what the user decided isn't suggested again`() {
-        val added = txn(5_000, null).let { it.copy(txn = it.txn.copy(maser = MaserMark.Added)) }
-        val ignored = txn(5_000, null).let { it.copy(txn = it.txn.copy(maser = MaserMark.Ignored)) }
-        val gaps = gaps(listOf(added, ignored))
-        assertEquals(MaserGaps(recorded = setOf(added.txn.id)), gaps)
+        // Its amount was corrected in the records since.
+        val entry = entry(47f, isDonation = false)
+        val added = txn(5_000, null).let { it.copy(txn = it.txn.copy(maserEntry = entry.id)) }
+        val ignored = txn(5_000, null).let { it.copy(txn = it.txn.copy(isNotMaser = true)) }
+        assertEquals(
+            MaserGaps(recorded = setOf(added.txn.id)),
+            gaps(listOf(added, ignored), entry)
+        )
+        // Deleted there: it isn't said to be recorded, nor suggested against the user's will.
+        assertEquals(MaserGaps(), gaps(listOf(added, ignored)))
+    }
+
+    @Test
+    fun `a donation in dollars is known though the card charged shekels`() {
+        val donation = txn(-37_000, Category.Donations, kind = StatementKind.Card).let {
+            it.copy(txn = it.txn.copy(originalAmount = 10_000, originalCurrency = "USD"))
+        }
+        val entry = entry(100f, isDonation = true)
+        assertEquals(1, gaps(listOf(donation), entry).missing.size)
+        assertEquals(0, gaps(listOf(donation), entry.copy(currency = "USD")).missing.size)
+    }
+
+    @Test
+    fun `rounded installments are known by the price of the whole`() {
+        val parts = listOf(33_334L, 33_333L, 33_333L).mapIndexed { index, amount ->
+            txn(-amount, Category.Donations, kind = StatementKind.Card).let {
+                it.copy(
+                    txn = it.txn.copy(
+                        installment = index + 1,
+                        installments = 3,
+                        originalAmount = 100_000,
+                        originalCurrency = "ILS"
+                    )
+                )
+            }
+        }
+        assertEquals(3, gaps(parts).missing.size)
+        assertEquals(0, gaps(parts, entry(1_000f, isDonation = true)).missing.size)
+    }
+
+    @Test
+    fun `a gross salary doesn't take the entry of another income`() {
+        val salary = txn(900_000, Category.Salary)
+        val rent = txn(1_200_000, Category.OtherIncome, day = DAY.minusDays(1))
+        val gaps = gaps(
+            listOf(salary, rent),
+            entry(12_000f, isDonation = false),
+            basis = MaserBasis.Gross
+        )
+        assertEquals(listOf(salary), gaps.salaries)
+        assertEquals(emptyList<SortedTxn>(), gaps.missing)
+    }
+
+    @Test
+    fun `what's counted on the card isn't suggested for the bank too`() {
+        val bank = txn(-18_000, Category.Donations).copy(counted = 0)
+        assertEquals(MaserGaps(), gaps(listOf(bank)))
     }
 
     @Test

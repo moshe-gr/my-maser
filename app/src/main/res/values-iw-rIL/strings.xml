@@ -674,10 +674,11 @@
     <string name="finance_previous_month">החודש הקודם</string>
     <string name="finance_next_month">החודש הבא</string>
     <string name="finance_month_incomplete">ייתכן שזה לא כל החודש. דפי החשבון שכאן לא מכסים את כולו עבור: %1$s</string>
-    <string name="finance_part_title">%1$s, %2$s</string>
     <string name="finance_not_counted">לא נספר</string>
     <string name="finance_category">קטגוריה</string>
     <string name="finance_category_always">תמיד לשם הזה</string>
+    <string name="finance_category_automatic">תן לאפליקציה להחליט</string>
+    <string name="finance_on_card_too">התנועה הזו מופיעה גם בדף החשבון של הכרטיס, ולכן היא לא נספרת שוב.</string>
     <string name="finance_category_none">ללא קטגוריה</string>
     <string name="finance_category_groceries">מכולת וסופר</string>
     <string name="finance_category_eating_out">אוכל בחוץ</string>
@@ -701,8 +702,8 @@
     <string name="finance_category_savings">חיסכון</string>
     <string name="finance_category_transfer">העברה</string>
     <string name="finance_category_card">כרטיס אשראי, בלי פירוט</string>
-    <string name="finance_card_broken_down">זה התשלום על רכישות בכרטיס שכבר נמצאות כאן, ולכן הוא לא נספר שוב.</string>
-    <string name="finance_card_not_here">זה התשלום על כרטיס שדף החשבון שלו לא נמצא כאן. ייבא אותו כדי לראות על מה הוצאת.</string>
+    <string name="finance_card_broken_down">זה הסיכום של רכישות בכרטיס שכבר נמצאות כאן, ולכן הוא לא נספר שוב.</string>
+    <string name="finance_card_not_here">זה הסיכום של כרטיס שדף החשבון שלו לא נמצא כאן. ייבא אותו כדי לראות על מה הוצאת.</string>
     <string name="finance_card_partly">רכישות בכרטיס שנמצאות כאן הן חלק מהסכום הזה. השאר, %1$s, נספר כמו שהוא.</string>
     <string name="finance_in_maser">נמצא ברשומות המעשר שלך</string>
     <string name="finance_add_to_maser">הוסף לרשומות המעשר</string>

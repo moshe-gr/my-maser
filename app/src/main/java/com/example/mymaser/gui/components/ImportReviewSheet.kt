@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -378,13 +378,12 @@ private fun ColumnScope.Review(
     state.failure?.let { Unfinished(it, onRetry = { readAgain(onRetry) }) }
     LockedNote(state.locked)
     SkippedNote(state.skipped)
-    Column(
-        modifier = Modifier
-            .weight(1f, fill = false)
-            .verticalScroll(rememberScrollState()),
+    // Lazy, as Finances may bring a year's.
+    LazyColumn(
+        modifier = Modifier.weight(1f, fill = false),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        rows.forEachIndexed { index, row ->
+        itemsIndexed(rows) { index, row ->
             ReviewRowCard(
                 row = row,
                 warning = remember(entries[index]) {

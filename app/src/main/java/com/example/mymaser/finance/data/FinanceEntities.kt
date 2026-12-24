@@ -1,5 +1,6 @@
 package com.example.mymaser.finance.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -85,18 +86,11 @@ data class Txn(
     val note: String = "",
     /** The name of the `Category` the user chose; null while the app works it out. */
     val category: String? = null,
-    /** What the user decided about it for the maser records; null while it's undecided. */
-    val maser: MaserMark? = null
+    /** The id of the `History` entry added for it. The user may have deleted that since. */
+    val maserEntry: Int? = null,
+    /** The user said it's not for maser, so it isn't suggested again. */
+    @ColumnInfo(defaultValue = "0") val isNotMaser: Boolean = false
 )
-
-/** The names are stored, so they're never changed. */
-enum class MaserMark {
-    /** An entry was added for it. */
-    Added,
-
-    /** It's not for maser, so it isn't suggested again. */
-    Ignored
-}
 
 /**
  * What the user taught about transactions of one name, see `ruleKey`. Kept here and not with the

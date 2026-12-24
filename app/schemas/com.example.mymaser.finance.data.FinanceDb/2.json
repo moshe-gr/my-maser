@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 2,
-    "identityHash": "44ac25fa1c4201a686d788a6fcdf7705",
+    "identityHash": "70f14f051829469955b9f3984badaa8a",
     "entities": [
       {
         "tableName": "Account",
@@ -129,7 +129,7 @@
       },
       {
         "tableName": "Txn",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `accountId` INTEGER NOT NULL, `statementId` INTEGER NOT NULL, `day` INTEGER NOT NULL, `chargeDay` INTEGER, `amount` INTEGER NOT NULL, `currency` TEXT NOT NULL, `originalAmount` INTEGER, `originalCurrency` TEXT, `description` TEXT NOT NULL, `details` TEXT NOT NULL, `reference` TEXT NOT NULL, `installment` INTEGER, `installments` INTEGER, `balance` INTEGER, `note` TEXT NOT NULL, `category` TEXT, `maser` TEXT, FOREIGN KEY(`accountId`) REFERENCES `Account`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`statementId`) REFERENCES `Statement`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `accountId` INTEGER NOT NULL, `statementId` INTEGER NOT NULL, `day` INTEGER NOT NULL, `chargeDay` INTEGER, `amount` INTEGER NOT NULL, `currency` TEXT NOT NULL, `originalAmount` INTEGER, `originalCurrency` TEXT, `description` TEXT NOT NULL, `details` TEXT NOT NULL, `reference` TEXT NOT NULL, `installment` INTEGER, `installments` INTEGER, `balance` INTEGER, `note` TEXT NOT NULL, `category` TEXT, `maserEntry` INTEGER, `isNotMaser` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`accountId`) REFERENCES `Account`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`statementId`) REFERENCES `Statement`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -227,9 +227,16 @@
             "affinity": "TEXT"
           },
           {
-            "fieldPath": "maser",
-            "columnName": "maser",
-            "affinity": "TEXT"
+            "fieldPath": "maserEntry",
+            "columnName": "maserEntry",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "isNotMaser",
+            "columnName": "isNotMaser",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -345,7 +352,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '44ac25fa1c4201a686d788a6fcdf7705')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '70f14f051829469955b9f3984badaa8a')"
     ]
   }
 }

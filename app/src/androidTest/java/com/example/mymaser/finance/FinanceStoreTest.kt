@@ -21,7 +21,6 @@ import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceDb
 import com.example.mymaser.finance.data.FinanceKey
 import com.example.mymaser.finance.data.FinanceStore
-import com.example.mymaser.finance.data.MaserMark
 import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
@@ -94,7 +93,7 @@ class FinanceStoreTest {
         val id = dao.txns().first().id
         dao.chooseCategory(id, "Bills", ruleKey = null)
         dao.chooseCategory(dao.txns().last().id, "Groceries", "-invented grocer")
-        dao.decideMaser(mapOf(id to MaserMark.Ignored), mapOf("+work" to "Work"))
+        dao.decideMaser(mapOf(id to 7), setOf(dao.txns().last().id), mapOf("+work" to "Work"))
     }
 
     private suspend fun read(bytes: ByteArray, password: String = PASSWORD) =
@@ -141,8 +140,10 @@ class FinanceStoreTest {
         fill()
         val [first, second] = dao.txns().map { it.id }
         assertEquals(listOf("Bills", null, null), dao.txns().map { it.category })
-        assertEquals(MaserMark.Ignored, dao.txns().first().maser)
-        dao.decideMaser(mapOf(second to MaserMark.Added), mapOf("-invented grocer" to "Name"))
+        assertEquals(listOf(7, null, null), dao.txns().map { it.maserEntry })
+        assertEquals(listOf(false, false, true), dao.txns().map { it.isNotMaser })
+        dao.decideMaser(mapOf(second to 8), setOf(first), mapOf("-invented grocer" to "Name"))
+        assertEquals(listOf(null, 8, null), dao.txns().map { it.maserEntry })
         val expected = ShopRule("-invented grocer", "Groceries", "Name")
         assertEquals(expected, dao.rule("-invented grocer"))
         dao.chooseCategory(second, "Home", "-invented grocer")
@@ -152,8 +153,10 @@ class FinanceStoreTest {
         assertEquals(expected.copy(category = "Home"), dao.rule("-invented grocer"))
         dao.chooseCategory(second, "Home", "-invented grocer")
         assertEquals(listOf("Bills", null, null), dao.txns().map { it.category })
-        dao.decideMaser(mapOf(first to null, second to null))
-        assertTrue(dao.txns().all { it.maser == null })
+        dao.forgetCategory("-invented grocer")
+        assertEquals(expected.copy(category = null), dao.rule("-invented grocer"))
+        dao.undecideMaser(dao.txns().map { it.id }.toSet())
+        assertTrue(dao.txns().all { it.maserEntry == null && !it.isNotMaser })
     }
 
     @Test

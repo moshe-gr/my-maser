@@ -112,17 +112,34 @@ interface FinanceDao {
         saveRules(listOf((rule(ruleKey) ?: ShopRule(ruleKey)).copy(category = category)))
     }
 
-    @Query("UPDATE Txn SET maser = :mark WHERE id = :id")
-    suspend fun setMaser(id: Long, mark: MaserMark?)
-
-    /** [names] are what the user called them, by their `ruleKey`. */
+    /** Takes back what the user taught about the category of all of a name. */
     @Transaction
-    suspend fun decideMaser(marks: Map<Long, MaserMark?>, names: Map<String, String> = emptyMap()) {
-        marks.forEach { [id, mark] -> setMaser(id, mark) }
+    suspend fun forgetCategory(ruleKey: String) {
+        rule(ruleKey)?.let { saveRules(listOf(it.copy(category = null))) }
+    }
+
+    @Query("UPDATE Txn SET maserEntry = :entry, isNotMaser = :isNotMaser WHERE id = :id")
+    suspend fun setMaser(id: Long, entry: Int?, isNotMaser: Boolean)
+
+    /**
+     * [added] are the entries added for transactions, by their id, and [others] those that aren't
+     * for maser. [names] are what the user called them, by their `ruleKey`.
+     */
+    @Transaction
+    suspend fun decideMaser(
+        added: Map<Long, Int>,
+        others: Set<Long>,
+        names: Map<String, String> = emptyMap()
+    ) {
+        added.forEach { [id, entry] -> setMaser(id, entry, isNotMaser = false) }
+        others.forEach { setMaser(it, entry = null, isNotMaser = true) }
         saveRules(
             names.map { [key, name] -> (rule(key) ?: ShopRule(key)).copy(maserName = name) }
         )
     }
+
+    @Query("UPDATE Txn SET maserEntry = NULL, isNotMaser = 0 WHERE id IN (:ids)")
+    suspend fun undecideMaser(ids: Set<Long>)
 
     /** Its statements and transactions go with it. */
     @Query("DELETE FROM Account WHERE id = :id")

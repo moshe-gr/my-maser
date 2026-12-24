@@ -39,6 +39,10 @@ class Money(
     val months: ClosedRange<YearMonth>? = monthsOf(sorted)
     val latest: YearMonth? = latestMonth(sorted)
 
+    /** What exchange rates are needed for, and from when. */
+    val currencies: Set<String> = sorted.map { it.txn.currency }.toSet()
+    val firstDay: LocalDate? = sorted.minOfOrNull { it.countedOn }
+
     fun month(month: YearMonth): MonthOverview =
         monthOverview(sorted, month, currency, accounts, statements) { amount, from, day ->
             rates.convert(minorToAmount(amount), from, currency, day.toEpochDay())
@@ -50,6 +54,9 @@ internal const val MINOR_PER_UNIT = 100
 
 /** The first or last days of a month may just have no transactions. */
 private const val QUIET_DAYS = 4L
+
+/** The same between two statements; a month's statement left out makes a longer gap. */
+private const val GAP_DAYS = 15L
 
 /** The currency most transactions are in; the others are converted to it. */
 fun mainCurrency(sorted: List<SortedTxn>): String? =
@@ -102,10 +109,37 @@ fun monthOverview(
             .sortedByDescending { it.total },
         unconverted = unconverted,
         incomplete = accounts.filter { account ->
-            val own = statements.filter { it.accountId == account.id }
-            own.none() ||
-                own.minOf { it.firstDay }.isAfter(month.atDay(1).plusDays(QUIET_DAYS)) ||
-                own.maxOf { it.lastDay }.isBefore(month.atEndOfMonth().minusDays(QUIET_DAYS))
+            periods(statements.filter { it.accountId == account.id }, sorted).none {
+                !it.start.isAfter(month.atDay(1).plusDays(QUIET_DAYS)) &&
+                    !it.endInclusive.isBefore(month.atEndOfMonth().minusDays(QUIET_DAYS))
+            }
         }
     )
+}
+
+/** What [statements] of one account cover, as one period where they follow each other. */
+private fun periods(
+    statements: List<Statement>,
+    sorted: List<SortedTxn>
+): List<ClosedRange<LocalDate>> {
+    val txnsOf = sorted.groupBy { it.txn.statementId }
+    val each = statements.map { statement ->
+        val txns = txnsOf[statement.id].orEmpty()
+        // An installment is listed with the day of a purchase made long before the statement.
+        val firstDay = if (txns.any { it.txn.installment != null }) {
+            txns.filter { it.txn.installment == null }.minOfOrNull { it.txn.day }
+                ?: statement.lastDay
+        } else {
+            statement.firstDay
+        }
+        firstDay..statement.lastDay
+    }.sortedBy { it.start }
+    return each.fold(emptyList()) { joined, next ->
+        val last = joined.lastOrNull()
+        if (last != null && !next.start.isAfter(last.endInclusive.plusDays(GAP_DAYS))) {
+            joined.dropLast(1) + listOf(last.start..maxOf(last.endInclusive, next.endInclusive))
+        } else {
+            joined + listOf(next)
+        }
+    }
 }

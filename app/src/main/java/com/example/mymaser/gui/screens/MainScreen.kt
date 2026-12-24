@@ -212,14 +212,15 @@ fun MainScreen(
     }
 
     fun addFromFinances(entries: List<NewEntry>) {
-        val ids = financeViewModel.finishMaserReview(entries)
+        val reviewed = financeViewModel.finishMaserReview()
         viewModel.addEntries(entries) { saved ->
+            financeViewModel.rememberMaser(reviewed, entries.zip(saved))
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             val message =
                 resources.getQuantityString(R.plurals.import_saved, entries.size, entries.size)
             offerUndo(message) {
                 viewModel.undoSave(saved, emptyList())
-                financeViewModel.undoMaser(ids)
+                financeViewModel.undoMaser(reviewed)
             }
         }
     }

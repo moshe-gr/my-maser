@@ -86,6 +86,7 @@ private const val NONE = 0L
 internal class TxnActions(
     val onSetNote: (Txn, String) -> Unit,
     val onSetCategory: (SortedTxn, Category, always: Boolean) -> Unit,
+    val onLetAppDecide: (SortedTxn) -> Unit,
     val onAddToMaser: (SortedTxn) -> Unit
 )
 
@@ -358,6 +359,7 @@ private fun TxnSheet(
             onSetCategory = { category, always ->
                 actions.onSetCategory(sorted, category, always)
             },
+            onLetAppDecide = { actions.onLetAppDecide(sorted) },
             onAddToMaser = {
                 onDismiss()
                 actions.onAddToMaser(sorted)
@@ -374,6 +376,7 @@ private fun TxnDetails(
     basis: MaserBasis,
     onSetNote: (String) -> Unit,
     onSetCategory: (Category, always: Boolean) -> Unit,
+    onLetAppDecide: () -> Unit,
     onAddToMaser: () -> Unit
 ) {
     val txn = sorted.txn
@@ -388,7 +391,7 @@ private fun TxnDetails(
     ) {
         SheetTitle(statementText(txn.description))
         SignedAmount(txn.amount, txn.currency)
-        CategoryOf(sorted, onSetCategory)
+        CategoryOf(sorted, onSetCategory, onLetAppDecide)
         if (sorted.isForMaser) {
             InMaser(isRecorded, basis == MaserBasis.Gross && sorted.category == Category.Salary) {
                 onAddToMaser()
@@ -462,7 +465,11 @@ private fun TxnDetails(
 }
 
 @Composable
-private fun CategoryOf(sorted: SortedTxn, onSet: (Category, always: Boolean) -> Unit) {
+private fun CategoryOf(
+    sorted: SortedTxn,
+    onSet: (Category, always: Boolean) -> Unit,
+    onLetAppDecide: () -> Unit
+) {
     var isChoosing by rememberSaveable { mutableStateOf(false) }
     ControlRow(
         title = sorted.category.label(),
@@ -479,10 +486,13 @@ private fun CategoryOf(sorted: SortedTxn, onSet: (Category, always: Boolean) -> 
 
                 else -> stringResource(
                     R.string.finance_card_partly,
-                    formatMinor(-sorted.counted, sorted.txn.currency)
+                    formatMinor(abs(sorted.counted), sorted.txn.currency)
                 )
             }
         )
+    }
+    if (sorted.category != Category.CardPayment && sorted.counted == 0L) {
+        Note(stringResource(R.string.finance_on_card_too))
     }
     if (isChoosing) {
         CategoryDialog(
@@ -490,6 +500,10 @@ private fun CategoryOf(sorted: SortedTxn, onSet: (Category, always: Boolean) -> 
             onChoose = { category, always ->
                 isChoosing = false
                 onSet(category, always)
+            },
+            onLetAppDecide = {
+                isChoosing = false
+                onLetAppDecide()
             },
             onDismiss = { isChoosing = false }
         )
@@ -544,7 +558,7 @@ private fun TransactionsPreview() {
             onlyPart = null,
             recorded = emptySet(),
             basis = MaserBasis.Net,
-            actions = TxnActions({ _, _ -> }, { _, _, _ -> }, {}),
+            actions = TxnActions({ _, _ -> }, { _, _, _ -> }, {}, {}),
             onRename = { _, _ -> },
             onDelete = {}
         )
@@ -555,6 +569,6 @@ private fun TransactionsPreview() {
 @Composable
 private fun TxnDetailsPreview() {
     MaserPreview {
-        TxnDetails(sampleSorted, sampleAccount, false, MaserBasis.Net, {}, { _, _ -> }, {})
+        TxnDetails(sampleSorted, sampleAccount, false, MaserBasis.Net, {}, { _, _ -> }, {}, {})
     }
 }

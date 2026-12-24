@@ -37,13 +37,16 @@ class FinanceMigrationTest {
             )
         }
         helper.runMigrationsAndValidate(DB, 2, true).use { db ->
-            db.query("SELECT amount, note, category, maser FROM Txn").use { cursor ->
+            db.query(
+                "SELECT amount, note, category, maserEntry, isNotMaser FROM Txn"
+            ).use { cursor ->
                 assertEquals(1, cursor.count)
                 cursor.moveToFirst()
                 assertEquals(-1_050, cursor.getLong(0))
                 assertEquals("A note", cursor.getString(1))
                 assertTrue(cursor.isNull(2))
                 assertTrue(cursor.isNull(3))
+                assertEquals(0, cursor.getInt(4))
             }
             db.query("SELECT * FROM ShopRule").use { assertEquals(0, it.count) }
         }

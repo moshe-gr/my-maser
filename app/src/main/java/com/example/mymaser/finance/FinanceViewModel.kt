@@ -20,7 +20,6 @@ import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceStore
-import com.example.mymaser.finance.data.MaserMark
 import com.example.mymaser.finance.data.SavedStatement
 import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Statement
@@ -35,7 +34,7 @@ import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.findMaserGaps
 import com.example.mymaser.finance.domain.mainCurrency
 import com.example.mymaser.finance.domain.ruleKey
-import com.example.mymaser.finance.domain.saysTransfer
+import com.example.mymaser.finance.domain.saysNoName
 import com.example.mymaser.finance.domain.shopKey
 import com.example.mymaser.finance.domain.shouldSuggestBackup
 import com.example.mymaser.finance.domain.sortTxns
@@ -236,12 +235,19 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         dao.chooseCategory(sorted.txn.id, category.name, key)
     }
 
+    /** Takes back the user's own choice for it, or else the one for all of its name. */
+    fun letAppDecide(sorted: SortedTxn) = change { dao ->
+        if (sorted.txn.category != null) {
+            dao.setCategory(sorted.txn.id, null)
+        } else {
+            sorted.txn.ruleKey(sorted.kind)?.let { dao.forgetCategory(it) }
+        }
+    }
+
     /** Rates are of days and currencies only; nothing of the transactions is sent. */
-    fun loadRates() {
-        val txns = allTxns.value.orEmpty()
-        val used = txns.map { it.currency }.toSet()
+    fun loadRates(used: Set<String>, since: LocalDate) {
         if (used.size < 2) return
-        viewModelScope.launch { currencies.ensureRates(used, txns.minOf { it.day }) }
+        viewModelScope.launch { currencies.ensureRates(used, since) }
     }
 
     // The maser records, which only the user adds to.
@@ -262,36 +268,40 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         _maserReview.value = null
     }
 
-    /**
-     * Remembers that [added] are in the records now and the rest of the review isn't for them, and
-     * returns the ids of all, for [undoMaser]. The names the user gave stay here, as names in the
-     * app's settings are in Google's backup.
-     */
-    fun finishMaserReview(added: List<NewEntry>): Set<Long> {
+    /** Closes the review once the user confirmed it, and returns the transactions it was of. */
+    fun finishMaserReview(): Set<Long> {
         val reviewed = _maserReview.value.orEmpty().mapNotNull { it.sourceId }.toSet()
         _maserReview.value = null
-        val names = added.mapNotNull { entry -> entry.sourceId?.let { it to entry.name } }.toMap()
-        val sorted = money.value?.sorted.orEmpty().filter { it.txn.id in names }
-        // One transfer's name would be put on the next, to someone else.
-        val taught =
-            sorted.filter { !saysTransfer(shopKey(it.txn.description)) }.mapNotNull { one ->
-                one.txn.ruleKey(one.kind)?.let { it to names.getValue(one.txn.id) }
-            }.toMap()
-        val marks = reviewed.associateWith {
-            if (it in names) MaserMark.Added else MaserMark.Ignored
-        }
-        change { it.decideMaser(marks, taught) }
         return reviewed
+    }
+
+    /**
+     * Remembers the entry that was added for each of the [reviewed] transactions, and that the rest
+     * aren't for maser. The names the user gave stay here, as names in the app's settings are in
+     * Google's backup.
+     */
+    fun rememberMaser(reviewed: Set<Long>, added: List<Pair<NewEntry, History>>) {
+        val entries = added.mapNotNull { [entry, saved] -> entry.sourceId?.let { it to saved } }
+            .toMap()
+        val names = money.value?.sorted.orEmpty().mapNotNull { one ->
+            val saved = entries[one.txn.id] ?: return@mapNotNull null
+            // One transfer's name would be put on the next, to someone else.
+            if (saysNoName(shopKey(one.txn.description))) return@mapNotNull null
+            one.txn.ruleKey(one.kind)?.let { it to saved.name }
+        }.toMap()
+        change { dao ->
+            dao.decideMaser(entries.mapValues { it.value.id }, reviewed - entries.keys, names)
+        }
     }
 
     /** The user says none of [txns] are for the records. */
     fun ignoreForMaser(txns: List<SortedTxn>): Set<Long> {
         val ids = txns.map { it.txn.id }.toSet()
-        change { it.decideMaser(ids.associateWith { MaserMark.Ignored }) }
+        change { it.decideMaser(added = emptyMap(), others = ids) }
         return ids
     }
 
-    fun undoMaser(ids: Set<Long>) = change { it.decideMaser(ids.associateWith { null }) }
+    fun undoMaser(ids: Set<Long>) = change { it.undecideMaser(ids) }
 
     fun setNote(txn: Txn, note: String) = change { it.setNote(txn.id, note.trim()) }
 

@@ -151,6 +151,7 @@ private fun Map<Category, String>.byWords(): List<Pair<String, Category>> =
         // The longest says the most: a pharmacy may have the word for a grocery in its name.
         .sortedByDescending { it.first.length }
 
+private val CARD_BY_WORDS = mapOf(Category.CardPayment to CARD_WORDS).byWords()
 private val IN_BY_WORDS = IN_WORDS.byWords()
 private val OUT_BY_WORDS = OUT_WORDS.byWords()
 private val BANK_OUT_BY_WORDS = (OUT_WORDS + (Category.CardPayment to CARD_WORDS)).byWords()
@@ -163,7 +164,10 @@ internal fun categoryByWords(shopKey: String, amount: Long, kind: StatementKind)
         else -> OUT_BY_WORDS
     }
     val text = " $shopKey "
-    return words.firstOrNull { it.first in text }?.second
+
+    fun find(words: List<Pair<String, Category>>) = words.firstOrNull { it.first in text }?.second
+    // A card company may pay a salary too, so its name comes last. It may give back a refund.
+    return find(words) ?: if (isMoneyIn(amount, kind)) find(CARD_BY_WORDS) else null
 }
 
 private val TRANSFER_WORDS = listOf("העברה", "העברת", "העב", "הע", "transfer", "trf")
@@ -171,6 +175,17 @@ private val TRANSFER_WORDS = listOf("העברה", "העברת", "העב", "הע"
 /** Said of a transfer to anyone, so it isn't the name of a shop either. */
 internal fun saysTransfer(shopKey: String): Boolean =
     shopKey.split(" ").any { it in TRANSFER_WORDS }
+
+/** Ways of paying, which say as little about who was paid as a transfer does. */
+private val PAYING_WORDS = setOf(
+    "שיק", "שק", "צק", "המחאה", "המחאת", "הפקדה", "הפקדת", "משיכה", "משיכת", "זיכוי", "חיוב",
+    "תשלום", "הוראת", "קבע", "הוק", "ביט", "פייבוקס", "bit", "paybox", "cheque", "check",
+    "deposit", "credit", "debit", "payment"
+)
+
+/** Whether the next one of the same words may be to or from someone else. */
+internal fun saysNoName(shopKey: String): Boolean =
+    saysTransfer(shopKey) || shopKey.split(" ").all { it.length == 1 || it in PAYING_WORDS }
 
 /** From this many letters on, one word of a name says enough. */
 private const val MIN_ONE_WORD = 5

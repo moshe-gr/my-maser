@@ -18,7 +18,9 @@ data class SortedTxn(
     /** Installments count when they're charged, as the purchase may be of a year ago. */
     val countedOn: LocalDate = txn.day,
     /** Of the amount; less than all for a card's bill, as its purchases count themselves. */
-    val counted: Long = txn.amount
+    val counted: Long = txn.amount,
+    /** By the user, for it alone or for all of its name. */
+    val isDecided: Boolean = false
 ) {
     val flow: CategoryFlow
         get() = category?.flow
@@ -35,8 +37,8 @@ private const val BILL_WITHIN_DAYS = 40L
 private const val MAX_BILLS_TOGETHER = 10
 
 /**
- * Tells what each of [txns] is for: what the user chose, else what it's matched with, a rule the
- * user taught, or its words. [isDonationName] knows the names the user gives maser to.
+ * Tells what each of [txns] is for: what the user chose, else a rule they taught, what it's
+ * matched with, or its words. [isDonationName] knows the names the user gives maser to.
  *
  * Nothing of this is stored but the user's own choices, so it's right again by itself when a
  * statement is added or undone.
@@ -62,10 +64,9 @@ fun sortTxns(
         } else {
             byWords.getOrPut(key to kind) {
                 val name = shopKey(txn.description)
-                categoryByWords(name, txn.amount, kind)
-                    ?: Category.Donations.takeIf {
-                        !isMoneyIn(txn.amount, kind) && isDonationName(name)
-                    }
+                // A whole name of the user's own says more than one word that many names have.
+                Category.Donations.takeIf { !isMoneyIn(txn.amount, kind) && isDonationName(name) }
+                    ?: categoryByWords(name, txn.amount, kind)
             }
         }
         val chargedOn = txn.chargeDay ?: lastDays[txn.statementId]
@@ -79,7 +80,10 @@ fun sortTxns(
         )
     }
     val transfers = matchTransfers(drafts, accounts)
-    val payments = matchCardPayments(drafts, accounts)
+    val debits = matchDebits(drafts)
+    val unpaid = drafts.filter { it.txn.id !in debits }
+    val payments = matchCardBills(unpaid, accounts, isMoneyBack = false) +
+        matchCardBills(unpaid, accounts, isMoneyBack = true)
     return drafts.map { draft ->
         val id = draft.txn.id
         val payment = payments[id]
@@ -92,7 +96,11 @@ fun sortTxns(
                 else -> draft.category
             },
             countedOn = draft.countedOn,
-            counted = payment ?: draft.txn.amount
+            counted = when {
+                draft.kind == StatementKind.Bank && id in debits -> 0
+                else -> payment ?: draft.txn.amount
+            },
+            isDecided = draft.isDecided
         )
     }
 }
@@ -150,11 +158,39 @@ private fun matchTransfers(drafts: List<Draft>, accounts: List<Account>): Set<Lo
     return matched
 }
 
-/** What a card's statement says is charged at once. */
+/**
+ * Cash and purchases charged at once, which both the bank and the card list one by one: the ids of
+ * both sides. The card's counts, and it's part of no bill.
+ */
+private fun matchDebits(drafts: List<Draft>): Set<Long> {
+    val [cards, banks] = drafts.filter { it.txn.amount < 0 }
+        .partition { it.kind == StatementKind.Card }
+    val onCards = cards.groupBy { it.txn.currency to it.txn.amount }
+    val pairs = banks.filter { it.category != Category.CardPayment }.flatMap { bank ->
+        onCards[bank.txn.currency to bank.txn.amount].orEmpty().map { card ->
+            Triple(bank, card, daysBetween(bank.txn.day, card.txn.chargeDay ?: card.txn.day))
+        }.filter { [_, card, days] ->
+            val key = shopKey(bank.txn.description)
+            days <= MATCH_DAYS && (
+                (key.isNotEmpty() && key == shopKey(card.txn.description)) ||
+                    (bank.category == Category.Cash && card.category == Category.Cash)
+                )
+        }
+    }
+    val matched = mutableSetOf<Long>()
+    pairs.sortedBy { it.third }.forEach { [bank, card, _] ->
+        if (bank.txn.id in matched || card.txn.id in matched) return@forEach
+        matched += bank.txn.id
+        matched += card.txn.id
+    }
+    return matched
+}
+
+/** What a card's statement says is charged, or given back, at once. */
 private class Bill(
     val accountId: Long,
     val currency: String,
-    /** What of it no payment was found for yet. */
+    /** What of it no payment was found for yet, whichever way it goes. */
     var left: Long,
     val purchases: Int,
     /** Null when the statement gives no charge day, and then it's paid between the other two. */
@@ -171,10 +207,14 @@ private class Bill(
     fun distance(paidOn: LocalDate) = daysBetween(day ?: until, paidOn)
 }
 
-/** [purchases] are those charged together. Null when it's unknown when, or nothing is to pay. */
-private fun billOf(purchases: List<Draft>): Bill? {
+/**
+ * [purchases] are those charged together. Null when it's unknown when, or when it doesn't go the
+ * way asked for: [isMoneyBack] is for refunds that come to more than the purchases.
+ */
+private fun billOf(purchases: List<Draft>, isMoneyBack: Boolean): Bill? {
     val txn = purchases.first().txn
-    val total = -purchases.sumOf { it.txn.amount }
+    val sum = purchases.sumOf { it.txn.amount }
+    val total = if (isMoneyBack) sum else -sum
     val until = purchases.first().chargedOn
     if (until == null || total <= 0) return null
     // A statement of several months, with no charge days, is paid month by month.
@@ -191,20 +231,24 @@ private fun billOf(purchases: List<Draft>): Bill? {
 }
 
 /**
- * How much still counts of each bank line that pays a card's bill, by its id: nothing when the
+ * How much still counts of each bank line that settles a card's bill, by its id: nothing when the
  * card's purchases add up to it, and what's missing of them otherwise, all of it for a card that
  * wasn't imported. So what's spent adds up to what left the bank, whatever was imported.
  */
-private fun matchCardPayments(drafts: List<Draft>, accounts: List<Account>): Map<Long, Long> {
+private fun matchCardBills(
+    drafts: List<Draft>,
+    accounts: List<Account>,
+    isMoneyBack: Boolean
+): Map<Long, Long> {
     val cards = accounts.filter { it.kind == StatementKind.Card }
     val bills = drafts.filter { it.kind == StatementKind.Card }.groupBy {
         // Without a charge day all that one statement brought is one bill.
         val statement = it.txn.statementId.takeIf { _ -> it.txn.chargeDay == null }
         listOf(it.txn.accountId, it.txn.currency, it.txn.chargeDay, statement)
-    }.values.mapNotNull(::billOf)
+    }.values.mapNotNull { billOf(it, isMoneyBack) }
 
     val lines = drafts.filter {
-        it.kind == StatementKind.Bank && it.txn.amount < 0 && !it.isDecided &&
+        it.kind == StatementKind.Bank && it.txn.amount > 0 == isMoneyBack && !it.isDecided &&
             (it.category == null || it.category == Category.CardPayment)
     }
     val [named, others] = lines.partition { it.category == Category.CardPayment }
@@ -218,26 +262,26 @@ private fun matchCardPayments(drafts: List<Draft>, accounts: List<Account>): Map
     }
 
     fun settle(line: Draft, paid: List<Bill>) {
-        var missing = -line.txn.amount
+        var missing = abs(line.txn.amount)
         paid.forEach { bill ->
             val part = minOf(missing, bill.left)
             bill.left -= part
             missing -= part
         }
-        counted[line.txn.id] = -missing
+        counted[line.txn.id] = if (isMoneyBack) missing else -missing
     }
 
     (named + others).forEach { line ->
         val exact = billsFor(line).filter {
             // One purchase as much as a line that doesn't name a card proves nothing.
-            it.left == -line.txn.amount && (line in named || it.purchases > 1)
+            it.left == abs(line.txn.amount) && (line in named || it.purchases > 1)
         }
         val bill = exact.minByOrNull { it.distance(line.txn.day) } ?: return@forEach
         settle(line, listOf(bill))
     }
     // One line may pay the bills of several cards.
     named.filter { it.txn.id !in counted }.forEach { line ->
-        billsAddingUpTo(-line.txn.amount, billsFor(line))?.let { settle(line, it) }
+        billsAddingUpTo(abs(line.txn.amount), billsFor(line))?.let { settle(line, it) }
     }
     named.filter { it.txn.id !in counted }.sortedBy { it.txn.day }.forEach { line ->
         settle(line, billsFor(line))

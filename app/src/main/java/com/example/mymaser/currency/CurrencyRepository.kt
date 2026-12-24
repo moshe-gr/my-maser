@@ -56,7 +56,10 @@ internal fun downloadStart(
     val missingHistory = stored.size < cached.size || stored.any { it.first > firstNeeded }
     return when {
         missingHistory -> firstNeeded - LEAD_DAYS
-        fetchedToday -> null
+
+        // The last download may have been for others only, so one that's behind is still fetched.
+        fetchedToday && stored.distinctBy { it.last }.size == 1 -> null
+
         else -> (stored.minOf { it.last } + 1).takeIf { it <= today }
     }
 }
