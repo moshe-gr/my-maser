@@ -270,6 +270,10 @@
         <item quantity="one">One email has what looks like a bank or card statement, so it wasn\'t sent to be read. If it\'s a payslip or a receipt, share its PDF with this app.</item>
         <item quantity="other">%d emails have what looks like a bank or card statement, so they weren\'t sent to be read. If one is a payslip or a receipt, share its PDF with this app.</item>
     </plurals>
+    <plurals name="gmail_unchecked">
+        <item quantity="one">One email has a PDF that\'s too big or that the phone couldn\'t check, so it wasn\'t sent to be read. If it\'s a payslip or a receipt, share its PDF with this app or add the entry yourself.</item>
+        <item quantity="other">%d emails have a PDF that\'s too big or that the phone couldn\'t check, so they weren\'t sent to be read. If one is a payslip or a receipt, share its PDF with this app or add the entry yourself.</item>
+    </plurals>
     <string name="gmail_last_failed">Last check (%s) couldn\'t reach Gmail or Gemini. It will try again.</string>
     <string name="gmail_checked_just_now">just now</string>
     <plurals name="gmail_minutes_ago">

@@ -158,7 +158,9 @@ data class GmailSettings(
     val keywords: String = DEFAULT_GMAIL_KEYWORDS,
     val lastCheck: GmailLastCheck? = null,
     /** Emails recently left unread because they seem to hold a bank or card statement. */
-    val statements: Int = 0
+    val statements: Int = 0,
+    /** The same for those with a PDF that's too big or couldn't be checked. */
+    val unchecked: Int = 0
 )
 
 fun Preferences.gmailSettings(): GmailSettings = GmailSettings(
@@ -166,7 +168,8 @@ fun Preferences.gmailSettings(): GmailSettings = GmailSettings(
     needsReconnect = this[SettingsKeys.GMAIL_NEEDS_RECONNECT] ?: false,
     keywords = this[SettingsKeys.GMAIL_KEYWORDS] ?: DEFAULT_GMAIL_KEYWORDS,
     lastCheck = gmailLastCheck(),
-    statements = this[SettingsKeys.GMAIL_STATEMENT_EMAILS].orEmpty().size
+    statements = this[SettingsKeys.GMAIL_STATEMENT_EMAILS].orEmpty().size,
+    unchecked = this[SettingsKeys.GMAIL_UNCHECKED_EMAILS].orEmpty().size
 )
 
 private fun Preferences.gmailLastCheck(): GmailLastCheck? {

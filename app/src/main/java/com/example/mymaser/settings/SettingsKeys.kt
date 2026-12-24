@@ -29,8 +29,11 @@ object SettingsKeys {
     val GMAIL_LAST_OUTCOME = stringPreferencesKey("gmail_last_outcome")
     val GMAIL_LAST_FOUND = intPreferencesKey("gmail_last_found")
 
-    /** Emails left unread as statements, see [com.example.mymaser.gmail.withStatement]. */
+    /** Emails left unread as statements, see [com.example.mymaser.gmail.withLeftOut]. */
     val GMAIL_STATEMENT_EMAILS = stringSetPreferencesKey("gmail_statement_emails")
+
+    /** The same for those with a PDF that's too big or couldn't be checked. */
+    val GMAIL_UNCHECKED_EMAILS = stringSetPreferencesKey("gmail_unchecked_emails")
 
     /** JSON object of renames the user made when reviewing imports. */
     val NAME_ALIASES = stringPreferencesKey("name_aliases")

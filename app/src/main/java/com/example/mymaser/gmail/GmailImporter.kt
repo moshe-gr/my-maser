@@ -24,14 +24,23 @@ interface GmailSource {
     suspend fun pdf(messageId: String, ref: GmailMessage.PdfRef): ByteArray?
 }
 
+/** Why an email isn't sent to be read, though it may hold a payslip or a receipt. */
+enum class GmailLeftOut {
+    /** It has what looks like a bank or card statement. */
+    Statement,
+
+    /** It has a PDF too big to look at, or that the phone couldn't check all of. */
+    Unchecked
+}
+
 /**
- * These emails with a statement, each as when it was found and its id, and [messageId] with them. One
- * found again, as when the check was stopped before settling it, counts once.
+ * These emails that were left out, each as when it was found and its id, and [messageId] with them.
+ * One found again, as when the check was stopped before settling it, counts once.
  */
-internal fun Set<String>.withStatement(messageId: String, nowMillis: Long): Set<String> =
+internal fun Set<String>.withLeftOut(messageId: String, nowMillis: Long): Set<String> =
     filterNot { it.substringAfter(':') == messageId }.toSet() + "$nowMillis:$messageId"
 
-/** Those of [withStatement] found at [millis] or later. */
+/** Those of [withLeftOut] found at [millis] or later. */
 internal fun Set<String>.foundSince(millis: Long): Set<String> =
     filter { (it.substringBefore(':').toLongOrNull() ?: 0) >= millis }.toSet()
 
@@ -65,7 +74,7 @@ data class GmailRun(
  * that's too big to tell or that the phone couldn't check all of.
  * An entry the document gives no date is dated the day the email arrived in [zone] (see
  * [parseExtraction][com.example.mymaser.ai.parseExtraction]), not the day it's reviewed.
- * [onStatement] hears the id of each email with a statement before it's settled, as it isn't looked at
+ * [onLeftOut] hears the id of each email left out, and why, before it's settled, as it isn't looked at
  * again even if the run is stopped just then.
  * [log] gets one line per step, with message ids but never mail content.
  */
@@ -75,7 +84,7 @@ class GmailImporter(
     private val unlock: suspend (
         List<AiInput>
     ) -> Unlocked = { Unlocked(it, locked = 0, unreadable = 0) },
-    private val onStatement: suspend (messageId: String) -> Unit = {},
+    private val onLeftOut: suspend (messageId: String, GmailLeftOut) -> Unit = { _, _ -> },
     private val log: (String) -> Unit = {},
     private val zone: ZoneId = ZoneId.systemDefault()
 ) {
@@ -147,10 +156,12 @@ class GmailImporter(
             val readHere = opened.entries
                 .toExtracted(basis, fallbackCurrency, today, sentOn, onPhone = true)
             if (opened.statements.isNotEmpty()) {
-                onStatement(id)
+                onLeftOut(id, GmailLeftOut.Statement)
                 log("$id: a bank or card statement, not sent")
+            } else if (leftOut > 0) {
+                onLeftOut(id, GmailLeftOut.Unchecked)
+                log("$id: $leftOut PDF(s) too big or not fully checked, not sent")
             }
-            if (leftOut > 0) log("$id: $leftOut PDF(s) too big or not fully checked, not sent")
             val nothingToSend = opened.statements.isNotEmpty() || leftOut > 0 ||
                 inputs.all { it is AiInput.Text && !mayHoldAmount(it.text) }
             if (nothingToSend && readHere.isNotEmpty()) {

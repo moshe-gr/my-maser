@@ -346,7 +346,10 @@ class GmailTest {
                         statements = listOf(statement)
                     )
                 },
-                onStatement = { heard += it to store.items.size }
+                onLeftOut = { id, why ->
+                    assertEquals(GmailLeftOut.Statement, why)
+                    heard += id to store.items.size
+                }
             ).run(
                 FakeSource(
                     mapOf("1" to message("1", "statement"), "2" to message("2", "statement"))
@@ -364,12 +367,12 @@ class GmailTest {
     }
 
     @Test
-    fun `emails with statements add up over checks, each counted once and for a while`() {
-        val first = emptySet<String>().withStatement("a", nowMillis = 100)
-            .withStatement("b", nowMillis = 200)
+    fun `emails left out add up over checks, each counted once and for a while`() {
+        val first = emptySet<String>().withLeftOut("a", nowMillis = 100)
+            .withLeftOut("b", nowMillis = 200)
         assertEquals(2, first.size)
         // The next check reads one it was stopped at again.
-        val next = first.withStatement("b", nowMillis = 300).withStatement("c", nowMillis = 300)
+        val next = first.withLeftOut("b", nowMillis = 300).withLeftOut("c", nowMillis = 300)
         assertEquals(3, next.size)
         assertEquals(setOf("300:b", "300:c"), next.foundSince(200))
         assertTrue(next.foundSince(301).isEmpty())
@@ -530,6 +533,7 @@ class GmailTest {
     @Test
     fun `an email with a PDF that can't be checked is settled without sending any of it`() {
         val store = FakeStore()
+        val heard = mutableListOf<Pair<String, GmailLeftOut>>()
         runBlocking {
             GmailImporter(
                 store,
@@ -541,7 +545,8 @@ class GmailTest {
                         unreadable = 0,
                         unchecked = listOf(AiInput.File(byteArrayOf(1), "application/pdf"))
                     )
-                }
+                },
+                onLeftOut = { id, why -> heard += id to why }
             ).run(
                 FakeSource(mapOf("1" to message("1", "statement"))),
                 "q",
@@ -551,6 +556,7 @@ class GmailTest {
             )
         }
         assertEquals(PendingImport.DONE, store.items.getValue("1").status)
+        assertEquals(listOf("1" to GmailLeftOut.Unchecked), heard)
     }
 
     @Test
@@ -574,8 +580,16 @@ class GmailTest {
             override suspend fun extract(inputs: List<AiInput>) = error("Nothing is sent")
         }
         val store = FakeStore()
-        run(source, store, client)
+        val heard = mutableListOf<Pair<String, GmailLeftOut>>()
+        runBlocking {
+            GmailImporter(
+                store,
+                DocumentImporter(client) { true },
+                onLeftOut = { id, why -> heard += id to why }
+            ).run(source, "q", MaserBasis.Net, "ILS", nowMillis = 1)
+        }
         assertEquals(listOf(1), requested)
         assertEquals(PendingImport.DONE, store.items.getValue("1").status)
+        assertEquals(listOf("1" to GmailLeftOut.Unchecked), heard)
     }
 }
