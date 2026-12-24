@@ -49,6 +49,7 @@ import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.ScreenColumn
 import com.example.mymaser.gui.components.SegmentedChoice
+import com.example.mymaser.gui.screens.topBarColors
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.history.formatAmountInput
 import com.example.mymaser.history.sanitizeAmountInput
@@ -84,6 +85,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                         )
                     }
                 },
+                colors = topBarColors(),
                 scrollBehavior = scrollBehavior
             )
         }

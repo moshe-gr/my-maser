@@ -54,10 +54,7 @@ fun ForecastSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                stringResource(R.string.forecast_title),
-                style = MaterialTheme.typography.titleLarge
-            )
+            SheetTitle(stringResource(R.string.forecast_title))
 
             if (forecast != null) {
                 Text(forecastText(forecast), style = MaterialTheme.typography.bodyLarge)

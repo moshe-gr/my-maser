@@ -88,6 +88,12 @@ private fun String.withCurrencyCodes(): String = map { char ->
     if (char in CURRENCY_SYMBOLS) " ${currencyOf(char)?.lowercase().orEmpty()} " else "$char"
 }.joinToString("")
 
+/** Whether [note] says a currency, also when the rest of its wording can't be told for sure. */
+private fun namesCurrency(note: String): Boolean {
+    val words = note.map { if (it.isDigit()) ' ' else it }.joinToString("").withCurrencyCodes()
+    return normalizedQuestion(words).split(' ').any { it in CURRENCY_WORDS }
+}
+
 /** The entry [note] means going by [patterns]; only for a wording that's exactly the same. */
 internal fun fromPatterns(
     note: String,
@@ -105,17 +111,24 @@ internal fun fromPatterns(
 
 /**
  * [prefill], opened in the form for [note], with what's needed to learn the wording once it's
- * saved. [readAs] is what the app makes of the note by itself.
+ * saved. [readAs] is what the app makes of the note by itself. When Gemini read it,
+ * [fallbackCurrency] is what it got if Gemini found no currency, so any other was in the note.
  */
 internal fun Prefill.withNote(
     note: String,
     names: List<String>,
     today: LocalDate,
-    readAs: Prefill?
+    readAs: Prefill?,
+    fallbackCurrency: String? = null
 ): Prefill {
-    val wording = wordingOf(note, names, today)?.takeIf { it.amount == amount } ?: return this
+    val wording = wordingOf(note, names, today)?.takeIf { it.amount == amount }
     return copy(
-        note = QuickNote(wording.template, wording.amount, currency, wording.namesCurrency, readAs)
+        note = wording?.let {
+            QuickNote(it.template, it.amount, currency, it.namesCurrency, readAs)
+        },
+        isStated = true,
+        isCurrencyStated = currency != null &&
+            (namesCurrency(note) || (fallbackCurrency != null && currency != fallbackCurrency))
     )
 }
 

@@ -2,11 +2,11 @@ package com.example.mymaser.gui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -18,80 +18,130 @@ import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.formatSignedCurrency
+import com.example.mymaser.gui.theme.MaserPreview
+import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.gui.theme.maserColors
 import com.example.mymaser.gui.theme.tabular
 import com.example.mymaser.history.History
 import java.util.Date
 
+/**
+ * One entry of a group drawn as a single block; [index] of [count] rounds the group's outer
+ * corners. [showsTime] shows only the time, for a group that's all one day.
+ */
 @Composable
 fun HistoryItem(
     history: History,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    original: History? = null
+    original: History? = null,
+    index: Int = 0,
+    count: Int = 1,
+    showsTime: Boolean = false
 ) {
-    val dateFormatter = rememberDateTimeFormat()
-    val accent = with(MaterialTheme.maserColors) { if (history.isDonation) donation else income }
+    val largeText = isLargeText()
+    val format = if (showsTime) rememberTimeFormat() else rememberDateFormat()
 
-    Card(
+    SegmentedListItem(
         onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index, count),
         modifier = modifier.fillMaxWidth(),
-        colors = surfaceCardColors()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            EntryTypeBadge(history.isDonation)
-            Column(modifier = Modifier.weight(1f)) {
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+        leadingContent = { EntryTypeBadge(history.isDonation) },
+        trailingContent = if (largeText) null else ({ EntryAmount(history, original) }),
+        supportingContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (largeText) EntryAmount(history, original, Alignment.Start)
                 Text(
-                    text = history.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = format.format(Date(history.timeStamp)),
+                    style = MaterialTheme.typography.bodySmall
                 )
-                Text(
-                    text = dateFormatter.format(Date(history.timeStamp)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                EntryTags(history, Modifier.padding(top = 4.dp))
+                EntryTags(history)
                 if (history.note.isNotBlank()) {
                     Text(
                         text = history.note,
                         style = MaterialTheme.typography.bodySmall
                             .copy(textDirection = TextDirection.Content),
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp)
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = formatSignedCurrency(
-                        history.amount.toDouble(),
-                        history.isDonation,
-                        history.currency
-                    ),
-                    style = MaterialTheme.typography.titleMedium.tabular,
-                    color = accent
-                )
-                if (original != null && original.currency != history.currency) {
-                    Text(
-                        text = stringResource(
-                            R.string.originally_amount,
-                            formatCurrency(
-                                original.amount.toDouble(),
-                                currencyCode = original.currency
-                            )
-                        ),
-                        style = MaterialTheme.typography.bodySmall.tabular,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+        }
+    ) {
+        Text(
+            text = history.name,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun EntryAmount(
+    history: History,
+    original: History?,
+    alignment: Alignment.Horizontal = Alignment.End
+) {
+    Column(horizontalAlignment = alignment) {
+        Text(
+            text = formatSignedCurrency(
+                history.amount.toDouble(),
+                history.isDonation,
+                history.currency
+            ),
+            style = MaterialTheme.typography.titleMedium.tabular,
+            color = with(MaterialTheme.maserColors) { if (history.isDonation) donation else income }
+        )
+        if (original != null && original.currency != history.currency) {
+            Text(
+                text = stringResource(
+                    R.string.originally_amount,
+                    formatCurrency(original.amount.toDouble(), currencyCode = original.currency)
+                ),
+                style = MaterialTheme.typography.bodySmall.tabular,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun HistoryItemPreview() {
+    val salary = History(1, 1_794_000_000_000, "Salary from a company with a long name", 128000F)
+    MaserPreview {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
+        ) {
+            HistoryItem(
+                history = salary,
+                onClick = {},
+                original = salary.copy(amount = 35000F, currency = "USD"),
+                index = 0,
+                count = 2
+            )
+            HistoryItem(
+                history = History(
+                    id = 2,
+                    timeStamp = 1_794_000_000_000,
+                    name = "עזר מציון",
+                    amount = 180F,
+                    isDonation = true,
+                    taxCredit = true,
+                    note = "Ask for a receipt"
+                ),
+                onClick = {},
+                index = 1,
+                count = 2,
+                showsTime = true
+            )
         }
     }
 }

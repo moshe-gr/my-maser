@@ -13,9 +13,12 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarColors
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
@@ -34,6 +37,7 @@ internal fun MainTopBar(
 ) {
     CenterAlignedTopAppBar(
         scrollBehavior = scrollBehavior,
+        colors = topBarColors(),
         title = { Text(title) },
         navigationIcon = {
             if (onForm) {
@@ -58,6 +62,13 @@ internal fun MainTopBar(
     )
 }
 
+/** Blends into the screen until something scrolls under it. */
+@Composable
+internal fun topBarColors(): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
+    containerColor = MaterialTheme.colorScheme.background,
+    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+)
+
 @Composable
 internal fun MainBottomBar(
     visible: Boolean,
@@ -65,10 +76,10 @@ internal fun MainBottomBar(
     onSelect: (ScreenTypes) -> Unit
 ) {
     AnimatedVisibility(visible = visible, enter = MaserMotion.expand, exit = MaserMotion.collapse) {
-        NavigationBar {
+        ShortNavigationBar {
             ScreenTypes.entries.forEach { screen ->
                 val selected = current == screen
-                NavigationBarItem(
+                ShortNavigationBarItem(
                     selected = selected,
                     onClick = { onSelect(screen) },
                     icon = {

@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">My Maser</string>
-    <string name="type_income">Type your income</string>
+    <string name="type_income">Amount of income</string>
     <string name="type_donation">Amount of donation</string>
     <string name="save">Save</string>
     <string name="income">Income</string>
@@ -13,7 +13,6 @@
     <string name="last_donation_info">Last donation: %s</string>
     <string name="information_saved_successfully">Saved</string>
     <string name="no_information_yet">No information yet</string>
-    <string name="last_action_at">Last action: %s</string>
     <string name="total">Total</string>
     <string name="this_year">This year</string>
     <string name="this_month">This month</string>
@@ -31,6 +30,9 @@
     <string name="maser_all_given">All given</string>
     <string name="maser_given_ahead">Given ahead</string>
     <string name="donated_title">Donated</string>
+    <string name="home_attention">Needs attention</string>
+    <string name="home_recent">Recent</string>
+    <string name="see_all">See all</string>
     <string name="add_income">Add income</string>
     <string name="add_donation">Add donation</string>
     <string name="home_empty_message">Add your income and %1$s is set aside as maser. Record donations to bring it down.</string>
@@ -70,7 +72,6 @@
     <string name="settings_custom_percentage">Custom percentage</string>
     <string name="settings_percentage_error">Enter a value from 1 to 100</string>
     <string name="settings_percentage_hint">Applies to income you add from now on. Existing entries keep the percentage they were saved with.</string>
-    <string name="summary_entry_subtitle" translatable="false">%1$s · %2$s</string>
     <string name="summary_last_12_months">Last 12 months</string>
     <string name="summary_bar_description" translatable="false">%1$s: %2$s</string>
     <string name="summary_change_ytd">%1$s vs this time last year</string>
@@ -294,6 +295,10 @@
     <string name="chat_tab">Ask</string>
     <string name="chat_needs_ai">Answers are worked out with Google Gemini, so this needs smart import turned on in Settings.</string>
     <string name="add_entry">Add</string>
+    <string name="chat_welcome">Ask about your maser</string>
+    <string name="chat_privacy_short">With no file attached, the questions suggested below are answered on your phone. Other questions, and any files you attach, are sent to Google Gemini, along with totals and entries when it needs them, and sometimes earlier questions and answers.</string>
+    <string name="chat_details_show">How your data is used</string>
+    <string name="chat_details_hide">Hide details</string>
     <string name="chat_intro">Ask anything about your income, donations and maser. You can also attach a photo or PDF, which is sent to Google Gemini with your question. Gemini works out what you\'re asking, and for most questions your phone finds the answer without sending your records. For others, only the totals and the entries the question is about are sent, with the earlier questions and answers in the conversation. Names you saved are sent as codes, unless you attach a file. The questions suggested below are answered on your phone. You can also ask to add, fix or delete entries, save receipt numbers, note what to take care of later, or be reminded about an entry on a day you choose, and review the changes before they\'re saved. The conversation isn\'t saved.</string>
     <string name="chat_hint">Ask a question</string>
     <string name="chat_send">Send</string>

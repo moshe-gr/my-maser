@@ -2,28 +2,39 @@ package com.example.mymaser.gui.components
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -35,8 +46,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -51,6 +64,7 @@ import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
+import com.example.mymaser.gui.theme.tabular
 import com.example.mymaser.history.AmountSuggestion
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.History
@@ -59,10 +73,17 @@ import com.example.mymaser.history.Prefill
 import com.example.mymaser.history.formatAmountInput
 import com.example.mymaser.history.maserDelta
 import com.example.mymaser.history.matchSuggestions
+import com.example.mymaser.history.nameKey
 import com.example.mymaser.history.sanitizeAmountInput
 import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
 
 private const val MAX_SUGGESTIONS = 5
+
+/** The likeliest names, offered before anything is typed. */
+private const val MAX_QUICK_NAMES = 6
+
+/** Below this, as in landscape or over the keyboard, a pinned Save would leave no room to type. */
+private val MIN_HEIGHT_TO_PIN_SAVE = 280.dp
 
 /**
  * The typed amount, its currency and the note they came from, held outside the form so they outlive
@@ -73,12 +94,15 @@ class AmountInput(
     text: String = "",
     currency: String? = null,
     autoFilled: String? = null,
-    note: QuickNote? = null
+    note: QuickNote? = null,
+    currencyChosen: Boolean = false,
+    filledFor: String? = null
 ) {
     var text by mutableStateOf(text)
 
     /** Null for the display currency. */
     var currency by mutableStateOf(currency)
+        private set
 
     /** The amount last suggested for a name, replaced freely unless the user changed it. */
     var autoFilled by mutableStateOf(autoFilled)
@@ -86,26 +110,78 @@ class AmountInput(
     /** The quick-add note the form was filled in from, to learn its wording once it's saved. */
     var note by mutableStateOf(note)
 
+    /** Whether the user said the currency, rather than it coming with a name. */
+    private var currencyChosen by mutableStateOf(currencyChosen)
+
+    /** Whose amount and currency these are; the form's name may have been edited since. */
+    private var filledFor by mutableStateOf(filledFor)
+
     fun clear() {
         set("", null)
+        filledFor = null
         note = null
     }
 
-    fun set(text: String, currency: String?) {
+    fun choose(currency: String) {
+        this.currency = currency
+        currencyChosen = true
+    }
+
+    /** Starts over from [prefill]; an amount the user stated counts as typed. */
+    fun fill(prefill: Prefill) {
+        set(
+            text = prefill.amount?.takeIf { it > 0F }?.let(::formatAmountInput).orEmpty(),
+            currency = prefill.currency
+        )
+        if (prefill.isStated) autoFilled = null
+        currencyChosen = prefill.isCurrencyStated
+        filledFor = sourceOf(prefill.name, prefill.isDonation)
+        note = prefill.note
+    }
+
+    /**
+     * Takes over what's [usual] for [name], just picked, but never replaces what the user typed or
+     * chose. The amount is typed before the name, so without a chosen currency it's in the name's.
+     * Picking the name these came from again only fills in what's missing.
+     */
+    fun follow(name: String, isDonation: Boolean, usual: AmountSuggestion?) {
+        val source = sourceOf(name, isDonation)
+        val isNewName = source != filledFor
+        filledFor = source
+        val amountIsOurs = text.isEmpty() || (isNewName && text == autoFilled)
+        val currencyIsOurs = currency == null || (isNewName && !currencyChosen)
+        if (amountIsOurs) {
+            text = usual?.takeIf { currencyIsOurs || it.currency == currency }
+                ?.let { formatAmountInput(it.amount) }.orEmpty()
+            autoFilled = text
+        }
+        if (currencyIsOurs) currency = usual?.currency
+    }
+
+    private fun set(text: String, currency: String?) {
         this.text = text
         this.currency = currency
         autoFilled = text
+        currencyChosen = false
     }
+
+    /** With the type, as someone can be both a source of income and given to. */
+    private fun sourceOf(name: String, isDonation: Boolean) = "$isDonation:${nameKey(name)}"
 
     companion object {
         val Saver = listSaver<AmountInput, Any?>(
-            save = { listOf(it.text, it.currency, it.autoFilled) + it.note.toSaved() },
+            save = {
+                listOf(it.text, it.currency, it.autoFilled, it.currencyChosen, it.filledFor) +
+                    it.note.toSaved()
+            },
             restore = { saved ->
                 AmountInput(
                     text = saved[0] as String,
                     currency = saved[1] as String?,
                     autoFilled = saved[2] as String?,
-                    note = noteFrom(saved.drop(3))
+                    note = noteFrom(saved.drop(5)),
+                    currencyChosen = saved[3] as Boolean,
+                    filledFor = saved[4] as String?
                 )
             }
         )
@@ -159,6 +235,8 @@ fun EntryForm(
     var chosenRate by rememberSaveable { mutableStateOf<Float?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val amountFocus = remember { FocusRequester() }
+    val nameFocus = remember { FocusRequester() }
 
     val currency = amountInput.currency ?: displayCurrency
     val rate = chosenRate ?: maserPercentage
@@ -174,30 +252,20 @@ fun EntryForm(
         name = suggestion
         followName(suggestion)
         menuOpen = false
-        focusManager.moveFocus(FocusDirection.Down)
-        val amountIsOurs = amountInput.text.isEmpty() || amountInput.text == amountInput.autoFilled
-        if (amountIsOurs) {
-            val suggested = onSuggestionPicked(suggestion)?.takeIf { it.amount > 0F }
-            amountInput.set(
-                text = suggested?.amount?.let(::formatAmountInput).orEmpty(),
-                currency = suggested?.currency ?: amountInput.currency
-            )
-        }
+        val usual = onSuggestionPicked(suggestion)?.takeIf { it.amount > 0F }
+        amountInput.follow(suggestion, isDonation, usual)
+        if (amountInput.text.isEmpty()) amountFocus.requestFocus() else focusManager.clearFocus()
     }
 
     LaunchedEffect(prefill) {
         if (prefill == null || prefill.isDonation != isDonation) return@LaunchedEffect
         name = prefill.name
-        amountInput.set(
-            text = prefill.amount?.takeIf { it > 0F }?.let(::formatAmountInput).orEmpty(),
-            currency = prefill.currency
-        )
+        amountInput.fill(prefill)
         isTaxOnly = prefill.isTaxOnly
         taxCredit = prefill.taxCredit || (isDonation && taxCreditFor(prefill.name))
         taxCreditChosen = false
         chosenRate = null
         menuOpen = false
-        amountInput.note = prefill.note
         onPrefillConsumed()
     }
 
@@ -242,142 +310,216 @@ fun EntryForm(
         )
     }
 
-    ScreenColumn(
-        modifier = Modifier.pointerInput(Unit) {
-            detectTapGestures(onTap = { focusManager.clearFocus() })
-        }
-    ) {
-        header()
-        ExposedDropdownMenuBox(
-            expanded = menuOpen && suggestions.isNotEmpty(),
-            onExpandedChange = { menuOpen = it }
-        ) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = {
-                    name = it
-                    followName(it)
-                    menuOpen = true
-                },
-                label = {
-                    Text(
-                        stringResource(
-                            if (isDonation) R.string.donate_to else R.string.source_of_income
-                        )
-                    )
-                },
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val pinned = maxHeight >= MIN_HEIGHT_TO_PIN_SAVE
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            ScreenColumn(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
-                    .onFocusChanged { menuOpen = it.isFocused },
-                singleLine = true,
-                shape = MaterialTheme.shapes.small,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = {
-                    menuOpen = false
-                    focusManager.moveFocus(FocusDirection.Down)
-                })
-            )
-            ExposedDropdownMenu(
-                expanded = menuOpen && suggestions.isNotEmpty(),
-                onDismissRequest = { menuOpen = false }
+                    .weight(1f)
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { focusManager.clearFocus() })
+                    }
             ) {
-                suggestions.forEach { suggestion ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(suggestion, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        },
-                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
-                        onClick = { pick(suggestion) }
-                    )
-                }
-            }
-        }
-
-        OutlinedTextField(
-            value = amountInput.text,
-            onValueChange = { input -> sanitizeAmountInput(input)?.let { amountInput.text = it } },
-            label = {
-                Text(
-                    stringResource(if (isDonation) R.string.type_donation else R.string.type_income)
-                )
-            },
-            supportingText = when {
-                !isDonation && amount > 0F -> {
-                    {
-                        Text(
-                            stringResource(
-                                R.string.adds_to_maser,
-                                formatCurrency(
-                                    maserDelta(amount, false, rate).toDouble(),
-                                    currencyCode = currency
-                                )
+                header()
+                AmountField(
+                    value = amountInput.text,
+                    onChange = { amountInput.text = it },
+                    label = stringResource(
+                        if (isDonation) R.string.type_donation else R.string.type_income
+                    ),
+                    supporting = when {
+                        !isDonation && amount > 0F -> stringResource(
+                            R.string.adds_to_maser,
+                            formatCurrency(
+                                maserDelta(amount, false, rate).toDouble(),
+                                currencyCode = currency
                             )
                         )
+
+                        isDonation && isTaxOnly -> stringResource(R.string.tax_only_hint)
+
+                        else -> null
+                    },
+                    currency = currency,
+                    onCurrencyChange = amountInput::choose,
+                    onNext = { nameFocus.requestFocus() },
+                    focusRequester = amountFocus
+                )
+                NameField(
+                    value = name,
+                    onChange = {
+                        name = it
+                        followName(it)
+                        menuOpen = true
+                    },
+                    label = stringResource(
+                        if (isDonation) R.string.donate_to else R.string.source_of_income
+                    ),
+                    suggestions = suggestions,
+                    menuOpen = menuOpen && name.isNotBlank() && suggestions.isNotEmpty(),
+                    onMenuChange = { menuOpen = it },
+                    onPick = ::pick,
+                    onDone = {
+                        menuOpen = false
+                        focusManager.clearFocus()
+                        submit()
+                    },
+                    focusRequester = nameFocus
+                )
+                if (names.isNotEmpty()) {
+                    ChipRow {
+                        names.take(MAX_QUICK_NAMES).forEach { option ->
+                            FilterChip(
+                                selected = nameKey(option) == nameKey(name),
+                                onClick = { pick(option) },
+                                label = { Text(option) }
+                            )
+                        }
                     }
                 }
-
-                isDonation && isTaxOnly -> {
-                    { Text(stringResource(R.string.tax_only_hint)) }
+                Card(modifier = Modifier.fillMaxWidth(), colors = surfaceCardColors()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (isDonation) {
+                            DonationTypeSelector(
+                                isTaxOnly = isTaxOnly,
+                                onChange = {
+                                    isTaxOnly = it
+                                    if (it) taxCredit = true else followName(name)
+                                }
+                            )
+                            TaxCreditSwitch(
+                                checked = taxCredit,
+                                onChange = {
+                                    taxCredit = it
+                                    taxCreditChosen = true
+                                }
+                            )
+                        } else {
+                            IncomeRateSelector(
+                                rate = rate,
+                                usualRate = maserPercentage,
+                                onChange = { chosenRate = it }
+                            )
+                        }
+                    }
                 }
+                if (!pinned) SaveButton(canSave, ::submit)
+                LastEntryRow(isDonation, lastEntry)
+            }
+            if (pinned) {
+                SaveButton(
+                    enabled = canSave,
+                    onClick = ::submit,
+                    modifier = Modifier.padding(16.dp).widthIn(max = ContentMaxWidth)
+                )
+            }
+        }
+    }
+}
 
-                else -> null
-            },
-            trailingIcon = {
-                CurrencyPicker(selected = currency, onSelect = { amountInput.currency = it })
-            },
+@Composable
+private fun SaveButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Text(stringResource(R.string.save), style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+/** The amount, the one thing every entry is about, so it's the largest on the form. */
+@Composable
+private fun AmountField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    supporting: String?,
+    currency: String,
+    onCurrencyChange: (String) -> Unit,
+    onNext: () -> Unit,
+    focusRequester: FocusRequester
+) {
+    val clear = Color.Transparent
+    Card(modifier = Modifier.fillMaxWidth(), colors = surfaceCardColors()) {
+        TextField(
+            value = value,
+            onValueChange = { input -> sanitizeAmountInput(input)?.let(onChange) },
+            label = { Text(label) },
+            supportingText = supporting?.let { { Text(it) } },
+            trailingIcon = { CurrencyPicker(selected = currency, onSelect = onCurrencyChange) },
             modifier = Modifier
                 .fillMaxWidth()
-                .animateContentSize(MaserMotion.contentSize),
+                .padding(vertical = 8.dp)
+                .animateContentSize(MaserMotion.contentSize)
+                .focusRequester(focusRequester),
             singleLine = true,
-            shape = MaterialTheme.shapes.small,
+            textStyle = with(MaterialTheme.typography) {
+                if (isLargeText()) headlineSmall else displaySmall
+            }.tabular,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = clear,
+                unfocusedContainerColor = clear,
+                focusedIndicatorColor = clear,
+                unfocusedIndicatorColor = clear
+            ),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Decimal,
-                imeAction = ImeAction.Done
+                imeAction = ImeAction.Next
             ),
-            keyboardActions = KeyboardActions(onDone = {
-                focusManager.clearFocus()
-                submit()
-            })
+            keyboardActions = KeyboardActions(onNext = { onNext() })
         )
+    }
+}
 
-        if (!isDonation) {
-            IncomeRateSelector(
-                rate = rate,
-                usualRate = maserPercentage,
-                onChange = { chosenRate = it }
-            )
-        }
-
-        if (isDonation) {
-            DonationTypeSelector(
-                isTaxOnly = isTaxOnly,
-                onChange = {
-                    isTaxOnly = it
-                    if (it) taxCredit = true else followName(name)
-                }
-            )
-            TaxCreditSwitch(
-                checked = taxCredit,
-                onChange = {
-                    taxCredit = it
-                    taxCreditChosen = true
-                }
-            )
-        }
-
-        Button(
-            onClick = ::submit,
-            enabled = canSave,
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NameField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    suggestions: List<String>,
+    menuOpen: Boolean,
+    onMenuChange: (Boolean) -> Unit,
+    onPick: (String) -> Unit,
+    onDone: () -> Unit,
+    focusRequester: FocusRequester
+) {
+    ExposedDropdownMenuBox(expanded = menuOpen, onExpandedChange = onMenuChange) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            label = { Text(label) },
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp),
-            shape = MaterialTheme.shapes.small
-        ) {
-            Text(stringResource(R.string.save))
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
+                .focusRequester(focusRequester)
+                .onFocusChanged { onMenuChange(it.isFocused) },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onDone() })
+        )
+        ExposedDropdownMenu(expanded = menuOpen, onDismissRequest = { onMenuChange(false) }) {
+            suggestions.forEach { suggestion ->
+                DropdownMenuItem(
+                    text = { Text(suggestion, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                    onClick = { onPick(suggestion) }
+                )
+            }
         }
-
-        LastEntryRow(isDonation, lastEntry)
     }
 }
 
@@ -439,7 +581,7 @@ private fun DonationFormPreview() {
     MaserPreview {
         EntryForm(
             isDonation = true,
-            names = emptyList(),
+            names = listOf("Yad Eliezer", "עזר מציון", "Local charity"),
             lastEntry = null,
             onSuggestionPicked = { null },
             onSave = {}

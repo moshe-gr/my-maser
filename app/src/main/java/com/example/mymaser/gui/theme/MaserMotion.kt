@@ -30,6 +30,9 @@ object MaserMotion {
 
     val totalCount: AnimationSpec<Float> = tween(COUNT_MS, easing = LinearOutSlowInEasing)
 
+    /** A progress bar filling up to its value. */
+    val progress: AnimationSpec<Float> = tween(COUNT_MS, easing = FastOutSlowInEasing)
+
     /** Content appearing in place: grows open, then fades in. */
     val expand: EnterTransition =
         expandVertically(tween(RESIZE_MS, easing = FastOutSlowInEasing)) +

@@ -13,7 +13,11 @@ data class Prefill(
     val isTaxOnly: Boolean = false,
     val taxCredit: Boolean = false,
     /** The quick-add note it was read from. */
-    val note: QuickNote? = null
+    val note: QuickNote? = null,
+    /** The user stated the amount, rather than the app expecting it. */
+    val isStated: Boolean = false,
+    /** The user stated [currency] too, rather than it being the usual or the display one. */
+    val isCurrencyStated: Boolean = false
 )
 
 fun Prediction.toPrefill() = Prefill(name, amount, currency, isDonation, isTaxOnly, taxCredit)

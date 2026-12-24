@@ -1,6 +1,5 @@
 package com.example.mymaser.gui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,9 +10,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,10 +21,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
@@ -68,10 +67,9 @@ fun OverviewSheet(history: List<History>, onOpenEntry: (id: Int) -> Unit, onDism
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
+            SheetTitle(
                 stringResource(R.string.overview_title),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp)
+                Modifier.padding(horizontal = 24.dp)
             )
             ChipRow(contentPadding = 24.dp) {
                 SummaryPeriod.entries.forEach { option ->
@@ -90,8 +88,8 @@ fun OverviewSheet(history: List<History>, onOpenEntry: (id: Int) -> Unit, onDism
                 DualBarChart(
                     months = overview.monthly,
                     title = stringResource(R.string.overview_chart_title),
-                    incomeColor = MaterialTheme.maserColors.income,
-                    donationColor = MaterialTheme.maserColors.donation
+                    incomeColor = MaterialTheme.maserColors.incomeMark,
+                    donationColor = MaterialTheme.maserColors.donationMark
                 )
                 if (overview.topDonations.isEmpty() && overview.topIncome.isEmpty()) {
                     Text(
@@ -125,21 +123,19 @@ private fun OverviewStats(overview: Overview, period: SummaryPeriod) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatRow {
             StatTile(
                 label = stringResource(R.string.income),
                 value = formatCurrency(current.income),
-                supporting = change(current.income, previous?.income),
-                modifier = Modifier.weight(1f)
+                supporting = change(current.income, previous?.income)
             )
             StatTile(
                 label = stringResource(R.string.donations),
                 value = formatCurrency(current.donations),
-                supporting = change(current.donations, previous?.donations),
-                modifier = Modifier.weight(1f)
+                supporting = change(current.donations, previous?.donations)
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatRow {
             StatTile(
                 label = stringResource(R.string.overview_given),
                 value =
@@ -148,16 +144,14 @@ private fun OverviewStats(overview: Overview, period: SummaryPeriod) {
                 supporting = stringResource(
                     R.string.overview_given_value,
                     formatCurrency(current.maserDonations)
-                ),
-                modifier = Modifier.weight(1f)
+                )
             )
             StatTile(
                 label = stringResource(R.string.overview_maser_change),
                 value = formatSignedCurrency(
                     abs(current.maserChange),
                     isNegative = current.maserChange < 0
-                ),
-                modifier = Modifier.weight(1f)
+                )
             )
         }
     }
@@ -166,40 +160,44 @@ private fun OverviewStats(overview: Overview, period: SummaryPeriod) {
 @Composable
 private fun TopNames(title: String, names: List<NameShare>, onClick: (NameShare) -> Unit) {
     if (names.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier
-                .padding(vertical = 8.dp)
-                .semantics { heading() }
-        )
-        names.forEach { name ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onClick(name) }
-                    .padding(vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    name.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    stringResource(
-                        R.string.overview_name_value,
-                        formatCurrency(name.total),
-                        formatPercent(name.share)
-                    ),
-                    style = MaterialTheme.typography.bodyLarge.tabular,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        SectionHeader(title, Modifier.padding(bottom = 4.dp))
+        names.forEachIndexed { index, name ->
+            TopName(name, index, names.size) { onClick(name) }
         }
+    }
+}
+
+@Composable
+private fun TopName(name: NameShare, index: Int, count: Int, onClick: () -> Unit) {
+    val largeText = isLargeText()
+
+    @Composable
+    fun total() = Text(
+        stringResource(
+            R.string.overview_name_value,
+            formatCurrency(name.total),
+            formatPercent(name.share)
+        ),
+        style = MaterialTheme.typography.bodyMedium.tabular,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index, count),
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+        trailingContent = if (largeText) null else ({ total() }),
+        supportingContent = if (largeText) ({ total() }) else null
+    ) {
+        Text(
+            name.name,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

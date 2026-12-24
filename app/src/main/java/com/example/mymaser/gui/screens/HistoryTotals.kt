@@ -2,6 +2,7 @@ package com.example.mymaser.gui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -25,6 +26,7 @@ import com.example.mymaser.R
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.currency.countable
 import com.example.mymaser.gui.LocalDisplayCurrency
+import com.example.mymaser.gui.components.isLargeText
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.formatPercent
 import com.example.mymaser.gui.formatSignedCurrency
@@ -37,7 +39,10 @@ import com.example.mymaser.history.periodTotals
 import com.example.mymaser.history.taxYearDonations
 import java.time.ZonedDateTime
 
-/** Income and donation totals of [entries] in the display currency; those awaiting a rate are left out. */
+/**
+ * Income and donation totals of [entries] in the display currency; those awaiting a rate are left
+ * out. With a weight in a [FlowRow], they move below the label rather than being cut off beside it.
+ */
 @Composable
 internal fun EntryTotals(entries: List<History>, modifier: Modifier = Modifier) {
     val currency = LocalDisplayCurrency.current
@@ -56,7 +61,7 @@ private fun AmountTotals(
     donationTotal: Double,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
     ) {
@@ -88,12 +93,18 @@ internal fun ResultsSummary(entries: List<History>, onClear: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = pluralStringResource(R.plurals.results_count, entries.size, entries.size),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        EntryTotals(entries, Modifier.weight(1f))
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = pluralStringResource(R.plurals.results_count, entries.size, entries.size),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            EntryTotals(entries, Modifier.weight(1f))
+        }
         TextButton(onClick = onClear) {
             Text(stringResource(R.string.clear_filters))
         }
@@ -152,8 +163,8 @@ internal fun OverviewCard(
         )
     ) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                itemVerticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
@@ -161,7 +172,11 @@ internal fun OverviewCard(
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.semantics { heading() }
                 )
-                AmountTotals(totals.income, totals.donations, Modifier.weight(1f))
+                AmountTotals(
+                    totals.income,
+                    totals.donations,
+                    if (isLargeText()) Modifier else Modifier.weight(1f)
+                )
                 totals.givenShare?.let {
                     Text(
                         formatPercent(it, maxFractionDigits = 1),

@@ -30,10 +30,12 @@ private fun style(size: TextUnit, lineHeight: TextUnit, weight: FontWeight) = Te
     lineHeight = lineHeight
 )
 
+/** The family is set for all styles, so those not listed here don't fall back to the system font. */
 internal val MaserTypography = Typography(
-    displayLarge = style(64.sp, 72.sp, FontWeight.SemiBold),
-    displayMedium = style(45.sp, 52.sp, FontWeight.SemiBold),
-    displaySmall = style(36.sp, 44.sp, FontWeight.SemiBold),
+    fontFamily = Heebo,
+    displayLarge = style(64.sp, 72.sp, FontWeight.Bold),
+    displayMedium = style(45.sp, 52.sp, FontWeight.Bold),
+    displaySmall = style(36.sp, 44.sp, FontWeight.Bold),
     headlineLarge = style(32.sp, 40.sp, FontWeight.SemiBold),
     headlineMedium = style(28.sp, 36.sp, FontWeight.SemiBold),
     headlineSmall = style(24.sp, 32.sp, FontWeight.SemiBold),

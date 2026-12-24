@@ -88,8 +88,8 @@ fun QueryAnswerCard(
     val words = answer.words(resources, LocalDisplayCurrency.current)
     Column(modifier = modifier.widthIn(max = 480.dp)) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(Modifier.padding(vertical = 12.dp)) {

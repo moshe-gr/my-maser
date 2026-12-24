@@ -117,8 +117,7 @@ val History.isMissingReceipt: Boolean get() = isTaxCreditDonation && receipt.isB
 data class HomeStats(
     val donatedThisMonth: Double = 0.0,
     val donatedThisYear: Double = 0.0,
-    val donatedTotal: Double = 0.0,
-    val lastActionTime: Long? = null
+    val donatedTotal: Double = 0.0
 )
 
 fun computeHomeStats(history: List<History>, now: ZonedDateTime): HomeStats {
@@ -129,8 +128,7 @@ fun computeHomeStats(history: List<History>, now: ZonedDateTime): HomeStats {
         donatedThisMonth =
             donations.filter { it.timeStamp in month }.sumOf { it.amount.toDouble() },
         donatedThisYear = donations.filter { it.timeStamp in year }.sumOf { it.amount.toDouble() },
-        donatedTotal = donations.sumOf { it.amount.toDouble() },
-        lastActionTime = history.maxOfOrNull { it.timeStamp }
+        donatedTotal = donations.sumOf { it.amount.toDouble() }
     )
 }
 

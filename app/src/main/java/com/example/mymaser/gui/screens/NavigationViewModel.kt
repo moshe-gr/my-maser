@@ -37,6 +37,20 @@ class NavigationViewModel : ViewModel() {
         _historyFilter.value = null
     }
 
+    private val _entry = MutableStateFlow<Int?>(null)
+
+    /** The entry whose summary History should open, from the recent ones on Home. */
+    val entry: StateFlow<Int?> = _entry.asStateFlow()
+
+    fun requestEntry(id: Int) {
+        _entry.value = id
+        _destinationRequest.value = AppDestination.History
+    }
+
+    fun consumeEntry() {
+        _entry.value = null
+    }
+
     fun requestPrefill(prefill: Prefill) {
         _prefill.value = prefill
     }

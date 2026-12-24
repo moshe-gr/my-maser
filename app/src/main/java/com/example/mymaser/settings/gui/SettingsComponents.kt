@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +21,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.mymaser.gui.components.IconBadge
 import com.example.mymaser.gui.components.surfaceCardColors
 import com.example.mymaser.gui.theme.MaserMotion
 
@@ -56,18 +55,9 @@ internal fun SettingsSection(
                 .semantics(mergeDescendants = true) { heading() },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
+            IconBadge(icon, size = 32.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
         }
         Card(modifier = Modifier.fillMaxWidth(), colors = surfaceCardColors()) {
             Column(
