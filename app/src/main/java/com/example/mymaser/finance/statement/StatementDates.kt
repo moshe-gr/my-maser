@@ -49,6 +49,28 @@ internal fun readDate(text: String, order: DateOrder): LocalDate? {
     return listOfNotNull(printed.dayFirst, printed.monthFirst).distinct().singleOrNull()
 }
 
+private val DAY_AND_MONTH = Regex("(\\d{1,2})[/.](\\d{1,2})")
+
+/** The day in [text], which has no year: the last such day until [until]. */
+internal fun readDayAndMonth(text: String, until: LocalDate): LocalDate? {
+    val [_, day, month] = DAY_AND_MONTH.matchEntire(text.visible())?.groupValues ?: return null
+    return listOf(until.year, until.year - 1)
+        .mapNotNull { parseDate("$day/$month/$it") }
+        .firstOrNull { !it.isAfter(until) }
+}
+
+/**
+ * The day a statement is of, going by the dates over its table, for transactions without a year.
+ * Null when there are none, or they're so far apart that the year could be another.
+ */
+internal fun statementDay(preface: List<String>, today: LocalDate): LocalDate? {
+    val days = preface.flatMap { DATE_IN_TEXT.findAll(it.visible()) }
+        .mapNotNull { anyDate(it.value) }
+        .filter { it.year in STATEMENT_YEARS && !it.isAfter(today) }
+    val last = days.maxOrNull() ?: return null
+    return last.takeIf { days.min().isAfter(it.minusYears(1)) }
+}
+
 private const val SHORTEST_DATE = 6
 
 private fun anyDate(text: String): LocalDate? {
@@ -59,6 +81,10 @@ private fun anyDate(text: String): LocalDate? {
 }
 
 internal fun isDate(text: String): Boolean = anyDate(text) != null
+
+/** Also a day without a year, as long as nothing else is beside it. */
+internal fun isDay(text: String): Boolean =
+    isDate(text) || (' ' !in text.visible() && looksLikeDate(text))
 
 private const val MONTH_NAME =
     "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|" +

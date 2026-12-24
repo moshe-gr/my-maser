@@ -13,9 +13,11 @@ import com.example.mymaser.finance.statement.ColumnMap
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.StatementTable
+import com.example.mymaser.finance.statement.chooseColumns
 import com.example.mymaser.finance.statement.describeLayout
 import com.example.mymaser.finance.statement.firstDatedRow
 import com.example.mymaser.finance.statement.headerIn
+import com.example.mymaser.finance.statement.isMostlyUnread
 import com.example.mymaser.finance.statement.layoutKey
 import com.example.mymaser.finance.statement.parseStatement
 import com.example.mymaser.finance.statement.readStatementFile
@@ -101,15 +103,22 @@ class StatementImporter internal constructor(
             is StatementRead.Table -> read.table
         }
         // Finding them goes over the whole table.
-        val [key, header] = withContext(Dispatchers.Default) {
-            val titles = table.titles()
-            titles?.let(::layoutKey) to titles?.let(::headerIn)
-        }
+        val key = withContext(Dispatchers.Default) { table.titles()?.let(::layoutKey) }
         val known = key?.let { store.ask { dao -> dao.layout(it) } }
-        return if (known == null && header == null) {
-            askForColumns(table, hash, emptyMap(), StatementKind.Bank)
+        val currency = app.displayCurrencyFlow().first()
+        val [columns, kind, isAsking] = withContext(Dispatchers.Default) {
+            chooseColumns(
+                table,
+                LocalDate.now(),
+                currency,
+                known?.columns?.let(::columnsFromText),
+                known?.kind
+            )
+        }
+        return if (isAsking) {
+            askForColumns(table, hash, columns, kind ?: StatementKind.Bank)
         } else {
-            review(table, hash, known?.columns?.let(::columnsFromText), known?.kind)
+            review(table, hash, columns, kind)
         }
     }
 
@@ -183,6 +192,11 @@ class StatementImporter internal constructor(
         }
         Log.i(TAG, "Read ${parsed.rows.size} transactions, ${parsed.unread.size} unread")
         val accounts = store.ask { it.accounts() }
+        val layout = if (parsed.isMostlyUnread) {
+            withContext(Dispatchers.Default) { table.describeLayout() }
+        } else {
+            null
+        }
         return compare(
             StatementImport.Review(
                 table = table,
@@ -193,7 +207,8 @@ class StatementImporter internal constructor(
                 account = accountFor(parsed, accounts) ?: newAccount(parsed),
                 columns = columns,
                 hasMinusForOut = hasMinusForOut,
-                importedBefore = null
+                importedBefore = null,
+                layout = layout
             )
         )
     }

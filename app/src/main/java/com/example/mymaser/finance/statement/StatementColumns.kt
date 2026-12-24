@@ -47,7 +47,8 @@ private val TITLES: Map<String, StatementColumn> = buildMap {
     titles(
         StatementColumn.Date,
         "תאריך", "תאריך עסקה", "תאריך העסקה", "תאריך רכישה", "תאריך פעולה", "תאריך הפעולה",
-        "תאריך תנועה", "תאריך ביצוע", "date", "transaction date", "purchase date", "booking date"
+        "תאריך תנועה", "תאריך ביצוע", "תאריך קניה", "תאריך קנייה",
+        "date", "transaction date", "purchase date", "booking date"
     )
     titles(
         StatementColumn.ChargeDate,
@@ -56,13 +57,16 @@ private val TITLES: Map<String, StatementColumn> = buildMap {
     )
     titles(
         StatementColumn.Description,
-        "תיאור", "תאור", "תיאור פעולה", "תיאור הפעולה", "תיאור התנועה", "תיאור תנועה", "הפעולה",
+        "תיאור", "תאור", "תאור פעולה", "תאור הפעולה", "תאור תנועה", "תאור התנועה",
+        "תיאור פעולה", "תיאור הפעולה", "תיאור התנועה", "תיאור תנועה", "הפעולה",
         "פעולה", "סוג פעולה", "סוג תנועה", "פרטים", "בית עסק", "שם בית עסק", "שם בית העסק",
+        "שם בית העסק/העסקה",
         "description", "transaction", "merchant", "merchant name", "business name", "payee"
     )
     titles(
         StatementColumn.Details,
-        "פירוט", "פירוט נוסף", "הערות", "הערה", "מידע נוסף", "תיאור מורחב", "סוג עסקה", "לטובת",
+        "פירוט", "פירוט נוסף", "הערות", "הערה", "מידע נוסף", "תיאור מורחב", "תאור מורחב",
+        "סוג עסקה", "סוג העסקה", "לטובת",
         "notes", "details", "additional details", "extended description"
     )
     titles(
@@ -124,6 +128,9 @@ private val TITLES: Map<String, StatementColumn> = buildMap {
 
 internal fun columnOf(title: String): StatementColumn? = TITLES[headerKey(title)]
 
+/** What some banks call the description, though elsewhere it's something beside one. */
+private val SOURCE_TITLE = headerKey("מקור")
+
 internal val MONEY_COLUMNS = setOf(
     StatementColumn.Debit,
     StatementColumn.Credit,
@@ -143,6 +150,10 @@ fun headerIn(row: List<String>): ColumnMap? {
     row.forEachIndexed { index, title ->
         val column = columnOf(title)
         if (column != null && column !in found.values) found[index] = column
+    }
+    if (StatementColumn.Description !in found.values) {
+        val source = row.indexOfFirst { headerKey(it) == SOURCE_TITLE }
+        if (source >= 0) found[source] = StatementColumn.Description
     }
     return found.takeIf { it.isEnough }
 }

@@ -70,6 +70,8 @@ sealed interface StatementImport {
         val comparedWith: Set<Long> = emptySet(),
         /** Unsure rows the user wants, by their place in [rows]. */
         val added: Set<Int> = emptySet(),
+        /** See [Failed.layout]; null unless most of the statement wasn't read. */
+        val layout: String? = null,
         val isSaving: Boolean = false,
         /** [rows] are still of the account chosen before. */
         val isComparing: Boolean = false

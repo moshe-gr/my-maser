@@ -68,6 +68,7 @@ import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.StatementRow
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.SumCheck
+import com.example.mymaser.finance.statement.isMostlyUnread
 import com.example.mymaser.finance.statement.isEnough
 import com.example.mymaser.gui.components.ChipRow
 import com.example.mymaser.gui.components.ContentMaxWidth
@@ -159,25 +160,31 @@ private fun StatementRead.Reason.text(): Int = when (this) {
     StatementRead.Reason.Unknown -> R.string.finance_failed_unknown
 }
 
+/** How a table that couldn't be read is built, for the user to report. */
 @Composable
-private fun Failure(state: StatementImport.Failed, onClose: () -> Unit) {
+private fun LayoutReport(layout: String) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeader(stringResource(R.string.finance_layout_title))
+        Note(stringResource(R.string.finance_layout_text))
+        Text(isolated(layout), style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(
+            onClick = {
+                scope.launch {
+                    clipboard.setClipEntry(ClipData.newPlainText("", layout).toClipEntry())
+                }
+            }
+        ) { Text(stringResource(R.string.finance_copy)) }
+    }
+}
+
+@Composable
+private fun Failure(state: StatementImport.Failed, onClose: () -> Unit) {
     ScreenColumn {
         SheetTitle(stringResource(R.string.finance_failed_title))
         Text(stringResource(state.reason.text()), style = MaterialTheme.typography.bodyLarge)
-        state.layout?.takeIf { it.isNotEmpty() }?.let { layout ->
-            SectionHeader(stringResource(R.string.finance_layout_title))
-            Note(stringResource(R.string.finance_layout_text))
-            Text(isolated(layout), style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(
-                onClick = {
-                    scope.launch {
-                        clipboard.setClipEntry(ClipData.newPlainText("", layout).toClipEntry())
-                    }
-                }
-            ) { Text(stringResource(R.string.finance_copy)) }
-        }
+        state.layout?.takeIf { it.isNotEmpty() }?.let { LayoutReport(it) }
         Button(onClick = onClose, modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.close))
         }
@@ -313,6 +320,7 @@ private fun Review(
         ) {
             item { AccountChoice(state, defaultName, onChooseAccount, onNameAccount) }
             item { Findings(state, onFixColumns, onSetSigns) }
+            state.layout?.takeIf { it.isNotEmpty() }?.let { item { LayoutReport(it) } }
             if (state.parsed.unread.isNotEmpty()) {
                 item { SectionHeader(stringResource(R.string.finance_unread_title)) }
                 items(state.parsed.unread) { Note(isolated(it)) }
@@ -470,6 +478,13 @@ private fun Findings(
                 pluralStringResource(label, count, count)
             }.joinToString(" · ")
         )
+        if (parsed.isMostlyUnread) {
+            Finding(
+                Icons.Outlined.ReportProblem,
+                stringResource(R.string.finance_mostly_unread),
+                isProblem = true
+            )
+        }
         val off = parsed.sums as? SumCheck.Off
         when (parsed.sums) {
             SumCheck.AddsUp -> Finding(

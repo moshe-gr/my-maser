@@ -3,6 +3,7 @@ package com.example.mymaser.finance.statement
 import com.example.mymaser.ai.normalizeCurrency
 import java.math.BigDecimal
 import java.math.RoundingMode
+import kotlin.math.abs
 
 /** An amount as a statement prints it, in the currency's smallest unit, such as agorot. */
 data class StatementMoney(val minor: Long, val currency: String?)
@@ -51,6 +52,20 @@ fun parseMoney(text: String): StatementMoney? {
     val minor = number.setScale(MINOR_DIGITS, RoundingMode.HALF_UP).unscaledValue().toLong()
     return StatementMoney(if (isNegative) -minor else minor, marks.singleOrNull())
 }
+
+private val MARKED_BALANCE = Regex("(.*\\d) ?(?:(ח(?: ?חובה)?|חובה)|ז(?: ?זכות)?|זכות)")
+
+/** A balance, where a word or its first letter may tell that it's owed instead of a minus. */
+internal fun parseBalance(text: String): StatementMoney? {
+    val [_, amount, owed] =
+        MARKED_BALANCE.matchEntire(text.visible())?.groupValues ?: return parseMoney(text)
+    val money = parseMoney(amount) ?: return null
+    return if (owed.isEmpty()) money else money.copy(minor = -abs(money.minor))
+}
+
+/** See [isPrintedAmount]; a balance may have a word beside it. */
+internal fun isPrintedBalance(text: String): Boolean =
+    isPrintedAmount(MARKED_BALANCE.matchEntire(text.visible())?.groupValues?.get(1) ?: text)
 
 /** An amount in the smallest unit as the number people write, for display and the maser records. */
 fun minorToAmount(minor: Long): Double = BigDecimal.valueOf(minor, MINOR_DIGITS).toDouble()

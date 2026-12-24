@@ -1,6 +1,8 @@
 package com.example.mymaser.finance.statement
 
 import com.example.mymaser.ai.PdfCell
+import com.example.mymaser.ai.cellOf
+import com.example.mymaser.ai.words
 import kotlin.math.abs
 
 /** Lines of a PDF, each its cells from left to right. */
@@ -10,39 +12,313 @@ private fun linesOf(cells: List<PdfCell>): List<List<PdfCell>> {
         val line = lines.lastOrNull()?.takeIf { it.first().isOnLineOf(cell) }
         if (line == null) lines += mutableListOf(cell) else line += cell
     }
-    return lines
+    return lines.fold(mutableListOf()) { joined, line ->
+        val before = joined.lastOrNull()?.takeIf { it.isSameRowAs(line) }
+        if (before != null) joined.removeAt(joined.lastIndex)
+        joined += if (before == null) line else (before + line).sortedBy { it.left }
+        joined
+    }
 }
 
+/** Some software prints one column in smaller letters, a little off the line of the others. */
+private const val SAME_ROW = 3f
+
+private fun List<PdfCell>.isSameRowAs(other: List<PdfCell>): Boolean =
+    isNear(other, SAME_ROW) && none { cell -> other.any { it.distanceTo(cell) == 0f } }
+
 private fun List<PdfCell>.texts(): List<String> = map { it.text }
+
+private class PdfLine(val cells: List<PdfCell>, val isTitles: Boolean = false)
+
+/** Farthest a line may be from the one its cells go on from, in points. */
+private const val TITLE_PITCH = 18f
+private const val NAME_PITCH = 14f
+private const val MAX_TITLE_LINES = 3
+private const val MAX_NAME_LINES = 4
+
+/** Closer than this, the line above and the one below are equally far. */
+private const val SAME_PITCH = 1f
+
+private val NAME_COLUMNS = setOf(StatementColumn.Description, StatementColumn.Details)
 
 /**
  * The rows of a PDF with every value under its own title. A PDF has no columns, only text at places,
  * and leaves nothing where a cell is empty, so each value goes to the title it's printed under.
  */
 internal fun pdfTable(cells: List<PdfCell>): StatementTable {
-    val lines = linesOf(cells)
-    val texts = StatementTable(lines.map { it.texts() })
-    val likely =
-        texts.likelyTitles().takeIf { lines.none { line -> headerIn(line.texts()) != null } }
+    val printed = linesOf(cells)
+    // Joining lines must not make a file that's too large look like a whole one.
+    if (printed.size > MAX_ROWS) {
+        return StatementTable(printed.take(MAX_ROWS + 1).map { it.texts() })
+    }
+    val lines = withSplitCells(withLikelyTitles(withJoinedTitles(withSplitTitles(printed))))
     var titles: List<PdfCell>? = null
-    val rows = lines.take(MAX_ROWS + 1).map { line ->
-        val own = line.texts()
-        val isTitles = headerIn(own) != null || (likely != null && own == likely)
-        if (isTitles) titles = line
+    val rows = withJoinedNames(lines).map { line ->
+        if (line.isTitles) titles = line.cells
         val under = titles
-        if (isTitles || under == null) own else line.placedUnder(under)
+        if (line.isTitles || under == null) line.cells.texts() else line.cells.placedUnder(under)
     }
     return StatementTable(rows)
 }
+
+private fun withLikelyTitles(lines: List<PdfLine>): List<PdfLine> {
+    if (lines.any { it.isTitles }) return lines
+    // A day right beside a name counts as one too; only lines above the first are looked at.
+    val texts = lines.map { line ->
+        line.cells.flatMap { cell ->
+            val words = cell.words().map(::cellOf)
+            if (words.any(PdfCell::isDayAlone)) words.texts() else listOf(cell.text)
+        }
+    }
+    val likely = StatementTable(texts).likelyTitles() ?: return lines
+    return lines.map { PdfLine(it.cells, isTitles = it.cells.texts() == likely) }
+}
+
+/** A title row is at most so far over the first transaction, and names at least so many columns. */
+private const val TITLE_LINES = 4
+private const val MIN_TITLE_CELLS = 3
+
+/**
+ * Where names are printed right beside the days, so may their titles be. The days tell where one
+ * title ends and the other begins.
+ */
+private fun withSplitTitles(lines: List<List<PdfCell>>): List<List<PdfCell>> {
+    val daysOf = lines.map { line ->
+        line.flatMap { cell -> cell.words().map { it to cell } }
+            .firstNotNullOfOrNull { [word, cell] ->
+                cellOf(word).takeIf { it.isDayAlone() }?.let { it to cell }
+            }
+    }
+    val days = daysOf.filterNotNull()
+    val glued = days.filter { [day, cell] -> day.text != cell.text }.map { [day, _] -> day }
+    if (glued.size * 2 <= days.size) return lines
+    val middle = glued.map { it.center }.sorted()[glued.size / 2]
+    val column = glued.first { it.center == middle }
+    val first = daysOf.indexOfFirst { it != null && it.first.distanceTo(column) == 0f }
+    return lines.mapIndexed { index, line ->
+        val mayBeTitles = index in first - TITLE_LINES until first &&
+            line.size >= MIN_TITLE_CELLS && line.none(PdfCell::isValue)
+        if (mayBeTitles) line.flatMap { it.splitAround(column) } else line
+    }
+}
+
+/** This title apart from the one over [column], when it holds both. */
+private fun PdfCell.splitAround(column: PdfCell): List<PdfCell> {
+    if (columnOf(text) != null) return listOf(this)
+    val words = words()
+    val isOver = words.map { cellOf(it).distanceTo(column) == 0f }
+    val from = isOver.indexOf(true)
+    if (from < 0) return listOf(this)
+    val to = isOver.lastIndexOf(true) + 1
+    return listOf(words.take(from), words.subList(from, to), words.drop(to))
+        .filter { it.isNotEmpty() }.map { cellOf(it.flatten()) }
+}
+
+/** The day and the name of a transaction may be printed too close to tell they're two cells. */
+private fun withSplitCells(lines: List<PdfLine>): List<PdfLine> {
+    var titles = emptyList<PdfCell>()
+    var columns: ColumnMap = emptyMap()
+    return lines.map { line ->
+        if (line.isTitles) {
+            titles = line.cells
+            columns = headerIn(titles.texts()).orEmpty()
+        }
+        if (line.isTitles || titles.isEmpty()) {
+            line
+        } else {
+            PdfLine(line.cells.flatMap { it.split(titles, columns) })
+        }
+    }
+}
+
+private val DATE_COLUMNS = setOf(StatementColumn.Date, StatementColumn.ChargeDate)
+
+/** An amount may have its currency apart from it. */
+private const val MAX_VALUE_WORDS = 2
+
+/** A mark beside the day, such as the number of a remark. */
+private val MARK = Regex("\\d{1,2}")
+
+/** Takes a day or an amount out of a longer text when it's under a title of its own. */
+private fun PdfCell.split(titles: List<PdfCell>, columns: ColumnMap): List<PdfCell> {
+    val words = words()
+    if (words.size < 2 || isValue()) return listOf(this)
+    for (count in MAX_VALUE_WORDS downTo 1) {
+        for (from in 0..words.size - count) {
+            val value = cellOf(words.subList(from, from + count).flatten())
+            val index = value.titleAmong(titles)
+            val column = columns[index]
+            // Without known titles, it's enough that the two are under different ones.
+            val isDay = (columns.isEmpty() || column in DATE_COLUMNS) && value.isDayAlone()
+            val isAmount = column !in DATE_COLUMNS && column !in NAME_COLUMNS &&
+                isPrintedAmount(value.text)
+            if (!isDay && !isAmount) continue
+            val rest = listOf(words.take(from), words.drop(from + count))
+                .filter { it.isNotEmpty() }.map { cellOf(it.flatten()) }
+                .filterNot { isDay && MARK.matches(it.text) }
+            if (rest.any { it.titleAmong(titles) == index }) continue
+            return (rest.flatMap { it.split(titles, columns) } + value).sortedBy { it.left }
+        }
+    }
+    return listOf(this)
+}
+
+/** Title rows as one line each, also when narrow columns break their titles over a few. */
+private fun withJoinedTitles(lines: List<List<PdfCell>>): List<PdfLine> = buildList {
+    var at = 0
+    while (at < lines.size) {
+        val count = titleLinesAt(lines, at)
+        val titles = lines.subList(at, at + maxOf(count, 1))
+        add(PdfLine(if (count > 1) joinedTitles(titles) else titles.single(), count > 0))
+        at += titles.size
+    }
+}
+
+/** How many lines from [at] on make up a title row, 0 when it doesn't start there. */
+private fun titleLinesAt(lines: List<List<PdfCell>>, at: Int): Int {
+    fun columns(from: Int, count: Int) =
+        headerIn(joinedTitles(lines.subList(from, from + count)).texts())?.values?.toSet().orEmpty()
+
+    var most = 1
+    while (most < MAX_TITLE_LINES && at + most < lines.size &&
+        lines[at + most].isNear(lines[at + most - 1], TITLE_PITCH) &&
+        listOf(lines[at + most - 1], lines[at + most]).none { line -> line.any(PdfCell::isValue) }
+    ) {
+        most++
+    }
+    // Joined only when that tells more than any part of it, as a section's name may be over them.
+    val joined = (most downTo 2).firstOrNull { count ->
+        val all = columns(at, count)
+        all.isNotEmpty() && (1 until count).all { size ->
+            (0..count - size).all { skipped ->
+                val part = columns(at + skipped, size)
+                all.size > part.size || (all.size == part.size && all != part)
+            }
+        }
+    }
+    return joined ?: if (columns(at, 1).isNotEmpty()) 1 else 0
+}
+
+/** Each title with what's printed right below it. */
+private fun joinedTitles(lines: List<List<PdfCell>>): List<PdfCell> =
+    lines.drop(1).fold(lines.first()) { titles, line ->
+        line.fold(titles) { joined, cell ->
+            val over = joined.filter { it.distanceTo(cell) == 0f }
+            joined - over.toSet() + over.fold(cell) { below, title -> title.joinedWith(below) }
+        }
+    }.sortedBy { it.left }
+
+/** Every transaction with the lines its name takes above and below the one its day is on. */
+private fun withJoinedNames(lines: List<PdfLine>): List<PdfLine> {
+    var titles: List<PdfCell>? = null
+    val under = lines.map { line ->
+        if (line.isTitles) titles = line.cells
+        titles
+    }
+
+    fun isDated(at: Int) =
+        under[at] != null && !lines[at].isTitles && lines[at].cells.any(PdfCell::isDay)
+
+    fun isPartOfName(at: Int) = under[at] != null && !lines[at].isTitles &&
+        lines.getOrNull(at + 1)?.isTitles != true &&
+        lines[at].cells.none { it.isValue() || isSectionText(it.text) }
+
+    /** The line that the one [at] goes on from or leads to: the closer of the two beside it. */
+    fun nextTo(at: Int): Int? {
+        fun pitch(other: Int) = lines.getOrNull(other)
+            ?.takeIf { it.cells.isNear(lines[at].cells, NAME_PITCH) }
+            ?.takeIf { isDated(other) || isPartOfName(other) }
+            ?.let { abs(it.cells.first().y - lines[at].cells.first().y) }
+
+        val above = pitch(at - 1)
+        val below = pitch(at + 1)
+        return when {
+            above == null -> if (below == null) null else at + 1
+            below == null || above <= below + SAME_PITCH -> at - 1
+            else -> at + 1
+        }
+    }
+
+    fun transactionOf(line: Int): Int? {
+        var at = line
+        repeat(MAX_NAME_LINES) {
+            at = nextTo(at) ?: return null
+            if (isDated(at)) return at
+        }
+        return null
+    }
+
+    val parts = lines.indices.filter { !isDated(it) && isPartOfName(it) }
+        .groupBy(::transactionOf)
+    val joined = mutableSetOf<Int>()
+    val whole = lines.mapIndexed { index, line ->
+        val shown = under[index]
+        val own = parts[index]
+        if (shown == null || own == null) return@mapIndexed line
+        val [above, below] = own.partition { it < index }
+        var cells = line.cells
+        // From the closest line outward; past one that doesn't fit, the others don't either.
+        listOf(above.asReversed(), below).forEach { side ->
+            side.asSequence()
+                .map { part ->
+                    part to cells.withPartOfName(lines[part].cells, shown, isAbove = part < index)
+                }
+                .takeWhile { [_, more] -> more != null }
+                .forEach { [part, more] ->
+                    cells = more.orEmpty()
+                    joined += part
+                }
+        }
+        PdfLine(cells)
+    }
+    return whole.filterIndexed { index, _ -> index !in joined }
+}
+
+/** This transaction with [part] of its name, null when some of it is under another column. */
+private fun List<PdfCell>.withPartOfName(
+    part: List<PdfCell>,
+    titles: List<PdfCell>,
+    isAbove: Boolean
+): List<PdfCell>? {
+    val columns = headerIn(titles.texts())
+    return part.fold(this) { row, cell ->
+        val index = cell.titleAmong(titles)
+        val column = columns?.get(index)
+        val beside = row.filter { it.titleAmong(titles) == index }
+        val isName = column in NAME_COLUMNS ||
+            (column == null && beside.isNotEmpty() && beside.none(PdfCell::isValue))
+        if (!isName) return null
+        val near = beside.minByOrNull { it.distanceTo(cell) }
+        when {
+            near == null -> row + cell
+            isAbove -> row - near + cell.joinedWith(near)
+            else -> row - near + near.joinedWith(cell)
+        }
+    }.sortedBy { it.left }
+}
+
+/** The text of a cell that starts with a day may go on with a name. */
+private fun PdfCell.isDay(): Boolean = isDay(text)
+
+private fun PdfCell.isDayAlone(): Boolean = ' ' !in text && isDay()
+
+private fun PdfCell.isValue(): Boolean = isDayAlone() || isPrintedAmount(text)
+
+private fun PdfCell.joinedWith(below: PdfCell): PdfCell = copy(
+    left = minOf(left, below.left),
+    right = maxOf(right, below.right),
+    text = "$text ${below.text}"
+)
+
+private fun List<PdfCell>.isNear(other: List<PdfCell>, pitch: Float): Boolean =
+    first().page == other.first().page && abs(first().y - other.first().y) <= pitch
 
 private fun List<PdfCell>.placedUnder(titles: List<PdfCell>): List<String> {
     // A section's name or a remark across the page belongs to no column.
     if (size == 1 && !isPrintedAmount(single().text)) return texts()
     val row = MutableList(titles.size) { "" }
     forEach { cell ->
-        val index = titles.indices.minWith(
-            compareBy({ titles[it].distanceTo(cell) }, { abs(titles[it].center - cell.center) })
-        )
+        val index = cell.titleAmong(titles)
         // Cells come left to right, and Hebrew is read the other way.
         val parts = listOf(row[index], cell.text).filter { it.isNotEmpty() }
         val isHebrew = parts.any { part -> part.any { it in 'א'..'ת' } }
@@ -50,6 +326,15 @@ private fun List<PdfCell>.placedUnder(titles: List<PdfCell>): List<String> {
     }
     return row
 }
+
+/** Which of [titles] this is printed under. */
+private fun PdfCell.titleAmong(titles: List<PdfCell>): Int = titles.indices.minWith(
+    compareBy({ titles[it].distanceTo(this) }, { titles[it].misalignmentWith(this) })
+)
+
+/** A long name reaches under the next title too, but starts, ends or is centered with its own. */
+private fun PdfCell.misalignmentWith(other: PdfCell): Float =
+    minOf(abs(left - other.left), abs(right - other.right), abs(center - other.center))
 
 /** How far apart the two are printed across the page; 0 when one is over the other. */
 private fun PdfCell.distanceTo(other: PdfCell): Float =
