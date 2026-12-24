@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,25 +16,29 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
-import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,7 +53,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,9 +72,11 @@ import com.example.mymaser.ai.ChatProposal
 import com.example.mymaser.ai.NameLink
 import com.example.mymaser.ai.SuggestedQuestion
 import com.example.mymaser.ai.canRetry
+import com.example.mymaser.gui.components.AnimatedPresence
 import com.example.mymaser.gui.components.AnswerButtons
 import com.example.mymaser.gui.components.DocumentMenu
 import com.example.mymaser.gui.components.EmptyState
+import com.example.mymaser.gui.components.IconBadge
 import com.example.mymaser.gui.components.LockedNote
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.QueryAnswerCard
@@ -82,6 +90,9 @@ import java.time.LocalDate
 
 private const val INTRO_KEY = "intro"
 private const val THINKING_KEY = "thinking"
+
+/** The corner of a bubble nearest whoever said it. */
+private val TailCorner = CornerSize(4.dp)
 private const val MAX_SUGGESTIONS = 6
 
 /** Ask questions about your own records, and about photos or PDFs attached to a question. */
@@ -216,13 +227,22 @@ fun ChatScreen(
                 .fillMaxWidth()
                 .padding(16.dp),
             placeholder = { Text(stringResource(R.string.chat_hint)) },
-            shape = MaterialTheme.shapes.small,
+            shape = MaterialTheme.shapes.extraLarge,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+            ),
             maxLines = 4,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { ask(text) }),
             leadingIcon = { AttachButton(enabled = !busy, onAttach = onAttach) },
             trailingIcon = {
-                IconButton(onClick = { ask(text) }, enabled = text.isNotBlank() && !busy) {
+                FilledIconButton(
+                    onClick = { ask(text) },
+                    enabled = text.isNotBlank() && !busy,
+                    modifier = Modifier.padding(end = 4.dp)
+                ) {
                     Icon(
                         Icons.AutoMirrored.Filled.Send,
                         contentDescription = stringResource(R.string.chat_send)
@@ -305,25 +325,60 @@ private fun FileIcon(file: ChatFile) = Icon(
 
 @Composable
 private fun Intro(suggestions: List<String>, onAsk: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var showPrivacy by rememberSaveable { mutableStateOf(false) }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        IconBadge(Icons.AutoMirrored.Outlined.Chat, Modifier.padding(top = 8.dp), size = 64.dp)
         Text(
-            stringResource(R.string.chat_intro),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            stringResource(R.string.chat_welcome),
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() }
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            suggestions.forEach { suggestion ->
-                SuggestionChip(
+        Text(
+            stringResource(R.string.chat_privacy_short),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        TextButton(onClick = { showPrivacy = !showPrivacy }) {
+            Text(
+                stringResource(
+                    if (showPrivacy) R.string.chat_details_hide else R.string.chat_details_show
+                )
+            )
+        }
+        AnimatedPresence(Unit.takeIf { showPrivacy }) {
+            Text(
+                stringResource(R.string.chat_intro),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            suggestions.forEachIndexed { index, suggestion ->
+                SegmentedListItem(
                     onClick = { onAsk(suggestion) },
-                    label = {
-                        // The user's own may be in the other language than the app.
-                        Text(
-                            suggestion,
-                            style = LocalTextStyle.current
-                                .copy(textDirection = TextDirection.Content)
+                    shapes = ListItemDefaults.segmentedShapes(index, suggestions.size),
+                    colors = ListItemDefaults.segmentedColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    trailingContent = {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null
                         )
                     }
-                )
+                ) {
+                    // The user's own may be in the other language than the app.
+                    Text(
+                        suggestion,
+                        style = MaterialTheme.typography.bodyLarge
+                            .copy(textDirection = TextDirection.Content)
+                    )
+                }
             }
         }
     }
@@ -337,13 +392,15 @@ private fun Bubble(text: String, mine: Boolean, files: List<ChatFile> = emptyLis
     ) {
         Surface(
             color = with(MaterialTheme.colorScheme) {
-                if (mine) primaryContainer else surfaceContainer
+                if (mine) primaryContainer else surface
             },
-            shape = MaterialTheme.shapes.medium,
+            shape = with(MaterialTheme.shapes.large) {
+                if (mine) copy(bottomEnd = TailCorner) else copy(bottomStart = TailCorner)
+            },
             modifier = Modifier.widthIn(max = 320.dp)
         ) {
             Column(
-                modifier = Modifier.padding(12.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 files.forEach { file ->
@@ -392,6 +449,23 @@ private fun Problem(
             TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.open_settings)) }
         } else if (canRetry && error.canRetry) {
             TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+        }
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun IntroPreview() {
+    MaserPreview {
+        Box(Modifier.padding(16.dp)) {
+            Intro(
+                listOf(
+                    "How much did I give this year?",
+                    "כמה מעשר נשאר לי?",
+                    "Who did I give most?"
+                ),
+                onAsk = {}
+            )
         }
     }
 }
