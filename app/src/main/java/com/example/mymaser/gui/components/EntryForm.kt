@@ -95,7 +95,8 @@ class AmountInput(
     currency: String? = null,
     autoFilled: String? = null,
     note: QuickNote? = null,
-    currencyChosen: Boolean = false
+    currencyChosen: Boolean = false,
+    filledFor: String? = null
 ) {
     var text by mutableStateOf(text)
 
@@ -112,8 +113,12 @@ class AmountInput(
     /** Whether the user said the currency, rather than it coming with a name. */
     private var currencyChosen by mutableStateOf(currencyChosen)
 
+    /** Whose amount and currency these are; the form's name may have been edited since. */
+    private var filledFor by mutableStateOf(filledFor)
+
     fun clear() {
         set("", null)
+        filledFor = null
         note = null
     }
 
@@ -128,19 +133,21 @@ class AmountInput(
             text = prefill.amount?.takeIf { it > 0F }?.let(::formatAmountInput).orEmpty(),
             currency = prefill.currency
         )
-        if (prefill.isStated) {
-            autoFilled = null
-            currencyChosen = prefill.currency != null
-        }
+        if (prefill.isStated) autoFilled = null
+        currencyChosen = prefill.isCurrencyStated
+        filledFor = sourceOf(prefill.name, prefill.isDonation)
         note = prefill.note
     }
 
     /**
-     * Takes over what's [usual] for a name just picked, but never replaces what the user typed or
+     * Takes over what's [usual] for [name], just picked, but never replaces what the user typed or
      * chose. The amount is typed before the name, so without a chosen currency it's in the name's.
-     * Picking the name that's already there only fills in what's missing.
+     * Picking the name these came from again only fills in what's missing.
      */
-    fun follow(usual: AmountSuggestion?, isNewName: Boolean) {
+    fun follow(name: String, isDonation: Boolean, usual: AmountSuggestion?) {
+        val source = sourceOf(name, isDonation)
+        val isNewName = source != filledFor
+        filledFor = source
         val amountIsOurs = text.isEmpty() || (isNewName && text == autoFilled)
         val currencyIsOurs = currency == null || (isNewName && !currencyChosen)
         if (amountIsOurs) {
@@ -158,18 +165,23 @@ class AmountInput(
         currencyChosen = false
     }
 
+    /** With the type, as someone can be both a source of income and given to. */
+    private fun sourceOf(name: String, isDonation: Boolean) = "$isDonation:${nameKey(name)}"
+
     companion object {
         val Saver = listSaver<AmountInput, Any?>(
             save = {
-                listOf(it.text, it.currency, it.autoFilled, it.currencyChosen) + it.note.toSaved()
+                listOf(it.text, it.currency, it.autoFilled, it.currencyChosen, it.filledFor) +
+                    it.note.toSaved()
             },
             restore = { saved ->
                 AmountInput(
                     text = saved[0] as String,
                     currency = saved[1] as String?,
                     autoFilled = saved[2] as String?,
-                    note = noteFrom(saved.drop(4)),
-                    currencyChosen = saved[3] as Boolean
+                    note = noteFrom(saved.drop(5)),
+                    currencyChosen = saved[3] as Boolean,
+                    filledFor = saved[4] as String?
                 )
             }
         )
@@ -237,11 +249,11 @@ fun EntryForm(
     }
 
     fun pick(suggestion: String) {
-        val isNewName = nameKey(suggestion) != nameKey(name)
         name = suggestion
         followName(suggestion)
         menuOpen = false
-        amountInput.follow(onSuggestionPicked(suggestion)?.takeIf { it.amount > 0F }, isNewName)
+        val usual = onSuggestionPicked(suggestion)?.takeIf { it.amount > 0F }
+        amountInput.follow(suggestion, isDonation, usual)
         if (amountInput.text.isEmpty()) amountFocus.requestFocus() else focusManager.clearFocus()
     }
 

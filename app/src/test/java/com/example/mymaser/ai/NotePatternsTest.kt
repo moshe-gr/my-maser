@@ -148,6 +148,23 @@ class NotePatternsTest {
     }
 
     @Test
+    fun `a currency is the user's own only when the note says one`() {
+        fun stated(note: String, currency: String?, fallback: String? = "ILS") =
+            Prefill("Yad Eliezer", 500F, currency, isDonation = true)
+                .withNote(note, emptyList(), today, readAs = null, fallback).isCurrencyStated
+
+        assertFalse(stated("gave five hundred to Yad Eliezer", "ILS"))
+        assertFalse(stated("500 to Yad Eliezer", null, fallback = null))
+        assertTrue(stated("gave five hundred shekels to Yad Eliezer", "ILS"))
+        assertTrue(stated("תרמתי חמש מאות ש\"ח ליד אליעזר", "ILS"))
+        for (note in listOf("₪500 to Yad Eliezer", "500₪ to Yad Eliezer", "500nis Yad Eliezer")) {
+            assertTrue(note, stated(note, "ILS"))
+        }
+        // No word the app knows, but Gemini read a currency other than the one it falls back to.
+        assertTrue(stated("gave five hundred bucks to Yad Eliezer", "USD"))
+    }
+
+    @Test
     fun `they're stored and read back, and anything damaged is dropped`() {
         val patterns = learned("box \$50", currency = "USD", before = learned("קופה 50"))
         assertEquals(2, patterns.size)

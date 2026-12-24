@@ -308,7 +308,8 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 if (prefill != null) {
                     _state.value = ImportState.Idle
-                    _prefills.emit(prefill.withNote(note, names, LocalDate.now(), readAs = null))
+                    val today = LocalDate.now()
+                    _prefills.emit(prefill.withNote(note, names, today, readAs = null, currency))
                     return@launch
                 }
             }
