@@ -28,6 +28,41 @@ private fun List<String>.digitsAfter(label: Regex): Sequence<String> =
     windowed(2, partialWindows = true) { withoutDates(it.joinToString(" ")) }.asSequence()
         .flatMap { label.findAll(it) }.map { it.groupValues[1] }
 
+private const val DAY_COMES = "(?! \\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}(?!\\d))"
+private const val MARKS = "[\\s:.#-]"
+private const val NUMBER_WORD = "(?:(?:מס['׳]?|מספר|no|number)$MARKS{1,3})?"
+
+/** A number that's an account's by the word before it. A bill is called the same in Hebrew. */
+private val ACCOUNT_NUMBER = Regex(
+    "((?:חשבון|ח-ן|ח\"ן|\\bacc(?:oun)?t)$MARKS{0,3}$NUMBER_WORD)" +
+        "(\\d(?:$DAY_COMES[ /-]?\\d){4,})(?![\\d.,]*\\d)",
+    RegexOption.IGNORE_CASE
+)
+private val IBAN = Regex("\\bIL(?:[ -]?\\d){21}(?!\\d)", RegexOption.IGNORE_CASE)
+private val CARD_NUMBER = Regex(
+    "(?<![\\d.,-])[3-6]\\d{3}([ -]?)(?:\\d{4}\\1\\d{4}\\1\\d{4}|\\d{6}\\1\\d{5})(?![\\d.,-]*\\d)"
+)
+private const val KEPT_DIGITS = 4
+
+private fun lastDigitsOf(number: String) =
+    "•••" + number.filter(Char::isDigit).takeLast(KEPT_DIGITS)
+
+/** The check every card number passes, and few others do. */
+private fun isCardNumber(number: String): Boolean =
+    number.filter(Char::isDigit).reversed().mapIndexed { index, digit ->
+        val value = digit.digitToInt() * (1 + index % 2)
+        value / 10 + value % 10
+    }.sum() % 10 == 0
+
+/** [text] with no more than the last digits of any account or card it names. */
+internal fun withoutOwners(text: String): String = text
+    .replace(IBAN) { lastDigitsOf(it.value) }
+    .replace(CARD_NUMBER) { if (isCardNumber(it.value)) lastDigitsOf(it.value) else it.value }
+    .replace(ACCOUNT_NUMBER) {
+        val [_, label, number] = it.groupValues
+        if ('\n' in withoutDates(number)) it.value else label + lastDigitsOf(number)
+    }
+
 private val INSTITUTIONS: List<Regex> = listOf(
     "לאומי|\\bleumi\\b",
     "הפועלים|\\bhapoalim\\b",

@@ -181,8 +181,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     /** The import is of the data that's replaced, so it goes too; one being saved is let finish. */
     fun restore(backup: BackupRead.Read) = backUp {
         if (importer.isSaving) return@backUp BackupWork.Restored(isDone = false)
-        importer.clear()
-        BackupWork.Restored(store.restore(backup.snapshot))
+        val isDone = store.restore(backup.snapshot)
+        if (isDone) importer.clear()
+        BackupWork.Restored(isDone)
     }
 
     fun backupDone() {

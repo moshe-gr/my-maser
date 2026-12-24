@@ -33,29 +33,119 @@ data class MergedRow(val row: StatementRow, val state: RowState, val known: Know
  * importing a statement again adds nothing.
  */
 fun mergeStatement(rows: List<StatementRow>, stored: List<KnownRow>): List<MergedRow> {
-    val left = stored.groupByTo(mutableMapOf()) { Triple(it.day, it.amount, it.currency) }
-    val states = arrayOfNulls<MergedRow>(rows.size)
+    val merged = rows.map { MergedRow(it, RowState.New) }.toMutableList()
+    val storedByMove = stored.groupBy { Triple(it.day, it.amount, it.currency) }
+    rows.withIndex().groupBy { Triple(it.value.day, it.value.amount, it.value.currency) }
+        .forEach { [move, group] ->
+            val known = storedByMove[move] ?: return@forEach
+            val pairs = Pairing(group.map { it.value.traits() }, known.map { it.traits() })
+            Likeness.entries.forEach(pairs::settle)
+            group.forEachIndexed { index, [place, row] ->
+                val [match, likeness] = pairs.of(index) ?: return@forEachIndexed
+                val state = if (likeness.isSure) RowState.Known else RowState.Unsure
+                merged[place] = MergedRow(row, state, known[match])
+            }
+        }
+    return merged
+}
 
-    fun settle(state: RowState, isSame: (StatementRow, KnownRow) -> Boolean) {
-        rows.forEachIndexed { index, row ->
-            if (states[index] != null) return@forEachIndexed
-            val candidates = left[Triple(row.day, row.amount, row.currency)].orEmpty()
-            val match = candidates.firstOrNull { row.mayBe(it) && isSame(row, it) }
-                ?: return@forEachIndexed
-            left.getValue(Triple(row.day, row.amount, row.currency)) -= match
-            states[index] = MergedRow(row, state, match)
+/** What a row and a stored transaction of the same day and amount have in common, surest first. */
+private enum class Likeness {
+    Both,
+    Name,
+
+    /** Another kind of file may cut a description short, or write it otherwise. */
+    Reference,
+    Neither;
+
+    val isSure get() = this != Neither
+}
+
+private class Traits(
+    val name: String,
+    val reference: String,
+    val chargeDay: LocalDate?,
+    val installment: Int?
+)
+
+private fun StatementRow.traits() =
+    Traits(nameKey(description), referenceKey(reference), chargeDay, installment?.number)
+
+private fun KnownRow.traits() =
+    Traits(nameKey(description), referenceKey(reference), chargeDay, installment)
+
+/** Null when both say something about themselves that can't be true of one transaction. */
+private fun likeness(row: Traits, known: Traits): Likeness? {
+    fun differ(mine: Any?, other: Any?) = mine != null && other != null && mine != other
+    val hasReferences = row.reference.isNotEmpty() && known.reference.isNotEmpty()
+    return when {
+        differ(row.chargeDay, known.chargeDay) || differ(row.installment, known.installment) ||
+            (hasReferences && row.reference != known.reference) -> null
+
+        row.name == known.name -> if (hasReferences) Likeness.Both else Likeness.Name
+
+        hasReferences -> Likeness.Reference
+
+        else -> Likeness.Neither
+    }
+}
+
+/** Pairs as many [rows] as can be with a [stored] transaction of their own. */
+private class Pairing(private val rows: List<Traits>, private val stored: List<Traits>) {
+    private val storedOf = arrayOfNulls<Int>(rows.size)
+    private val rowOf = arrayOfNulls<Int>(stored.size)
+
+    fun of(row: Int): Pair<Int, Likeness>? =
+        storedOf[row]?.let { it to likeness(rows[row], stored[it])!! }
+
+    /** Finds a pair, at least [least] alike, for rows that have none yet. */
+    fun settle(least: Likeness) {
+        // What led nowhere for one row does for the next too, until a pair is made.
+        var seen = BooleanArray(stored.size)
+        rows.indices.filter { storedOf[it] == null }.forEach { row ->
+            if (place(row, least, seen)) seen = BooleanArray(stored.size)
         }
     }
-    settle(RowState.Known) { row, known ->
-        row.hasReferenceOf(known) && nameKey(row.description) == nameKey(known.description)
+
+    /** A row paired earlier moves to another transaction when that leaves its own to this one. */
+    private fun place(row: Int, least: Likeness, seen: BooleanArray): Boolean {
+        val reachedFrom = IntArray(stored.size)
+        val asking = ArrayDeque(listOf(row))
+        while (asking.isNotEmpty()) {
+            val asks = asking.removeFirst()
+            // One that's surely known isn't put in doubt for another.
+            val enough = if (of(asks)?.second?.isSure == true) {
+                minOf(least, Likeness.Reference)
+            } else {
+                least
+            }
+            val fitting = stored.indices.filter { known ->
+                !seen[known] && likeness(rows[asks], stored[known])?.let { it <= enough } == true
+            }
+            fitting.forEach {
+                seen[it] = true
+                reachedFrom[it] = asks
+            }
+            val free = fitting.firstOrNull { rowOf[it] == null }
+            if (free != null) {
+                shift(row, free, reachedFrom)
+                return true
+            }
+            asking += fitting.mapNotNull { rowOf[it] }
+        }
+        return false
     }
-    settle(RowState.Known) { row, known ->
-        nameKey(row.description) == nameKey(known.description)
+
+    private fun shift(row: Int, free: Int, reachedFrom: IntArray) {
+        var known: Int? = free
+        while (known != null) {
+            val mover = reachedFrom[known]
+            val left = storedOf[mover]
+            storedOf[mover] = known
+            rowOf[known] = mover
+            known = left.takeIf { mover != row }
+        }
     }
-    // Another kind of file may cut a description short, or write it otherwise.
-    settle(RowState.Known) { row, known -> row.hasReferenceOf(known) }
-    settle(RowState.Unsure) { _, _ -> true }
-    return rows.mapIndexed { index, row -> states[index] ?: MergedRow(row, RowState.New) }
 }
 
 private val BETWEEN_DIGITS = Regex("[\\s\\-־–]")
@@ -63,16 +153,3 @@ private val BETWEEN_DIGITS = Regex("[\\s\\-־–]")
 /** The same reference is `0012345` in a PDF and 12345 in Excel. Empty when there's none. */
 private fun referenceKey(reference: String): String =
     reference.visible().replace(BETWEEN_DIGITS, "").trimStart('0')
-
-private fun StatementRow.hasReferenceOf(known: KnownRow): Boolean =
-    referenceKey(reference).let { it.isNotEmpty() && it == referenceKey(known.reference) }
-
-/** False when both say something about themselves that can't be true of one transaction. */
-private fun StatementRow.mayBe(known: KnownRow): Boolean {
-    fun <T : Any> agree(mine: T?, other: T?) = mine == null || other == null || mine == other
-    return agree(chargeDay, known.chargeDay) && agree(installment?.number, known.installment) &&
-        agree(
-            referenceKey(reference).ifEmpty { null },
-            referenceKey(known.reference).ifEmpty { null }
-        )
-}

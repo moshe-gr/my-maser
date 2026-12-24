@@ -198,6 +198,29 @@ class StatementFilesTest {
     }
 
     @Test
+    fun aSeparatorInsideAValueIsNotTheFiles() {
+        val text = "Date;Description;Amount\n01/12/2026;\"A,B,C,D,E,F\";50.00"
+        assertEquals(
+            listOf(
+                listOf("Date", "Description", "Amount"),
+                listOf("01/12/2026", "A,B,C,D,E,F", "50.00")
+            ),
+            rows(text.toByteArray())
+        )
+    }
+
+    @Test(timeout = 20_000)
+    fun aPageOfNothingButStartsIsReadQuickly() {
+        val table = "<table><tr><td>א</td><td>1</td></tr></table>"
+        listOf("<!--", "<script>", "<style ", "<head", "<a ").forEach { start ->
+            val page = table + start.repeat(200_000) + table
+            assertEquals(start, listOf("א", "1"), rows(page.toByteArray()).first())
+        }
+        val hidden = "<!--$table--><STYLE>$table</style ><script>$table</script>"
+        assertEquals(1, rows((hidden + table).toByteArray()).size)
+    }
+
+    @Test
     fun readsAWebPageNamedXls() {
         val page = """
             <html><head><title>1</title></head>

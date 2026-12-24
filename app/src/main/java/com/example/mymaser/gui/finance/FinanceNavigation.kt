@@ -82,6 +82,7 @@ internal fun NavGraphBuilder.financeGraph(
                 onChooseColumns = importer::chooseColumns,
                 onUseColumns = importer::useColumns,
                 onFixColumns = importer::fixColumns,
+                onSwapSigns = importer::swapSigns,
                 onChooseAccount = importer::chooseAccount,
                 onNameAccount = importer::nameAccount,
                 onSetAdded = importer::setAdded,

@@ -291,25 +291,6 @@ class KnownDocumentsTest {
         assertEquals(receiptPdf, prepared.inputs[1])
     }
 
-    @Test
-    fun `a question's PDF that isn't the report is only read as far as its first pages`() {
-        val read = mutableListOf<Byte>()
-        val counting = object : PdfUnlocker by unlocker {
-            override fun read(bytes: ByteArray) =
-                unlocker.read(bytes).also { read += bytes.single() }
-
-            override fun readFirstPages(bytes: ByteArray, pages: Int): PdfOpen.Text? {
-                assertEquals(PAGES_TO_TELL_BY, pages)
-                return unlocker.read(bytes)
-            }
-        }
-        val inputs = listOf(receiptPdf, reportPdf)
-        val sent = unlockPdfs(inputs, counting, emptyList()).inputs
-        assertEquals(receiptPdf, sent[0])
-        assertTrue(sent[1] is AiInput.Text)
-        assertEquals(listOf<Byte>(2), read)
-    }
-
     private fun statement() = Page().apply {
         right(1, 40f, 560f, "חשבון 12-345-678901")
 
@@ -416,19 +397,24 @@ class KnownDocumentsTest {
     }
 
     @Test
-    fun `a question's statement is found behind its cover page`() {
-        val cover = Page().apply { left(1, 60f, 100f, "Dear customer") }.glyphs
-        val behind = cover + statement().map { it.copy(page = 2) }
-        val open = object : PdfUnlocker {
-            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
-
-            override fun read(bytes: ByteArray): PdfOpen.Text? = error("Not read whole")
-
-            override fun readFirstPages(bytes: ByteArray, pages: Int) =
-                PdfOpen.Text("", behind.filter { it.page <= pages })
+    fun `a statement is found behind any other pages`() {
+        val covers = (1..9).flatMap { page ->
+            Page().apply { left(page, 60f, 100f, "Dear customer") }.glyphs
         }
-        val file = AiInput.File(byteArrayOf(9), MIME_PDF)
-        assertEquals(listOf(file), unlockPdfs(listOf(file), open, emptyList()).statements)
+        // One the phone can't read, as its total is another.
+        val report = taxReport(total = "₪ 2,834")
+        listOf(covers, report).forEach { before ->
+            val last = before.maxOf { it.page }
+            val all = before + statement().map { it.copy(page = last + 1) }
+            val open = object : PdfUnlocker {
+                override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+
+                override fun read(bytes: ByteArray) = PdfOpen.Text("", all)
+            }
+            val file = AiInput.File(byteArrayOf(9), MIME_PDF)
+            assertEquals(listOf(file), unlockPdfs(listOf(file), open, emptyList()).statements)
+        }
+        assertFalse(looksLikeStatement(cellsOf(report)))
     }
 
     @Test

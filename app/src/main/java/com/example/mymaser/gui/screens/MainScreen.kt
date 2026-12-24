@@ -131,7 +131,12 @@ fun MainScreen(
     val financeTitle = financePageTitle(destination?.route)
     val current = ScreenTypes.entries.firstOrNull { destination.isOn(it) } ?: ScreenTypes.Home
     // Until it's known which screen comes back, it may be Finances.
-    SecureWindow(isSecure = destination == null || current == ScreenTypes.Finances)
+    val visible by navController.visibleEntries.collectAsStateWithLifecycle()
+    SecureWindow(
+        isSecure = destination == null || current == ScreenTypes.Finances ||
+            // It's still seen while the next screen takes its place.
+            visible.any { it.destination.isOn(ScreenTypes.Finances) }
+    )
     var addingDonation by rememberSaveable { mutableStateOf(true) }
 
     val history by viewModel.history.collectAsStateWithLifecycle()

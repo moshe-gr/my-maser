@@ -90,6 +90,7 @@ internal fun StatementImportScreen(
     onChooseColumns: (ColumnMap, StatementKind) -> Unit,
     onUseColumns: () -> Unit,
     onFixColumns: () -> Unit,
+    onSwapSigns: () -> Unit,
     onChooseAccount: (Account?) -> Unit,
     onNameAccount: (String) -> Unit,
     onSetAdded: (Int, Boolean) -> Unit,
@@ -126,6 +127,7 @@ internal fun StatementImportScreen(
         is StatementImport.Review -> Review(
             state,
             onFixColumns,
+            onSwapSigns,
             onChooseAccount,
             onNameAccount,
             onSetAdded,
@@ -288,6 +290,7 @@ private fun ColumnRow(
 private fun Review(
     state: StatementImport.Review,
     onFixColumns: () -> Unit,
+    onSwapSigns: () -> Unit,
     onChooseAccount: (Account?) -> Unit,
     onNameAccount: (String) -> Unit,
     onSetAdded: (Int, Boolean) -> Unit,
@@ -307,7 +310,7 @@ private fun Review(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item { AccountChoice(state, defaultName, onChooseAccount, onNameAccount) }
-            item { Findings(state, onFixColumns) }
+            item { Findings(state, onFixColumns, onSwapSigns) }
             if (state.parsed.unread.isNotEmpty()) {
                 item { SectionHeader(stringResource(R.string.finance_unread_title)) }
                 items(state.parsed.unread) { Note(isolated(it)) }
@@ -435,7 +438,11 @@ private fun AccountChoice(
 
 /** What was found, and whether it agrees with the statement's own balances or total. */
 @Composable
-private fun Findings(state: StatementImport.Review, onFixColumns: () -> Unit) {
+private fun Findings(
+    state: StatementImport.Review,
+    onFixColumns: () -> Unit,
+    onSwapSigns: () -> Unit
+) {
     val parsed = state.parsed
     val [first, last] = remember(parsed) {
         parsed.rows.minOf { it.day } to parsed.rows.maxOf { it.day }
@@ -496,6 +503,12 @@ private fun Findings(state: StatementImport.Review, onFixColumns: () -> Unit) {
                 Icons.Outlined.Info,
                 pluralStringResource(R.plurals.finance_pending, parsed.pending, parsed.pending)
             )
+        }
+        if (parsed.isSignUnsure) {
+            Finding(Icons.Outlined.Info, stringResource(R.string.finance_signs_unsure))
+            TextButton(onClick = onSwapSigns, enabled = state.canSave) {
+                Text(stringResource(R.string.finance_swap_signs))
+            }
         }
         TextButton(onClick = onFixColumns, enabled = !state.isSaving) {
             Text(stringResource(R.string.finance_fix_columns))
@@ -577,7 +590,8 @@ private fun ReviewPreview() {
                     SumCheck.Off(4_050, sampleRow.day),
                     unread = listOf("01/12/2026 ??? 40.5O"),
                     pending = 2,
-                    lastDigits = "1234"
+                    lastDigits = "1234",
+                    isSignUnsure = true
                 ),
                 rows = rows,
                 accounts = listOf(Account(1, StatementKind.Card, "Example card", "4321", "ILS")),
@@ -587,6 +601,7 @@ private fun ReviewPreview() {
             ),
             {},
             { _, _ -> },
+            {},
             {},
             {},
             {},

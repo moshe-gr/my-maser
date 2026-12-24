@@ -60,6 +60,29 @@ class StatementMergeTest {
     }
 
     @Test
+    fun aRowLeavesTheOnlyMatchOfAnotherToIt() {
+        val [second, third] = listOf(2, 3).map { LocalDate.of(2026, 12, it) }
+        val stored = listOf(known(1, "קפה").copy(chargeDay = second))
+            .let { it + known(2, "קפה").copy(chargeDay = third) }
+        val rows = listOf(row("קפה"), row("קפה").copy(chargeDay = second))
+        listOf(rows, rows.reversed()).forEach {
+            assertEquals(listOf(RowState.Known, RowState.Known), states(it, stored))
+        }
+        // A third has none left, whichever place it's in.
+        assertEquals(1, states(rows + row("קפה"), stored).count { it == RowState.New })
+        assertEquals(1, states(listOf(row("קפה")) + rows, stored).count { it == RowState.New })
+    }
+
+    @Test
+    fun aSureMatchIsNotPutInDoubtForAnother() {
+        val stored = listOf(known(1, "קפה"), known(2, "תה"))
+        assertEquals(
+            listOf(RowState.Known, RowState.Unsure),
+            states(listOf(row("קפה"), row("מאפה")), stored)
+        )
+    }
+
+    @Test
     fun aReferenceIsTheSameWithoutItsZerosAndDashes() {
         assertEquals(
             listOf(RowState.Known, RowState.Known),

@@ -84,6 +84,9 @@ class StatementDatesTest {
         assertEquals(LocalDate.of(2026, 11, 5), readDate("11/05/2026", DateOrder.MonthFirst))
         assertEquals(LocalDate.of(2026, 5, 11), readDate("11/05/2026", DateOrder.DayFirst))
         assertNull(readDate("11/05/2026", DateOrder.Unclear))
+        assertEquals(LocalDate.of(2026, 11, 25), readDate("11/25/2026", DateOrder.Unclear))
+        // There's no February 30, so it tells nothing about the others.
+        assertEquals(DateOrder.DayFirst, dateOrder(listOf("05/11/2026", "02/30/2026")))
         assertEquals(LocalDate.of(2026, 11, 25), readDate("25/11/2026", DateOrder.Unclear))
         assertEquals(LocalDate.of(2026, 11, 5), readDate("2026-11-05", DateOrder.Unclear))
     }
@@ -365,6 +368,111 @@ class StatementParserTest {
     }
 
     @Test
+    fun aCardsSignsAreAskedAboutWhenTheyMayMeanEither() {
+        val rows = table(
+            "Date | Merchant | Amount",
+            "01/12/2026 | Grocery | -50.00",
+            "02/12/2026 | Refund | 100.00",
+            "03/12/2026 | Refund | 200.00"
+        )
+        val read = parse(rows)
+        assertTrue(read.isSignUnsure)
+        assertEquals(listOf(5000L, -10000L, -20000L), read.rows.map { it.amount })
+        val swapped = parseStatement(
+            rows,
+            TODAY,
+            "ILS",
+            read.kind,
+            hasMinusForOut = !read.hasMinusForOut
+        )!!
+        assertEquals(listOf(-5000L, 10000L, 20000L), swapped.rows.map { it.amount })
+        assertFalse(parse(StatementTable(rows.rows.take(2))).isSignUnsure)
+        assertFalse(parse(card).isSignUnsure)
+    }
+
+    @Test
+    fun aSignedCardTotalMayBeMoneyBack() {
+        val read = parse(
+            table(
+                "Date | Merchant | Amount",
+                "01/12/2026 | Grocery | -10.00",
+                "02/12/2026 | Grocery | -10.00",
+                "03/12/2026 | Grocery | -10.00",
+                "04/12/2026 | Refund | 100.00",
+                "Total | | 70.00"
+            )
+        )
+        assertEquals(listOf(-1000L, -1000L, -1000L, 10000L), read.rows.map { it.amount })
+        assertEquals(SumCheck.AddsUp, read.sums)
+    }
+
+    @Test
+    fun aShopCalledTotalIsNoTotal() {
+        val read = parse(
+            table(
+                "Date | Description | Amount | Balance",
+                "01/12/2026 | Gas | -10.00 | 90.00",
+                "32/12/2026 | TOTAL station | -50.00 | 40.00"
+            )
+        )
+        assertEquals(1, read.unread.size)
+    }
+
+    @Test
+    fun theDaysTellTheOrderBeforeTheBalancesDo() {
+        val rows = arrayOf(
+            "01/12/2026 | Gas | -100.00 | 900.00",
+            "02/12/2026 | Water | -200.00 | 1000.00"
+        )
+        listOf(rows, rows.reversedArray()).forEach {
+            val read = parse(table("Date | Description | Amount | Balance", *it))
+            assertEquals(SumCheck.Off(30000, LocalDate.of(2026, 12, 2)), read.sums)
+            assertEquals(100000L, read.closing)
+        }
+    }
+
+    @Test
+    fun aChargeDateHasAnOrderOfItsOwn() {
+        val read = parse(
+            table(
+                "תאריך עסקה | שם בית עסק | סכום חיוב | תאריך חיוב",
+                "2026-11-05 | מכולת | 50.00 | 11/25/2026"
+            )
+        )
+        assertEquals(LocalDate.of(2026, 11, 25), read.rows.single().chargeDay)
+    }
+
+    @Test
+    fun onlyTheLastDigitsOfAnAccountOrCardAreKept() {
+        mapOf(
+            "Transfer to account 12-345-678901" to "Transfer to account •••8901",
+            "העברה לחשבון מס' 12-345-678901 01/12/2026" to
+                "העברה לחשבון מס' •••8901 01/12/2026",
+            "Card 4580 0000 0000 0000" to "Card •••0000",
+            "IL62 0108 0000 0009 9999 999" to "•••9999"
+        ).forEach { [text, kept] ->
+            assertEquals(kept, withoutOwners(text))
+            assertEquals(kept, withoutOwners(kept))
+        }
+        listOf(
+            "חשבון חשמל 123456789",
+            "תשלום חשבון 12/2026",
+            "חשבון 01/12/2026",
+            "חשבונית 123456",
+            "4580123412341234",
+            "Order 0012345678",
+            "account 1234"
+        ).forEach { assertEquals(it, withoutOwners(it)) }
+        val read = parse(
+            table(
+                "Date | Description | Reference | Amount | Balance",
+                "01/12/2026 | Transfer to account 12-345-678901 | 0012345 | -10.00 | 90.00"
+            )
+        ).rows.single()
+        assertEquals("Transfer to account •••8901" to "0012345", read.description to read.reference)
+    }
+
+    @Test
     fun aPendingSectionGoesOnUntilAnotherIsNamed() {
         val title = "תאריך | בית עסק | סכום חיוב"
         val page = arrayOf(
@@ -433,7 +541,10 @@ class StatementParserTest {
                 "25/11/2026 | Gas | -6.00"
             )
         )
-        assertEquals(1 to 2, mixed.rows.size to mixed.unread.size)
+        // Only the first may be either of two days.
+        val november25 = LocalDate.of(2026, 11, 25)
+        assertEquals(listOf(november25, november25), mixed.rows.map { it.day })
+        assertEquals(1, mixed.unread.size)
     }
 
     @Test

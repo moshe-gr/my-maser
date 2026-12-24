@@ -68,6 +68,7 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
 
         val db = HistoryDb.getInstance(context)
         val pendingImports = db.getPendingImportDao()
+        dropOldStatements(context)
         pendingImports.clearSubjects()
         pendingImports.deleteSettled(before = started - TimeUnit.DAYS.toMillis(KEEP_SETTLED_DAYS))
         val waitingBefore = pendingImports.countPending()
@@ -77,6 +78,7 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
                 context.aiEnabledFlow().first()
             },
             unlock = { LockedPdfOpener(context).openRedacted(it) },
+            onStatements = { keepStatements(context, it) },
             log = { Log.i(TAG, it) }
         )
 
@@ -88,7 +90,6 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
                 fallbackCurrency = context.displayCurrencyFlow().first(),
                 nowMillis = System.currentTimeMillis()
             )
-            keepStatements(context, run.statements)
             (run.failure as? GmailUnauthorizedException)?.let { throw it }
             return run
         }
@@ -156,12 +157,16 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
 
     /** Such an email isn't looked at again, so what's said about it stays for a while. */
     private suspend fun keepStatements(context: Context, statements: Int) {
-        val now = System.currentTimeMillis()
         context.dataStore.edit {
-            if (statements > 0) {
-                it[SettingsKeys.GMAIL_STATEMENTS] = statements
-                it[SettingsKeys.GMAIL_STATEMENTS_AT] = now
-            } else if (now - (it[SettingsKeys.GMAIL_STATEMENTS_AT] ?: 0) > KEEP_STATEMENTS_MILLIS) {
+            it[SettingsKeys.GMAIL_STATEMENTS] = statements
+            it[SettingsKeys.GMAIL_STATEMENTS_AT] = System.currentTimeMillis()
+        }
+    }
+
+    private suspend fun dropOldStatements(context: Context) {
+        val before = System.currentTimeMillis() - KEEP_STATEMENTS_MILLIS
+        context.dataStore.edit {
+            if ((it[SettingsKeys.GMAIL_STATEMENTS_AT] ?: 0) < before) {
                 it.remove(SettingsKeys.GMAIL_STATEMENTS)
                 it.remove(SettingsKeys.GMAIL_STATEMENTS_AT)
             }

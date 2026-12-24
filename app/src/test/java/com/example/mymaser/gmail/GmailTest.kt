@@ -333,6 +333,7 @@ class GmailTest {
     fun `an email with a statement is settled without sending any of it`() {
         val store = FakeStore()
         val statement = AiInput.File(byteArrayOf(1), "application/pdf")
+        val heard = mutableListOf<Pair<Int, Int>>()
         val run = runBlocking {
             GmailImporter(
                 store,
@@ -344,16 +345,21 @@ class GmailTest {
                         unreadable = 0,
                         statements = listOf(statement)
                     )
-                }
+                },
+                onStatements = { heard += it to store.items.size }
             ).run(
-                FakeSource(mapOf("1" to message("1", "statement"))),
+                FakeSource(
+                    mapOf("1" to message("1", "statement"), "2" to message("2", "statement"))
+                ),
                 "q",
                 MaserBasis.Net,
                 "ILS",
                 nowMillis = 1
             )
         }
-        assertEquals(GmailRun(found = 0, statements = 1), run)
+        assertEquals(GmailRun(found = 0), run)
+        // Told of before it's settled, or stopping the run in between would hide it for good.
+        assertEquals(listOf(1 to 0, 2 to 1), heard)
         assertEquals(PendingImport.DONE, store.items.getValue("1").status)
     }
 

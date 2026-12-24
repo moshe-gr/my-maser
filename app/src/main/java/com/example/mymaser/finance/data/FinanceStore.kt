@@ -73,6 +73,9 @@ class FinanceStore internal constructor(
         listOf("", "-wal", "-shm", "-journal").map { "finance.db$it" } + "finance.key"
     )
     private val mutex = Mutex()
+
+    /** Of its own, as where a backup is written to may be slow. */
+    private val exportMutex = Mutex()
     private var isTidy = false
     private val _access = MutableStateFlow<FinanceAccess?>(null)
 
@@ -194,7 +197,12 @@ class FinanceStore internal constructor(
         val db = (_access.value as? FinanceAccess.Ready)?.db ?: return false
         // Without one SQLCipher wouldn't encrypt at all.
         if (password.isEmpty()) return false
-        return withContext(Dispatchers.IO) {
+        return exportMutex.withLock { exportTo(target, password, db) }
+    }
+
+    /** One at a time, or the file one is copying could be replaced by another's. */
+    private suspend fun exportTo(target: Uri, password: String, db: FinanceDb): Boolean =
+        withContext(Dispatchers.IO) {
             try {
                 writeBackup(db.dao().snapshot(), exported, password)
                 val out = appContext.contentResolver.openOutputStream(target, "wt")
@@ -218,7 +226,6 @@ class FinanceStore internal constructor(
                 SQLiteDatabase.deleteDatabase(exported)
             }
         }
-    }
 
     internal suspend fun writeBackup(snapshot: FinanceSnapshot, copy: File, password: String) {
         SQLiteDatabase.deleteDatabase(copy)

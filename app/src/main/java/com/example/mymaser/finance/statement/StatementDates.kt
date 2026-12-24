@@ -16,24 +16,25 @@ private val THREE_NUMBERS = Regex("(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4}|\\d{2})
 private const val LAST_MONTH = 12
 private const val LAST_DAY = 31
 
-private class PrintedDate(val first: Int, val second: Int, val year: String) {
-    val isOnlyDayFirst get() = first in LAST_MONTH + 1..LAST_DAY && second <= LAST_MONTH
-    val isOnlyMonthFirst get() = second in LAST_MONTH + 1..LAST_DAY && first <= LAST_MONTH
-}
+/** The day it is either way round, null when there's no such day. */
+private class PrintedDate(val dayFirst: LocalDate?, val monthFirst: LocalDate?)
 
 private fun printedDate(text: String): PrintedDate? {
     val date = text.visible().substringBefore('T').substringBefore(' ')
     val [_, first, second, year] = THREE_NUMBERS.matchEntire(date)?.groupValues ?: return null
-    return PrintedDate(first.toInt(), second.toInt(), year)
+    return PrintedDate(parseDate("$first/$second/$year"), parseDate("$second/$first/$year"))
 }
 
 /** Israeli statements print the day first; month first takes a date that can't be otherwise. */
 internal fun dateOrder(dates: List<String>): DateOrder {
     val printed = dates.mapNotNull(::printedDate)
-    val isMonthFirst = printed.any { it.isOnlyMonthFirst }
+    val isMonthFirst = printed.any { it.dayFirst == null && it.monthFirst != null }
     return when {
-        isMonthFirst && printed.any { it.isOnlyDayFirst } -> DateOrder.Unclear
+        isMonthFirst && printed.any { it.monthFirst == null && it.dayFirst != null } ->
+            DateOrder.Unclear
+
         isMonthFirst -> DateOrder.MonthFirst
+
         else -> DateOrder.DayFirst
     }
 }
@@ -42,15 +43,8 @@ internal fun dateOrder(dates: List<String>): DateOrder {
 internal fun readDate(text: String, order: DateOrder): LocalDate? {
     val printed = printedDate(text)
     if (order == DateOrder.DayFirst || printed == null) return parseDate(text)
-    val isSure = printed.isOnlyDayFirst || printed.first == printed.second
-    return when {
-        order == DateOrder.MonthFirst ->
-            parseDate("${printed.second}/${printed.first}/${printed.year}")
-
-        isSure -> parseDate(text)
-
-        else -> null
-    }
+    if (order == DateOrder.MonthFirst) return printed.monthFirst
+    return listOfNotNull(printed.dayFirst, printed.monthFirst).distinct().singleOrNull()
 }
 
 private const val SHORTEST_DATE = 6

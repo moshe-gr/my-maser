@@ -31,10 +31,20 @@ internal fun ByteArray.startsWith(vararg start: Int): Boolean =
 private const val SEPARATORS = ",;\t"
 
 /** Rows of a file with separated values, quoted where a value holds the separator itself. */
-internal fun readCsv(text: String): StatementTable {
-    val separator = SEPARATORS.maxBy { separator ->
-        text.lineSequence().take(SAMPLE_LINES).sumOf { line -> line.count { it == separator } }
-    }
+internal fun readCsv(text: String): StatementTable =
+    StatementTable(separated(text, separatorOf(text), MAX_ROWS))
+
+/** How many of the first rows have as many columns as each other, by how many those are. */
+private fun usualWidth(text: String, separator: Char): Pair<Int, Int> =
+    separated(text, separator, SAMPLE_ROWS).map { it.size }.filter { it > 1 }
+        .groupingBy { it }.eachCount().toList()
+        .maxWithOrNull(compareBy({ it.second }, { it.first })) ?: (0 to 0)
+
+/** The one that gives the most rows as many columns as each other; values may hold the others. */
+private fun separatorOf(text: String): Char = SEPARATORS.associateWith { usualWidth(text, it) }
+    .maxWith(compareBy({ it.value.second }, { it.value.first })).key
+
+private fun separated(text: String, separator: Char, maxRows: Int): List<List<String>> {
     val rows = mutableListOf<List<String>>()
     var row = mutableListOf<String>()
     val cell = StringBuilder()
@@ -52,7 +62,7 @@ internal fun readCsv(text: String): StatementTable {
     }
 
     var at = 0
-    while (at < text.length && rows.size <= MAX_ROWS) {
+    while (at < text.length && rows.size <= maxRows) {
         val char = text[at]
         when {
             quoted && char == '"' && text.getOrNull(at + 1) == '"' -> {
@@ -79,29 +89,49 @@ internal fun readCsv(text: String): StatementTable {
         at++
     }
     if (cell.isNotEmpty() || row.isNotEmpty()) endRow()
-    return StatementTable(rows)
+    return rows
 }
 
-private const val SAMPLE_LINES = 50
+private const val SAMPLE_ROWS = 50
 
 /** A tag has few attributes; without a limit, one with endless quotes would overflow the stack. */
 private val TAG = Regex(
-    "<(/?)([a-zA-Z][a-zA-Z0-9]*)((?:\"[^\"]*+\"|'[^']*+'|[^>\"']++){0,200}+)>"
+    "<(/?)([a-zA-Z][a-zA-Z0-9]*)((?:\"[^\"]*+\"|'[^']*+'|[^<>\"']++){0,200}+)>"
 )
-private val UNSEEN = Regex(
-    "<!--.*?-->|<(script|style|head)\\b.*?</\\1\\s*>",
-    setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
-)
+private val UNSEEN_START = Regex("<!--|<(script|style|head)\\b", RegexOption.IGNORE_CASE)
+private val UNSEEN_ENDS = listOf("script", "style", "head")
+    .associateWith { Regex("</$it\\s*>", RegexOption.IGNORE_CASE) } + ("" to Regex("-->"))
 private val SPAN = Regex("colspan\\s*=\\s*[\"']?(\\d{1,2})", RegexOption.IGNORE_CASE)
 private val ENTITY = Regex("&(#\\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});")
 private val WHITESPACE = Regex("\\s+")
+
+/** [html] without what a browser doesn't show. What never ends is left in. */
+private fun withoutUnseen(html: String): String = buildString {
+    // Looked for only once, or a page of nothing but starts would take minutes.
+    val endless = mutableSetOf<String>()
+    var at = 0
+    var start = UNSEEN_START.find(html)
+    while (start != null) {
+        val name = start.groupValues[1].lowercase()
+        val inside = start.range.last + 1
+        val end = if (name in endless) null else UNSEEN_ENDS.getValue(name).find(html, inside)
+        if (end == null) {
+            endless += name
+        } else {
+            append(html, at, start.range.first).append(' ')
+            at = end.range.last + 1
+        }
+        start = UNSEEN_START.find(html, maxOf(at, inside))
+    }
+    append(html, at, html.length)
+}
 
 /**
  * The table rows of a web page, which is what some banks' `.xls` files really are. Nothing in it is
  * run or fetched; it's only read as text.
  */
 internal fun readHtmlTables(html: String): StatementTable {
-    val page = html.replace(UNSEEN, " ")
+    val page = withoutUnseen(html)
     val rows = mutableListOf<List<String>>()
     var row: MutableList<String>? = null
     var cell: StringBuilder? = null

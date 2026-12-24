@@ -159,9 +159,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _draft.update { it.copy(reading = true, skipped = 0, locked = 0) }
         viewModelScope.launch {
             uris.forEach { uri ->
-                val attached = _draft.value.attachments.map { it.input }
-                val left = MAX_FILE_BYTES - attached.sumOf { it.sentBytes }
-                val read = readFiles(app, listOf(uri), limit = left)
+                val read = readFiles(app, listOf(uri), limit = bytesLeft())
                 val isPdf = read.inputs.any { it is AiInput.File && it.mimeType == MIME_PDF }
                 val file = ChatFile(displayName(app, uri), isPdf)
                 _draft.update { it.copy(skipped = it.skipped + read.skipped) }
@@ -171,13 +169,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Files that wait for the user's word are in memory too, and may be sent together. */
+    private fun bytesLeft(): Int = with(_draft.value) {
+        MAX_FILE_BYTES - (attachments + statements).sumOf { it.input.sentBytes }
+    }
+
     private suspend fun add(
         file: ChatFile,
         inputs: List<AiInput>,
         allowStatements: Boolean = false
     ) {
         val attached = _draft.value.attachments.map { it.input }
-        val left = MAX_FILE_BYTES - attached.sumOf { it.sentBytes }
+        val left = bytesLeft()
         val opened = lockedPdfs.open(inputs, pdfTextLeft(attached), allowStatements)
         // A locked PDF's text can be larger than the PDF itself.
         val [kept, tooLong] = opened.inputs.partition { it.sentBytes <= left }

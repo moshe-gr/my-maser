@@ -52,7 +52,11 @@ data class ParsedStatement(
     val lastDigits: String? = null,
     val institution: String? = null,
     /** See [layoutKey]; null when there's no title row to know the next one by. */
-    val layout: String? = null
+    val layout: String? = null,
+    /** Whether money out was read as printed with a minus, rather than money back. */
+    val hasMinusForOut: Boolean = kind == StatementKind.Bank,
+    /** The minus may as well mean the other, as a card's file has both and doesn't say. */
+    val isSignUnsure: Boolean = false
 )
 
 private val TOTAL = Regex("סה[\"״'׳]{0,2}כ|סך הכו?ל|\\btotal\\b", RegexOption.IGNORE_CASE)
@@ -68,6 +72,7 @@ private val POSTED = Regex(
     RegexOption.IGNORE_CASE
 )
 private val PAGE_NUMBER = Regex("(?:עמוד|דף|page) ?\\d.*", RegexOption.IGNORE_CASE)
+private val NUMBERS = Regex("\\d[\\d/.: -]*")
 private val INSTALLMENT = Regex(
     "(?:תשלום|payment|installment) ?(\\d{1,2}) ?(?:מתוך|מ-?|of|/) ?(\\d{1,2})(?!\\d|[/.-]\\d)",
     RegexOption.IGNORE_CASE
@@ -84,14 +89,15 @@ private val CARD_TITLE = Regex("עסק|merchant|business", RegexOption.IGNORE_CA
  *
  * [kind] tells how to read amounts printed without a sign: a card's are money out. [currency] is
  * for amounts whose own currency isn't said beside them, in a column for it or in their column's
- * title.
+ * title. [hasMinusForOut] is what the user says a card's minus means.
  */
 fun parseStatement(
     table: StatementTable,
     today: LocalDate,
     currency: String,
     kind: StatementKind? = null,
-    columns: ColumnMap? = null
+    columns: ColumnMap? = null,
+    hasMinusForOut: Boolean? = null
 ): ParsedStatement? {
     val titles = table.titles().orEmpty()
     val header = headerIn(titles)
@@ -110,16 +116,18 @@ fun parseStatement(
             shown?.entries?.firstOrNull { it.value == column }?.let { row.getOrNull(it.key) }
         }
     }
+    // A card's file may print money out with a minus, as a bank's does. Only its amounts tell: that
+    // the user says it's a card's doesn't.
+    val isOutMinus = shownKind == StatementKind.Bank ||
+        (hasMinusForOut ?: isMostlyNegative(cells(StatementColumn.Amount)))
     val reader = StatementReader(
         today,
         currency,
         shownKind,
         columns,
         dateOrder(cells(StatementColumn.Date)),
-        // A card's file may print money out with a minus, as a bank's does. Only its amounts tell:
-        // that the user says it's a card's doesn't.
-        hasMinusForOut = shownKind == StatementKind.Card &&
-            isMostlyNegative(cells(StatementColumn.Amount))
+        dateOrder(cells(StatementColumn.ChargeDate)),
+        isOutMinus
     )
     table.rows.forEachIndexed { index, row ->
         val isTitles = headers[index] != null || (columns != null && index == titlesAt)
@@ -146,7 +154,9 @@ fun parseStatement(
             reader.cards.ifEmpty { setOfNotNull(accountIn(preface)) }.singleOrNull()
         },
         institution = institutionIn(preface),
-        layout = titles.takeIf { it.isNotEmpty() }?.let(::layoutKey)
+        layout = titles.takeIf { it.isNotEmpty() }?.let(::layoutKey),
+        hasMinusForOut = isOutMinus,
+        isSignUnsure = shownKind == StatementKind.Card && reader.hasBothSigns
     )
 }
 
@@ -171,6 +181,7 @@ private class StatementReader(
     private val kind: StatementKind,
     private val given: ColumnMap?,
     private val dates: DateOrder,
+    private val chargeDates: DateOrder,
     private val hasMinusForOut: Boolean
 ) {
     val rows = mutableListOf<StatementRow>()
@@ -183,6 +194,10 @@ private class StatementReader(
     val sectionCards = mutableSetOf<String>()
     var pending = 0
         private set
+
+    /** Of the amounts whose column doesn't say which way they went. */
+    private val signs = mutableSetOf<Boolean>()
+    val hasBothSigns get() = signs.size > 1
 
     private var titles = emptyList<String>()
     private var columns: ColumnMap = emptyMap()
@@ -252,7 +267,10 @@ private class StatementReader(
         text: String,
         isPlaced: Boolean
     ) {
-        if (TOTAL.containsMatchIn(text)) {
+        // A shop may be called that too, and its line has a day even when it can't be read.
+        val hasDay = cells[StatementColumn.Date].orEmpty()
+            .let { NUMBERS.matches(it) || looksLikeDate(it) }
+        if (!hasDay && TOTAL.containsMatchIn(text)) {
             above.clear()
             if (!isPending) checkTotal(cells, filled)
             return
@@ -307,6 +325,7 @@ private class StatementReader(
         }
         val amount = moved.money.minor
         if (amount == 0L) return
+        if (moved.column == StatementColumn.Amount) signs += amount > 0
         val currency = ownCurrency ?: currencies[moved.column] ?: currency
         val original = money(StatementColumn.Original).takeUnless { isPrice }
         val originalCurrency = original?.currency
@@ -320,12 +339,12 @@ private class StatementReader(
             day = day,
             amount = amount,
             currency = currency,
-            description = cells[StatementColumn.Description].orEmpty(),
-            chargeDay = cells[StatementColumn.ChargeDate]?.let { readDate(it, dates) },
+            description = withoutOwners(cells[StatementColumn.Description].orEmpty()),
+            chargeDay = cells[StatementColumn.ChargeDate]?.let { readDate(it, chargeDates) },
             originalAmount = original?.minor?.let(::abs)?.takeIf { isOther },
             originalCurrency = (originalCurrency ?: currency).takeIf { isOther },
-            details = cells[StatementColumn.Details].orEmpty(),
-            reference = cells[StatementColumn.Reference].orEmpty(),
+            details = withoutOwners(cells[StatementColumn.Details].orEmpty()),
+            reference = withoutOwners(cells[StatementColumn.Reference].orEmpty()),
             installment = installmentIn(row),
             balance = money(StatementColumn.Balance)?.minor
         )
@@ -362,8 +381,7 @@ private class StatementReader(
             StatementColumn.Original
         ).firstOrNull { it in cells } ?: return null
         val money = parseMoney(cells.getValue(column)) ?: return null
-        val isCharge = column != StatementColumn.Amount ||
-            (kind == StatementKind.Card && !hasMinusForOut)
+        val isCharge = column != StatementColumn.Amount || !hasMinusForOut
         return Moved(if (isCharge) money.copy(minor = -money.minor) else money, column)
     }
 
@@ -382,13 +400,14 @@ private class StatementReader(
             ?: currency
         val section = rows.drop(sectionStart).filter { it.currency == unit }
         if (section.isEmpty()) return
-        val total = if (hasMinusForOut) abs(printed.minor) else printed.minor
+        // One of purchases with a minus may have it too, or say what's owed without.
+        val totals = listOf(printed.minor, -printed.minor).take(if (hasMinusForOut) 2 else 1)
         val sums = listOf(section, rows.filter { it.currency == unit })
             .map { part -> -part.sumOf { it.amount } }
-        if (total in sums) {
+        if (totals.any { it in sums }) {
             totalsSeen++
         } else if (firstOff == null) {
-            firstOff = SumCheck.Off(abs(total - sums.first()), around = null)
+            firstOff = SumCheck.Off(totals.minOf { abs(it - sums.first()) }, around = null)
         }
     }
 

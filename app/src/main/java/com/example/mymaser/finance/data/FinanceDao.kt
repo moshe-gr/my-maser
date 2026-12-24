@@ -118,10 +118,16 @@ interface FinanceDao {
         return SavedStatement(statementId, accountId.takeIf { isNew }, txns.size)
     }
 
+    @Query(
+        "DELETE FROM Account WHERE id = :id AND id NOT IN (SELECT accountId FROM Statement)"
+    )
+    suspend fun deleteAccountIfEmpty(id: Long)
+
+    /** The account it made stays when another statement was added to it meanwhile. */
     @Transaction
     suspend fun undo(saved: SavedStatement) {
         deleteStatement(saved.statementId)
-        saved.newAccountId?.let { deleteAccount(it) }
+        saved.newAccountId?.let { deleteAccountIfEmpty(it) }
     }
 
     @Transaction

@@ -19,9 +19,16 @@ internal fun checkBalances(rows: List<StatementRow>): Balances? {
     val balances = main.count { it.balance != null }
     if (balances == 0) return null
     val [forward, backward] = listOf(main, main.asReversed()).map(::follow)
+    val days = main.map { it.day }
     val isForward = when {
+        days.first() != days.last() && days == days.sorted() -> true
+
+        days.first() != days.last() && days == days.sortedDescending() -> false
+
+        // The days don't tell, so it's the way the balances agree with.
         forward.breaks != backward.breaks -> forward.breaks < backward.breaks
-        else -> !main.first().day.isAfter(main.last().day)
+
+        else -> !days.first().isAfter(days.last())
     }
     if (balances == 1) {
         // Nothing tells which of one day's rows came last.

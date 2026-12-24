@@ -69,6 +69,8 @@ internal fun FinanceGate(
     LifecycleResumeEffect(Unit) {
         // It may have been set or removed in the phone's settings meanwhile.
         isPhoneLocked = keyguard.isDeviceSecure
+        // For the backup dialogs too, which aren't drawn in here.
+        if (!isPhoneLocked) lock.lock()
         onPauseOrDispose {}
     }
     var problem by remember { mutableStateOf<String?>(null) }

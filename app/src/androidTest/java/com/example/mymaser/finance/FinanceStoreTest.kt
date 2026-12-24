@@ -23,7 +23,6 @@ import java.text.Normalizer
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -279,13 +278,15 @@ class FinanceStoreTest {
         assertEquals(3, dao.txns().size)
         assertEquals(1, save(account, compared)?.txns)
 
-        // An undo at the same time leaves either all of it or nothing that hangs in the air.
+        // An undo at the same time takes back only its own statement.
         val now = dao.txnIdsOf(account.id).toSet()
-        listOf(
-            async(Dispatchers.IO) { dao.undo(saved) },
-            async(Dispatchers.IO) { save(account, now) }
-        ).awaitAll()
-        assertTrue(dao.accounts().isEmpty() && dao.txns().isEmpty())
+        val undoing = async(Dispatchers.IO) { dao.undo(saved) }
+        val added = async(Dispatchers.IO) { save(account, now) }
+        undoing.await()
+        val kept = 1 + if (added.await() == null) 0 else 1
+        assertEquals(listOf(account), dao.accounts())
+        assertEquals(kept, dao.statements().size)
+        assertEquals(kept, dao.txns().size)
         assertNull(save(account, now))
     }
 

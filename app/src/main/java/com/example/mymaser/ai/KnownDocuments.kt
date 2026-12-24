@@ -81,7 +81,7 @@ private const val COLUMN_WIDTH = 18f
 private const val HEADER_HEIGHT = 12f
 private const val DONATION = "תרומה"
 
-internal fun hasTaxReportTitle(cells: List<PdfCell>): Boolean =
+private fun hasTaxReportTitle(cells: List<PdfCell>): Boolean =
     cells.any { it.text.startsWith("ריכוז תרומות לשנת מס") }
 
 internal fun readTaxReport(cells: List<PdfCell>): TaxReport? {

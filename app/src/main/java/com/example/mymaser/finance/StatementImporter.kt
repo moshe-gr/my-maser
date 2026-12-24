@@ -191,21 +191,43 @@ class StatementImporter internal constructor(
         }
     }
 
-    private fun compareAgain(shown: StatementImport.Review) =
-        queue.run(meanwhile = shown.copy(isComparing = true)) {
-            val compared = compare(shown)
-            // Its name may be typed meanwhile.
-            val name = review?.takeIf { it.isNewAccount }?.account?.name
-            if (compared.isNewAccount && name != null) {
-                compared.copy(account = compared.account.copy(name = name))
-            } else {
-                compared
-            }
+    private fun compareAgain(
+        shown: StatementImport.Review,
+        change: suspend (StatementImport.Review) -> StatementImport.Review = { it }
+    ) = queue.run(meanwhile = shown.copy(isComparing = true)) {
+        val compared = compare(change(shown))
+        // Its name may be typed meanwhile.
+        val name = review?.takeIf { it.isNewAccount }?.account?.name
+        if (compared.isNewAccount && name != null) {
+            compared.copy(account = compared.account.copy(name = name))
+        } else {
+            compared
         }
+    }
 
     /** After something was undone or deleted, which may have been what the review compared with. */
     internal fun refresh() {
         review?.takeIf { !it.isSaving }?.let(::compareAgain)
+    }
+
+    /** The user says a card's minus means the other of a purchase and a refund. */
+    fun swapSigns() {
+        val shown = review?.takeIf { !it.isSaving } ?: return
+        compareAgain(shown) {
+            val currency = app.displayCurrencyFlow().first()
+            val parsed = withContext(Dispatchers.Default) {
+                parseStatement(
+                    it.table,
+                    LocalDate.now(),
+                    currency,
+                    it.parsed.kind,
+                    it.columns,
+                    hasMinusForOut = !it.parsed.hasMinusForOut
+                )
+            }
+            // The rows are others now, so what was ticked among them isn't.
+            it.copy(parsed = parsed ?: it.parsed, added = emptySet())
+        }
     }
 
     /** Null is a new account. */
