@@ -276,6 +276,25 @@ class SortedTxnsTest {
         assertEquals(listOf(Category.Home, null), rent.categories())
     }
 
+    @Test
+    fun `a transfer by someone named as a card leaves both totals, unless it pays a bill`() {
+        val transfer = arrayOf(
+            txn(BANK, day(11, 10), -50_000, "העברה מקס לוי"),
+            txn(OTHER_BANK, day(11, 10), 50_000, "העברה מחשבון אחר")
+        )
+        val sorted = sort(*transfer)
+        assertEquals(List(2) { Category.Transfer }, sorted.categories())
+        assertEquals(0, sorted.of(11).moneyIn)
+        assertEquals(0, sorted.of(11).moneyOut)
+        val bill = sort(*transfer, *purchases(CARD, day(11, 10), -20_000, -30_000))
+        assertEquals(listOf(Category.CardPayment, null), bill.take(2).map { it.category })
+        assertEquals(0, bill.first().counted)
+        // Nothing came in for it, so it's a card that isn't here.
+        val alone = sort(txn(BANK, day(11, 10), -50_000, "העברה מקס")).single()
+        assertEquals(Category.CardPayment, alone.category)
+        assertEquals(-50_000, alone.counted)
+    }
+
     // Card payments.
 
     private fun purchases(card: Long, chargeDay: LocalDate?, vararg amounts: Long) =

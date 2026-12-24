@@ -77,11 +77,14 @@ fun sortTxns(
                 donations.getOrPut(name) { isDonationName(name) }
         )
     }
-    val transfers = matchTransfers(drafts, accounts)
+    val sure = matchTransfers(drafts, accounts)
     val debits = matchDebits(drafts)
-    val unpaid = drafts.filter { it.txn.id !in debits && it.txn.id !in transfers }
+    val unpaid = drafts.filter { it.txn.id !in debits && it.txn.id !in sure }
     val payments = matchCardBills(unpaid, accounts, isMoneyBack = false) +
         matchCardBills(unpaid, accounts, isMoneyBack = true)
+    // People may be called as a card is, so what settles nothing of a bill may be a transfer.
+    val unsettled = unpaid.filter { (payments[it.txn.id] ?: it.txn.amount) == it.txn.amount }
+    val transfers = sure + matchTransfers(unsettled, accounts, mayNameCard = true)
     return drafts.map { draft ->
         val id = draft.txn.id
         val payment = payments[id]
@@ -157,13 +160,20 @@ private fun daysBetween(a: LocalDate, b: LocalDate) = abs(ChronoUnit.DAYS.betwee
  * into another around one day. One of them has to say it's a transfer, or name the other account,
  * as a rent may be as much as a salary.
  */
-private fun matchTransfers(drafts: List<Draft>, accounts: List<Account>): Set<Long> {
+private fun matchTransfers(
+    drafts: List<Draft>,
+    accounts: List<Account>,
+    mayNameCard: Boolean = false
+): Set<Long> {
     val digits = accounts.associate { it.id to it.lastDigits }
 
     fun Draft.saysTransfer() = saysTransfer(shopKey(txn.description))
     val open = drafts.filter {
-        it.kind == StatementKind.Bank && !it.isDecided && !it.namesCard &&
-            (it.category == null || it.category == Category.Transfer)
+        it.kind == StatementKind.Bank && !it.isDecided && if (it.namesCard) {
+            mayNameCard && it.saysTransfer()
+        } else {
+            it.category == null || it.category == Category.Transfer
+        }
     }
     val incoming = open.filter { it.txn.amount > 0 }.groupBy { it.txn.currency to it.txn.amount }
     val pairs = open.filter { it.txn.amount < 0 }.flatMap { out ->
