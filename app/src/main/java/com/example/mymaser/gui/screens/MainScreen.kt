@@ -53,8 +53,8 @@ import com.example.mymaser.ai.ImportViewModel
 import com.example.mymaser.ai.QueryAnswer
 import com.example.mymaser.ai.action
 import com.example.mymaser.finance.FinanceViewModel
+import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.StatementFile
-import com.example.mymaser.finance.data.SavedStatement
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.AnimatedPresence
@@ -130,7 +130,8 @@ fun MainScreen(
     val onForm = destination?.route == ADD_ROUTE
     val financeTitle = financePageTitle(destination?.route)
     val current = ScreenTypes.entries.firstOrNull { destination.isOn(it) } ?: ScreenTypes.Home
-    SecureWindow(isSecure = current == ScreenTypes.Finances)
+    // Until it's known which screen comes back, it may be Finances.
+    SecureWindow(isSecure = destination == null || current == ScreenTypes.Finances)
     var addingDonation by rememberSaveable { mutableStateOf(true) }
 
     val history by viewModel.history.collectAsStateWithLifecycle()
@@ -146,6 +147,7 @@ fun MainScreen(
     val deletedMessage = stringResource(R.string.entry_deleted)
     val namesNotSaved = stringResource(R.string.names_not_saved)
     val statementNotSaved = stringResource(R.string.finance_not_saved)
+    val statementChanged = stringResource(R.string.finance_changed_meanwhile)
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
 
     fun openSettings() = context.startActivity(Intent(context, SettingsActivity::class.java))
@@ -185,10 +187,16 @@ fun MainScreen(
         )
     }
 
-    fun statementSaved(saved: SavedStatement?) {
-        if (saved == null) {
-            scope.launch { snackbarHostState.showSnackbar(statementNotSaved) }
-            return
+    fun statementSaved(result: ImportSaved) {
+        val saved = when (result) {
+            is ImportSaved.Done -> result.saved
+
+            ImportSaved.Changed, ImportSaved.Failed -> {
+                val message =
+                    if (result == ImportSaved.Changed) statementChanged else statementNotSaved
+                scope.launch { snackbarHostState.showSnackbar(message) }
+                return
+            }
         }
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         val message =
@@ -262,12 +270,12 @@ fun MainScreen(
         }
     )
 
-    val openStatement by financeViewModel.openImport.collectAsStateWithLifecycle()
+    val openStatement by financeViewModel.importer.openImport.collectAsStateWithLifecycle()
     LaunchedEffect(openStatement) {
         if (!openStatement) return@LaunchedEffect
         navController.openTab(ScreenTypes.Finances)
         navController.openStatementImport()
-        financeViewModel.importOpened()
+        financeViewModel.importer.opened()
     }
 
     ImportReviewSheet(

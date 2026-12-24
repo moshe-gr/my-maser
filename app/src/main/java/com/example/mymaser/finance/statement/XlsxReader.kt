@@ -39,7 +39,9 @@ internal fun readXlsx(bytes: ByteArray): StatementTable {
     val styles = Styles().also { handler -> parts[STYLES]?.let { parse(it, handler) } }
     val workbook = Workbook().also { handler -> parts[WORKBOOK]?.let { parse(it, handler) } }
     val rows = mutableListOf<List<String>>()
-    parts.keys.mapNotNull { SHEET.matchEntire(it) }.sortedBy { it.groupValues[1].toInt() }
+    parts.keys.mapNotNull {
+        SHEET.matchEntire(it)
+    }.sortedBy { it.groupValues[1].toIntOrNull() ?: Int.MAX_VALUE }
         .forEach { sheet ->
             val handler = Sheet(shared.strings, styles.dateStyles, workbook.startsIn1904, rows)
             parse(parts.getValue(sheet.value), handler)
@@ -198,6 +200,9 @@ private const val MAX_EXCEL_DAY = 100_000.0
 /** Past this, a digit is only what binary fractions leave behind. */
 private const val NUMBER_DIGITS = 6
 
+/** More digits than any number Excel holds. `1E999999999` would take a gigabyte to write out. */
+private const val MAX_SCALE = 400
+
 private class Sheet(
     private val shared: List<String>,
     private val dateStyles: Set<Int>,
@@ -253,7 +258,8 @@ private class Sheet(
     }
 
     private fun number(): String {
-        val number = value.toBigDecimalOrNull() ?: return value
+        val number = value.toBigDecimalOrNull()?.takeIf { it.scale() in -MAX_SCALE..MAX_SCALE }
+            ?: return value
         val day = number.toDouble()
         if (isDate && day >= 1 && day < MAX_EXCEL_DAY) {
             val start = if (startsIn1904) EXCEL_START_1904 else EXCEL_START

@@ -52,7 +52,7 @@ internal fun readCsv(text: String): StatementTable {
     }
 
     var at = 0
-    while (at < text.length && rows.size < MAX_ROWS) {
+    while (at < text.length && rows.size <= MAX_ROWS) {
         val char = text[at]
         when {
             quoted && char == '"' && text.getOrNull(at + 1) == '"' -> {
@@ -84,7 +84,10 @@ internal fun readCsv(text: String): StatementTable {
 
 private const val SAMPLE_LINES = 50
 
-private val TAG = Regex("<(/?)([a-zA-Z][a-zA-Z0-9]*)((?:\"[^\"]*\"|'[^']*'|[^>\"'])*)>")
+/** A tag has few attributes; without a limit, one with endless quotes would overflow the stack. */
+private val TAG = Regex(
+    "<(/?)([a-zA-Z][a-zA-Z0-9]*)((?:\"[^\"]*+\"|'[^']*+'|[^>\"']++){0,200}+)>"
+)
 private val UNSEEN = Regex(
     "<!--.*?-->|<(script|style|head)\\b.*?</\\1\\s*>",
     setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
@@ -123,7 +126,7 @@ internal fun readHtmlTables(html: String): StatementTable {
     for (tag in TAG.findAll(page)) {
         cell?.append(page, at, tag.range.first)
         at = tag.range.last + 1
-        if (rows.size == MAX_ROWS) break
+        if (rows.size > MAX_ROWS) break
         val isEnd = tag.groupValues[1].isNotEmpty()
         when (tag.groupValues[2].lowercase()) {
             "tr" -> {

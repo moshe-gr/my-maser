@@ -20,8 +20,8 @@ import androidx.navigation.navArgument
 import com.example.mymaser.R
 import com.example.mymaser.finance.FinanceLock
 import com.example.mymaser.finance.FinanceViewModel
+import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.StatementImport
-import com.example.mymaser.finance.data.SavedStatement
 import com.example.mymaser.gui.ScreenTypes
 
 private const val OVERVIEW = "finance/overview"
@@ -47,13 +47,13 @@ internal fun NavHostController.openStatementImport() {
 internal fun NavGraphBuilder.financeGraph(
     navController: NavHostController,
     viewModel: FinanceViewModel,
-    onSaved: (SavedStatement?) -> Unit
+    onSaved: (ImportSaved) -> Unit
 ) = navigation(startDestination = OVERVIEW, route = ScreenTypes.Finances.route) {
     composable(OVERVIEW) {
         Gated(viewModel) { backup ->
             val accounts by viewModel.accounts.collectAsStateWithLifecycle()
             val suggestBackup by viewModel.suggestBackup.collectAsStateWithLifecycle()
-            val import by viewModel.import.collectAsStateWithLifecycle()
+            val import by viewModel.importer.state.collectAsStateWithLifecycle()
             val picker = rememberStatementPicker(viewModel::importUris)
             FinanceOverview(
                 accounts = accounts,
@@ -70,20 +70,22 @@ internal fun NavGraphBuilder.financeGraph(
         }
     }
     composable(IMPORT) {
-        val state by viewModel.import.collectAsStateWithLifecycle()
+        val importer = viewModel.importer
+        val state by importer.state.collectAsStateWithLifecycle()
         LaunchedEffect(state == StatementImport.Idle) {
             if (state == StatementImport.Idle) navController.popBackStack(IMPORT, inclusive = true)
         }
         Gated(viewModel) {
             StatementImportScreen(
                 state = state,
-                onSkip = viewModel::skip,
-                onSetColumns = viewModel::setColumns,
-                onFixColumns = viewModel::fixColumns,
-                onChooseAccount = viewModel::chooseAccount,
-                onNameAccount = viewModel::nameAccount,
-                onSetAdded = viewModel::setAdded,
-                onSave = { viewModel.saveImport(it, onSaved) }
+                onSkip = importer::skip,
+                onChooseColumns = importer::chooseColumns,
+                onUseColumns = importer::useColumns,
+                onFixColumns = importer::fixColumns,
+                onChooseAccount = importer::chooseAccount,
+                onNameAccount = importer::nameAccount,
+                onSetAdded = importer::setAdded,
+                onSave = { importer.save(it, onSaved) }
             )
         }
     }
@@ -107,7 +109,8 @@ internal fun NavGraphBuilder.financeGraph(
                 onSetNote = viewModel::setNote,
                 onRename = viewModel::renameAccount,
                 onDelete = {
-                    navController.popBackStack()
+                    // By name, so a second tap doesn't close the screen under it too.
+                    navController.popBackStack(TXNS, inclusive = true)
                     viewModel.deleteAccount(it)
                 }
             )
@@ -149,6 +152,7 @@ private fun Gated(viewModel: FinanceViewModel, content: @Composable (BackupActio
     BackupDialogs(
         isUnlocked = FinanceLock.instance.isUnlocked,
         step = step,
+        draft = viewModel.backupDraft,
         work = work,
         onStepDone = { step = null },
         onExport = viewModel::export,

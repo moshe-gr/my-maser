@@ -43,6 +43,12 @@ interface FinanceDao {
     @Query("SELECT * FROM Txn WHERE accountId = :accountId")
     suspend fun txnsOf(accountId: Long): List<Txn>
 
+    @Query("SELECT id FROM Txn WHERE accountId = :accountId")
+    suspend fun txnIdsOf(accountId: Long): List<Long>
+
+    @Query("SELECT COUNT(*) FROM Account WHERE id = :id")
+    suspend fun countAccounts(id: Long): Int
+
     @Query("SELECT * FROM StatementLayout")
     suspend fun layouts(): List<StatementLayout>
 
@@ -89,15 +95,22 @@ interface FinanceDao {
     /**
      * Saves a statement with its [txns] to [account], which is new when it has no id yet, all or
      * nothing. The ids the rows refer to each other by are filled in here.
+     *
+     * [txns] were picked by comparing with the account's transactions of ids [comparedWith]. If
+     * those aren't the ones here any more, as after an undo, nothing is saved and this is null.
      */
     @Transaction
     suspend fun saveStatement(
         account: Account,
         statement: Statement,
         txns: List<Txn>,
-        layout: StatementLayout?
-    ): SavedStatement {
+        layout: StatementLayout?,
+        comparedWith: Set<Long> = emptySet()
+    ): SavedStatement? {
         val isNew = account.id == 0L
+        val isStale = !isNew &&
+            (countAccounts(account.id) == 0 || txnIdsOf(account.id).toSet() != comparedWith)
+        if (isStale) return null
         val accountId = if (isNew) insertAccount(account) else account.id
         val statementId = insertStatement(statement.copy(accountId = accountId))
         insertTxns(txns.map { it.copy(accountId = accountId, statementId = statementId) })

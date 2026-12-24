@@ -1,8 +1,10 @@
 package com.example.mymaser.finance
 
 import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
 import com.example.mymaser.finance.data.Txn
+import com.example.mymaser.finance.domain.accountFor
 import com.example.mymaser.finance.statement.ColumnMap
 import com.example.mymaser.finance.statement.KnownRow
 import com.example.mymaser.finance.statement.MergedRow
@@ -12,6 +14,7 @@ import com.example.mymaser.finance.statement.StatementColumn
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.StatementTable
+import com.example.mymaser.finance.statement.mergeStatement
 import java.time.LocalDate
 
 /** Where importing a statement stands. */
@@ -28,8 +31,12 @@ sealed interface StatementImport {
     data class Columns(
         val table: StatementTable,
         val documentHash: String,
+        /** What the user chose so far. */
         val columns: ColumnMap,
-        val kind: StatementKind
+        val kind: StatementKind,
+        val titles: List<String>,
+        /** A few of the table's rows. */
+        val samples: List<List<String>>
     ) : StatementImport
 
     data class Review(
@@ -44,13 +51,16 @@ sealed interface StatementImport {
         val columns: ColumnMap?,
         /** The day this very file was imported before. */
         val importedBefore: LocalDate?,
+        /** The account's transactions [rows] were compared with. */
+        val comparedWith: Set<Long> = emptySet(),
         /** Unsure rows the user wants, by their place in [rows]. */
         val added: Set<Int> = emptySet(),
-        val isSaving: Boolean = false
+        val isSaving: Boolean = false,
+        /** [rows] are still of the account chosen before. */
+        val isComparing: Boolean = false
     ) : StatementImport {
+        val canSave: Boolean get() = !isSaving && !isComparing
         val isNewAccount: Boolean get() = account.id == 0L
-
-        fun count(state: RowState): Int = rows.count { it.state == state }
 
         /** What saving adds. */
         val chosen: List<MergedRow>
@@ -58,6 +68,47 @@ sealed interface StatementImport {
                 row.state == RowState.New || (row.state == RowState.Unsure && index in added)
             }
     }
+}
+
+internal fun newAccount(parsed: ParsedStatement) = Account(
+    kind = parsed.kind,
+    name = parsed.institution.orEmpty(),
+    lastDigits = parsed.lastDigits,
+    currency = parsed.rows.groupingBy { it.currency }.eachCount().maxBy { it.value }.key
+)
+
+/**
+ * The account to add to out of the ones there are now. When the chosen one was deleted meanwhile,
+ * it's the one the statement surely belongs to, or a new one under the name it had.
+ */
+internal fun StatementImport.Review.accountAmong(accounts: List<Account>): Account {
+    if (isNewAccount) return account
+    return accounts.firstOrNull { it.id == account.id }
+        ?: accountFor(parsed, accounts)
+        ?: newAccount(parsed).copy(name = account.name)
+}
+
+/**
+ * The review compared again with what the data holds now, where [stored] are the transactions of
+ * [account]. What the user ticked stays, unless it's no longer in doubt.
+ */
+internal fun StatementImport.Review.comparedAgain(
+    accounts: List<Account>,
+    account: Account,
+    statements: List<Statement>,
+    stored: List<Txn>
+): StatementImport.Review {
+    val rows = mergeStatement(parsed.rows, stored.map { it.toKnown() })
+    return copy(
+        rows = rows,
+        accounts = accounts,
+        account = account,
+        importedBefore = statements.filter { it.documentHash == documentHash }
+            .maxOfOrNull { it.importedOn },
+        comparedWith = stored.mapTo(mutableSetOf()) { it.id },
+        added = added.filterTo(mutableSetOf()) { rows[it].state == RowState.Unsure },
+        isComparing = false
+    )
 }
 
 internal fun Txn.toKnown() = KnownRow(

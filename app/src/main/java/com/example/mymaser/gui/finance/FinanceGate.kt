@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,7 +51,8 @@ import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 
 /**
- * Shows [content] once the user has unlocked Finances and the data is open.
+ * Shows [content] once the user has unlocked Finances and the data is open. What was typed or
+ * opened in it is kept while it's locked, though none of it is drawn.
  */
 @Composable
 internal fun FinanceGate(
@@ -70,6 +72,10 @@ internal fun FinanceGate(
         onPauseOrDispose {}
     }
     var problem by remember { mutableStateOf<String?>(null) }
+    val kept = rememberSaveableStateHolder()
+    val asking = remember { mutableStateOf<CancellationSignal?>(null) }
+    // Its answer must not unlock a screen the user already left.
+    DisposableEffect(Unit) { onDispose { asking.value?.cancel() } }
     if (!lock.isUnlocked || !isPhoneLocked) {
         val title = stringResource(R.string.finance_unlock_title)
         LockedFinances(
@@ -77,7 +83,9 @@ internal fun FinanceGate(
             problem = problem,
             onUnlock = {
                 problem = null
-                activity?.askToUnlock(title, onUnlocked = lock::unlock) { problem = it }
+                asking.value?.cancel()
+                asking.value = activity
+                    ?.askToUnlock(title, onUnlocked = lock::unlock) { problem = it }
             },
             onOpenSecuritySettings = { activity?.openSecuritySettings() }
         )
@@ -89,7 +97,7 @@ internal fun FinanceGate(
             CircularProgressIndicator()
         }
 
-        is FinanceAccess.Ready -> content()
+        is FinanceAccess.Ready -> kept.SaveableStateProvider("content") { content() }
 
         FinanceAccess.Unavailable -> Centered {
             EmptyState(
@@ -179,12 +187,16 @@ internal fun SecureWindow(isSecure: Boolean) {
     }
 }
 
-/** Android's own prompt: a fingerprint or face, or the phone's PIN, pattern or password. */
+/**
+ * Android's own prompt: a fingerprint or face, or the phone's PIN, pattern or password. Returns
+ * what takes it down.
+ */
 private fun Activity.askToUnlock(
     title: String,
     onUnlocked: () -> Unit,
     onProblem: (String) -> Unit
-) {
+): CancellationSignal {
+    val signal = CancellationSignal()
     val callback = object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) =
             onUnlocked()
@@ -199,7 +211,8 @@ private fun Activity.askToUnlock(
         .setTitle(title)
         .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
         .build()
-        .authenticate(CancellationSignal(), mainExecutor, callback)
+        .authenticate(signal, mainExecutor, callback)
+    return signal
 }
 
 private fun Activity.openSecuritySettings() {

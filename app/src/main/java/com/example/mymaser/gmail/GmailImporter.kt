@@ -36,12 +36,14 @@ interface PendingImportStore {
 }
 
 /**
- * [found] emails were added for review and [locked] hold a PDF no saved password opens. [stoppedBy]
- * or [failure] is why the run ended before reading them all.
+ * [found] emails were added for review, [locked] hold a PDF no saved password opens, and
+ * [statements] one that looked like a bank or card statement, so it wasn't read. [stoppedBy] or
+ * [failure] is why the run ended before reading them all.
  */
 data class GmailRun(
     val found: Int,
     val locked: Int = 0,
+    val statements: Int = 0,
     val stoppedBy: AiError? = null,
     val failure: IOException? = null
 )
@@ -89,6 +91,7 @@ class GmailImporter(
         log("Search matched ${ids.size}, already read ${known.size}, unread ${unread.size}")
         var found = 0
         var locked = 0
+        var statements = 0
         var sentToAi = 0
 
         suspend fun settle(id: String, status: String, entriesJson: String = "[]") = store.insert(
@@ -106,12 +109,12 @@ class GmailImporter(
             val message = try {
                 source.message(id)
             } catch (e: IOException) {
-                return stoppedByNetwork(e, found, locked)
+                return stoppedByNetwork(e, found, locked, statements)
             }
             val attached = try {
                 contentOf(message, id, source)
             } catch (e: IOException) {
-                return stoppedByNetwork(e, found, locked)
+                return stoppedByNetwork(e, found, locked, statements)
             }
             val opened = unlock(attached)
             val parts =
@@ -129,7 +132,10 @@ class GmailImporter(
             }
             val readHere = opened.entries
                 .toExtracted(basis, fallbackCurrency, today, sentOn, onPhone = true)
-            if (opened.statements.isNotEmpty()) log("$id: a bank or card statement, not sent")
+            if (opened.statements.isNotEmpty()) {
+                statements++
+                log("$id: a bank or card statement, not sent")
+            }
             val nothingToSend = opened.statements.isNotEmpty() ||
                 inputs.all { it is AiInput.Text && !mayHoldAmount(it.text) }
             if (nothingToSend && readHere.isNotEmpty()) {
@@ -172,7 +178,8 @@ class GmailImporter(
                     AiError.Network -> return stoppedByNetwork(
                         IOException("Gemini unreachable"),
                         found,
-                        locked
+                        locked,
+                        statements
                     )
 
                     AiError.Failed -> {
@@ -190,12 +197,12 @@ class GmailImporter(
                     AiError.QuotaExceeded, AiError.Busy, AiError.Disabled, AiError.NotConfigured,
                     AiError.Unavailable -> {
                         log("$id: stopped, AI ${result.reason}")
-                        return GmailRun(found, locked, stoppedBy = result.reason)
+                        return GmailRun(found, locked, statements, stoppedBy = result.reason)
                     }
                 }
             }
         }
-        return GmailRun(found, locked)
+        return GmailRun(found, locked, statements)
     }
 
     private suspend fun contentOf(
@@ -215,8 +222,15 @@ class GmailImporter(
         }
     }
 
-    private fun stoppedByNetwork(e: IOException, found: Int, locked: Int): GmailRun =
-        if (found == 0) throw e else GmailRun(found, locked, failure = e)
+    private fun stoppedByNetwork(
+        e: IOException,
+        found: Int,
+        locked: Int,
+        statements: Int
+    ): GmailRun {
+        if (found == 0 && statements == 0) throw e
+        return GmailRun(found, locked, statements, failure = e)
+    }
 
     private companion object {
         /** Keeps one run well inside the free Gemini quota. */

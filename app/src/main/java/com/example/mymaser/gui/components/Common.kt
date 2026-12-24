@@ -261,12 +261,14 @@ fun ChipRow(
     )
 }
 
+/** [wraps] is for a value of any length, such as a name; an amount stays in one line. */
 @Composable
 fun LabelValueRow(
     label: String,
     value: String,
     valueStyle: TextStyle,
-    valueColor: Color = Color.Unspecified
+    valueColor: Color = Color.Unspecified,
+    wraps: Boolean = false
 ) {
     Row(
         modifier = Modifier
@@ -284,7 +286,17 @@ fun LabelValueRow(
                 .weight(1f, fill = false)
                 .padding(end = 16.dp)
         )
-        Text(text = value, style = valueStyle, color = valueColor, softWrap = false)
+        if (wraps) {
+            Text(
+                text = value,
+                style = valueStyle,
+                color = valueColor,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(2f, fill = false)
+            )
+        } else {
+            Text(text = value, style = valueStyle, color = valueColor, softWrap = false)
+        }
     }
 }
 

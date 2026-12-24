@@ -156,14 +156,17 @@ data class GmailSettings(
     val connected: Boolean = false,
     val needsReconnect: Boolean = false,
     val keywords: String = DEFAULT_GMAIL_KEYWORDS,
-    val lastCheck: GmailLastCheck? = null
+    val lastCheck: GmailLastCheck? = null,
+    /** Emails recently left unread because they seem to hold a bank or card statement. */
+    val statements: Int = 0
 )
 
 fun Preferences.gmailSettings(): GmailSettings = GmailSettings(
     connected = this[SettingsKeys.GMAIL_CONNECTED] ?: false,
     needsReconnect = this[SettingsKeys.GMAIL_NEEDS_RECONNECT] ?: false,
     keywords = this[SettingsKeys.GMAIL_KEYWORDS] ?: DEFAULT_GMAIL_KEYWORDS,
-    lastCheck = gmailLastCheck()
+    lastCheck = gmailLastCheck(),
+    statements = this[SettingsKeys.GMAIL_STATEMENTS] ?: 0
 )
 
 private fun Preferences.gmailLastCheck(): GmailLastCheck? {

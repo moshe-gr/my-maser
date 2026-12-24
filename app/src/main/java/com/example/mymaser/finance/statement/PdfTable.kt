@@ -25,7 +25,7 @@ internal fun pdfTable(cells: List<PdfCell>): StatementTable {
     val likely =
         texts.likelyTitles().takeIf { lines.none { line -> headerIn(line.texts()) != null } }
     var titles: List<PdfCell>? = null
-    val rows = lines.take(MAX_ROWS).map { line ->
+    val rows = lines.take(MAX_ROWS + 1).map { line ->
         val own = line.texts()
         val isTitles = headerIn(own) != null || (likely != null && own == likely)
         if (isTitles) titles = line

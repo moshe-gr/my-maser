@@ -478,6 +478,12 @@ private fun Problem(
 
 @ScreenPreviews
 @Composable
+private fun StatementDialogPreview() {
+    MaserPreview { StatementDialog {} }
+}
+
+@ScreenPreviews
+@Composable
 private fun IntroPreview() {
     MaserPreview {
         Box(Modifier.padding(16.dp)) {

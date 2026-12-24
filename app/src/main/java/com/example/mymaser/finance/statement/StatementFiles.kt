@@ -33,12 +33,12 @@ private fun isPicture(bytes: ByteArray): Boolean = bytes.startsWith(0xFF, 0xD8, 
             String(bytes, 4, 8, Charsets.ISO_8859_1).let { "ftyp" in it || "WEBP" in it }
         )
 
-private fun StatementTable.orUnknown(): StatementRead =
-    if (rows.any { row -> row.count { it.isNotBlank() } > 1 }) {
-        StatementRead.Table(this)
-    } else {
-        StatementRead.Failed(StatementRead.Reason.Unknown)
-    }
+/** Readers stop just past [MAX_ROWS]; leaving the rest out must not look like a whole file. */
+private fun StatementTable.orUnknown(): StatementRead = when {
+    rows.size > MAX_ROWS -> StatementRead.Failed(StatementRead.Reason.TooLarge)
+    rows.any { row -> row.count { it.isNotBlank() } > 1 } -> StatementRead.Table(this)
+    else -> StatementRead.Failed(StatementRead.Reason.Unknown)
+}
 
 private fun readSpreadsheet(bytes: ByteArray): StatementRead = try {
     readXlsx(bytes).orUnknown()

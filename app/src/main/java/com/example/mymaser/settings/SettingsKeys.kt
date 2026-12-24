@@ -29,6 +29,10 @@ object SettingsKeys {
     val GMAIL_LAST_OUTCOME = stringPreferencesKey("gmail_last_outcome")
     val GMAIL_LAST_FOUND = intPreferencesKey("gmail_last_found")
 
+    /** How many emails the last check that met any left unread as statements, and when that was. */
+    val GMAIL_STATEMENTS = intPreferencesKey("gmail_statements")
+    val GMAIL_STATEMENTS_AT = longPreferencesKey("gmail_statements_at")
+
     /** JSON object of renames the user made when reviewing imports. */
     val NAME_ALIASES = stringPreferencesKey("name_aliases")
 
@@ -50,6 +54,9 @@ object SettingsKeys {
 
     /** Epoch day finance data was last exported on; the data itself is in its own database. */
     val FINANCE_BACKED_UP_DAY = longPreferencesKey("finance_backed_up_day")
+
+    /** Epoch day finance data was last changed on, other than by importing a statement. */
+    val FINANCE_CHANGED_DAY = longPreferencesKey("finance_changed_day")
 
     val BALANCE_ADJUSTMENT = doublePreferencesKey("balance_adjustment")
     val BALANCE_ADJUSTMENT_CURRENCY = stringPreferencesKey("balance_adjustment_currency")

@@ -36,8 +36,8 @@ fun interface PdfUnlocker {
     /** What's in a PDF that isn't locked, or null when it holds no readable text. */
     fun read(bytes: ByteArray): PdfOpen.Text? = null
 
-    /** The same for its first page alone, to tell what a long file is without reading all of it. */
-    fun readFirstPage(bytes: ByteArray): PdfOpen.Text? = read(bytes)
+    /** The same for its first [pages], to tell what a long file is without reading all of it. */
+    fun readFirstPages(bytes: ByteArray, pages: Int): PdfOpen.Text? = read(bytes)
 }
 
 /**
@@ -72,6 +72,9 @@ const val MAX_CHAT_PDF_TEXT_CHARS = 200_000
 
 /** Far more than any payslip, receipt or yearly report; a whole book would take minutes to read. */
 private const val MAX_READ_PAGES = 200
+
+/** A statement may start with a cover page, a letter and a summary before its transactions. */
+internal const val PAGES_TO_TELL_BY = 5
 
 internal const val PDF_TEXT_CUT =
     "\n(This PDF's text is too long; the rest of it is missing here.)"
@@ -172,15 +175,19 @@ private class OpenedPdf(val result: PdfOpen, file: AiInput.File, unlocker: PdfUn
     val cells: List<PdfCell>? by lazy { content?.let { cellsOf(it.glyphs) } }
 
     /** Enough to tell what a file is, so one sent as it is isn't read whole for nothing. */
-    private val firstPage: List<PdfCell> by lazy {
-        val first = if (result == PdfOpen.NotLocked) unlocker.readFirstPage(file.bytes) else content
+    private val firstPages: List<PdfCell> by lazy {
+        val first = if (result == PdfOpen.NotLocked) {
+            unlocker.readFirstPages(file.bytes, PAGES_TO_TELL_BY)
+        } else {
+            content
+        }
         first?.let { cellsOf(it.glyphs) }.orEmpty()
     }
-    val mayBeTaxReport: Boolean get() = hasTaxReportTitle(firstPage)
+    val mayBeTaxReport: Boolean get() = hasTaxReportTitle(firstPages)
 
     /** Not for documents the phone knows, which may have a table of payments too. */
     fun isStatement(wholeFile: Boolean, layouts: List<LearnedLayout>): Boolean {
-        val shown = (if (wholeFile) cells else firstPage) ?: return false
+        val shown = (if (wholeFile) cells else firstPages) ?: return false
         return looksLikeStatement(shown) && !hasTaxReportTitle(shown) &&
             readKnownDocument(shown) == null && readLearnedDocument(shown, layouts) == null
     }
@@ -260,7 +267,7 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
 
     override fun read(bytes: ByteArray): PdfOpen.Text? = read(bytes, MAX_READ_PAGES)
 
-    override fun readFirstPage(bytes: ByteArray): PdfOpen.Text? = read(bytes, maxPages = 1)
+    override fun readFirstPages(bytes: ByteArray, pages: Int): PdfOpen.Text? = read(bytes, pages)
 
     private fun read(bytes: ByteArray, maxPages: Int): PdfOpen.Text? = try {
         readContent(bytes, password = "", maxPages)

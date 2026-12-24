@@ -1,7 +1,6 @@
 package com.example.mymaser.finance.domain
 
 import com.example.mymaser.finance.data.Txn
-import com.example.mymaser.finance.statement.minorToAmount
 import com.example.mymaser.history.nameKey
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -18,25 +17,38 @@ data class TxnFilter(
 
 data class TxnDay(val day: LocalDate, val txns: List<Txn>)
 
+/**
+ * A transaction with its text and amounts ready to search, as preparing them for thousands takes
+ * too long to do again at each letter typed.
+ */
+class SearchableTxn(val txn: Txn) {
+    private val texts = listOf(txn.description, txn.details, txn.note, txn.reference)
+        .filter { it.isNotEmpty() }.map(::nameKey)
+    private val amounts = listOfNotNull(txn.amount, txn.originalAmount).distinct().map {
+        BigDecimal.valueOf(abs(it), 2).toPlainString()
+    }
+
+    fun mentions(key: String): Boolean = texts.any { key in it }
+
+    /** `40` finds 40.00 and 40.50, and `40.5` finds 40.50. */
+    fun isFor(typed: String): Boolean = amounts.any { it.startsWith(typed) }
+}
+
 /** [txns] that fit [filter], by day in the order they come. */
-fun filterTxns(txns: List<Txn>, filter: TxnFilter): List<TxnDay> {
+fun filterTxns(txns: List<SearchableTxn>, filter: TxnFilter): List<TxnDay> {
     val key = nameKey(filter.text)
     val amount = filter.text.replace(",", "").trim().takeIf { it.any(Char::isDigit) }
-    return txns.filter { txn ->
+    return txns.filter { searchable ->
+        val txn = searchable.txn
         val isRightWay = when (filter.direction) {
             TxnDirection.All -> true
             TxnDirection.In -> txn.amount > 0
             TxnDirection.Out -> txn.amount < 0
         }
         isRightWay && (filter.accountId == null || txn.accountId == filter.accountId) &&
-            (key.isEmpty() || txn.mentions(key) || (amount != null && txn.isFor(amount)))
-    }.groupBy { it.day }.map { [day, onDay] -> TxnDay(day, onDay) }
-}
-
-private fun Txn.mentions(key: String): Boolean =
-    listOf(description, details, note, reference).any { key in nameKey(it) }
-
-/** `40` finds 40.00 and 40.50, and `40.5` finds 40.50. */
-private fun Txn.isFor(typed: String): Boolean = listOfNotNull(amount, originalAmount).any {
-    BigDecimal(minorToAmount(abs(it)).toString()).setScale(2).toPlainString().startsWith(typed)
+            (
+                key.isEmpty() || searchable.mentions(key) ||
+                    (amount != null && searchable.isFor(amount))
+                )
+    }.groupBy({ it.txn.day }, { it.txn }).map { [day, onDay] -> TxnDay(day, onDay) }
 }

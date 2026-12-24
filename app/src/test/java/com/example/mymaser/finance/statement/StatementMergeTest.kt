@@ -58,4 +58,36 @@ class StatementMergeTest {
             states(listOf(row("רהיטים", "", Installment(3, 12))), listOf(known(1, "רהיטים", "", 2)))
         )
     }
+
+    @Test
+    fun aReferenceIsTheSameWithoutItsZerosAndDashes() {
+        assertEquals(
+            listOf(RowState.Known, RowState.Known),
+            states(
+                listOf(row("חשמל", "0012345"), row("גז", "12-345 67")),
+                listOf(known(1, "חשמל", "12345"), known(2, "גז", "1234567"))
+            )
+        )
+    }
+
+    @Test
+    fun anotherChargeDayIsAnotherPurchase() {
+        val charged = LocalDate.of(2026, 12, 2)
+        val stored = listOf(known(1, "רהיטים").copy(chargeDay = charged))
+        val row = row("רהיטים")
+        assertEquals(listOf(RowState.Known), states(listOf(row.copy(chargeDay = charged)), stored))
+        assertEquals(
+            listOf(RowState.New),
+            states(listOf(row.copy(chargeDay = charged.plusMonths(1))), stored)
+        )
+    }
+
+    @Test
+    fun theSameReferenceIsMatchedFirst() {
+        val merged = mergeStatement(
+            listOf(row("קפה", "77")),
+            listOf(known(1, "קפה"), known(2, "קפה", "77"))
+        )
+        assertEquals(2L, merged.single().known?.id)
+    }
 }

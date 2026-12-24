@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.finance.BackupDraft
 import com.example.mymaser.finance.BackupWork
 import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.domain.MIN_BACKUP_PASSWORD_LENGTH
@@ -47,13 +48,15 @@ import java.time.LocalDate
 internal enum class BackupStep { Export, Restore }
 
 /**
- * Backing up and restoring: the password, the file, and what came of it. The password is never
- * saved, not even with the screen's state, so it's asked again if Android closed the app meanwhile.
+ * Backing up and restoring: the password, the file, and what came of it. The password is only in
+ * [draft], never in the screen's saved state, so it's asked again if Android closed the app
+ * meanwhile.
  */
 @Composable
 internal fun BackupDialogs(
     isUnlocked: Boolean,
     step: BackupStep?,
+    draft: BackupDraft,
     work: BackupWork,
     onStepDone: () -> Unit,
     onExport: (Uri, String) -> Unit,
@@ -61,12 +64,8 @@ internal fun BackupDialogs(
     onRestore: (BackupRead.Read) -> Unit,
     onDone: () -> Unit
 ) {
-    var password by remember { mutableStateOf("") }
-    var source by remember { mutableStateOf<Uri?>(null) }
-
     fun finish() {
-        password = ""
-        source = null
+        draft.clear()
         onStepDone()
     }
 
@@ -74,21 +73,21 @@ internal fun BackupDialogs(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { target ->
         // Without the password, lost if Android closed the app meanwhile, it fails and says so.
-        if (target != null) onExport(target, password)
+        if (target != null) onExport(target, draft.password)
         finish()
     }
     val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it == null) finish() else source = it
+        if (it == null) finish() else draft.source = it
     }
     // The launchers above still get their file if it locked while the user was choosing one.
     if (!isUnlocked) return
     when (step) {
         null -> Unit
 
-        BackupStep.Export -> if (password.isEmpty()) {
+        BackupStep.Export -> if (draft.password.isEmpty()) {
             NewPasswordDialog(
                 onPassword = {
-                    password = it
+                    draft.password = it
                     creator.launch("my-maser-finances-${LocalDate.now()}.mymaser")
                 },
                 onDismiss = ::finish
@@ -96,7 +95,7 @@ internal fun BackupDialogs(
         }
 
         BackupStep.Restore -> {
-            val file = source
+            val file = draft.source
             if (file == null) {
                 MessageDialog(
                     title = stringResource(R.string.finance_restore),

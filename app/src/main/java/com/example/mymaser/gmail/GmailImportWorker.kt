@@ -88,6 +88,7 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
                 fallbackCurrency = context.displayCurrencyFlow().first(),
                 nowMillis = System.currentTimeMillis()
             )
+            keepStatements(context, run.statements)
             (run.failure as? GmailUnauthorizedException)?.let { throw it }
             return run
         }
@@ -153,6 +154,20 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
         return Result.success()
     }
 
+    /** Such an email isn't looked at again, so what's said about it stays for a while. */
+    private suspend fun keepStatements(context: Context, statements: Int) {
+        val now = System.currentTimeMillis()
+        context.dataStore.edit {
+            if (statements > 0) {
+                it[SettingsKeys.GMAIL_STATEMENTS] = statements
+                it[SettingsKeys.GMAIL_STATEMENTS_AT] = now
+            } else if (now - (it[SettingsKeys.GMAIL_STATEMENTS_AT] ?: 0) > KEEP_STATEMENTS_MILLIS) {
+                it.remove(SettingsKeys.GMAIL_STATEMENTS)
+                it.remove(SettingsKeys.GMAIL_STATEMENTS_AT)
+            }
+        }
+    }
+
     private suspend fun record(
         context: Context,
         outcome: GmailOutcome,
@@ -174,6 +189,7 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
 
         /** Well past the 35 days the search looks back, so no email is read twice. */
         const val KEEP_SETTLED_DAYS = 60L
+        val KEEP_STATEMENTS_MILLIS = TimeUnit.DAYS.toMillis(7)
         val runLock = Mutex()
     }
 }

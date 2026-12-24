@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Txn
+import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.TxnDirection
 import com.example.mymaser.finance.domain.TxnFilter
 import com.example.mymaser.finance.domain.filterTxns
@@ -74,7 +75,7 @@ private const val NONE = 0L
 /** Transactions by day, of [onlyAccount] when it's given. */
 @Composable
 internal fun TransactionsScreen(
-    txns: List<Txn>?,
+    txns: List<SearchableTxn>?,
     accounts: List<Account>?,
     onlyAccount: Long?,
     onSetNote: (Txn, String) -> Unit,
@@ -159,7 +160,7 @@ internal fun TransactionsScreen(
             }
         }
     }
-    txns.firstOrNull { it.id == openId }?.let { txn ->
+    txns.firstOrNull { it.txn.id == openId }?.txn?.let { txn ->
         TxnSheet(
             txn = txn,
             account = accounts.firstOrNull { it.id == txn.accountId },
@@ -198,7 +199,10 @@ private fun AccountHeader(account: Account, onRename: (String) -> Unit, onDelete
             title = stringResource(R.string.finance_delete_account_title, account.label()),
             text = stringResource(R.string.finance_delete_account_text),
             confirm = stringResource(R.string.delete),
-            onConfirm = onDelete,
+            onConfirm = {
+                isDeleting = false
+                onDelete()
+            },
             onDismiss = { isDeleting = false }
         )
     }
@@ -206,7 +210,7 @@ private fun AccountHeader(account: Account, onRename: (String) -> Unit, onDelete
 
 @Composable
 private fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit) {
-    var typed by remember { mutableStateOf(name) }
+    var typed by rememberSaveable { mutableStateOf(name) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.finance_rename)) },
@@ -297,7 +301,7 @@ private fun TxnSheet(
 
 @Composable
 private fun TxnDetails(txn: Txn, account: Account?, onSetNote: (String) -> Unit) {
-    var note by remember(txn.id) { mutableStateOf(txn.note) }
+    var note by rememberSaveable(txn.id) { mutableStateOf(txn.note) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -311,7 +315,12 @@ private fun TxnDetails(txn: Txn, account: Account?, onSetNote: (String) -> Unit)
         val style = MaterialTheme.typography.bodyLarge
         LabelValueRow(stringResource(R.string.finance_day), txn.day.shortLabel(), style)
         account?.let {
-            LabelValueRow(stringResource(R.string.finance_account), it.label(), style)
+            LabelValueRow(
+                stringResource(R.string.finance_account),
+                it.label(),
+                style,
+                wraps = true
+            )
         }
         txn.chargeDay?.takeIf { it != txn.day }?.let {
             val label = if (account?.kind == StatementKind.Card) {
@@ -336,7 +345,8 @@ private fun TxnDetails(txn: Txn, account: Account?, onSetNote: (String) -> Unit)
                     txn.installment,
                     txn.installments ?: txn.installment
                 ),
-                style
+                style,
+                wraps = true
             )
         }
         txn.balance?.let {
@@ -347,7 +357,12 @@ private fun TxnDetails(txn: Txn, account: Account?, onSetNote: (String) -> Unit)
             )
         }
         if (txn.reference.isNotEmpty()) {
-            LabelValueRow(stringResource(R.string.finance_reference), txn.reference, style)
+            LabelValueRow(
+                stringResource(R.string.finance_reference),
+                isolated(txn.reference),
+                style,
+                wraps = true
+            )
         }
         if (txn.details.isNotEmpty()) Text(isolated(txn.details), style = style)
         OutlinedTextField(
@@ -385,7 +400,8 @@ private val sampleAccount = Account(1, StatementKind.Card, "Example card", "4321
 private fun TransactionsPreview() {
     MaserPreview {
         TransactionsScreen(
-            txns = listOf(sample, sample.copy(id = 2, amount = 900_000, description = "Salary")),
+            txns = listOf(sample, sample.copy(id = 2, amount = 900_000, description = "Salary"))
+                .map(::SearchableTxn),
             accounts = listOf(sampleAccount),
             onlyAccount = 1,
             onSetNote = { _, _ -> },

@@ -5,6 +5,7 @@ import com.example.mymaser.finance.data.FinanceSnapshot
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.PasswordProblem
+import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.TxnDirection
 import com.example.mymaser.finance.domain.TxnFilter
 import com.example.mymaser.finance.domain.accountFor
@@ -31,8 +32,22 @@ private val DAY = LocalDate.of(2026, 12, 1)
 private fun account(id: Long, digits: String? = null, kind: StatementKind = StatementKind.Bank) =
     Account(id, kind, "Account $id", digits, "ILS")
 
-private fun statement(id: Long, accountId: Long, lastDay: LocalDate, closing: Long? = null) =
-    Statement(id, accountId, lastDay.minusDays(30), lastDay, closing, "", lastDay)
+private fun statement(
+    id: Long,
+    accountId: Long,
+    lastDay: LocalDate,
+    closing: Long? = null,
+    currency: String? = "ILS".takeIf { closing != null }
+) = Statement(
+    id = id,
+    accountId = accountId,
+    firstDay = lastDay.minusDays(30),
+    lastDay = lastDay,
+    closingBalance = closing,
+    closingCurrency = currency,
+    documentHash = "",
+    importedOn = lastDay
+)
 
 private fun txn(id: Long, amount: Long, description: String, day: LocalDate = DAY) =
     Txn(id, 1, 1, day, amount = amount, currency = "ILS", description = description)
@@ -67,6 +82,37 @@ class FinanceRulesTest {
     }
 
     @Test
+    fun `of two statements ending on one day the later import counts`() {
+        val statements = listOf(statement(2, 1, DAY, 700), statement(1, 1, DAY, 500))
+        assertEquals(700L, summarize(listOf(account(1)), statements, emptyList())[0].balance)
+        // The latest prints no balance, and an older one's isn't where it stands.
+        val without = statements + statement(3, 1, DAY.plusDays(1))
+        val summary = summarize(listOf(account(1)), without, emptyList())[0]
+        assertEquals(null to DAY.plusDays(1), summary.balance to summary.asOf)
+    }
+
+    @Test
+    fun `a balance in another currency isn't shown as the account's`() {
+        val dollars = statement(2, 1, DAY, 900, "USD")
+        val alone = summarize(listOf(account(1)), listOf(dollars), emptyList())[0]
+        assertEquals(null to DAY, alone.balance to alone.asOf)
+        val shekels = statement(1, 1, DAY.minusDays(9), 500)
+        val both = summarize(listOf(account(1)), listOf(shekels, dollars), emptyList())[0]
+        assertEquals(500L to DAY.minusDays(9), both.balance to both.asOf)
+    }
+
+    @Test
+    fun `shared spreadsheets go to Finances under any type that covers them`() {
+        val csv = "text/csv"
+        assertTrue(isForFinances(csv) { error("Not asked") })
+        listOf("*/*", "application/*", null).forEach {
+            assertTrue(isForFinances(it) { listOf("application/pdf", csv) })
+            assertFalse(isForFinances(it) { listOf("application/pdf", null) })
+        }
+        assertFalse(isForFinances("application/pdf") { listOf(csv) })
+    }
+
+    @Test
     fun `a statement goes to an account by itself only when it's surely the same`() {
         val parsed =
             ParsedStatement(StatementKind.Bank, emptyList(), SumCheck.None, lastDigits = "1234")
@@ -79,11 +125,15 @@ class FinanceRulesTest {
     @Test
     fun `a backup is suggested only for data no backup has`() {
         val statements = listOf(statement(1, 1, DAY))
-        assertFalse(shouldSuggestBackup(emptyList(), null, DAY))
-        assertTrue(shouldSuggestBackup(statements, null, DAY))
-        assertFalse(shouldSuggestBackup(statements, DAY, DAY.plusDays(29)))
-        assertTrue(shouldSuggestBackup(statements, DAY, DAY.plusDays(30)))
-        assertFalse(shouldSuggestBackup(statements, DAY.plusDays(1), DAY.plusDays(90)))
+        assertFalse(shouldSuggestBackup(emptyList(), null, null, DAY))
+        assertTrue(shouldSuggestBackup(statements, null, null, DAY))
+        assertFalse(shouldSuggestBackup(statements, null, DAY, DAY.plusDays(29)))
+        assertTrue(shouldSuggestBackup(statements, null, DAY, DAY.plusDays(30)))
+        val later = DAY.plusDays(1)
+        assertFalse(shouldSuggestBackup(statements, null, later, DAY.plusDays(90)))
+        // A note was written since.
+        assertTrue(shouldSuggestBackup(statements, later, later, DAY.plusDays(90)))
+        assertFalse(shouldSuggestBackup(statements, DAY, later, DAY.plusDays(90)))
     }
 
     @Test
@@ -91,12 +141,14 @@ class FinanceRulesTest {
         val txns = listOf(
             txn(1, -4_050, "Electric Company", DAY.plusDays(1)),
             txn(2, 900_000, "Salary"),
-            txn(3, -4_000, "Shop")
-        )
+            txn(3, -4_000, "Shop").copy(note = "A Gift")
+        ).map(::SearchableTxn)
 
         fun ids(filter: TxnFilter) = filterTxns(txns, filter).flatMap { it.txns }.map { it.id }
         assertEquals(listOf(1L), ids(TxnFilter(text = "electric  comp")))
         assertEquals(listOf(1L, 3L), ids(TxnFilter(text = "40")))
+        assertEquals(listOf(1L), ids(TxnFilter(text = "40.5")))
+        assertEquals(listOf(3L), ids(TxnFilter(text = "gift")))
         assertEquals(listOf(2L), ids(TxnFilter(text = "9,000.00")))
         assertEquals(listOf(2L), ids(TxnFilter(direction = TxnDirection.In)))
         assertTrue(ids(TxnFilter(accountId = 2)).isEmpty())

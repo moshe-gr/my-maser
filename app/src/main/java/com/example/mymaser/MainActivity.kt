@@ -13,7 +13,6 @@ import com.example.mymaser.ai.ImportViewModel
 import com.example.mymaser.ai.isDocumentShare
 import com.example.mymaser.finance.FinanceLock
 import com.example.mymaser.finance.FinanceViewModel
-import com.example.mymaser.finance.isSpreadsheetShare
 import com.example.mymaser.gmail.GmailScheduler
 import com.example.mymaser.gui.screens.MainScreen
 import com.example.mymaser.gui.screens.NavigationViewModel
@@ -70,8 +69,11 @@ class MainActivity : AppCompatActivity() {
         // Reopening from Recents delivers the old share or notification again.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         when {
-            intent.isSpreadsheetShare() -> financeViewModel.importShare(intent)
-            intent.isDocumentShare() -> importViewModel.readShare(intent)
+            intent.isDocumentShare() -> financeViewModel.takeShare(
+                intent,
+                otherwise = { importViewModel.readShare(intent) }
+            )
+
             else -> intent.toDeepLink()?.let(navigationViewModel::openLink)
         }
     }

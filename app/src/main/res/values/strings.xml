@@ -266,6 +266,10 @@
     <string name="gmail_last_nothing">Checked %s · nothing new</string>
     <string name="gmail_last_locked">Checked %s · some emails have a locked PDF. Add its password above to read them.</string>
     <string name="gmail_last_ai_unavailable">Checked %s · Gemini is busy or reached its daily limit, so the rest will be read later</string>
+    <plurals name="gmail_statements">
+        <item quantity="one">One email has what looks like a bank or card statement, so it wasn\'t sent to be read. If it\'s a payslip or a receipt, share its PDF with this app.</item>
+        <item quantity="other">%d emails have what looks like a bank or card statement, so they weren\'t sent to be read. If one is a payslip or a receipt, share its PDF with this app.</item>
+    </plurals>
     <string name="gmail_last_failed">Last check (%s) couldn\'t reach Gmail or Gemini. It will try again.</string>
     <string name="gmail_checked_just_now">just now</string>
     <plurals name="gmail_minutes_ago">
@@ -630,9 +634,10 @@
     <string name="finance_hide">Hide</string>
     <string name="finance_save_none">Save, nothing new to add</string>
     <string name="finance_not_saved">Couldn\'t save. Check that the phone has free storage.</string>
+    <string name="finance_changed_meanwhile">The account changed meanwhile. Check the transactions again and save.</string>
     <string name="statement_found_title">A bank or card statement?</string>
     <string name="statement_open_in_finances">Open in Finances</string>
-    <string name="statement_read_anyway">No, read it with smart import</string>
+    <string name="statement_read_anyway">No, send it to Gemini to read</string>
     <string name="statement_chat_text">A file you chose looks like a bank or card statement. If you attach it, all of it is sent to Google Gemini with your question. Finances reads statements on your phone instead.</string>
     <string name="statement_leave_out">Leave it out</string>
     <string name="statement_attach_anyway">Attach anyway</string>

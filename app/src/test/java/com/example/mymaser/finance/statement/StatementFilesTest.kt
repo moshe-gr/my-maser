@@ -1,8 +1,11 @@
 package com.example.mymaser.finance.statement
 
+import com.example.mymaser.ai.Page
 import com.example.mymaser.ai.PdfOpen
+import com.example.mymaser.ai.PdfUnlocker
 import java.io.ByteArrayOutputStream
 import java.nio.charset.Charset
+import java.time.LocalDate
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
@@ -23,8 +26,8 @@ private fun zip(vararg parts: Pair<String, String>): ByteArray {
     return bytes.toByteArray()
 }
 
-private fun read(bytes: ByteArray) =
-    readStatementFile(bytes, { _, _ -> PdfOpen.Locked }, emptyList())
+private fun read(bytes: ByteArray, unlocker: PdfUnlocker = PdfUnlocker { _, _ -> PdfOpen.Locked }) =
+    readStatementFile(bytes, unlocker, emptyList())
 
 private fun rows(bytes: ByteArray) = (read(bytes) as StatementRead.Table).table.rows
 
@@ -64,11 +67,93 @@ class StatementFilesTest {
     }
 
     @Test
-    fun refusesSpreadsheetsThatReachOut() {
-        val attack = """<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]>
-            <worksheet><sheetData><row><c t="str"><v>&e;</v></c><c><v>1</v></c></row></sheetData>
-            </worksheet>"""
-        assertEquals(StatementRead.Reason.Unknown, reason(zip(SHEET_1 to attack)))
+    fun refusesSpreadsheetsWithADocumentType() {
+        fun sheet(entity: String) = """<!DOCTYPE x [<!ENTITY e $entity>]>
+            <worksheet><sheetData><row><c t="str"><v>&e;</v></c><c><v>1</v></c><c><v>2</v></c></row>
+            </sheetData></worksheet>"""
+        // Without the refusal, either would be read as a table of its own.
+        listOf("\"abc\"", "SYSTEM \"file:///etc/passwd\"").forEach {
+            assertEquals(it, StatementRead.Reason.Unknown, reason(zip(SHEET_1 to sheet(it))))
+        }
+    }
+
+    private fun cells(vararg values: String) = "<worksheet><sheetData><row>" +
+        values.joinToString("") { "<c><v>$it</v></c>" } + "</row></sheetData></worksheet>"
+
+    @Test
+    fun oddNumbersAndSheetNamesDoNotStopIt() {
+        val huge = listOf("1E999999999", "1E-999999999", "1E3")
+        assertEquals(
+            listOf(huge.take(2) + "1000"),
+            rows(zip(SHEET_1 to cells(*huge.toTypedArray())))
+        )
+        val sheets = zip(
+            "xl/worksheets/sheet99999999999.xml" to cells("3", "4"),
+            "xl/worksheets/sheet2.xml" to cells("1", "2")
+        )
+        assertEquals(listOf(listOf("1", "2"), listOf("3", "4")), rows(sheets))
+    }
+
+    @Test
+    fun readsDatesOfAMacsOldCalendar() {
+        val styles = """<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs>
+            </styleSheet>"""
+        val file = zip(
+            SHEET_1 to """<worksheet><sheetData><row><c s="1"><v>44895</v></c><c><v>5</v></c></row>
+                </sheetData></worksheet>""",
+            "xl/styles.xml" to styles,
+            "xl/workbook.xml" to """<workbook><workbookPr date1904="1"/></workbook>"""
+        )
+        assertEquals(listOf(listOf("2026-12-01", "5")), rows(file))
+    }
+
+    @Test
+    fun excelsWholeAmountsAreReadOrListed() {
+        fun row(vararg cells: String) = "<row>" + cells.joinToString("") {
+            if (it.toDoubleOrNull() == null) "<c t=\"str\"><v>$it</v></c>" else "<c><v>$it</v></c>"
+        } + "</row>"
+        val sheet = "<worksheet><sheetData>" + row("תאריך", "תיאור", "חובה") +
+            row("01/12/2026", "גז", "400.00") + row("", "מים", "40.50") +
+            "</sheetData></worksheet>"
+        val table = StatementTable(rows(zip(SHEET_1 to sheet)))
+        val read = parseStatement(table, LocalDate.of(2026, 12, 20), "ILS")!!
+        assertEquals(listOf(-40000L), read.rows.map { it.amount })
+        assertEquals(1, read.unread.size)
+    }
+
+    @Test
+    fun readsAPdfThatOpensAndCallsAnEmptyOneAPicture() {
+        val pdf = "%PDF-1.4".toByteArray()
+        val page = Page().apply {
+            listOf(80f, 95f, 110f).forEach { y ->
+                listOf(100f, 200f, 300f, 400f).forEach { x -> right(1, y, x, "12.00") }
+            }
+        }
+
+        fun opening(result: PdfOpen, text: PdfOpen.Text? = null) = object : PdfUnlocker {
+            override fun open(bytes: ByteArray, passwords: List<String>) = result
+
+            override fun read(bytes: ByteArray) = text
+        }
+
+        fun reason(unlocker: PdfUnlocker) = (read(pdf, unlocker) as StatementRead.Failed).reason
+        val whole = PdfOpen.Text("text", page.glyphs)
+        listOf(opening(PdfOpen.NotLocked, whole), opening(whole)).forEach {
+            assertEquals(3, (read(pdf, it) as StatementRead.Table).table.rows.size)
+        }
+        val stamp = PdfOpen.Text("text", Page().apply { left(1, 80f, 100f, "1") }.glyphs)
+        listOf(opening(PdfOpen.NoText), opening(PdfOpen.NotLocked), opening(stamp)).forEach {
+            assertEquals(StatementRead.Reason.Picture, reason(it))
+        }
+    }
+
+    @Test
+    fun aFileCutShortIsNotShownAsWhole() {
+        assertEquals(MAX_ROWS, rows("א,1\n".repeat(MAX_ROWS).toByteArray()).size)
+        val long = "א,1\n".repeat(MAX_ROWS + 5)
+        assertEquals(StatementRead.Reason.TooLarge, reason(long.toByteArray()))
+        val page = "<table>" + "<tr><td>א</td><td>1</td></tr>".repeat(MAX_ROWS + 5) + "</table>"
+        assertEquals(StatementRead.Reason.TooLarge, reason(page.toByteArray()))
     }
 
     @Test
@@ -104,6 +189,12 @@ class StatementFilesTest {
         assertEquals(expected, rows(("\uFEFF" + text).toByteArray()))
         assertEquals(expected, rows(text.toByteArray(Charset.forName("windows-1255"))))
         assertEquals(expected, rows(byteArrayOf(-1, -2) + text.toByteArray(Charsets.UTF_16LE)))
+        listOf(";", "\t").forEach { separator ->
+            assertEquals(
+                listOf(listOf("תאריך", "סכום"), listOf("01/12/2026", "1,234.50")),
+                rows("תאריך${separator}סכום\n01/12/2026${separator}1,234.50".toByteArray())
+            )
+        }
     }
 
     @Test
@@ -118,5 +209,11 @@ class StatementFilesTest {
             listOf(listOf("תאריך ערך", "", "חובה"), listOf("01/12/2026", "א & ב ג", "₪5")),
             rows(page.toByteArray())
         )
+    }
+
+    @Test
+    fun aTagWithoutEndIsNoTrouble() {
+        val page = "<table><tr><td>א</td><td>1</td></tr></table><a " + "\"\"".repeat(200_000) + ">"
+        assertEquals(listOf(listOf("א", "1")), rows(page.toByteArray()))
     }
 }

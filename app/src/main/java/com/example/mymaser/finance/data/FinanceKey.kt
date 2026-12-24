@@ -1,6 +1,7 @@
 package com.example.mymaser.finance.data
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.File
@@ -9,7 +10,6 @@ import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
 import java.security.SecureRandom
-import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -17,7 +17,6 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 private const val KEYSTORE = "AndroidKeyStore"
-private const val KEY_ALIAS = "finance_key"
 private const val TRANSFORMATION = "AES/GCM/NoPadding"
 private const val IV_BYTES = 12
 private const val TAG_BITS = 128
@@ -32,16 +31,16 @@ internal sealed interface KeyRead {
     /** The phone no longer has what opens it, so what it locked can't be read again. */
     data object Lost : KeyRead
 
-    /** The keystore didn't answer, which passes by itself. */
+    /** The keystore didn't answer or failed, which may pass by itself. */
     data object Unavailable : KeyRead
 }
 
 /**
  * The database's random key, kept in [file] encrypted with one that never leaves the phone's
- * keystore. That one isn't tied to the screen lock on purpose: Android destroys such keys when the
- * lock is removed, and the data would go with it.
+ * keystore, where it's called [alias]. That one isn't tied to the screen lock on purpose: Android
+ * destroys such keys when the lock is removed, and the data would go with it.
  */
-internal class FinanceKey(private val file: File) {
+internal class FinanceKey(private val file: File, private val alias: String) {
 
     fun read(): KeyRead {
         if (!file.exists()) return KeyRead.Missing
@@ -53,14 +52,13 @@ internal class FinanceKey(private val file: File) {
             }
             KeyRead.Found(cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES))
         } catch (_: AEADBadTagException) {
-            KeyRead.Lost
-        } catch (_: UnrecoverableKeyException) {
+            // Another key sealed it, or the file is damaged.
             KeyRead.Lost
         } catch (_: IllegalArgumentException) {
             // Too short to hold a key.
             KeyRead.Lost
-        } catch (_: GeneralSecurityException) {
-            KeyRead.Unavailable
+        } catch (e: GeneralSecurityException) {
+            if (e.isInvalidated) KeyRead.Lost else KeyRead.Unavailable
         } catch (_: ProviderException) {
             KeyRead.Unavailable
         } catch (_: IOException) {
@@ -71,8 +69,11 @@ internal class FinanceKey(private val file: File) {
     /** Makes a new key, which is safely stored once this returns. */
     fun create(): ByteArray {
         val key = ByteArray(KEY_BYTES).also(SecureRandom()::nextBytes)
-        val cipher = Cipher.getInstance(TRANSFORMATION).apply {
-            init(Cipher.ENCRYPT_MODE, storedKey() ?: newKey())
+        val cipher = try {
+            sealing(storedKey() ?: newKey())
+        } catch (e: GeneralSecurityException) {
+            if (!e.isInvalidated) throw e
+            sealing(newKey())
         }
         val sealed = cipher.iv + cipher.doFinal(key)
         val atomic = AtomicFile(file)
@@ -90,15 +91,18 @@ internal class FinanceKey(private val file: File) {
     /** After this, what the key locked can't be read by anyone. */
     fun destroy() {
         AtomicFile(file).delete()
-        KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
+        KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(alias)
     }
 
+    private fun sealing(key: SecretKey): Cipher =
+        Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key) }
+
     private fun storedKey(): SecretKey? =
-        KeyStore.getInstance(KEYSTORE).apply { load(null) }.getKey(KEY_ALIAS, null) as? SecretKey
+        KeyStore.getInstance(KEYSTORE).apply { load(null) }.getKey(alias, null) as? SecretKey
 
     private fun newKey(): SecretKey {
         val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
+            alias,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
         )
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -109,6 +113,10 @@ internal class FinanceKey(private val file: File) {
         }.generateKey()
     }
 }
+
+/** Android wraps it in other errors in some versions. */
+private val Throwable.isInvalidated: Boolean
+    get() = generateSequence(this) { it.cause }.any { it is KeyPermanentlyInvalidatedException }
 
 /**
  * [key] the way SQLCipher takes a key as it is. Anything else is a password it first strengthens,

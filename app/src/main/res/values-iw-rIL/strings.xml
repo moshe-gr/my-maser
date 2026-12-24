@@ -269,6 +269,11 @@
     <string name="gmail_last_nothing">נבדק %s · אין חדש</string>
     <string name="gmail_last_locked">נבדק %s · יש מיילים עם PDF נעול. הוסף את הסיסמה למעלה כדי לקרוא אותם.</string>
     <string name="gmail_last_ai_unavailable">נבדק %s · Gemini עמוס או הגיע למגבלה היומית, השאר ייקרא בהמשך</string>
+    <plurals name="gmail_statements">
+        <item quantity="one">במייל אחד יש מה שנראה כמו דף חשבון או פירוט אשראי, ולכן הוא לא נשלח לקריאה. אם זה תלוש או קבלה, שתף את ה־PDF עם האפליקציה.</item>
+        <item quantity="two">ב־%d מיילים יש מה שנראה כמו דף חשבון או פירוט אשראי, ולכן הם לא נשלחו לקריאה. אם אחד מהם הוא תלוש או קבלה, שתף את ה־PDF שלו עם האפליקציה.</item>
+        <item quantity="other">ב־%d מיילים יש מה שנראה כמו דף חשבון או פירוט אשראי, ולכן הם לא נשלחו לקריאה. אם אחד מהם הוא תלוש או קבלה, שתף את ה־PDF שלו עם האפליקציה.</item>
+    </plurals>
     <string name="gmail_last_failed">הבדיקה האחרונה (%s) לא הצליחה להתחבר ל־Gmail או ל־Gemini. ננסה שוב.</string>
     <string name="gmail_checked_just_now">ממש עכשיו</string>
     <plurals name="gmail_minutes_ago">
@@ -573,7 +578,7 @@
     <string name="finance_choose">בחר</string>
     <string name="finance_open_backup">פתח</string>
     <string name="finance_replace_title">להחליף את כל מה שבכספים?</string>
-    <string name="finance_replace_text">בגיבוי יש %1$s ו%2$s. הם יחליפו את כל מה שבכספים עכשיו. רשומות המעשר שלך לא ישתנו.</string>
+    <string name="finance_replace_text">בגיבוי יש %1$s, ובהם %2$s. הם יחליפו את כל מה שבכספים עכשיו. רשומות המעשר שלך לא ישתנו.</string>
     <string name="finance_replace">החלף</string>
     <string name="finance_restored">הגיבוי שוחזר.</string>
     <string name="finance_restore_failed">לא ניתן היה לשחזר את הגיבוי, ושום דבר ממנו לא נוסף.</string>
@@ -652,9 +657,10 @@
     <string name="finance_hide">הסתר</string>
     <string name="finance_save_none">שמור, אין תנועות חדשות</string>
     <string name="finance_not_saved">השמירה נכשלה. בדוק שיש בטלפון מקום פנוי.</string>
+    <string name="finance_changed_meanwhile">החשבון השתנה בינתיים. בדוק שוב את התנועות ושמור.</string>
     <string name="statement_found_title">דף חשבון או פירוט אשראי?</string>
     <string name="statement_open_in_finances">פתח בכספים</string>
-    <string name="statement_read_anyway">לא, קרא עם הייבוא החכם</string>
+    <string name="statement_read_anyway">לא, שלח ל־Gemini לקריאה</string>
     <string name="statement_chat_text">קובץ שבחרת נראה כמו דף חשבון או פירוט אשראי. אם תצרף אותו, כולו יישלח ל־Google Gemini עם השאלה שלך. בכספים דפי חשבון נקראים בטלפון.</string>
     <string name="statement_leave_out">השאר בחוץ</string>
     <string name="statement_attach_anyway">צרף בכל זאת</string>

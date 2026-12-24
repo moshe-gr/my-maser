@@ -41,11 +41,14 @@ class XlsxOnPhoneTest {
 
     @Test
     fun refusesADocumentType() {
-        val read = read(
-            "<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///proc/self/cmdline\">]>" +
-                "<worksheet><sheetData>" +
-                "<row><c t=\"str\"><v>&e;</v></c><c><v>1</v></c></row></sheetData></worksheet>"
-        )
-        assertTrue("$read", read is StatementRead.Failed)
+        // Without the refusal the first would be read as a table of its own.
+        listOf("\"abc\"", "SYSTEM \"file:///proc/self/cmdline\"").forEach { entity ->
+            val read = read(
+                "<!DOCTYPE x [<!ENTITY e $entity>]>" +
+                    "<worksheet><sheetData><row><c t=\"str\"><v>&e;</v></c><c><v>1</v></c>" +
+                    "<c><v>2</v></c></row></sheetData></worksheet>"
+            )
+            assertTrue("$entity: $read", read is StatementRead.Failed)
+        }
     }
 }

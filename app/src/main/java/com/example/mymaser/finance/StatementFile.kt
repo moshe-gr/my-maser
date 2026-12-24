@@ -26,15 +26,48 @@ val SPREADSHEET_TYPES = setOf(
     "application/csv"
 )
 
-/** Shared spreadsheets go to Finances alone, as nothing else here reads them. */
-fun Intent.isSpreadsheetShare(): Boolean = isDocumentShare() && type in SPREADSHEET_TYPES
+/**
+ * Whether a share is for Finances: nothing else here reads spreadsheets. Files of different kinds
+ * come together under one [type] with a star in it, so then [fileTypes] tells what they are.
+ */
+internal fun isForFinances(type: String?, fileTypes: () -> List<String?>): Boolean {
+    val isWide = type == null || type.endsWith("/*")
+    return type in SPREADSHEET_TYPES || (isWide && fileTypes().any { it in SPREADSHEET_TYPES })
+}
 
-/** The files another app shared; its access to them lasts only as long as the screen it opened. */
-suspend fun sharedStatements(context: Context, intent: Intent): List<StatementFile?> =
-    intent.sharedUris().map { uri ->
-        uri.takeIf { isShareableUri(it.scheme, it.authority, context.packageName) }
-            ?.let { readStatement(context, it) }
+/** Off the main thread, as it asks the app that shared them. */
+suspend fun Intent.isSpreadsheetShare(context: Context): Boolean {
+    if (!isDocumentShare()) return false
+    return withContext(Dispatchers.IO) {
+        isForFinances(type) {
+            shareableUris(context).map { uri ->
+                try {
+                    context.contentResolver.getType(uri)
+                } catch (_: RuntimeException) {
+                    // Other apps' providers may throw anything.
+                    null
+                }
+            }
+        }
     }
+}
+
+private fun Intent.shareableUris(context: Context): List<Uri> =
+    sharedUris().filter { isShareableUri(it.scheme, it.authority, context.packageName) }
+
+/**
+ * How to read each file another app shared, null for one that may not be. Its access to them lasts
+ * only as long as the screen it opened.
+ */
+internal fun sharedStatements(
+    context: Context,
+    intent: Intent
+): List<suspend () -> StatementFile?> {
+    val shareable = intent.shareableUris(context).toSet()
+    return intent.sharedUris().map { uri ->
+        { if (uri in shareable) readStatement(context, uri) else null }
+    }
+}
 
 /** Null when it can't be read or is far too large. */
 suspend fun readStatement(context: Context, uri: Uri): StatementFile? {

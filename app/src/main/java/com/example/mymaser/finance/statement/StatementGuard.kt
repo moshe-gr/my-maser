@@ -4,11 +4,25 @@ import com.example.mymaser.ai.PdfCell
 
 /** Names of documents that are nothing but a list of someone's transactions. */
 private val STATEMENT_NAME = Regex(
-    "ד(?:ף|פי) ה?חשבון|תנועות (?:בחשבון|אחרונות)|" +
-        "פירוט (?:חיובים|חיובי|עסקאות בכרטיס)|ריכוז חיובים|" +
+    "(?<!\\p{L})(?:ד(?:ף|פי) ה?חשבון|תנועות (?:בחשבון|אחרונות)|" +
+        "פירוט (?:חיובים|חיובי|עסקאות בכרטיס)|ריכוז חיובים)|" +
         "\\b(?:bank|account|credit card|card) statement\\b|\\bstatement of account\\b",
     RegexOption.IGNORE_CASE
 )
+
+/** A title is short, with little before the name; a receipt may speak of a statement too. */
+private const val MAX_TITLE_CHARS = 80
+private const val MAX_WORDS_BEFORE = 3
+private val IN_SENTENCE =
+    Regex("\\b(?:on|in|with)\\b|(?<!\\p{L})(?:על|עם)(?!\\p{L})", RegexOption.IGNORE_CASE)
+
+private fun isStatementTitle(text: String): Boolean {
+    val title = text.visible()
+    val name = STATEMENT_NAME.find(title) ?: return false
+    val before = title.take(name.range.first)
+    return title.length <= MAX_TITLE_CHARS && !IN_SENTENCE.containsMatchIn(before) &&
+        before.split(' ').count { it.isNotEmpty() } <= MAX_WORDS_BEFORE
+}
 
 /** With a title row that says enough by itself, or with a statement's name on the page. */
 private const val MIN_LISTED = 3
@@ -29,14 +43,15 @@ private val TELLING_COLUMNS = setOf(
 
 /**
  * Whether a PDF is a bank or card statement, which must not be sent anywhere unasked. Errs on the
- * side of yes for a page that lists transactions, as the user can still say it's something else.
+ * side of yes for a page that lists transactions, days in any form: missing a statement is worse
+ * than asking once too often.
  */
 fun looksLikeStatement(cells: List<PdfCell>): Boolean {
     val table = pdfTable(cells)
     val listed = table.rows.count { row ->
-        row.any(::isDate) && row.any { !isDate(it) && isPrintedAmount(it) }
+        row.any(::looksLikeDate) && row.any { !looksLikeDate(it) && isPrintedAmount(it) }
     }
-    val isNamed = cells.any { STATEMENT_NAME.containsMatchIn(it.text) }
+    val isNamed = cells.any { isStatementTitle(it.text) }
     if (isNamed && listed >= MIN_LISTED_WHEN_NAMED) return true
     if (listed >= MIN_LISTED_UNTITLED && cells.any { STATEMENT_WORD.containsMatchIn(it.text) }) {
         return true

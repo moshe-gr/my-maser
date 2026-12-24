@@ -1,7 +1,6 @@
 package com.example.mymaser.finance.statement
 
 import com.example.mymaser.ai.normalizeCurrency
-import com.example.mymaser.ai.parseDate
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -23,6 +22,7 @@ data class StatementRow(
     val balance: Long? = null
 )
 
+/** Stored by name, so a rename needs a migration. */
 enum class StatementKind { Bank, Card }
 
 /** Whether what was read agrees with the statement's own balances or totals. */
@@ -46,6 +46,8 @@ data class ParsedStatement(
     val pending: Int = 0,
     val opening: Long? = null,
     val closing: Long? = null,
+    /** Of [opening] and [closing]. */
+    val balanceCurrency: String? = null,
     /** The last digits of the account or card, when the statement names just one. */
     val lastDigits: String? = null,
     val institution: String? = null,
@@ -53,15 +55,24 @@ data class ParsedStatement(
     val layout: String? = null
 )
 
-private val TOTAL = Regex("סה[\"״'׳]{0,2}כ|סך הכל|\\btotal\\b", RegexOption.IGNORE_CASE)
+private val TOTAL = Regex("סה[\"״'׳]{0,2}כ|סך הכו?ל|\\btotal\\b", RegexOption.IGNORE_CASE)
 private val PENDING = Regex(
-    "טרם נקלט|שטרם נקלט|בקליטה|טרם אושר|ממתינ|עסקאות עתידיות|\\bpending\\b|not yet posted",
+    "טרם נקלט|שטרם נקלט|בקליטה|טרם אושר|ממתי[נן]|בהמתנה|עסקאות עתידיות|" +
+        "\\bpending\\b|not yet posted",
     RegexOption.IGNORE_CASE
 )
+
+/** Names of sections whose transactions are final, which end one of pending transactions. */
+private val POSTED = Regex(
+    "נקלטו|שחויבו|עסקאות (?:במועד|בארץ|בחו|רגילות)|\\b(?:posted|completed)\\b",
+    RegexOption.IGNORE_CASE
+)
+private val PAGE_NUMBER = Regex("(?:עמוד|דף|page) ?\\d.*", RegexOption.IGNORE_CASE)
 private val INSTALLMENT = Regex(
-    "(?:תשלום|payment|installment) ?(\\d{1,2}) ?(?:מתוך|מ-?|of|/) ?(\\d{1,2})(?!\\d)",
+    "(?:תשלום|payment|installment) ?(\\d{1,2}) ?(?:מתוך|מ-?|of|/) ?(\\d{1,2})(?!\\d|[/.-]\\d)",
     RegexOption.IGNORE_CASE
 )
+private val LAST_DIGITS = Regex("\\d{4}(?=\\D*$)")
 private val CARD_COLUMNS =
     setOf(StatementColumn.Charged, StatementColumn.Original, StatementColumn.Card)
 private val CARD_TITLE = Regex("עסק|merchant|business", RegexOption.IGNORE_CASE)
@@ -71,8 +82,9 @@ private val CARD_TITLE = Regex("עסק|merchant|business", RegexOption.IGNORE_CA
  * [columns] the user pointed out. Nothing is guessed: a line that has an amount but can't be fully
  * read is listed as unread, and [SumCheck] tells whether the rest agrees with the statement itself.
  *
- * [kind] decides the sign of a card's amounts, printed without a minus. [currency] is for amounts
- * without one of their own.
+ * [kind] tells how to read amounts printed without a sign: a card's are money out. [currency] is
+ * for amounts whose own currency isn't said beside them, in a column for it or in their column's
+ * title.
  */
 fun parseStatement(
     table: StatementTable,
@@ -82,28 +94,58 @@ fun parseStatement(
     columns: ColumnMap? = null
 ): ParsedStatement? {
     val titles = table.titles().orEmpty()
-    if (columns == null && headerIn(titles) == null) return null
-    val shownKind = kind ?: kindOf(columns ?: headerIn(titles).orEmpty(), titles)
-    val reader = StatementReader(today, currency, shownKind, columns)
-    table.rows.forEach(reader::read)
+    val header = headerIn(titles)
+    if (columns == null && header == null) return null
+    val shownKind = kind ?: kindOf(columns ?: header.orEmpty(), titles)
+    val headers = table.rows.map(::headerIn)
+    val titlesAt = table.rows.indexOfFirst { it === titles }
+    // Without titles nothing tells where the user's columns begin.
+    val from = maxOf(titlesAt, 0)
+
+    fun cells(column: StatementColumn): List<String> {
+        var shown = columns
+        return table.rows.mapIndexedNotNull { index, row ->
+            if (columns == null) shown = headers[index] ?: shown
+            if (columns != null && index < from) return@mapIndexedNotNull null
+            shown?.entries?.firstOrNull { it.value == column }?.let { row.getOrNull(it.key) }
+        }
+    }
+    val reader = StatementReader(
+        today,
+        currency,
+        shownKind,
+        columns,
+        dateOrder(cells(StatementColumn.Date)),
+        // A card's file may print money out with a minus, as a bank's does. Only its amounts tell:
+        // that the user says it's a card's doesn't.
+        hasMinusForOut = shownKind == StatementKind.Card &&
+            isMostlyNegative(cells(StatementColumn.Amount))
+    )
+    table.rows.forEachIndexed { index, row ->
+        val isTitles = headers[index] != null || (columns != null && index == titlesAt)
+        if (index == from && columns != null && !isTitles) reader.useColumns(emptyList())
+        if (isTitles) reader.startTable(row, headers[index].orEmpty()) else reader.read(row)
+    }
     val rows = reader.rows
     val balances = checkBalances(rows)
-    val start =
-        table.rows.indexOfFirst { it === titles }.takeIf { it >= 0 } ?: table.firstDatedRow()
+    val start = titlesAt.takeIf { it >= 0 } ?: table.firstDatedRow()
     val preface = table.rows.take(maxOf(start, 0))
         .flatten().map { it.visible() }.filter { it.isNotEmpty() }
     return ParsedStatement(
         kind = shownKind,
         rows = rows,
-        sums = balances?.check ?: reader.totals(),
+        sums = balances?.check?.takeIf { it != SumCheck.None } ?: reader.totals(),
         unread = reader.unread,
         pending = reader.pending,
         opening = balances?.opening,
         closing = balances?.closing,
-        lastDigits = reader.cards.singleOrNull() ?: lastDigitsIn(preface, shownKind),
-        institution = INSTITUTIONS.firstNotNullOfOrNull { [name, words] ->
-            name.takeIf { preface.any(words::containsMatchIn) }
+        balanceCurrency = balances?.currency,
+        lastDigits = if (shownKind == StatementKind.Card) {
+            reader.cards.ifEmpty { cardsIn(preface) + reader.sectionCards }.singleOrNull()
+        } else {
+            reader.cards.ifEmpty { setOfNotNull(accountIn(preface)) }.singleOrNull()
         },
+        institution = institutionIn(preface),
         layout = titles.takeIf { it.isNotEmpty() }?.let(::layoutKey)
     )
 }
@@ -115,67 +157,131 @@ private fun kindOf(columns: ColumnMap, titles: List<String>): StatementKind {
     return if (isCard) StatementKind.Card else StatementKind.Bank
 }
 
+private fun isMostlyNegative(amounts: List<String>): Boolean {
+    val moved = amounts.mapNotNull { parseMoney(it)?.minor }.filter { it != 0L }
+    val negative = moved.count { it < 0 }
+    val positive = moved.size - negative
+    return negative > positive || (negative == positive && moved.sum() < 0)
+}
+
 /** Goes over the rows in order, as a title row or a section's name changes how the next are read. */
 private class StatementReader(
     private val today: LocalDate,
     private val currency: String,
     private val kind: StatementKind,
-    private val given: ColumnMap?
+    private val given: ColumnMap?,
+    private val dates: DateOrder,
+    private val hasMinusForOut: Boolean
 ) {
     val rows = mutableListOf<StatementRow>()
     val unread = mutableListOf<String>()
+
+    /** From a column that says which card each purchase was made with. */
     val cards = mutableSetOf<String>()
+
+    /** From the names of sections, each a card's own. */
+    val sectionCards = mutableSetOf<String>()
     var pending = 0
         private set
 
-    private var columns: ColumnMap? = given
+    private var titles = emptyList<String>()
+    private var columns: ColumnMap = emptyMap()
+
+    /** Where the title of a column says what its amounts are in. */
+    private var currencies = emptyMap<StatementColumn, String>()
+    private var moneyColumns = emptyList<StatementColumn>()
     private var sectionStart = 0
     private var isPending = false
-    private var hasTitleOfItsOwn = false
+
+    /** The short lines just over this one, which name a section if a title row comes next. */
+    private val above = mutableListOf<List<String>>()
     private var totalsSeen = 0
     private var firstOff: SumCheck.Off? = null
 
     fun totals(): SumCheck = firstOff ?: if (totalsSeen > 0) SumCheck.AddsUp else SumCheck.None
 
+    /** The user's own choice of columns goes before the ones [header] names. */
+    fun startTable(row: List<String>, header: ColumnMap) {
+        val shown = row.map { it.visible() }
+        val near = above.takeLast(SECTION_LINES)
+        val names = near.mapNotNull { it.singleOrNull() }.filterNot(PAGE_NUMBER::matches)
+        // The same titles with no name over them are those of a table that goes on over the page.
+        if (names.isNotEmpty() || shown != titles) {
+            isPending = names.any(PENDING::containsMatchIn)
+            sectionStart = rows.size
+        }
+        if (kind == StatementKind.Card) sectionCards += cardsIn(near.flatten())
+        above.clear()
+        useColumns(shown, given ?: header)
+    }
+
+    fun useColumns(shown: List<String>, map: ColumnMap = given.orEmpty()) {
+        titles = shown
+        columns = map
+        currencies = map.entries.mapNotNull { [index, column] ->
+            shown.getOrNull(index)?.let(::currencyIn)?.let { column to it }
+        }.toMap()
+        moneyColumns =
+            MOVED.filter { it in map.values }.ifEmpty { listOf(StatementColumn.Original) }
+    }
+
     fun read(row: List<String>) {
         val filled = row.map { it.visible() }.filter { it.isNotEmpty() }
         if (filled.isEmpty()) return
-        val header = if (given == null) headerIn(row) else null
-        if (header != null) {
-            columns = header
-            sectionStart = rows.size
-            if (!hasTitleOfItsOwn) isPending = false
-            hasTitleOfItsOwn = false
-            return
-        }
-        val map = columns
         val text = filled.joinToString(" ")
-        val cells = map.orEmpty().entries.associate { [index, column] ->
+        val cells = columns.entries.associate { [index, column] ->
             column to row.getOrNull(index).orEmpty().visible()
         }
-        val day = cells[StatementColumn.Date]?.let(::parseDate)
-        when {
-            map == null || day == null -> readOther(cells, filled, text)
-            isPending || PENDING.containsMatchIn(text) || day.isAfter(today) -> pending++
-            else -> readTransaction(cells, day, text)
+        val day = cells[StatementColumn.Date]?.let { readDate(it, dates) }
+        if (day == null) {
+            readOther(cells, filled, text, isPlaced = row.size > 1)
+            return
+        }
+        above.clear()
+        if (isPending || PENDING.containsMatchIn(text) || day.isAfter(today)) {
+            pending++
+        } else {
+            readTransaction(row, cells, day, text)
         }
     }
 
-    private fun readOther(cells: Map<StatementColumn, String>, filled: List<String>, text: String) {
+    /** With [isPlaced], the line's cells are in columns, so a whole number in one is an amount. */
+    private fun readOther(
+        cells: Map<StatementColumn, String>,
+        filled: List<String>,
+        text: String,
+        isPlaced: Boolean
+    ) {
         if (TOTAL.containsMatchIn(text)) {
+            above.clear()
             if (!isPending) checkTotal(cells, filled)
             return
         }
-        if (filled.size == 1 && !isPrintedAmount(text)) {
-            isPending = PENDING.containsMatchIn(text)
-            hasTitleOfItsOwn = true
+        val hasMoved = (isPlaced || isPrintedAmount(text)) &&
+            moneyColumns.any { column ->
+                cells[column]?.let(::parseMoney)?.let { it.minor != 0L } == true
+            }
+        if (hasMoved || filled.size > SECTION_CELLS || filled.any(::isPrintedAmount)) {
+            above.clear()
+            if (hasMoved) unread += text
             return
         }
-        val moved = MOVED.any { column -> cells[column]?.let(::isPrintedAmount) == true }
-        if (moved) unread += text
+        above += filled
+        if (filled.size > 1) return
+        // Any other line may be the rest of a long name, which ends nothing by itself.
+        if (PENDING.containsMatchIn(text)) {
+            isPending = true
+        } else if (POSTED.containsMatchIn(text)) {
+            isPending = false
+        }
     }
 
-    private fun readTransaction(cells: Map<StatementColumn, String>, day: LocalDate, text: String) {
+    private fun readTransaction(
+        row: List<String>,
+        cells: Map<StatementColumn, String>,
+        day: LocalDate,
+        text: String
+    ) {
         fun money(column: StatementColumn) =
             cells[column]?.takeIf { it.isNotEmpty() }?.let(::parseMoney)
 
@@ -188,40 +294,55 @@ private class StatementReader(
             if (isUncharged) pending++ else unread += text
             return
         }
-        val printedCurrency = cells[StatementColumn.Currency].orEmpty()
-        val ownCurrency = moved.currency ?: normalizeCurrency(printedCurrency)
-        if (ownCurrency == null && printedCurrency.isNotEmpty()) {
+        val isPrice = moved.column == StatementColumn.Original
+        val printedCurrency =
+            listOfNotNull(
+                StatementColumn.OriginalCurrency.takeIf { isPrice },
+                StatementColumn.Currency
+            ).firstNotNullOfOrNull { column -> cells[column]?.takeIf { it.isNotEmpty() } }
+        val ownCurrency = moved.money.currency ?: normalizeCurrency(printedCurrency)
+        if (ownCurrency == null && printedCurrency != null) {
             unread += text
             return
         }
-        if (moved.minor == 0L) return
-        val original = money(StatementColumn.Original)
+        val amount = moved.money.minor
+        if (amount == 0L) return
+        val currency = ownCurrency ?: currencies[moved.column] ?: currency
+        val original = money(StatementColumn.Original).takeUnless { isPrice }
         val originalCurrency = original?.currency
-            ?: cells[StatementColumn.OriginalCurrency]?.let { normalizeCurrency(it) ?: it }
-                ?.takeIf { it.isNotEmpty() }
-        val currency = ownCurrency ?: currency
+            ?: cells[StatementColumn.OriginalCurrency]?.takeIf { it.isNotEmpty() }
+                ?.let { normalizeCurrency(it) ?: it }
+            ?: currencies[StatementColumn.Original]
         val isOther = original != null &&
-            (abs(original.minor) != abs(moved.minor) || (originalCurrency ?: currency) != currency)
+            (abs(original.minor) != abs(amount) || (originalCurrency ?: currency) != currency)
         cells[StatementColumn.Card]?.let { LAST_DIGITS.find(it)?.value }?.let(cards::add)
         rows += StatementRow(
             day = day,
-            amount = moved.minor,
+            amount = amount,
             currency = currency,
             description = cells[StatementColumn.Description].orEmpty(),
-            chargeDay = cells[StatementColumn.ChargeDate]?.let(::parseDate),
+            chargeDay = cells[StatementColumn.ChargeDate]?.let { readDate(it, dates) },
             originalAmount = original?.minor?.let(::abs)?.takeIf { isOther },
             originalCurrency = (originalCurrency ?: currency).takeIf { isOther },
             details = cells[StatementColumn.Details].orEmpty(),
             reference = cells[StatementColumn.Reference].orEmpty(),
-            installment = INSTALLMENT.find(text)?.let {
-                Installment(it.groupValues[1].toInt(), it.groupValues[2].toInt())
-            },
+            installment = installmentIn(row),
             balance = money(StatementColumn.Balance)?.minor
         )
     }
 
+    /** Each cell by itself: a date after "payment" isn't a payment's number. */
+    private fun installmentIn(row: List<String>): Installment? =
+        row.filterIndexed { index, _ -> columns[index] in WORDS }.firstNotNullOfOrNull { cell ->
+            val [_, number, of] =
+                INSTALLMENT.find(cell.visible())?.groupValues ?: return@firstNotNullOfOrNull null
+            Installment(number.toInt(), of.toInt()).takeIf { it.number in 1..it.of }
+        }
+
+    private class Moved(val money: StatementMoney, val column: StatementColumn)
+
     /** What moved, negative when money went out; null when it isn't clear. */
-    private fun amountOf(cells: Map<StatementColumn, String>): StatementMoney? {
+    private fun amountOf(cells: Map<StatementColumn, String>): Moved? {
         val [debit, credit] = listOf(StatementColumn.Debit, StatementColumn.Credit).map { column ->
             val text = cells[column].orEmpty()
             val money = parseMoney(text)
@@ -229,113 +350,62 @@ private class StatementReader(
             money?.takeIf { it.minor != 0L }
         }
         if (debit != null && credit != null) return null
-        if (debit != null) return debit.copy(minor = -abs(debit.minor))
-        if (credit != null) return credit.copy(minor = abs(credit.minor))
-        val charged = cells[StatementColumn.Charged]
-        val amount = cells[StatementColumn.Amount]
-        val text = charged ?: amount ?: cells[StatementColumn.Original] ?: return null
-        val money = parseMoney(text) ?: return null
-        val isCharge = charged != null || amount == null || kind == StatementKind.Card
-        return if (isCharge) money.copy(minor = -money.minor) else money
+        if (debit != null) {
+            return Moved(debit.copy(minor = -abs(debit.minor)), StatementColumn.Debit)
+        }
+        if (credit != null) {
+            return Moved(credit.copy(minor = abs(credit.minor)), StatementColumn.Credit)
+        }
+        val column = listOf(
+            StatementColumn.Charged,
+            StatementColumn.Amount,
+            StatementColumn.Original
+        ).firstOrNull { it in cells } ?: return null
+        val money = parseMoney(cells.getValue(column)) ?: return null
+        val isCharge = column != StatementColumn.Amount ||
+            (kind == StatementKind.Card && !hasMinusForOut)
+        return Moved(if (isCharge) money.copy(minor = -money.minor) else money, column)
     }
 
     /** A total may be of its own section or of all of them so far. */
     private fun checkTotal(cells: Map<StatementColumn, String>, filled: List<String>) {
-        val printed = MOVED.firstNotNullOfOrNull { cells[it]?.let(::parseMoney) }
+        // A bank's total would need a sum for each of its columns; its balances do better.
+        if (kind == StatementKind.Bank) return
+        val column = moneyColumns.firstOrNull { cells[it]?.let(::parseMoney) != null }
+        val printed = column?.let { parseMoney(cells.getValue(it)) }
             ?: filled.filter(::isPrintedAmount).singleOrNull()?.let(::parseMoney)
             ?: return
-        val unit = printed.currency ?: currency
+        val unit = printed.currency
+            ?: normalizeCurrency(cells[StatementColumn.Currency])
+            ?: currencies[column]
+            ?: rows.drop(sectionStart).map { it.currency }.distinct().singleOrNull()
+            ?: currency
         val section = rows.drop(sectionStart).filter { it.currency == unit }
-        // Both columns of a bank's total would each need a sum of their own; its balances do better.
-        if (section.isEmpty() || kind == StatementKind.Bank) return
+        if (section.isEmpty()) return
+        val total = if (hasMinusForOut) abs(printed.minor) else printed.minor
         val sums = listOf(section, rows.filter { it.currency == unit })
             .map { part -> -part.sumOf { it.amount } }
-        if (printed.minor in sums) {
+        if (total in sums) {
             totalsSeen++
         } else if (firstOff == null) {
-            firstOff = SumCheck.Off(abs(printed.minor - sums.first()), around = null)
+            firstOff = SumCheck.Off(abs(total - sums.first()), around = null)
         }
     }
 
     private companion object {
+        /** A section's name takes one line, or one and a remark. */
+        const val SECTION_LINES = 2
+
+        /** A name, or a label with its value beside it. */
+        const val SECTION_CELLS = 2
         val MOVED = listOf(
             StatementColumn.Charged,
             StatementColumn.Amount,
             StatementColumn.Debit,
             StatementColumn.Credit
         )
+
+        /** Where an installment may be told of; null is a column whose title isn't known. */
+        val WORDS = setOf(StatementColumn.Description, StatementColumn.Details, null)
     }
 }
-
-internal data class Balances(val check: SumCheck, val opening: Long, val closing: Long)
-
-/**
- * Follows the running balance over [rows], which may be printed newest or oldest first; only some
- * may have one, such as the last of each day. Null when there's nothing to compare.
- */
-internal fun checkBalances(rows: List<StatementRow>): Balances? {
-    val main = rows.groupBy { it.currency }.maxByOrNull { it.value.size }?.value.orEmpty()
-    if (main.count { it.balance != null } < 2) return null
-    val [forward, backward] = listOf(main, main.asReversed()).map(::follow)
-    val isForward = when {
-        forward.breaks != backward.breaks -> forward.breaks < backward.breaks
-        else -> !main.first().day.isAfter(main.last().day)
-    }
-    return (if (isForward) forward else backward).result
-}
-
-private class Followed(val breaks: Int, val result: Balances)
-
-private fun follow(oldestFirst: List<StatementRow>): Followed {
-    var known: Long? = null
-    var opening = 0L
-    var since = 0L
-    var breaks = 0
-    var off: SumCheck.Off? = null
-    for (row in oldestFirst) {
-        since += row.amount
-        val balance = row.balance ?: continue
-        val before = known
-        if (before == null) {
-            opening = balance - since
-        } else if (before + since != balance) {
-            breaks++
-            if (off == null) off = SumCheck.Off(abs(balance - before - since), row.day)
-        }
-        known = balance
-        since = 0L
-    }
-    val closing = (known ?: 0L) + since
-    return Followed(breaks, Balances(off ?: SumCheck.AddsUp, opening, closing))
-}
-
-private val LAST_DIGITS = Regex("\\d{4}(?=\\D*$)")
-private val CARD_DIGITS =
-    Regex(
-        "(?:כרטיס|המסתיים ב|\\bcard|ending)[^\\d]{0,40}(?:[\\d*xX]{4}[ -]?){0,3}?(\\d{4})(?!\\d)",
-        RegexOption.IGNORE_CASE
-    )
-private val ACCOUNT_DIGITS =
-    Regex("(?:חשבון|\\baccount)[^\\d]{0,20}[\\d/ -]*?(\\d{4})(?![\\d/-])", RegexOption.IGNORE_CASE)
-
-/** Only the last four digits: enough to tell accounts apart, and of no use to anyone else. */
-private fun lastDigitsIn(preface: List<String>, kind: StatementKind): String? {
-    val label = if (kind == StatementKind.Card) CARD_DIGITS else ACCOUNT_DIGITS
-    // The label may be in a cell of its own, with the number in the next.
-    return preface.windowed(2, partialWindows = true) { it.joinToString(" ") }
-        .firstNotNullOfOrNull { label.find(it)?.groupValues?.get(1) }
-}
-
-private val INSTITUTIONS: List<Pair<String, Regex>> = listOf(
-    "לאומי" to "לאומי|\\bleumi\\b",
-    "הפועלים" to "הפועלים|\\bhapoalim\\b",
-    "מזרחי טפחות" to "מזרחי|\\bmizrahi\\b",
-    "דיסקונט" to "דיסקונט|\\bdiscount bank\\b",
-    "הבינלאומי" to "הבינלאומי|\\bfibi\\b",
-    "יהב" to "בנק יהב|\\byahav\\b",
-    "מרכנתיל" to "מרכנתיל|\\bmercantile\\b",
-    "ישראכרט" to "ישראכרט|\\bisracard\\b",
-    "אמריקן אקספרס" to "אמריקן אקספרס|\\bamerican express\\b",
-    "מקס" to "(?<!\\p{L})מקס(?!\\p{L})|\\bmax\\b",
-    "כאל" to "(?<!\\p{L})כאל(?!\\p{L})|\\bcal\\b"
-).map { [name, words] -> name to Regex(words, RegexOption.IGNORE_CASE) }

@@ -81,6 +81,21 @@ internal fun afterFailure(
 ): ImportState = (before ?: onPhone)?.copy(canUseGemini = false, failure = error)
     ?: ImportState.Failed(error)
 
+/**
+ * What the user already said about documents, for when they're read again: with [readHere] off
+ * Gemini reads even what the phone can, and [allowStatements] says they're no statements or may be
+ * sent all the same. [before] is the review to go back to if that fails.
+ */
+internal data class ReadOptions(
+    val readHere: Boolean = true,
+    val allowStatements: Boolean = false,
+    val before: ImportState.Review? = null
+) {
+    fun anyway() = copy(allowStatements = true)
+
+    fun withGemini(shown: ImportState.Review?) = copy(readHere = false, before = shown)
+}
+
 /** Reads shared, scanned or picked documents into entries for the review sheet. */
 class ImportViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -122,11 +137,14 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingRetry: Retry? = null
 
     /** What the phone read by itself, kept while its review is open. */
-    private var readOnPhone: ReadDocuments? = null
+    private var readOnPhone: Read? = null
     private var job: Job? = null
 
+    /** What was given, and how it was read. */
+    private class Read(val documents: ReadDocuments, val options: ReadOptions)
+
     /** What was given and the statements among it, while the user is asked about them. */
-    private class Held(val documents: ReadDocuments, val statements: List<AiInput.File>)
+    private class Held(val read: Read, val statements: List<AiInput.File>)
 
     private var held: Held? = null
 
@@ -184,27 +202,27 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
     fun retry() {
         val retry = pendingRetry ?: return
-        start(retry.note, retry.locked, before = retry.before) { retry.documents }
+        start(retry.note, retry.locked, ReadOptions(before = retry.before)) { retry.documents }
     }
 
     /** The user doubts what the phone read, so a layout it learned for that is dropped too. */
     fun readWithGemini() {
-        val documents = readOnPhone ?: return
+        val read = readOnPhone ?: return
         val shown = _state.value as? ImportState.Review
         val doubted = shown?.entries.orEmpty()
             .filter { it.entry.onPhone }.mapNotNull { it.entry.layout }
             .map { LayoutLesson(it, wasRight = false, wasOnPhone = true) }
         learn(doubted)
-        start(readHere = false, before = shown) { documents }
+        start(options = read.options.withGemini(shown)) { read.documents }
     }
 
     /** Hands over the statements for Finances, and goes on with the other documents, if any. */
     fun takeStatements(): List<AiInput.File> {
         val asked = held ?: return emptyList()
-        val rest = asked.documents.inputs - asked.statements.toSet()
+        val rest = asked.read.documents.inputs - asked.statements.toSet()
         // A message that came with nothing but statements is about them.
         if (rest.any { it is AiInput.File }) {
-            start { asked.documents.copy(inputs = rest) }
+            start(options = asked.read.options) { asked.read.documents.copy(inputs = rest) }
         } else {
             dismiss()
         }
@@ -214,7 +232,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     /** The user says they're no statements, or wants them read anyway. */
     fun readStatementsAnyway() {
         val asked = held ?: return
-        start(allowStatements = true) { asked.documents }
+        start(options = asked.read.options.anyway()) { asked.read.documents }
     }
 
     private fun learn(lessons: List<LayoutLesson>) {
@@ -278,24 +296,21 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * A single entry read from a quick-add [note] opens in the form instead of the review. [before]
-     * is the review whose documents are read again, to go back to if that fails.
+     * A single entry read from a quick-add [note] opens in the form instead of the review.
      */
     private fun start(
         note: String? = null,
         lockedBefore: Int = 0,
-        readHere: Boolean = true,
-        before: ImportState.Review? = null,
-        allowStatements: Boolean = false,
+        options: ReadOptions = ReadOptions(),
         load: suspend () -> ReadDocuments
     ) {
         clear()
         _state.value = ImportState.Reading
         job = viewModelScope.launch {
             val loaded = load()
-            val opened = pdfs.openRedacted(loaded.inputs, readHere, allowStatements)
+            val opened = pdfs.openRedacted(loaded.inputs, options.readHere, options.allowStatements)
             if (opened.statements.isNotEmpty()) {
-                held = Held(loaded, opened.statements)
+                held = Held(Read(loaded, options), opened.statements)
                 _state.value = ImportState.Statement(opened.statements.size)
                 return@launch
             }
@@ -312,7 +327,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 .toExtracted(basis, currency, LocalDate.now(), onPhone = true)
             // Not after a failed read, when the files the phone read aren't at hand any more.
             val canUseGemini = opened.entries.isNotEmpty() && app.aiEnabledFlow().first()
-            if (canUseGemini) readOnPhone = loaded
+            if (canUseGemini) readOnPhone = Read(loaded, options)
 
             suspend fun review(entries: List<ExtractedEntry>) = ImportState.Review(
                 entries = prepare(entries),
@@ -353,10 +368,10 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             _state.value = when (result) {
                 is AiResult.Error -> {
                     if (result.reason.canRetry) {
-                        pendingRetry = Retry(documents, locked, note, before)
+                        pendingRetry = Retry(documents, locked, note, options.before)
                     }
                     val read = if (onPhone.isEmpty()) null else review(onPhone)
-                    afterFailure(result.reason, before, read)
+                    afterFailure(result.reason, options.before, read)
                 }
 
                 is AiResult.Success ->

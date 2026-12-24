@@ -48,6 +48,10 @@ import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.finance.StatementImport
@@ -63,9 +67,7 @@ import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.StatementRow
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.SumCheck
-import com.example.mymaser.finance.statement.firstDatedRow
 import com.example.mymaser.finance.statement.isEnough
-import com.example.mymaser.finance.statement.titles
 import com.example.mymaser.gui.components.ChipRow
 import com.example.mymaser.gui.components.ContentMaxWidth
 import com.example.mymaser.gui.components.Note
@@ -73,6 +75,7 @@ import com.example.mymaser.gui.components.ScreenColumn
 import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.SegmentedChoice
 import com.example.mymaser.gui.components.SheetTitle
+import com.example.mymaser.gui.components.isLargeText
 import com.example.mymaser.gui.components.isolated
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
@@ -84,7 +87,8 @@ import kotlinx.coroutines.launch
 internal fun StatementImportScreen(
     state: StatementImport,
     onSkip: () -> Unit,
-    onSetColumns: (ColumnMap, StatementKind) -> Unit,
+    onChooseColumns: (ColumnMap, StatementKind) -> Unit,
+    onUseColumns: () -> Unit,
     onFixColumns: () -> Unit,
     onChooseAccount: (Account?) -> Unit,
     onNameAccount: (String) -> Unit,
@@ -93,7 +97,14 @@ internal fun StatementImportScreen(
 ) {
     var isLeaving by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = state != StatementImport.Idle) {
-        if (state is StatementImport.Failed) onSkip() else isLeaving = true
+        when {
+            state is StatementImport.Failed -> onSkip()
+
+            // It's over in a moment, and can be undone.
+            (state as? StatementImport.Review)?.isSaving == true -> Unit
+
+            else -> isLeaving = true
+        }
     }
     when (state) {
         StatementImport.Idle -> Unit
@@ -110,7 +121,7 @@ internal fun StatementImportScreen(
 
         is StatementImport.Failed -> Failure(state, onSkip)
 
-        is StatementImport.Columns -> ColumnChoice(state, onSetColumns)
+        is StatementImport.Columns -> ColumnChoice(state, onChooseColumns, onUseColumns)
 
         is StatementImport.Review -> Review(
             state,
@@ -188,20 +199,14 @@ private fun StatementColumn?.label(): Int = when (this) {
     StatementColumn.Card -> R.string.finance_column_card
 }
 
-private const val SAMPLES = 3
-
 /** The user says which column is which; it's remembered for statements laid out the same. */
 @Composable
 private fun ColumnChoice(
     state: StatementImport.Columns,
-    onDone: (ColumnMap, StatementKind) -> Unit
+    onChoose: (ColumnMap, StatementKind) -> Unit,
+    onDone: () -> Unit
 ) {
-    var columns by remember(state) { mutableStateOf(state.columns) }
-    var kind by remember(state) { mutableStateOf(state.kind) }
-    val titles = remember(state) { state.table.titles().orEmpty() }
-    val samples = remember(state) {
-        state.table.rows.drop(maxOf(state.table.firstDatedRow(), 0)).take(SAMPLES)
-    }
+    val columns = state.columns
     ScreenColumn {
         SheetTitle(stringResource(R.string.finance_columns_title))
         Text(stringResource(R.string.finance_columns_text))
@@ -210,12 +215,13 @@ private fun ColumnChoice(
                 StatementKind.Bank to stringResource(R.string.finance_kind_bank),
                 StatementKind.Card to stringResource(R.string.finance_kind_card)
             ),
-            selected = kind,
-            onSelect = { kind = it }
+            selected = state.kind,
+            onSelect = { onChoose(columns, it) }
         )
         repeat(state.table.width) { index ->
-            val values = samples.mapNotNull { it.getOrNull(index)?.takeIf(String::isNotBlank) }
-            val title = titles.getOrNull(index).orEmpty()
+            val values =
+                state.samples.mapNotNull { it.getOrNull(index)?.takeIf(String::isNotBlank) }
+            val title = state.titles.getOrNull(index).orEmpty()
             if (title.isNotBlank() || values.isNotEmpty()) {
                 ColumnRow(
                     title = title.ifBlank {
@@ -225,15 +231,15 @@ private fun ColumnChoice(
                     column = columns[index],
                     onChange = { chosen ->
                         // Each is one column at most, so choosing it again moves it here.
-                        columns = columns.filter { it.key != index && it.value != chosen } +
-                            listOfNotNull(chosen?.let { index to it })
+                        val others = columns.filter { it.key != index && it.value != chosen }
+                        onChoose(others + listOfNotNull(chosen?.let { index to it }), state.kind)
                     }
                 )
             }
         }
         if (!columns.isEnough) Note(stringResource(R.string.finance_columns_needed))
         Button(
-            onClick = { onDone(columns, kind) },
+            onClick = onDone,
             enabled = columns.isEnough,
             modifier = Modifier.align(Alignment.End)
         ) { Text(stringResource(R.string.finance_continue)) }
@@ -248,17 +254,24 @@ private fun ColumnRow(
     onChange: (StatementColumn?) -> Unit
 ) {
     var isOpen by remember { mutableStateOf(false) }
+    val choice = stringResource(column.label())
+    // Which column the button is of is in the title over it, which a screen reader reads apart.
+    val described = "$title, $choice"
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(isolated(title), style = MaterialTheme.typography.titleMedium)
         if (values.isNotEmpty()) Note(values.joinToString(" · ") { isolated(it) })
         Box {
-            OutlinedButton(onClick = { isOpen = true }) {
-                Text(stringResource(column.label()))
+            OutlinedButton(
+                onClick = { isOpen = true },
+                modifier = Modifier.semantics { contentDescription = described }
+            ) {
+                Text(choice, Modifier.clearAndSetSemantics {})
                 Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
             }
             DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
                 (listOf(null) + StatementColumn.entries).forEach { option ->
                     DropdownMenuItem(
+                        modifier = Modifier.semantics { selected = option == column },
                         text = { Text(stringResource(option.label())) },
                         onClick = {
                             isOpen = false
@@ -282,7 +295,7 @@ private fun Review(
 ) {
     var showsNew by rememberSaveable { mutableStateOf(false) }
     var showsKnown by rememberSaveable { mutableStateOf(false) }
-    val indexed = state.rows.withIndex().groupBy { it.value.state }
+    val indexed = remember(state.rows) { state.rows.withIndex().groupBy { it.value.state } }
     val defaultName = stringResource(state.parsed.kind.defaultName())
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         LazyColumn(
@@ -323,7 +336,7 @@ private fun Review(
         val count = state.chosen.size
         Button(
             onClick = { onSave(state.account.name.trim().ifEmpty { defaultName }) },
-            enabled = !state.isSaving,
+            enabled = state.canSave,
             modifier = Modifier
                 .widthIn(max = ContentMaxWidth)
                 .fillMaxWidth()
@@ -424,12 +437,16 @@ private fun AccountChoice(
 @Composable
 private fun Findings(state: StatementImport.Review, onFixColumns: () -> Unit) {
     val parsed = state.parsed
+    val [first, last] = remember(parsed) {
+        parsed.rows.minOf { it.day } to parsed.rows.maxOf { it.day }
+    }
+    val counted = remember(state.rows) { state.rows.groupingBy { it.state }.eachCount() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             stringResource(
                 R.string.finance_period,
-                parsed.rows.minOf { it.day }.shortLabel(),
-                parsed.rows.maxOf { it.day }.shortLabel()
+                first.shortLabel(),
+                last.shortLabel()
             ),
             style = MaterialTheme.typography.titleMedium
         )
@@ -437,12 +454,12 @@ private fun Findings(state: StatementImport.Review, onFixColumns: () -> Unit) {
             RowState.New to R.plurals.finance_count_new,
             RowState.Known to R.plurals.finance_count_known,
             RowState.Unsure to R.plurals.finance_count_unsure
-        ).filter { state.count(it.first) > 0 }
+        ).filter { it.first in counted }
         Text(
             counts.map { [kind, label] ->
-                pluralStringResource(label, state.count(kind), state.count(kind))
-            }
-                .joinToString(" · ")
+                val count = counted.getValue(kind)
+                pluralStringResource(label, count, count)
+            }.joinToString(" · ")
         )
         val off = parsed.sums as? SumCheck.Off
         when (parsed.sums) {
@@ -459,7 +476,7 @@ private fun Findings(state: StatementImport.Review, onFixColumns: () -> Unit) {
             is SumCheck.Off -> Unit
         }
         if (off != null) {
-            val by = formatMinor(off.by, parsed.rows.first().currency)
+            val by = formatMinor(off.by, parsed.balanceCurrency ?: parsed.rows.first().currency)
             Finding(
                 Icons.Outlined.ReportProblem,
                 off.around?.let {
@@ -515,6 +532,14 @@ private fun UnsureRow(row: MergedRow, isAdded: Boolean, onChange: (Boolean) -> U
 
 @Composable
 private fun RowLine(row: StatementRow, modifier: Modifier = Modifier) {
+    if (isLargeText()) {
+        Column(modifier) {
+            Text(isolated(row.description))
+            Note(row.day.shortLabel())
+            SignedAmount(row.amount, row.currency)
+        }
+        return
+    }
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -565,6 +590,7 @@ private fun ReviewPreview() {
             {},
             {},
             {},
+            {},
             { _, _ -> },
             {}
         )
@@ -580,9 +606,12 @@ private fun ColumnChoicePreview() {
                 StatementTable(listOf(listOf("א", "ב", "ג"), listOf("01/12/2026", "Shop", "4.00"))),
                 "",
                 mapOf(0 to StatementColumn.Date),
-                StatementKind.Bank
-            )
-        ) { _, _ -> }
+                StatementKind.Bank,
+                titles = listOf("א", "ב", "ג"),
+                samples = listOf(listOf("01/12/2026", "Shop", "4.00"))
+            ),
+            { _, _ -> }
+        ) {}
     }
 }
 

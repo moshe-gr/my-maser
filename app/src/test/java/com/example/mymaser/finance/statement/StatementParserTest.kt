@@ -4,6 +4,7 @@ import com.example.mymaser.ai.Page
 import com.example.mymaser.ai.cellsOf
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -26,6 +27,19 @@ class StatementMoneyTest {
         assertEquals(StatementMoney(1000, "USD"), parseMoney("10 $"))
         assertEquals(StatementMoney(1000, "ILS"), parseMoney("10.00 ש\"ח"))
         assertEquals(50L, parseMoney(".5")?.minor)
+        // Files often hold two apostrophes for the quote.
+        listOf("ש''ח", "ש'ח", "ש״ח", "ש׳׳ח").forEach {
+            assertEquals(it, StatementMoney(1000, "ILS"), parseMoney("10.00 $it"))
+        }
+    }
+
+    @Test
+    fun aTitleMayNameItsColumnsCurrency() {
+        assertEquals("ILS", currencyIn("סכום חיוב בש\"ח"))
+        assertEquals("ILS", currencyIn("חובה (₪)"))
+        assertEquals("USD", currencyIn("Amount (USD)"))
+        assertNull(currencyIn("סכום"))
+        assertNull(currencyIn("₪ / $"))
     }
 
     @Test
@@ -57,6 +71,32 @@ class StatementColumnsTest {
         assertNull(headerIn(listOf("תיאור", "חובה")))
         assertNull(headerIn(listOf("תאריך", "תיאור")))
         assertNotNull(headerIn(listOf("תאריך", "תיאור", "חובה")))
+    }
+}
+
+class StatementDatesTest {
+    @Test
+    fun theWholeColumnTellsWhichNumberIsTheDay() {
+        val us = listOf("11/05/2026", "11/25/2026")
+        assertEquals(DateOrder.MonthFirst, dateOrder(us))
+        assertEquals(DateOrder.DayFirst, dateOrder(listOf("11/05/2026", "2026-11-25", "")))
+        assertEquals(DateOrder.Unclear, dateOrder(us + "25/11/2026"))
+        assertEquals(LocalDate.of(2026, 11, 5), readDate("11/05/2026", DateOrder.MonthFirst))
+        assertEquals(LocalDate.of(2026, 5, 11), readDate("11/05/2026", DateOrder.DayFirst))
+        assertNull(readDate("11/05/2026", DateOrder.Unclear))
+        assertEquals(LocalDate.of(2026, 11, 25), readDate("25/11/2026", DateOrder.Unclear))
+        assertEquals(LocalDate.of(2026, 11, 5), readDate("2026-11-05", DateOrder.Unclear))
+    }
+
+    @Test
+    fun aDayIsRecognizedInAnyFormButNotAnAmountOrAMonth() {
+        listOf(
+            "03/25", "03/25/2026", "12.05.2026", "2026-12-01", "Mar 25", "25 Mar 2026",
+            "December 1, 2026", "25-Mar-26", "1 בדצמבר", "03/25 SHOP"
+        ).forEach { assertTrue(it, looksLikeDate(it)) }
+        listOf("12.05", "11/2026", "Mar 2026", "45/60", "1,234.00", "Market 12", "").forEach {
+            assertFalse(it, looksLikeDate(it))
+        }
     }
 }
 
@@ -170,6 +210,295 @@ class StatementParserTest {
         val read = parseStatement(odd, TODAY, "ILS", StatementKind.Bank, columns)!!
         assertEquals(listOf(-4000L, 500L), read.rows.map { it.amount })
         assertEquals(layoutKey(odd.likelyTitles()!!), read.layout)
+    }
+
+    @Test
+    fun theCurrencyComesFromTheClosestPlaceThatNamesOne() {
+        fun currencies(vararg rows: String) =
+            parseStatement(table(*rows), TODAY, "USD")!!.rows.map { it.currency }
+        assertEquals(
+            listOf("ILS", "ILS"),
+            currencies(
+                "תאריך | תיאור | חובה (₪) | זכות (₪)",
+                "01/12/2026 | גז | 30 |",
+                "02/12/2026 | משכורת | | 9000"
+            )
+        )
+        assertEquals(
+            listOf("EUR", "GBP", "ILS"),
+            currencies(
+                "תאריך | תיאור | סכום בש\"ח | מטבע",
+                "01/12/2026 | א | €30 | GBP",
+                "02/12/2026 | ב | 30 | GBP",
+                "03/12/2026 | ג | 30 |"
+            )
+        )
+        assertEquals(
+            listOf("USD"),
+            currencies("תאריך | תיאור | סכום", "01/12/2026 | גז | 30")
+        )
+    }
+
+    @Test
+    fun aCurrencyColumnIsUsedAndAnUnknownOneIsNotGuessed() {
+        val read = parse(
+            table(
+                "תאריך | תיאור | סכום | מטבע",
+                "01/12/2026 | Shop | 10.00 | USD",
+                "02/12/2026 | גז | 20.00 | ש''ח",
+                "03/12/2026 | מים | 30.00 |",
+                "04/12/2026 | Far shop | 40.00 | XXX"
+            )
+        )
+        assertEquals(listOf("USD", "ILS", "ILS"), read.rows.map { it.currency })
+        assertEquals(1, read.unread.size)
+    }
+
+    @Test
+    fun aPurchasePriceIsInItsOwnCurrency() {
+        val read = parse(
+            table(
+                "תאריך עסקה | שם בית עסק | סכום עסקה | מטבע עסקה",
+                "07/11/2026 | Shop | 10.00 | USD",
+                "08/11/2026 | Far shop | 10.00 | XXX"
+            )
+        )
+        val row = read.rows.single()
+        assertEquals(-1000L to "USD", row.amount to row.currency)
+        assertNull(row.originalAmount)
+        assertEquals(1, read.unread.size)
+    }
+
+    @Test
+    fun aDatesYearIsNoAccountNumber() {
+        fun digits(vararg preface: String) = parse(
+            table(*preface, "תאריך | תיאור | חובה | יתרה", "01/12/2026 | גז | 30.00 | 70.00")
+        ).lastDigits
+        assertNull(digits("דף חשבון תאריך הפקה: 20/12/2026"))
+        assertNull(digits("תנועות בחשבון לתאריך 20/12/2026"))
+        assertNull(digits("Account statement 01/11/2026"))
+        assertNull(digits("דף חשבון לחודש 11/2026"))
+        assertNull(digits("Account statement November 2026"))
+        assertEquals(
+            "8901",
+            digits("דף חשבון", "תאריך הפקה: 20/12/2026", "חשבון 12-345-678901")
+        )
+    }
+
+    @Test
+    fun aStatementOfSeveralCardsIsNoOnesOwn() {
+        val title = "תאריך | בית עסק | סכום חיוב"
+        val row = "01/12/2026 | מכולת | 50.00"
+
+        fun digits(vararg rows: String) = parse(table(*rows)).lastDigits
+        assertEquals("1234", digits("כרטיס המסתיים ב-1234", title, row))
+        assertEquals("4321", digits("כרטיס 4580-1234-5678-4321", title, row))
+        assertNull(
+            digits("כרטיס המסתיים ב-1234", title, row, "כרטיס המסתיים ב-5678", title, row)
+        )
+        val column = "תאריך | בית עסק | סכום חיוב | כרטיס"
+        assertEquals("1234", digits(column, "$row | 1234", "$row | 1234"))
+        assertNull(digits("כרטיס 1234", column, "$row | 1234", "$row | 5678"))
+    }
+
+    @Test
+    fun aLineWithoutADateIsListedNotDropped() {
+        val read = parse(
+            table(
+                "תאריך | תיאור | חובה | זכות",
+                " | עמלה | 400 |",
+                "1 בדצמבר | עמלה | 40.5 |",
+                " | | 217 |",
+                "01/12/2026 | גז | 30 |"
+            )
+        )
+        assertEquals(1, read.rows.size)
+        assertEquals(3, read.unread.size)
+        val price =
+            parse(table("תאריך | בית עסק | סכום עסקה", " | Shop | 40", "01/12/2026 | א | 5"))
+        assertEquals(1, price.unread.size)
+    }
+
+    @Test
+    fun aTransactionsPlaceIsFoundWithoutDecimals() {
+        val odd = table(
+            "הפקה | 20/12/2026",
+            "א | ב | ג",
+            "01/12/2026 | חשמל | 400",
+            "02/12/2026 | גז | 40.5",
+            "03/12/2026 | מים | 35.55"
+        )
+        assertEquals(2, odd.firstDatedRow())
+        assertEquals(odd.rows[1], odd.likelyTitles())
+        val whole = StatementTable(odd.rows.subList(1, 4))
+        assertEquals(whole.rows[0], whole.likelyTitles())
+    }
+
+    @Test
+    fun aCardsPlainAmountsAreMoneyOut() {
+        val read = parse(
+            table(
+                "תאריך | שם בית עסק | סכום",
+                "01/12/2026 | מכולת | 50.00",
+                "02/12/2026 | החזר | -20.00"
+            )
+        )
+        assertEquals(StatementKind.Card, read.kind)
+        assertEquals(listOf(-5000L, 2000L), read.rows.map { it.amount })
+    }
+
+    @Test
+    fun aCardsMinusForMoneyOutIsKept() {
+        val rows = table(
+            "Date | Merchant | Amount",
+            "01/12/2026 | Grocery | -45.00",
+            "02/12/2026 | Refund | 5.00",
+            "Total | | -40.00"
+        )
+        val read = parse(rows)
+        assertEquals(StatementKind.Card, read.kind)
+        assertEquals(listOf(-4500L, 500L), read.rows.map { it.amount })
+        assertEquals(SumCheck.AddsUp, read.sums)
+        // As when the user says so, or did for an earlier statement.
+        val asked = parseStatement(rows, TODAY, "ILS", StatementKind.Card)!!
+        assertEquals(listOf(-4500L, 500L), asked.rows.map { it.amount })
+    }
+
+    @Test
+    fun aPendingSectionGoesOnUntilAnotherIsNamed() {
+        val title = "תאריך | בית עסק | סכום חיוב"
+        val page = arrayOf(
+            "עסקאות שטרם נקלטו",
+            title,
+            "01/12/2026 | חנות עם שם | 50.00",
+            "ארוך מאוד",
+            "02/12/2026 | קפה | 15.00",
+            "עמוד 1 מתוך 2",
+            title,
+            "03/12/2026 | דלק | 200.00"
+        )
+        val read = parse(table(*page))
+        assertEquals(3, read.pending)
+        assertTrue(read.rows.isEmpty())
+        val posted = parse(table(*page, "עסקאות בארץ", title, "04/12/2026 | גז | 30.00"))
+        assertEquals(3 to 1, posted.pending to posted.rows.size)
+    }
+
+    @Test
+    fun rowsMarkedNotFinalOrOfTomorrowAreLeftForLater() {
+        val read = parse(
+            table(
+                "תאריך | בית עסק | סכום חיוב | הערות",
+                "01/12/2026 | מכולת | 50.00 | ממתין לאישור",
+                "${TODAY.plusDays(1)} | קפה | 15.00 |",
+                "$TODAY | גז | 30.00 |"
+            )
+        )
+        assertEquals(2, read.pending)
+        assertEquals(listOf(-3000L), read.rows.map { it.amount })
+    }
+
+    @Test
+    fun aDateAfterPaymentIsNoInstallment() {
+        val read = parse(
+            table(
+                "יתרה | חובה | תיאור | תאריך",
+                "1,400.00 | 100.00 | תשלום | 02/12/2026",
+                "1,300.00 | 100.00 | Loan payment 03/12/2026 | 03/12/2026",
+                "1,200.00 | 100.00 | ספה תשלום 2 מתוך 12 | 04/12/2026",
+                "1,100.00 | 100.00 | תשלום 5 מתוך 3 | 05/12/2026"
+            )
+        )
+        assertEquals(listOf(null, null, Installment(2, 12), null), read.rows.map { it.installment })
+    }
+
+    @Test
+    fun monthFirstDatesAreReadByTheirWholeColumn() {
+        val read = parse(
+            table(
+                "Date | Description | Amount",
+                "11/05/2026 | Shop | -4.00",
+                "11/25/2026 | Cafe | -5.00"
+            )
+        )
+        assertEquals(
+            listOf(LocalDate.of(2026, 11, 5), LocalDate.of(2026, 11, 25)),
+            read.rows.map { it.day }
+        )
+        val mixed = parse(
+            table(
+                "Date | Description | Amount",
+                "11/05/2026 | Shop | -4.00",
+                "11/25/2026 | Cafe | -5.00",
+                "25/11/2026 | Gas | -6.00"
+            )
+        )
+        assertEquals(1 to 2, mixed.rows.size to mixed.unread.size)
+    }
+
+    @Test
+    fun sectionsAndAGrandTotalAddUp() {
+        val title = "תאריך | בית עסק | סכום חיוב"
+
+        fun sums(second: String) = parse(
+            table(
+                title,
+                "01/12/2026 | מכולת | 50.00",
+                "סך הכול לחיוב | | 50.00",
+                "עסקאות בחו\"ל",
+                title,
+                "02/12/2026 | קפה | $second",
+                "סה\"כ | | 15.00",
+                "סה\"כ לכל הכרטיסים | | 65.00"
+            )
+        ).sums
+        assertEquals(SumCheck.AddsUp, sums("15.00"))
+        assertEquals(SumCheck.Off(100, null), sums("14.00"))
+    }
+
+    @Test
+    fun aBalancePrintedOnceADayIsFollowed() {
+        val rows = listOf(
+            "01/12/2026 | א | 10.00 |",
+            "01/12/2026 | ב | 20.00 | 970.00",
+            "02/12/2026 | ג | 70.00 | 900.00"
+        )
+        val title = "תאריך | תיאור | חובה | יתרה"
+        val read = parse(table(title, *rows.toTypedArray()))
+        assertEquals(SumCheck.AddsUp, read.sums)
+        assertEquals(100000L to 90000L, read.opening to read.closing)
+        val newestFirst = listOf(
+            "02/12/2026 | ג | 70.00 | 900.00",
+            "01/12/2026 | ב | 20.00 | 970.00",
+            "01/12/2026 | א | 10.00 |"
+        )
+        val reversed = parse(table(title, *newestFirst.toTypedArray()))
+        assertEquals(SumCheck.AddsUp, reversed.sums)
+        assertEquals(100000L to 90000L, reversed.opening to reversed.closing)
+    }
+
+    @Test
+    fun aSingleBalanceIsKeptWithNothingToCheck() {
+        val title = "תאריך | תיאור | חובה ($) | יתרה ($)"
+        val read = parse(table(title, "10/12/2026 | גז | 30.00 | 7,599.50"))
+        assertEquals(759950L, read.closing)
+        assertEquals("USD", read.balanceCurrency)
+        assertEquals(SumCheck.None, read.sums)
+        // Either of the two may be the last.
+        val unsure = parse(
+            table(title, "10/12/2026 | גז | 30.00 | 7,599.50", "10/12/2026 | מים | 5.00 |")
+        )
+        assertNull(unsure.closing)
+    }
+
+    @Test
+    fun theInstitutionIsNamedAsTheStatementNamesIt() {
+        val title = "תאריך | בית עסק | סכום חיוב"
+
+        fun name(preface: String) =
+            parse(table(preface, title, "01/12/2026 | מכולת | 50.00")).institution
+        assertEquals("American Express", name("American Express card"))
+        assertEquals("אמריקן אקספרס", name("כרטיס אמריקן אקספרס"))
     }
 
     @Test

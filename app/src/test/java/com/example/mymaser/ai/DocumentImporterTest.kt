@@ -101,4 +101,12 @@ class DocumentImporterTest {
             afterFailure(AiError.Failed, before = null, onPhone = null)
         )
     }
+
+    @Test
+    fun `reading again with Gemini keeps that the user allowed statements`() {
+        val shown = ImportState.Review(emptyList(), skipped = 0)
+        val options = ReadOptions().anyway().withGemini(shown)
+        assertEquals(ReadOptions(readHere = false, allowStatements = true, shown), options)
+        assertEquals(options, ReadOptions().withGemini(shown).anyway())
+    }
 }

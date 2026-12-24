@@ -391,6 +391,12 @@ internal fun ColumnScope.Unfinished(error: AiError, onRetry: () -> Unit) {
 
 @ScreenPreviews
 @Composable
+private fun StatementFoundPreview() {
+    MaserPreview { Column { StatementFound(count = 1, {}, {}) } }
+}
+
+@ScreenPreviews
+@Composable
 private fun UnfinishedPreview() {
     MaserPreview { Column { Unfinished(AiError.Network, onRetry = {}) } }
 }

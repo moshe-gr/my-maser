@@ -47,23 +47,32 @@ fun mergeStatement(rows: List<StatementRow>, stored: List<KnownRow>): List<Merge
         }
     }
     settle(RowState.Known) { row, known ->
-        row.reference.isNotEmpty() && row.reference == known.reference &&
-            nameKey(row.description) == nameKey(known.description)
+        row.hasReferenceOf(known) && nameKey(row.description) == nameKey(known.description)
     }
     settle(RowState.Known) { row, known ->
         nameKey(row.description) == nameKey(known.description)
     }
     // Another kind of file may cut a description short, or write it otherwise.
-    settle(RowState.Known) { row, known ->
-        row.reference.isNotEmpty() && row.reference == known.reference
-    }
+    settle(RowState.Known) { row, known -> row.hasReferenceOf(known) }
     settle(RowState.Unsure) { _, _ -> true }
     return rows.mapIndexed { index, row -> states[index] ?: MergedRow(row, RowState.New) }
 }
+
+private val BETWEEN_DIGITS = Regex("[\\s\\-־–]")
+
+/** The same reference is `0012345` in a PDF and 12345 in Excel. Empty when there's none. */
+private fun referenceKey(reference: String): String =
+    reference.visible().replace(BETWEEN_DIGITS, "").trimStart('0')
+
+private fun StatementRow.hasReferenceOf(known: KnownRow): Boolean =
+    referenceKey(reference).let { it.isNotEmpty() && it == referenceKey(known.reference) }
 
 /** False when both say something about themselves that can't be true of one transaction. */
 private fun StatementRow.mayBe(known: KnownRow): Boolean {
     fun <T : Any> agree(mine: T?, other: T?) = mine == null || other == null || mine == other
     return agree(chargeDay, known.chargeDay) && agree(installment?.number, known.installment) &&
-        agree(reference.ifEmpty { null }, known.reference.ifEmpty { null })
+        agree(
+            referenceKey(reference).ifEmpty { null },
+            referenceKey(known.reference).ifEmpty { null }
+        )
 }

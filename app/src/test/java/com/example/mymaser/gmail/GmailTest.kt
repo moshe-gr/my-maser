@@ -353,7 +353,7 @@ class GmailTest {
                 nowMillis = 1
             )
         }
-        assertEquals(GmailRun(found = 0), run)
+        assertEquals(GmailRun(found = 0, statements = 1), run)
         assertEquals(PendingImport.DONE, store.items.getValue("1").status)
     }
 

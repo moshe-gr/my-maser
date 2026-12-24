@@ -1,7 +1,5 @@
 package com.example.mymaser.finance.statement
 
-import com.example.mymaser.ai.parseDate
-
 /** A statement as rows of text, whatever kind of file it came from. */
 data class StatementTable(val rows: List<List<String>>) {
     val width: Int get() = rows.maxOfOrNull { it.size } ?: 0
@@ -33,11 +31,18 @@ sealed interface StatementRead {
 internal const val MAX_ROWS = 20_000
 internal const val MAX_COLUMNS = 60
 
-internal fun isDate(text: String): Boolean = parseDate(text.visible()) != null
+/**
+ * The row the first transaction is on, going by a date and an amount beside each other. Excel keeps
+ * `400.00` as `400`, so the dated rows just above, or all when none is surer, need only a number.
+ */
+internal fun StatementTable.firstDatedRow(): Int {
+    fun hasDateAnd(row: List<String>, isAmount: (String) -> Boolean) =
+        row.any(::isDate) && row.any { !isDate(it) && isAmount(it) }
 
-/** The row the first transaction is on, going by a date and an amount beside each other. */
-internal fun StatementTable.firstDatedRow(): Int = rows.indexOfFirst { row ->
-    row.any(::isDate) && row.any { !isDate(it) && isPrintedAmount(it) }
+    fun mayBeOne(row: List<String>) = hasDateAnd(row) { parseMoney(it) != null }
+    val sure = rows.indexOfFirst { hasDateAnd(it, ::isPrintedAmount) }
+    if (sure < 0) return rows.indexOfFirst(::mayBeOne)
+    return (sure downTo 1).firstOrNull { !mayBeOne(rows[it - 1]) } ?: 0
 }
 
 private val DECIMALS = Regex(".*\\.\\d{2}\\D*")

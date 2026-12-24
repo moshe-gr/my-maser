@@ -292,13 +292,16 @@ class KnownDocumentsTest {
     }
 
     @Test
-    fun `a question's PDF that isn't the report is only read as far as its first page`() {
+    fun `a question's PDF that isn't the report is only read as far as its first pages`() {
         val read = mutableListOf<Byte>()
         val counting = object : PdfUnlocker by unlocker {
             override fun read(bytes: ByteArray) =
                 unlocker.read(bytes).also { read += bytes.single() }
 
-            override fun readFirstPage(bytes: ByteArray) = unlocker.read(bytes)
+            override fun readFirstPages(bytes: ByteArray, pages: Int): PdfOpen.Text? {
+                assertEquals(PAGES_TO_TELL_BY, pages)
+                return unlocker.read(bytes)
+            }
         }
         val inputs = listOf(receiptPdf, reportPdf)
         val sent = unlockPdfs(inputs, counting, emptyList()).inputs
@@ -325,6 +328,107 @@ class KnownDocumentsTest {
         listOf(receipt(), payslip(), taxReport()).forEach {
             assertFalse(looksLikeStatement(cellsOf(it)))
         }
+    }
+
+    /** A title, a day and an amount for each of [rows] under no column names, and a last line. */
+    private fun listing(title: String, last: String, vararg rows: String) = cellsOf(
+        Page().apply {
+            right(1, 40f, 560f, title)
+            rows.forEachIndexed { index, day ->
+                val y = 80f + index * 15f
+                right(1, y, 500f, day)
+                right(1, y, 350f, "Shop")
+                right(1, y, 200f, "45.00")
+            }
+            right(1, 780f, 560f, last)
+        }.glyphs
+    )
+
+    @Test
+    fun `a list without known titles is a statement when it's long enough`() {
+        val days = Array(8) { "0${it + 1}/12/2026" }
+        assertTrue(looksLikeStatement(listing("הבנק", "יתרה", *days)))
+        assertFalse(looksLikeStatement(listing("הבנק", "יתרה", *days.copyOf(7).requireNoNulls())))
+        assertFalse(looksLikeStatement(listing("החנות", "תודה", *days)))
+    }
+
+    @Test
+    fun `a named statement is one whatever its days look like`() {
+        listOf("03/25/2026", "03/25", "Mar 25", "25 Mar 2026", "25.3.2026").forEach {
+            assertTrue(it, looksLikeStatement(listing("Account statement", "", it)))
+        }
+    }
+
+    @Test
+    fun `a statement mentioned in a sentence names no document`() {
+        val day = "25/03/2026"
+        listOf(
+            "This charge will appear on your credit card statement",
+            "הקבלה תופיע גם בדף חשבון שישלח אליך בחודש הבא",
+            "תודה רבה לך על תרומתך, ראה פירוט חיובים",
+            "החיוב יופיע על דף חשבון"
+        ).forEach { assertFalse(it, looksLikeStatement(listing(it, "", day))) }
+        listOf("דף חשבון", "Bank Leumi account statement").forEach {
+            assertTrue(it, looksLikeStatement(listing(it, "", day)))
+        }
+    }
+
+    @Test
+    fun `a locked statement is held back too, and sent only as text`() {
+        val locked = object : PdfUnlocker {
+            override fun open(bytes: ByteArray, passwords: List<String>) =
+                PdfOpen.Text("חשמל 100.00 ₪", statement())
+        }
+        val file = AiInput.File(byteArrayOf(9), MIME_PDF)
+        listOf(true, false).forEach { redactAll ->
+            val held = unlockPdfs(listOf(file), locked, emptyList(), redactAll = redactAll)
+            assertEquals(listOf(file), held.statements)
+            assertTrue(held.inputs.isEmpty())
+            val sent = unlockPdfs(
+                listOf(file),
+                locked,
+                emptyList(),
+                redactAll = redactAll,
+                allowStatements = true
+            )
+            assertTrue(sent.inputs.single() is AiInput.Text)
+        }
+    }
+
+    @Test
+    fun `an allowed statement goes as text alone, unless it's for a question`() {
+        val open = object : PdfUnlocker {
+            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+
+            override fun read(bytes: ByteArray) = PdfOpen.Text("חשמל 100.00 ₪", statement())
+        }
+        val file = AiInput.File(byteArrayOf(9), MIME_PDF)
+
+        fun sent(redactAll: Boolean) = unlockPdfs(
+            listOf(file),
+            open,
+            emptyList(),
+            redactAll = redactAll,
+            allowStatements = true
+        ).inputs.single()
+        assertTrue(sent(redactAll = true) is AiInput.Text)
+        assertEquals(file, sent(redactAll = false))
+    }
+
+    @Test
+    fun `a question's statement is found behind its cover page`() {
+        val cover = Page().apply { left(1, 60f, 100f, "Dear customer") }.glyphs
+        val behind = cover + statement().map { it.copy(page = 2) }
+        val open = object : PdfUnlocker {
+            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+
+            override fun read(bytes: ByteArray): PdfOpen.Text? = error("Not read whole")
+
+            override fun readFirstPages(bytes: ByteArray, pages: Int) =
+                PdfOpen.Text("", behind.filter { it.page <= pages })
+        }
+        val file = AiInput.File(byteArrayOf(9), MIME_PDF)
+        assertEquals(listOf(file), unlockPdfs(listOf(file), open, emptyList()).statements)
     }
 
     @Test

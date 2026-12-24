@@ -16,6 +16,12 @@ private val CURRENCY_MARK = Regex(
     "[₪$€£]|ש[\"״'׳]{1,2}ח|(?<!\\p{L})(?:שח|NIS|ILS|USD|EUR|GBP)(?!\\p{L})",
     RegexOption.IGNORE_CASE
 )
+
+/** The one currency [title] names for its column, as in `סכום חיוב (₪)`. */
+internal fun currencyIn(title: String): String? =
+    CURRENCY_MARK.findAll(title.visible()).mapNotNull { normalizeCurrency(it.value) }
+        .distinct().singleOrNull()
+
 private val NUMBER = Regex("(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?|\\.\\d+")
 private const val MINUS = "[-−–]"
 private val SIGNED =

@@ -37,6 +37,8 @@ data class Statement(
     val lastDay: LocalDate,
     /** In the smallest unit; null when the statement prints no balance, as a card's doesn't. */
     val closingBalance: Long? = null,
+    /** Of [closingBalance], which may not be the account's when a statement holds several. */
+    val closingCurrency: String? = null,
     val documentHash: String,
     val importedOn: LocalDate
 )

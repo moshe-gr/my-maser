@@ -187,6 +187,15 @@ fun GmailSetting(
                         }
                     }
                     if (current == GmailState.Connected) CheckStatus(progress, settings.lastCheck)
+                    if (settings.statements > 0) {
+                        Note(
+                            pluralStringResource(
+                                R.plurals.gmail_statements,
+                                settings.statements,
+                                settings.statements
+                            )
+                        )
+                    }
                 }
             }
         }

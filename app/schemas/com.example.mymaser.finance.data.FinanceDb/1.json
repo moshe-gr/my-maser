@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "0e08cd6130f4c0bbc1e7a87a40b3c268",
+    "identityHash": "18a2eb5c74d507dd5bd282f03f298c2e",
     "entities": [
       {
         "tableName": "Account",
@@ -47,7 +47,7 @@
       },
       {
         "tableName": "Statement",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `accountId` INTEGER NOT NULL, `firstDay` INTEGER NOT NULL, `lastDay` INTEGER NOT NULL, `closingBalance` INTEGER, `documentHash` TEXT NOT NULL, `importedOn` INTEGER NOT NULL, FOREIGN KEY(`accountId`) REFERENCES `Account`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `accountId` INTEGER NOT NULL, `firstDay` INTEGER NOT NULL, `lastDay` INTEGER NOT NULL, `closingBalance` INTEGER, `closingCurrency` TEXT, `documentHash` TEXT NOT NULL, `importedOn` INTEGER NOT NULL, FOREIGN KEY(`accountId`) REFERENCES `Account`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -77,6 +77,11 @@
             "fieldPath": "closingBalance",
             "columnName": "closingBalance",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "closingCurrency",
+            "columnName": "closingCurrency",
+            "affinity": "TEXT"
           },
           {
             "fieldPath": "documentHash",
@@ -302,7 +307,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0e08cd6130f4c0bbc1e7a87a40b3c268')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '18a2eb5c74d507dd5bd282f03f298c2e')"
     ]
   }
 }
