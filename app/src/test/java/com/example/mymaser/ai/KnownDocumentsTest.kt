@@ -418,6 +418,26 @@ class KnownDocumentsTest {
     }
 
     @Test
+    fun `a question's PDF too long to check waits for the user, unread`() {
+        val long = object : PdfUnlocker {
+            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+
+            override fun read(bytes: ByteArray) = PdfOpen.Text("Total: 77.00", receipt())
+
+            override fun isTooLong(bytes: ByteArray) = bytes.single() == 9.toByte()
+        }
+        val file = AiInput.File(byteArrayOf(9), MIME_PDF)
+        val held = unlockPdfs(listOf(receiptPdf, file), long, emptyList())
+        assertEquals(listOf(file), held.tooLong)
+        assertTrue(held.statements.isEmpty())
+        assertEquals(listOf<AiInput>(receiptPdf), held.inputs)
+        val sent = unlockPdfs(listOf(file), long, emptyList(), allowStatements = true)
+        assertEquals(listOf<AiInput>(file), sent.inputs)
+        // An import sends only the text the phone has read and checked.
+        assertTrue(unlockPdfs(listOf(file), long, emptyList(), redactAll = true).tooLong.isEmpty())
+    }
+
+    @Test
     fun `a statement is held back until the user says to send it`() {
         val pages = listOf(receipt(), taxReport(), statement())
         val fake = object : PdfUnlocker {

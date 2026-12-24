@@ -664,6 +664,8 @@
     <string name="statement_open_in_finances">פתח בכספים</string>
     <string name="statement_read_anyway">לא, שלח ל־Gemini לקריאה</string>
     <string name="statement_chat_text">קובץ שבחרת נראה כמו דף חשבון או פירוט אשראי. אם תצרף אותו, כולו יישלח ל־Google Gemini עם השאלה שלך. בכספים דפי חשבון נקראים בטלפון.</string>
+    <string name="pdf_too_long_title">ארוך מדי לבדיקה</string>
+    <string name="pdf_too_long_text">בקובץ PDF שבחרת יש יותר מ־200 עמודים, ולכן הטלפון לא יכול לבדוק אם יש בו דף חשבון או פירוט אשראי. אם תצרף אותו, כולו יישלח ל־Google Gemini עם השאלה שלך.</string>
     <string name="statement_leave_out">השאר בחוץ</string>
     <string name="statement_attach_anyway">צרף בכל זאת</string>
     <plurals name="finance_count_new">

@@ -489,6 +489,7 @@ fun MainScreen(
                     onAttach = chatViewModel::attach,
                     onRemoveAttachment = chatViewModel::removeAttachment,
                     onStatements = chatViewModel::decideStatements,
+                    onTooLong = chatViewModel::decideTooLong,
                     onAsk = { chatViewModel.ask(it, viewModel::chatData, ::describe) },
                     onAskSuggested = { question, text ->
                         chatViewModel.askSuggested(question, text, viewModel::chatData, ::describe)

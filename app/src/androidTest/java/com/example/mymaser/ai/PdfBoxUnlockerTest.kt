@@ -15,6 +15,7 @@ import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,6 +75,17 @@ class PdfBoxUnlockerTest {
     fun aPlainPdfsTextCanBeRead() {
         assertTrue(unlocker.read(payslip(null))?.text.orEmpty().contains("Net 12,880.50"))
         assertNull(unlocker.read(byteArrayOf(1, 2, 3)))
+    }
+
+    @Test
+    fun onlyAPdfWithPagesLeftUnreadIsTooLong() {
+        fun pages(count: Int) = PDDocument().use { document ->
+            repeat(count) { document.addPage(PDPage()) }
+            ByteArrayOutputStream().also { document.save(it) }.toByteArray()
+        }
+        assertFalse(unlocker.isTooLong(pages(MAX_READ_PAGES)))
+        assertTrue(unlocker.isTooLong(pages(MAX_READ_PAGES + 1)))
+        assertFalse(unlocker.isTooLong(byteArrayOf(1, 2, 3)))
     }
 
     /** Android's regex engine differs from the JVM's that unit tests run on. */

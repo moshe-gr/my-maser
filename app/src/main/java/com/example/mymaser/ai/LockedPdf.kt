@@ -35,13 +35,17 @@ fun interface PdfUnlocker {
 
     /** What's in a PDF that isn't locked, or null when it holds no readable text. */
     fun read(bytes: ByteArray): PdfOpen.Text? = null
+
+    /** Whether a PDF that isn't locked has more pages than [read] goes over. */
+    fun isTooLong(bytes: ByteArray): Boolean = false
 }
 
 /**
  * Inputs ready to send, with locked PDFs replaced by their redacted text or left out. [entries] were
  * read on the phone, from documents that aren't in [inputs] any more. [page] is what's printed on
  * the PDF in [inputs] when it's the only file there. [statements] are bank and card statements, kept
- * out of [inputs] as they must not be sent unless the user says so.
+ * out of [inputs] as they must not be sent unless the user says so. Neither must those [tooLong] to
+ * tell what's on every page.
  */
 data class Unlocked(
     val inputs: List<AiInput>,
@@ -49,7 +53,8 @@ data class Unlocked(
     val unreadable: Int,
     val entries: List<DocumentEntry> = emptyList(),
     val page: List<PdfCell>? = null,
-    val statements: List<AiInput.File> = emptyList()
+    val statements: List<AiInput.File> = emptyList(),
+    val tooLong: List<AiInput.File> = emptyList()
 )
 
 /** For imports and the Gmail check, whose payslips and receipts are short. */
@@ -68,7 +73,7 @@ const val MAX_OPEN_PDF_TEXT_CHARS = 200_000
 const val MAX_CHAT_PDF_TEXT_CHARS = 200_000
 
 /** Far more than any payslip, receipt or yearly report; a whole book would take minutes to read. */
-private const val MAX_READ_PAGES = 200
+internal const val MAX_READ_PAGES = 200
 
 internal const val PDF_TEXT_CUT =
     "\n(This PDF's text is too long; the rest of it is missing here.)"
@@ -84,7 +89,8 @@ fun isGarbled(text: String): Boolean = GLYPH_NUMBERS.containsMatchIn(text)
  * text and PDFs that aren't locked are sent as redacted text too, and PDFs that [readKnownDocument]
  * or one of the learned [layouts] can read aren't sent at all, unless [readHere] is off. Photos and
  * scans can only be read as they are. The Tax Authority's report is always sent as its table alone.
- * Bank and card statements are held back, unless the user said to go on with [allowStatements].
+ * Bank and card statements are held back, unless the user said to go on with [allowStatements]. So
+ * are PDFs that would be sent whole and are too long to look for one in.
  */
 fun unlockPdfs(
     given: List<AiInput>,
@@ -98,13 +104,20 @@ fun unlockPdfs(
 ): Unlocked {
     val opened = given.filterIsInstance<AiInput.File>().filter { it.mimeType == MIME_PDF }
         .associateWith { OpenedPdf(unlocker.open(it.bytes, passwords), it, unlocker) }
-    val statements = if (allowStatements) {
-        emptyList()
+    val tooLong = if (allowStatements || redactAll) {
+        emptySet()
     } else {
-        opened.filterValues { it.isStatement(layouts) }.keys.toList()
+        opened.filter { [file, pdf] ->
+            pdf.result == PdfOpen.NotLocked && unlocker.isTooLong(file.bytes)
+        }.keys
     }
-    val inputs = given - statements.toSet()
-    val pdfs = opened - statements.toSet()
+    val statements = if (allowStatements) {
+        emptySet()
+    } else {
+        (opened - tooLong).filterValues { it.isStatement(layouts) }.keys
+    }
+    val inputs = given - tooLong - statements
+    val pdfs = opened - tooLong - statements
     val known = if (readHere) readOnPhone(inputs, pdfs, layouts) else emptyMap()
 
     fun openText(file: AiInput.File, content: PdfOpen.Text?): AiInput {
@@ -143,7 +156,8 @@ fun unlockPdfs(
         unreadable = pdfs.values.count { it.result == PdfOpen.NoText },
         entries = known.values.flatten(),
         page = if (redactAll) pdfs[sentFile]?.cells else null,
-        statements = statements
+        statements = statements.toList(),
+        tooLong = tooLong.toList()
     )
 }
 
@@ -257,6 +271,14 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
         null
     } catch (_: RuntimeException) {
         null
+    }
+
+    override fun isTooLong(bytes: ByteArray): Boolean = try {
+        PDDocument.load(bytes).use { it.numberOfPages > MAX_READ_PAGES }
+    } catch (_: IOException) {
+        false
+    } catch (_: RuntimeException) {
+        false
     }
 
     private fun readContent(bytes: ByteArray, password: String): PdfOpen.Text? =

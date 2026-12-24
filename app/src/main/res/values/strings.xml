@@ -641,6 +641,8 @@
     <string name="statement_open_in_finances">Open in Finances</string>
     <string name="statement_read_anyway">No, send it to Gemini to read</string>
     <string name="statement_chat_text">A file you chose looks like a bank or card statement. If you attach it, all of it is sent to Google Gemini with your question. Finances reads statements on your phone instead.</string>
+    <string name="pdf_too_long_title">Too long to check</string>
+    <string name="pdf_too_long_text">A PDF you chose has more than 200 pages, so the phone can\'t check all of it for a bank or card statement. If you attach it, all of it is sent to Google Gemini with your question.</string>
     <string name="statement_leave_out">Leave it out</string>
     <string name="statement_attach_anyway">Attach anyway</string>
     <plurals name="finance_count_new">

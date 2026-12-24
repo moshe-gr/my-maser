@@ -1,6 +1,7 @@
 package com.example.mymaser.gui.screens
 
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,6 +106,7 @@ fun ChatScreen(
     onAttach: (List<Uri>) -> Unit,
     onRemoveAttachment: (ChatAttachment) -> Unit,
     onStatements: (attach: Boolean) -> Unit,
+    onTooLong: (attach: Boolean) -> Unit,
     onAsk: (String) -> Unit,
     onAskSuggested: (SuggestedQuestion, String) -> Unit,
     onRetry: () -> Unit,
@@ -222,7 +224,21 @@ fun ChatScreen(
             }
         }
         Attachments(draft, onRemoveAttachment)
-        if (draft.statements.isNotEmpty() && !draft.reading) StatementDialog(onStatements)
+        when {
+            draft.reading -> Unit
+
+            draft.statements.isNotEmpty() -> HeldDialog(
+                R.string.statement_found_title,
+                R.string.statement_chat_text,
+                onStatements
+            )
+
+            draft.tooLong.isNotEmpty() -> HeldDialog(
+                R.string.pdf_too_long_title,
+                R.string.pdf_too_long_text,
+                onTooLong
+            )
+        }
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
@@ -270,13 +286,17 @@ private fun AttachButton(enabled: Boolean, onAttach: (List<Uri>) -> Unit) {
     }
 }
 
-/** Asks before a bank or card statement is attached, as the whole of it would be sent. */
+/** Asks before what is or may be a bank or card statement is attached, as all of it would be sent. */
 @Composable
-private fun StatementDialog(onDecide: (attach: Boolean) -> Unit) {
+private fun HeldDialog(
+    @StringRes title: Int,
+    @StringRes text: Int,
+    onDecide: (attach: Boolean) -> Unit
+) {
     AlertDialog(
         onDismissRequest = { onDecide(false) },
-        title = { Text(stringResource(R.string.statement_found_title)) },
-        text = { Text(stringResource(R.string.statement_chat_text)) },
+        title = { Text(stringResource(title)) },
+        text = { Text(stringResource(text)) },
         confirmButton = {
             TextButton(onClick = { onDecide(false) }) {
                 Text(stringResource(R.string.statement_leave_out))
@@ -479,7 +499,15 @@ private fun Problem(
 @ScreenPreviews
 @Composable
 private fun StatementDialogPreview() {
-    MaserPreview { StatementDialog {} }
+    MaserPreview {
+        HeldDialog(R.string.statement_found_title, R.string.statement_chat_text) {}
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun TooLongDialogPreview() {
+    MaserPreview { HeldDialog(R.string.pdf_too_long_title, R.string.pdf_too_long_text) {} }
 }
 
 @ScreenPreviews
@@ -526,6 +554,7 @@ private fun ChatScreenPreview() {
             onAttach = {},
             onRemoveAttachment = {},
             onStatements = {},
+            onTooLong = {},
             onAsk = {},
             onAskSuggested = { _, _ -> },
             onRetry = {},

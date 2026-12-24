@@ -86,14 +86,16 @@ class ChatAttachment(val file: ChatFile, val input: AiInput)
 
 /**
  * Files waiting to be sent with the next question, and how many of the last picked were left out.
- * [statements] look like bank or card statements, and wait for the user to say they may be sent.
+ * [statements] look like bank or card statements and [tooLong] have too many pages to tell; both wait
+ * for the user to say they may be sent.
  */
 data class ChatDraft(
     val attachments: List<ChatAttachment> = emptyList(),
     val reading: Boolean = false,
     val skipped: Int = 0,
     val locked: Int = 0,
-    val statements: List<ChatAttachment> = emptyList()
+    val statements: List<ChatAttachment> = emptyList(),
+    val tooLong: List<ChatAttachment> = emptyList()
 )
 
 /**
@@ -171,7 +173,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Files that wait for the user's word are in memory too, and may be sent together. */
     private fun bytesLeft(): Int = with(_draft.value) {
-        MAX_FILE_BYTES - (attachments + statements).sumOf { it.input.sentBytes }
+        MAX_FILE_BYTES - (attachments + statements + tooLong).sumOf { it.input.sentBytes }
     }
 
     private suspend fun add(
@@ -183,25 +185,36 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val left = bytesLeft()
         val opened = lockedPdfs.open(inputs, pdfTextLeft(attached), allowStatements)
         // A locked PDF's text can be larger than the PDF itself.
-        val [kept, tooLong] = opened.inputs.partition { it.sentBytes <= left }
+        val [kept, tooLarge] = opened.inputs.partition { it.sentBytes <= left }
         _draft.update { draft ->
             draft.copy(
                 attachments = draft.attachments + kept.map { ChatAttachment(file, it) },
-                skipped = draft.skipped + opened.unreadable + tooLong.size,
+                skipped = draft.skipped + opened.unreadable + tooLarge.size,
                 locked = draft.locked + opened.locked,
-                statements = draft.statements + opened.statements.map { ChatAttachment(file, it) }
+                statements = draft.statements + opened.statements.map { ChatAttachment(file, it) },
+                tooLong = draft.tooLong + opened.tooLong.map { ChatAttachment(file, it) }
             )
         }
     }
 
     /** What the user decided about the statements among the files: attach them, or leave them out. */
-    fun decideStatements(attach: Boolean) {
-        val statements = _draft.value.statements
-        if (statements.isEmpty() || busy) return
-        _draft.update { it.copy(statements = emptyList(), reading = attach) }
+    fun decideStatements(attach: Boolean) =
+        decide(_draft.value.statements, attach) { copy(statements = emptyList()) }
+
+    /** The same about the files too long to look for a statement in. */
+    fun decideTooLong(attach: Boolean) =
+        decide(_draft.value.tooLong, attach) { copy(tooLong = emptyList()) }
+
+    private fun decide(
+        held: List<ChatAttachment>,
+        attach: Boolean,
+        without: ChatDraft.() -> ChatDraft
+    ) {
+        if (held.isEmpty() || busy) return
+        _draft.update { it.without().copy(reading = attach) }
         if (!attach) return
         viewModelScope.launch {
-            statements.forEach { add(it.file, listOf(it.input), allowStatements = true) }
+            held.forEach { add(it.file, listOf(it.input), allowStatements = true) }
             _draft.update { it.copy(reading = false) }
         }
     }
