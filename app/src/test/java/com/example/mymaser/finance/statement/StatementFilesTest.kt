@@ -209,6 +209,15 @@ class StatementFilesTest {
         )
     }
 
+    @Test
+    fun whatIsWrittenOverTheTableDoesNotTellItsSeparator() {
+        val over = "Bank, branch 123\nAccount, 4567\nPeriod, December 2026\n"
+        listOf("Date;Description;Debit;Credit;Balance", "א;ב;ג;ד;ה").forEach { titles ->
+            val rows = rows("$over$titles\n01/12/2026;Gas, big;1,210.00;;90.00".toByteArray())
+            assertEquals(listOf("01/12/2026", "Gas, big", "1,210.00", "", "90.00"), rows.last())
+        }
+    }
+
     @Test(timeout = 20_000)
     fun aPageOfNothingButStartsIsReadQuickly() {
         val table = "<table><tr><td>א</td><td>1</td></tr></table>"

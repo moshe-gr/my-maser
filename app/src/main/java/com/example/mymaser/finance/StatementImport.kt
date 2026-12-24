@@ -36,8 +36,21 @@ sealed interface StatementImport {
         val kind: StatementKind,
         val titles: List<String>,
         /** A few of the table's rows. */
-        val samples: List<List<String>>
-    ) : StatementImport
+        val samples: List<List<String>>,
+        /** See [Review.hasMinusForOut]. */
+        val hasMinusForOut: Boolean? = null
+    ) : StatementImport {
+        /** What the user said of the minus was about the column and kind they saw it in. */
+        fun choosing(columns: ColumnMap, kind: StatementKind): Columns {
+            fun ColumnMap.amounts() = filterValues { it == StatementColumn.Amount }.keys
+            val isSame = kind == this.kind && columns.amounts() == this.columns.amounts()
+            return copy(
+                columns = columns,
+                kind = kind,
+                hasMinusForOut = hasMinusForOut.takeIf { isSame }
+            )
+        }
+    }
 
     data class Review(
         val table: StatementTable,
@@ -49,6 +62,8 @@ sealed interface StatementImport {
         val account: Account,
         /** Columns the user pointed out, to remember once saved. */
         val columns: ColumnMap?,
+        /** What the user said a card's minus means, or null while it's only worked out. */
+        val hasMinusForOut: Boolean? = null,
         /** The day this very file was imported before. */
         val importedBefore: LocalDate?,
         /** The account's transactions [rows] were compared with. */
@@ -119,7 +134,8 @@ internal fun Txn.toKnown() = KnownRow(
     description = description,
     chargeDay = chargeDay,
     reference = reference,
-    installment = installment
+    installment = installment,
+    balance = balance
 )
 
 internal fun MergedRow.toTxn() = Txn(

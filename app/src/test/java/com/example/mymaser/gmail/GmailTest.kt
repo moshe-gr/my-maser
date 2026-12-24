@@ -531,8 +531,13 @@ class GmailTest {
                 return byteArrayOf(1)
             }
         }
-        val client = ScriptedClient(mapOf("slip" to AiResult.Success("""{"entries":[]}""")))
-        run(source, FakeStore(), client)
+        // It may be a statement, so nothing that came with it is sent either.
+        val client = object : AiClient {
+            override suspend fun extract(inputs: List<AiInput>) = error("Nothing is sent")
+        }
+        val store = FakeStore()
+        run(source, store, client)
         assertEquals(listOf(1), requested)
+        assertEquals(PendingImport.DONE, store.items.getValue("1").status)
     }
 }

@@ -34,15 +34,26 @@ private const val SEPARATORS = ",;\t"
 internal fun readCsv(text: String): StatementTable =
     StatementTable(separated(text, separatorOf(text), MAX_ROWS))
 
-/** How many of the first rows have as many columns as each other, by how many those are. */
-private fun usualWidth(text: String, separator: Char): Pair<Int, Int> =
-    separated(text, separator, SAMPLE_ROWS).map { it.size }.filter { it > 1 }
-        .groupingBy { it }.eachCount().toList()
-        .maxWithOrNull(compareBy({ it.second }, { it.first })) ?: (0 to 0)
+/** How well a separator suits a file, by its first rows. */
+private class Fit(rows: List<List<String>>) {
+    /** Rows that come out as column titles or a transaction. */
+    val telling = rows.count { row ->
+        headerIn(row) != null ||
+            (row.any(::isDate) && row.any { !isDate(it) && isPrintedAmount(it) })
+    }
+    private val usual = rows.map { it.size }.filter { it > 1 }.groupingBy { it }.eachCount()
+        .maxWithOrNull(compareBy({ it.value }, { it.key }))
+    val alike = usual?.value ?: 0
+    val width = usual?.key ?: 0
+}
 
-/** The one that gives the most rows as many columns as each other; values may hold the others. */
-private fun separatorOf(text: String): Char = SEPARATORS.associateWith { usualWidth(text, it) }
-    .maxWith(compareBy({ it.value.second }, { it.value.first })).key
+/**
+ * The one that makes the most sense of the rows, or else gives the most of them as many columns as
+ * each other: values may hold the others, and so may what's written over the table.
+ */
+private fun separatorOf(text: String): Char =
+    SEPARATORS.associateWith { Fit(separated(text, it, SAMPLE_ROWS)) }
+        .maxWith(compareBy({ it.value.telling }, { it.value.alike }, { it.value.width })).key
 
 private fun separated(text: String, separator: Char, maxRows: Int): List<List<String>> {
     val rows = mutableListOf<List<String>>()

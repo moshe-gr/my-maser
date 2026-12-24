@@ -52,6 +52,34 @@ class StatementMergeTest {
     }
 
     @Test
+    fun aNumberCutShortDoesNotTellTwoAccountsApart() {
+        val transfer = "העברה לחשבון •••8901"
+        assertEquals(
+            listOf(RowState.Unsure),
+            states(listOf(row(transfer)), listOf(known(1, transfer)))
+        )
+        // Its reference or the balance after it does.
+        assertEquals(
+            listOf(RowState.Known),
+            states(listOf(row(transfer, "77")), listOf(known(1, transfer, "77")))
+        )
+        val stored = listOf(known(1, transfer).copy(balance = 500))
+        assertEquals(
+            listOf(RowState.Known),
+            states(listOf(row(transfer).copy(balance = 500)), stored)
+        )
+        assertEquals(
+            listOf(RowState.Unsure),
+            states(listOf(row(transfer).copy(balance = 400)), stored)
+        )
+        // A reference cut short can only tell that they differ.
+        val cut = listOf(known(1, "העברה", "•••8901"))
+        assertEquals(listOf(RowState.Known), states(listOf(row("העברה", "•••8901")), cut))
+        assertEquals(listOf(RowState.Unsure), states(listOf(row("זיכוי", "•••8901")), cut))
+        assertEquals(listOf(RowState.New), states(listOf(row("העברה", "•••8902")), cut))
+    }
+
+    @Test
     fun theNextInstallmentIsNew() {
         assertEquals(
             listOf(RowState.New),

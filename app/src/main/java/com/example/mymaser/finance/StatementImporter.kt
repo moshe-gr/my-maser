@@ -117,7 +117,8 @@ class StatementImporter internal constructor(
         table: StatementTable,
         documentHash: String,
         columns: ColumnMap?,
-        kind: StatementKind
+        kind: StatementKind,
+        hasMinusForOut: Boolean? = null
     ): StatementImport = withContext(Dispatchers.Default) {
         val titles = table.titles().orEmpty()
         StatementImport.Columns(
@@ -126,26 +127,41 @@ class StatementImporter internal constructor(
             columns = columns ?: headerIn(titles).orEmpty(),
             kind = kind,
             titles = titles,
-            samples = table.rows.drop(maxOf(table.firstDatedRow(), 0)).take(SAMPLES)
+            samples = table.rows.drop(maxOf(table.firstDatedRow(), 0)).take(SAMPLES),
+            hasMinusForOut = hasMinusForOut
         )
     }
 
     /** What the user chose so far, kept here so turning the phone doesn't lose it. */
     fun chooseColumns(columns: ColumnMap, kind: StatementKind) = queue.update {
-        if (it is StatementImport.Columns) it.copy(columns = columns, kind = kind) else it
+        if (it is StatementImport.Columns) it.choosing(columns, kind) else it
     }
 
     /** The user said which column is which. */
     fun useColumns() {
         val asked = state.value as? StatementImport.Columns ?: return
-        queue.run { review(asked.table, asked.documentHash, asked.columns, asked.kind) }
+        queue.run {
+            review(
+                asked.table,
+                asked.documentHash,
+                asked.columns,
+                asked.kind,
+                asked.hasMinusForOut
+            )
+        }
     }
 
     /** The user says something was read from the wrong column. */
     fun fixColumns() {
         val shown = review?.takeIf { !it.isSaving } ?: return
         queue.run {
-            askForColumns(shown.table, shown.documentHash, shown.columns, shown.parsed.kind)
+            askForColumns(
+                shown.table,
+                shown.documentHash,
+                shown.columns,
+                shown.parsed.kind,
+                shown.hasMinusForOut
+            )
         }
     }
 
@@ -153,11 +169,12 @@ class StatementImporter internal constructor(
         table: StatementTable,
         documentHash: String,
         columns: ColumnMap?,
-        kind: StatementKind?
+        kind: StatementKind?,
+        hasMinusForOut: Boolean? = null
     ): StatementImport {
         val currency = app.displayCurrencyFlow().first()
         val parsed = withContext(Dispatchers.Default) {
-            parseStatement(table, LocalDate.now(), currency, kind, columns)
+            parseStatement(table, LocalDate.now(), currency, kind, columns, hasMinusForOut)
         }
         if (parsed == null || parsed.rows.isEmpty()) {
             Log.i(TAG, "No transactions in ${table.rows.size} rows")
@@ -175,6 +192,7 @@ class StatementImporter internal constructor(
                 accounts = accounts,
                 account = accountFor(parsed, accounts) ?: newAccount(parsed),
                 columns = columns,
+                hasMinusForOut = hasMinusForOut,
                 importedBefore = null
             )
         )
@@ -215,6 +233,7 @@ class StatementImporter internal constructor(
         val shown = review?.takeIf { !it.isSaving } ?: return
         compareAgain(shown) {
             val currency = app.displayCurrencyFlow().first()
+            val hasMinusForOut = !it.parsed.hasMinusForOut
             val parsed = withContext(Dispatchers.Default) {
                 parseStatement(
                     it.table,
@@ -222,11 +241,15 @@ class StatementImporter internal constructor(
                     currency,
                     it.parsed.kind,
                     it.columns,
-                    hasMinusForOut = !it.parsed.hasMinusForOut
+                    hasMinusForOut
                 )
             }
             // The rows are others now, so what was ticked among them isn't.
-            it.copy(parsed = parsed ?: it.parsed, added = emptySet())
+            if (parsed == null) {
+                it
+            } else {
+                it.copy(parsed = parsed, hasMinusForOut = hasMinusForOut, added = emptySet())
+            }
         }
     }
 

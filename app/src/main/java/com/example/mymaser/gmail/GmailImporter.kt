@@ -50,7 +50,8 @@ data class GmailRun(
  * Reads new matching emails into [PendingImport]s. Each email is looked at once: what it holds is
  * kept for review, and emails with nothing to add are remembered so they're skipped next time.
  * [unlock] redacts what's sent and reads the documents the phone knows by itself. An email with no
- * amount in it isn't sent at all, and neither is one with a bank or card statement.
+ * amount in it isn't sent at all, and neither is one with a bank or card statement, or with a PDF
+ * too big to tell.
  * An entry the document gives no date is dated the day the email arrived in [zone] (see
  * [parseExtraction][com.example.mymaser.ai.parseExtraction]), not the day it's reviewed.
  * [onStatements] hears how many emails so far held a statement, before the last of them is settled,
@@ -118,6 +119,7 @@ class GmailImporter(
                 return stoppedByNetwork(e, found, locked)
             }
             val opened = unlock(attached)
+            val leftOut = message.pdfs.size - attached.count { it is AiInput.File }
             val parts =
                 "text=${message.text.length} pdfs=${message.pdfs.size} attached=${attached.size}"
             if (opened.locked > 0) {
@@ -137,7 +139,8 @@ class GmailImporter(
                 onStatements(++statements)
                 log("$id: a bank or card statement, not sent")
             }
-            val nothingToSend = opened.statements.isNotEmpty() ||
+            if (leftOut > 0) log("$id: $leftOut PDF(s) too big to read, not sent")
+            val nothingToSend = opened.statements.isNotEmpty() || leftOut > 0 ||
                 inputs.all { it is AiInput.Text && !mayHoldAmount(it.text) }
             if (nothingToSend && readHere.isNotEmpty()) {
                 log("$id: $parts, ${readHere.size} entr(ies) read on the phone")

@@ -5,6 +5,7 @@ import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.statement.Installment
 import com.example.mymaser.finance.statement.ParsedStatement
 import com.example.mymaser.finance.statement.RowState
+import com.example.mymaser.finance.statement.StatementColumn
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementRow
 import com.example.mymaser.finance.statement.StatementTable
@@ -13,6 +14,7 @@ import com.example.mymaser.finance.statement.mergeStatement
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,6 +61,25 @@ class StatementImportTest {
         assertTrue(again.all { it.state == RowState.Known })
         val txn = stored(rows)[1]
         assertEquals(2 to 12, txn.installment to txn.installments)
+    }
+
+    @Test
+    fun `what a minus means is kept while the amounts are read from the same column`() {
+        val columns = mapOf(0 to StatementColumn.Date, 1 to StatementColumn.Amount)
+        val shown = StatementImport.Columns(
+            StatementTable(emptyList()),
+            "hash",
+            columns,
+            StatementKind.Card,
+            titles = emptyList(),
+            samples = emptyList(),
+            hasMinusForOut = true
+        )
+        val named = columns + (2 to StatementColumn.Description)
+        assertEquals(true, shown.choosing(named, StatementKind.Card).hasMinusForOut)
+        assertNull(shown.choosing(columns, StatementKind.Bank).hasMinusForOut)
+        val moved = mapOf(0 to StatementColumn.Date, 2 to StatementColumn.Amount)
+        assertNull(shown.choosing(moved, StatementKind.Card).hasMinusForOut)
     }
 
     @Test

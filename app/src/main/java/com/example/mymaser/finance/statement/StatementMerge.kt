@@ -12,7 +12,8 @@ data class KnownRow(
     val description: String,
     val chargeDay: LocalDate? = null,
     val reference: String = "",
-    val installment: Int? = null
+    val installment: Int? = null,
+    val balance: Long? = null
 )
 
 enum class RowState {
@@ -56,33 +57,57 @@ private enum class Likeness {
 
     /** Another kind of file may cut a description short, or write it otherwise. */
     Reference,
+
+    /** The same as far as is kept of a number they name, which may be two accounts'. */
+    Masked,
     Neither;
 
-    val isSure get() = this != Neither
+    val isSure get() = this <= Reference
 }
 
 private class Traits(
-    val name: String,
-    val reference: String,
+    description: String,
+    reference: String,
     val chargeDay: LocalDate?,
-    val installment: Int?
-)
+    val installment: Int?,
+    val balance: Long?
+) {
+    val name = nameKey(description)
+    val isNameMasked = MASK in description
+    val reference = referenceKey(reference)
+    val isReferenceMasked = MASK in reference
+}
 
 private fun StatementRow.traits() =
-    Traits(nameKey(description), referenceKey(reference), chargeDay, installment?.number)
+    Traits(description, reference, chargeDay, installment?.number, balance)
 
-private fun KnownRow.traits() =
-    Traits(nameKey(description), referenceKey(reference), chargeDay, installment)
+private fun KnownRow.traits() = Traits(description, reference, chargeDay, installment, balance)
 
 /** Null when both say something about themselves that can't be true of one transaction. */
 private fun likeness(row: Traits, known: Traits): Likeness? {
     fun differ(mine: Any?, other: Any?) = mine != null && other != null && mine != other
-    val hasReferences = row.reference.isNotEmpty() && known.reference.isNotEmpty()
+    val areBothThere = row.reference.isNotEmpty() && known.reference.isNotEmpty()
+    // What's kept of a masked one can tell that they differ, but not that they're the same.
+    val isMasked = row.isReferenceMasked || known.isReferenceMasked
+    val hasReferences = areBothThere && !isMasked
+    val areOthers = if (isMasked) {
+        row.reference.takeLast(KEPT_DIGITS) != known.reference.takeLast(KEPT_DIGITS)
+    } else {
+        row.reference != known.reference
+    }
     return when {
         differ(row.chargeDay, known.chargeDay) || differ(row.installment, known.installment) ||
-            (hasReferences && row.reference != known.reference) -> null
+            (areBothThere && areOthers) -> null
 
-        row.name == known.name -> if (hasReferences) Likeness.Both else Likeness.Name
+        row.name == known.name -> when {
+            hasReferences -> Likeness.Both
+
+            // Two transfers of as much on one day leave different balances.
+            !row.isNameMasked || (row.balance != null && row.balance == known.balance) ->
+                Likeness.Name
+
+            else -> Likeness.Masked
+        }
 
         hasReferences -> Likeness.Reference
 

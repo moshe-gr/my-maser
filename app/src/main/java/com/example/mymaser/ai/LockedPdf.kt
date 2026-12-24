@@ -183,13 +183,18 @@ private class OpenedPdf(val result: PdfOpen, file: AiInput.File, unlocker: PdfUn
     val cells: List<PdfCell>? by lazy { content?.let { cellsOf(it.glyphs) } }
 
     /**
-     * Goes by all of the pages, as a statement may come after any number of others. Not for
-     * documents the phone knows, which may have a table of payments too.
+     * Goes by all of the pages, as a statement may come after any number of others. A document the
+     * phone knows may have a table of payments too, but that says nothing of the pages after it.
      */
     fun isStatement(layouts: List<LearnedLayout>): Boolean {
         val shown = cells ?: return false
-        return looksLikeStatement(shown) && readKnownDocument(shown) == null &&
-            readLearnedDocument(shown, layouts) == null
+        // Only the table of the Tax Authority's report is ever sent, whatever else is in the file.
+        if (!looksLikeStatement(shown) || readTaxReport(shown) != null) return false
+        val isKnown = readKnownDocument(shown) != null ||
+            readLearnedDocument(shown, layouts) != null
+        if (!isKnown) return true
+        val known = knownPages(shown, layouts)
+        return looksLikeStatement(shown.filterNot { it.page in known })
     }
 }
 

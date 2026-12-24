@@ -42,10 +42,12 @@ private val IBAN = Regex("\\bIL(?:[ -]?\\d){21}(?!\\d)", RegexOption.IGNORE_CASE
 private val CARD_NUMBER = Regex(
     "(?<![\\d.,-])[3-6]\\d{3}([ -]?)(?:\\d{4}\\1\\d{4}\\1\\d{4}|\\d{6}\\1\\d{5})(?![\\d.,-]*\\d)"
 )
-private const val KEPT_DIGITS = 4
+internal const val KEPT_DIGITS = 4
 
-private fun lastDigitsOf(number: String) =
-    "•••" + number.filter(Char::isDigit).takeLast(KEPT_DIGITS)
+/** Stands for the digits left out of a number. */
+internal const val MASK = "•••"
+
+private fun lastDigitsOf(number: String) = MASK + number.filter(Char::isDigit).takeLast(KEPT_DIGITS)
 
 /** The check every card number passes, and few others do. */
 private fun isCardNumber(number: String): Boolean =

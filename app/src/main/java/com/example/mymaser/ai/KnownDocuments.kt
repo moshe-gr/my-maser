@@ -14,6 +14,25 @@ internal fun readKnownDocument(cells: List<PdfCell>): List<DocumentEntry>? =
         ?: readTaxReport(cells)?.donations
         ?: readPayslip(cells)?.let(::listOf)
 
+/** The pages of a file that are a known document's own, rather than of something put with it. */
+internal fun knownPages(cells: List<PdfCell>, layouts: List<LearnedLayout>): Set<Int> {
+    val employer = readPayslip(cells)?.name
+    return cells.groupBy { it.page }.filterValues { page ->
+        readKnownDocument(page) != null || readLearnedDocument(page, layouts) != null ||
+            (employer != null && page.isHeadedBy(employer))
+    }.keys
+}
+
+private val DATE_OR_AMOUNT = Regex("\\d[.,/-]\\d")
+
+/** Whether [employer] stands over the page: a bank lists it too, beside the salary it paid. */
+private fun List<PdfCell>.isHeadedBy(employer: String): Boolean {
+    val name = filter { it.text == employer }.minByOrNull { it.y } ?: return false
+    return none {
+        DATE_OR_AMOUNT.containsMatchIn(it.text) && (it.y < name.y || it.isOnLineOf(name))
+    }
+}
+
 private const val ILS = "ILS"
 
 /** Less than the smallest coin, for sums of amounts printed with two decimals. */

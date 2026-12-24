@@ -418,6 +418,42 @@ class KnownDocumentsTest {
     }
 
     @Test
+    fun `a payslip doesn't speak for a statement put with it`() {
+        // Bank statements list the employer too.
+        val salary = Page().apply {
+            right(1, 110f, 430f, "מפעלי דוגמה")
+        }.glyphs
+        val bank = statement().filterNot { it.y == 110f && it.x > 320f && it.x < 440f } + salary
+        val attendance = Page().apply {
+            right(2, 60f, 580f, "מפעלי דוגמה")
+            right(2, 75f, 580f, "יתרה 4.00")
+            (1..9).forEach {
+                right(2, 90f + it * 15, 580f, "0$it/11/2026")
+                right(2, 90f + it * 15, 300f, "8.50")
+            }
+        }.glyphs
+
+        fun isHeld(glyphs: List<PdfGlyph>): Boolean {
+            val open = object : PdfUnlocker {
+                override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+
+                override fun read(bytes: ByteArray) = PdfOpen.Text("", glyphs)
+            }
+            val file = AiInput.File(byteArrayOf(9), MIME_PDF)
+            return unlockPdfs(listOf(file), open, emptyList()).statements.isNotEmpty()
+        }
+
+        fun List<PdfGlyph>.onPage(page: Int) = map { it.copy(page = page) }
+        val first = payslip().filter { it.page == 1 }
+        listOf(payslip() + bank.onPage(3), first + bank.onPage(2)).forEach {
+            assertTrue(readKnownDocument(cellsOf(it)) != null)
+            assertTrue(isHeld(it))
+        }
+        assertTrue(looksLikeStatement(cellsOf(first + attendance)))
+        assertFalse(isHeld(first + attendance))
+    }
+
+    @Test
     fun `a question's PDF too long to check waits for the user, unread`() {
         val long = object : PdfUnlocker {
             override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
