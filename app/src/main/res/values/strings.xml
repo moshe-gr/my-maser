@@ -643,6 +643,57 @@
     <string name="finance_save_none">Save, nothing new to add</string>
     <string name="finance_not_saved">Couldn\'t save. Check that the phone has free storage.</string>
     <string name="finance_changed_meanwhile">The account changed meanwhile. Check the transactions again and save.</string>
+    <string name="import_unsure">It isn\'t clear what this is. Tick it if it belongs here.</string>
+    <string name="finance_left">Left</string>
+    <string name="finance_spending">Spent on</string>
+    <string name="finance_show_top">Show fewer</string>
+    <string name="finance_previous_month">Previous month</string>
+    <string name="finance_next_month">Next month</string>
+    <string name="finance_month_incomplete">There may be more to this month. The statements here don\'t cover all of it for: %1$s</string>
+    <string name="finance_part_title" translatable="false">%1$s, %2$s</string>
+    <string name="finance_not_counted">Not counted</string>
+    <string name="finance_category">Category</string>
+    <string name="finance_category_always">Always for this name</string>
+    <string name="finance_category_automatic">Let the app decide</string>
+    <string name="finance_on_card_too">This is on your card\'s statement too, so it isn\'t counted again.</string>
+    <string name="finance_category_none">No category</string>
+    <string name="finance_category_groceries">Groceries</string>
+    <string name="finance_category_eating_out">Eating out</string>
+    <string name="finance_category_home">Rent and home</string>
+    <string name="finance_category_bills">Bills</string>
+    <string name="finance_category_transport">Transport and car</string>
+    <string name="finance_category_health">Health</string>
+    <string name="finance_category_children">Children and school</string>
+    <string name="finance_category_clothing">Clothing</string>
+    <string name="finance_category_shopping">Shopping</string>
+    <string name="finance_category_leisure">Leisure and travel</string>
+    <string name="finance_category_insurance">Insurance</string>
+    <string name="finance_category_taxes">Taxes</string>
+    <string name="finance_category_loans">Loans</string>
+    <string name="finance_category_fees">Fees and interest</string>
+    <string name="finance_category_cash">Cash</string>
+    <string name="finance_category_other_spending">Other spending</string>
+    <string name="finance_category_salary">Salary</string>
+    <string name="finance_category_benefits">Benefits</string>
+    <string name="finance_category_other_income">Other income</string>
+    <string name="finance_category_savings">Savings</string>
+    <string name="finance_category_transfer">Transfer</string>
+    <string name="finance_category_card">Card, not broken down</string>
+    <string name="finance_card_broken_down">This settles card purchases that are here, so it isn\'t counted again.</string>
+    <string name="finance_card_not_here">This settles a card whose statement isn\'t here. Import it to see what it was spent on.</string>
+    <string name="finance_card_partly">Card purchases that are here make up part of this. The other %1$s is counted as it is.</string>
+    <string name="finance_refunds_here">These are card refunds that are already here, so it isn\'t counted again.</string>
+    <string name="finance_refunds_partly">Card refunds that are here make up part of this. The other %1$s is counted as it is.</string>
+    <string name="finance_in_maser">In your maser records</string>
+    <string name="finance_add_to_maser">Add to maser records</string>
+    <string name="finance_gap_title">Missing from your maser records?</string>
+    <string name="finance_gap_review">Look over</string>
+    <string name="finance_gap_ignore">None are for maser</string>
+    <string name="finance_gap_ignored">These won\'t be suggested again.</string>
+    <string name="finance_gap_note">Only the name, day and amount of what you tick are added to your maser records, and are kept like any other entry there. What you leave out isn\'t suggested again.</string>
+    <string name="finance_gap_gross">You count maser from gross pay, and the bank shows the net. Leave a salary out, and add the gross amount from its payslip instead.</string>
+    <string name="finance_payslips_text">You count maser from gross pay, and the bank shows only the net. Add the gross amount from the payslip, with Add income on the Home screen.</string>
+    <string name="finance_payslips_done">Don\'t remind me</string>
     <string name="statement_found_title">A bank or card statement?</string>
     <string name="statement_open_in_finances">Open in Finances</string>
     <string name="statement_read_anyway">No, send it to Gemini to read</string>
@@ -696,5 +747,21 @@
     <plurals name="pdf_unchecked_text">
         <item quantity="one">The phone couldn\'t check all of one PDF, so it may hold a bank or card statement. Nothing was sent yet. If you send it, the whole file goes to Google Gemini as it is, with any personal details in it.</item>
         <item quantity="other">The phone couldn\'t check all of %d PDFs, so they may hold bank or card statements. Nothing was sent yet. If you send them, the whole files go to Google Gemini as they are, with any personal details in them.</item>
+    </plurals>
+    <plurals name="finance_unconverted">
+        <item quantity="one">%d transaction in another currency isn\'t counted, as there\'s no exchange rate for it.</item>
+        <item quantity="other">%d transactions in other currencies aren\'t counted, as there\'s no exchange rate for them.</item>
+    </plurals>
+    <plurals name="finance_gap_incomes">
+        <item quantity="one">%d income</item>
+        <item quantity="other">%d incomes</item>
+    </plurals>
+    <plurals name="finance_gap_donations">
+        <item quantity="one">%d donation</item>
+        <item quantity="other">%d donations</item>
+    </plurals>
+    <plurals name="finance_payslips_title">
+        <item quantity="one">A salary without a payslip</item>
+        <item quantity="other">%d salaries without a payslip</item>
     </plurals>
 </resources>

@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,7 +64,7 @@ import java.util.Date
 /** An entry to add as the user has it now, starting from what was read or suggested. */
 internal data class ReviewRow(
     val item: ReviewEntry,
-    val selected: Boolean = item.loggedAs == null && !item.repeat,
+    val selected: Boolean = item.loggedAs == null && !item.repeat && !item.isUnsure,
     val name: String = item.entry.name,
     val amountText: String = formatAmountInput(item.entry.amount),
     val isTaxOnly: Boolean = item.isTaxOnly,
@@ -91,7 +91,8 @@ internal data class ReviewRow(
             remindOn = item.remindOn,
             lesson = entry.layout?.let {
                 LayoutLesson(it, wasRight = isAsRead(amount), wasOnPhone = entry.onPhone)
-            }
+            },
+            sourceId = item.sourceId
         )
     }
 
@@ -215,6 +216,39 @@ fun ImportReviewSheet(
     }
 }
 
+/** The same review for entries the app has already, with a [note] over them about what's next. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EntriesReviewSheet(
+    entries: List<ReviewEntry>,
+    note: String,
+    onCheck: (NewEntry) -> EntryWarning?,
+    onConfirm: (List<NewEntry>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Review(
+                state = remember(entries) { ImportState.Review(entries, skipped = 0) },
+                corrected = emptyList(),
+                onCorrected = {},
+                onCheck = onCheck,
+                onConfirm = onConfirm,
+                onRetry = {},
+                onReadWithGemini = {},
+                onDismiss = onDismiss,
+                note = note
+            )
+        }
+    }
+}
+
 /** Nothing was sent yet: a statement belongs in Finances, which reads it on the phone. */
 @Composable
 private fun StatementFound(count: Int, onOpenInFinances: () -> Unit, onReadAnyway: () -> Unit) {
@@ -322,7 +356,8 @@ private fun ColumnScope.Review(
     onConfirm: (List<NewEntry>) -> Unit,
     onRetry: () -> Unit,
     onReadWithGemini: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    note: String? = null
 ) {
     val rows = rememberSaveable(state, saver = reviewRowsSaver(state.entries)) {
         reviewRows(state.entries, corrected).toMutableStateList()
@@ -338,17 +373,17 @@ private fun ColumnScope.Review(
     val allChosenValid = chosen.none { it == null }
 
     SheetTitle(stringResource(R.string.import_review_title))
+    note?.let { Note(it) }
     ReadOnPhone(state, onReadWithGemini = { readAgain(onReadWithGemini) })
     state.failure?.let { Unfinished(it, onRetry = { readAgain(onRetry) }) }
     LockedNote(state.locked)
     SkippedNote(state.skipped)
-    Column(
-        modifier = Modifier
-            .weight(1f, fill = false)
-            .verticalScroll(rememberScrollState()),
+    // Lazy, as Finances may bring a year's.
+    LazyColumn(
+        modifier = Modifier.weight(1f, fill = false),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        rows.forEachIndexed { index, row ->
+        itemsIndexed(rows) { index, row ->
             ReviewRowCard(
                 row = row,
                 warning = remember(entries[index]) {
@@ -604,6 +639,7 @@ internal fun ReviewRowCard(row: ReviewRow, warning: EntryWarning?, onChange: (Re
                     )
                 }
                 if (row.item.splitOf != null) Note(stringResource(R.string.change_split))
+                if (row.item.isUnsure) Note(stringResource(R.string.import_unsure))
                 if (row.item.repeat) Note(stringResource(R.string.import_repeat))
                 if (row.selected && warning != null) WarningText(warning)
             }

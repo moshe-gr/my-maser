@@ -16,11 +16,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mymaser.ai.readFiles
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
+import com.example.mymaser.finance.data.DecidedTxns
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceDb
 import com.example.mymaser.finance.data.FinanceKey
 import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
 import com.example.mymaser.finance.data.Txn
@@ -88,7 +90,12 @@ class FinanceStoreTest {
         txns(count),
         StatementLayout("key", StatementKind.Bank, "0:Date"),
         dataVersion = store::dataVersion
-    )!!
+    )!!.also {
+        val id = dao.txns().first().id
+        dao.chooseCategory(id, "Bills", ruleKey = null)
+        dao.chooseCategory(dao.txns().last().id, "Groceries", "-invented grocer")
+        dao.decideMaser(mapOf(id to 7), setOf(dao.txns().last().id), mapOf("+work" to "Work"))
+    }
 
     private suspend fun read(bytes: ByteArray, password: String = PASSWORD) =
         store.readBackup(ByteArrayInputStream(bytes), password)
@@ -127,6 +134,42 @@ class FinanceStoreTest {
         }
         reopen()
         assertEquals(before, dao.snapshot())
+    }
+
+    @Test
+    fun aRuleKeepsBothThingsTaughtAboutAName() = runBlocking {
+        fill()
+        val [first, second] = dao.txns().map { it.id }
+        assertEquals(listOf("Bills", null, null), dao.txns().map { it.category })
+        assertEquals(listOf(7, null, null), dao.txns().map { it.maserEntry })
+        assertEquals(listOf(false, false, true), dao.txns().map { it.isNotMaser })
+        dao.decideMaser(mapOf(second to 8), setOf(first), mapOf("-invented grocer" to "Name"))
+        assertEquals(listOf(null, 8, null), dao.txns().map { it.maserEntry })
+        val expected = ShopRule("-invented grocer", "Groceries", "Name")
+        assertEquals(expected, dao.rule("-invented grocer"))
+        dao.chooseCategory(second, "Home", "-invented grocer")
+        assertEquals(expected.copy(category = "Home"), dao.rule("-invented grocer"))
+        // One transaction's own category teaches nothing, and gives way to a new rule.
+        dao.chooseCategory(second, "Bills", null)
+        assertEquals(expected.copy(category = "Home"), dao.rule("-invented grocer"))
+        dao.chooseCategory(second, "Home", "-invented grocer")
+        assertEquals(listOf("Bills", null, null), dao.txns().map { it.category })
+        dao.forgetCategory("-invented grocer")
+        assertEquals(expected.copy(category = null), dao.rule("-invented grocer"))
+        val decided = DecidedTxns(dao.txns().map { it.id }.toSet(), store.dataVersion)
+        // Of data that was replaced since.
+        assertFalse(dao.undecideMaser(decided) { decided.dataVersion + 1 })
+        assertTrue(dao.txns().any { it.maserEntry != null })
+        assertTrue(dao.undecideMaser(decided, store::dataVersion))
+        assertTrue(dao.txns().all { it.maserEntry == null && !it.isNotMaser })
+        val names = mapOf("-invented grocer" to "Late name")
+        val added = mapOf(first to 9)
+        assertFalse(dao.decideMaser(decided, added, names) { decided.dataVersion + 1 })
+        assertTrue(dao.txns().all { it.maserEntry == null && !it.isNotMaser })
+        assertEquals("Name", dao.rule("-invented grocer")?.maserName)
+        assertTrue(dao.decideMaser(decided, added, names, store::dataVersion))
+        assertEquals(listOf(9, null, null), dao.txns().map { it.maserEntry })
+        assertEquals(listOf(false, true, true), dao.txns().map { it.isNotMaser })
     }
 
     @Test
@@ -303,10 +346,10 @@ class FinanceStoreTest {
         (store.access.value as FinanceAccess.Ready).db.close()
         val file = File(directory, "finance.db")
         RandomAccessFile(file, "rw").use {
-            // The first page is whole, so it opens.
-            val half = (it.length() / 2).toInt()
-            it.seek(it.length() / 4)
-            it.write(ByteArray(half) { 7 })
+            // The first pages, which opening it reads, are whole. The rest are of transactions.
+            val quarter = (it.length() / 4).toInt()
+            it.seek(it.length() / 2)
+            it.write(ByteArray(quarter) { 7 })
         }
         reopen()
         val db = (store.access.value as FinanceAccess.Ready).db

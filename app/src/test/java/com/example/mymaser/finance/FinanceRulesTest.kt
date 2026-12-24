@@ -6,6 +6,7 @@ import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.PasswordProblem
 import com.example.mymaser.finance.domain.SearchableTxn
+import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.TxnDirection
 import com.example.mymaser.finance.domain.TxnFilter
 import com.example.mymaser.finance.domain.accountFor
@@ -142,9 +143,9 @@ class FinanceRulesTest {
             txn(1, -4_050, "Electric Company", DAY.plusDays(1)),
             txn(2, 900_000, "Salary"),
             txn(3, -4_000, "Shop").copy(note = "A Gift")
-        ).map(::SearchableTxn)
+        ).map { SearchableTxn(SortedTxn(it, StatementKind.Bank, null)) }
 
-        fun ids(filter: TxnFilter) = filterTxns(txns, filter).flatMap { it.txns }.map { it.id }
+        fun ids(filter: TxnFilter) = filterTxns(txns, filter).flatMap { it.txns }.map { it.txn.id }
         assertEquals(listOf(1L), ids(TxnFilter(text = "electric  comp")))
         assertEquals(listOf(1L, 3L), ids(TxnFilter(text = "40")))
         assertEquals(listOf(1L), ids(TxnFilter(text = "40.5")))
