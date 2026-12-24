@@ -76,7 +76,9 @@ class StatementMergeTest {
             "account •••7890 transfer 56" to RowState.New,
             "1234567890 / 55" to RowState.Known,
             "1234567891 / 55" to RowState.New,
-            "1234567890 / 56" to RowState.New
+            "1234567890 / 56" to RowState.New,
+            "Transfer 1234567890 / 55" to RowState.Known,
+            "1234567890 fee 55" to RowState.Unsure
         ).forEach { [reference, state] ->
             assertEquals(
                 reference,

@@ -57,7 +57,7 @@ private enum class Likeness {
     /** Another kind of file may cut a description short, or write it otherwise. */
     Reference,
 
-    /** The same as far as is kept of a number they name, which may be two accounts'. */
+    /** The same as far as is kept of a number they name, which may be two accounts' or people's. */
     Masked,
     Neither;
 
@@ -73,6 +73,7 @@ private class Traits(
     val name = nameKey(description)
     val isNameMasked = MASK in description
     val reference = referenceKey(reference)
+    val referenceWords = WORD.findAll(reference.visible()).map { it.value.lowercase() }.toSet()
     val isReferenceMasked = MASK in reference
 }
 
@@ -80,11 +81,12 @@ private fun StatementRow.traits() = Traits(description, reference, chargeDay, in
 
 private fun KnownRow.traits() = Traits(description, reference, chargeDay, installment)
 
+private val WORD = Regex("\\p{L}+")
 private val NUMBER = Regex("($MASK)?(\\d+)")
 
 /**
  * Whether the numbers of two references may be the same in turn, as far as is kept of them. Only
- * one names an account in words the app knows, so what's written around them says nothing.
+ * one names an account in words the app knows, so they can't be the same all through.
  */
 private fun agree(reference: String, other: String): Boolean {
     val [numbers, others] = listOf(reference, other).map { text ->
@@ -108,7 +110,11 @@ private fun likeness(row: Traits, known: Traits): Likeness? {
     // What's kept of a masked one can tell that they differ, but not that they're the same.
     val isMasked = row.isReferenceMasked || known.isReferenceMasked
     val hasReferences = areBothThere && !isMasked
-    val areOthers = if (row.isReferenceMasked != known.isReferenceMasked) {
+    val isOneMasked = areBothThere && row.isReferenceMasked != known.isReferenceMasked
+    // One may say less, but words of its own may be another person's name.
+    val maySayOther = isOneMasked && !row.referenceWords.containsAll(known.referenceWords) &&
+        !known.referenceWords.containsAll(row.referenceWords)
+    val areOthers = if (isOneMasked) {
         !agree(row.reference, known.reference)
     } else {
         row.reference != known.reference
@@ -121,7 +127,7 @@ private fun likeness(row: Traits, known: Traits): Likeness? {
             hasReferences -> Likeness.Both
 
             // Nor does the balance after it tell: money back in between makes it the same.
-            row.isNameMasked -> Likeness.Masked
+            row.isNameMasked || maySayOther -> Likeness.Masked
 
             else -> Likeness.Name
         }
