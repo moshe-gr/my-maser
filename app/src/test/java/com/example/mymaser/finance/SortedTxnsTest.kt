@@ -188,6 +188,7 @@ class SortedTxnsTest {
             listOf(
                 "משיכת מזומן",
                 "כספומט לדוגמה",
+                "משיכה מכספומט",
                 "העברה בנקאית לדוגמה",
                 "הוראת קבע",
                 "כרטיס אשראי"
@@ -205,6 +206,10 @@ class SortedTxnsTest {
         lines.forEach {
             val sorted = sort(txn(BANK, day(11, 1), -100, it), names = names).single()
             assertNotEquals(it, Category.Donations, sorted.category)
+        }
+        listOf("כספומט", "משיכה מכספומט").forEach {
+            val cash = sort(txn(BANK, day(11, 1), -100, it), names = names).single()
+            assertEquals(it, Category.Cash, cash.category)
         }
         val transfer = txn(BANK, day(11, 1), -100, "העברה אורות לדוגמה")
         val named = sort(transfer, names = listOf("העברה אורות")).single()

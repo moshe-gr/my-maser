@@ -121,7 +121,8 @@ private val OUT_WORDS: Map<Category, String> = mapOf(
     Category.Donations to "תרומה,תרומות,תרומת,צדקה,קרן צדקה,נדרים,נדרים פלוס,קופת העיר,עמותה," +
         "עמותת,ועד הרבנים,מגבית,יד שרה,עזר מציון,עזרה למרפא,זכרון מנחם,איחוד הצלה,donation," +
         "donations,donate,charity,jgive",
-    Category.Cash to "כספומט,בנקט,משיכת מזומן,משיכת מזומנים,משיכה ממכשיר,atm,cash withdrawal",
+    Category.Cash to "כספומט,מכספומט,בכספומט,בנקט,מבנקט,משיכת מזומן,משיכת מזומנים," +
+        "משיכה ממכשיר,atm,cash withdrawal",
     Category.Savings to "פיקדון,פקדון,פיקדונות,פקדונות,פקמ,חיסכון,חסכון,תוכנית חיסכון," +
         "ניירות ערך,קרן השתלמות,קופת גמל,savings",
     Category.Transfer to "העברה עצמית"
