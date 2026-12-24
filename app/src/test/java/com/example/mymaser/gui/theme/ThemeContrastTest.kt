@@ -51,6 +51,7 @@ class ThemeContrastTest {
             }
             visible("hero bar", heroAccent, heroTrack)
             visible("target bar", target, scheme.surfaceContainerLow)
+            visible("target bar on its track", target, scheme.surfaceContainerHighest)
             visible("income bar", incomeMark, scheme.surfaceContainerLow)
             visible("donation bar", donationMark, scheme.surfaceContainerLow)
         }

@@ -113,9 +113,12 @@ internal fun Prefill.withNote(
     today: LocalDate,
     readAs: Prefill?
 ): Prefill {
-    val wording = wordingOf(note, names, today)?.takeIf { it.amount == amount } ?: return this
+    val wording = wordingOf(note, names, today)?.takeIf { it.amount == amount }
     return copy(
-        note = QuickNote(wording.template, wording.amount, currency, wording.namesCurrency, readAs)
+        note = wording?.let {
+            QuickNote(it.template, it.amount, currency, it.namesCurrency, readAs)
+        },
+        isStated = true
     )
 }
 

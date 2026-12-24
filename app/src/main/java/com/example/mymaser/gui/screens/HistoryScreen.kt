@@ -3,14 +3,16 @@ package com.example.mymaser.gui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.SearchOff
@@ -70,6 +72,7 @@ import java.util.Locale
 private val FAB_CLEARANCE = 88.dp
 
 private const val OVERVIEW_KEY = "overview"
+private const val HEADER_TYPE = "header"
 
 /** Last 12 months has no matching History filter, so it widens to all time. */
 private fun SummaryPeriod.toTimeFilter() = when (this) {
@@ -113,6 +116,8 @@ fun HistoryScreen(
     val selected = history.firstOrNull { it.id == selectedId }
     val editing = history.firstOrNull { it.id == editingId }
 
+    val listState = rememberLazyListState()
+
     val query = HistoryQuery(
         text = searchText,
         nameOnly = nameOnly,
@@ -144,7 +149,15 @@ fun HistoryScreen(
         timeFilter = requested.time
         monthText = requested.month?.toString()
         year = requested.year
+        listState.requestScrollToItem(0)
         onRequestedShown()
+    }
+
+    // The overview is back at the top, but the list would stay on the row it was on.
+    var wasFiltered by rememberSaveable { mutableStateOf(query.isActive) }
+    LaunchedEffect(query.isActive) {
+        if (wasFiltered && !query.isActive) listState.requestScrollToItem(0)
+        wasFiltered = query.isActive
     }
 
     LaunchedEffect(requestedEntry, editing == null) {
@@ -250,6 +263,7 @@ fun HistoryScreen(
             } else {
                 HistoryList(
                     groups = groups,
+                    state = listState,
                     onClick = { selectedId = it.id },
                     originalOf = originalOf,
                     overview = if (query.isActive) {
@@ -330,17 +344,19 @@ fun HistoryScreen(
 @Composable
 private fun HistoryList(
     groups: List<Pair<HistoryPeriod, List<History>>>,
+    state: LazyListState,
     onClick: (History) -> Unit,
     originalOf: (History) -> History,
     overview: (@Composable () -> Unit)?
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
+        state = state,
         contentPadding = PaddingValues(bottom = FAB_CLEARANCE)
     ) {
-        overview?.let { item(key = OVERVIEW_KEY) { it() } }
+        overview?.let { item(key = OVERVIEW_KEY, contentType = OVERVIEW_KEY) { it() } }
         groups.forEach { [period, entries] ->
-            stickyHeader(key = "header-$period") {
+            stickyHeader(key = "header-$period", contentType = HEADER_TYPE) {
                 PeriodHeader(period, entries)
             }
             itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
@@ -364,12 +380,12 @@ private fun HistoryList(
 @Composable
 private fun PeriodHeader(period: HistoryPeriod, entries: List<History>) {
     Surface(color = MaterialTheme.colorScheme.background) {
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 20.dp, end = 32.dp, top = 16.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = periodLabel(period),
@@ -421,6 +437,23 @@ private fun HistoryPreview() {
             onEdit = { _, _ -> },
             onDelete = {},
             onAddEntry = {}
+        )
+    }
+}
+
+/** An earlier month, whose name leaves the least room for its totals. */
+@ScreenPreviews
+@Composable
+private fun FilteredHistoryPreview() {
+    val lastMonth = ZonedDateTime.now().minusMonths(1).withDayOfMonth(1).toInstant().toEpochMilli()
+    MaserPreview {
+        HistoryScreen(
+            history = sampleHistory +
+                sampleHistory.map { it.copy(id = it.id + 10, timeStamp = lastMonth) },
+            onEdit = { _, _ -> },
+            onDelete = {},
+            onAddEntry = {},
+            requested = HistoryQuery(text = "a")
         )
     }
 }

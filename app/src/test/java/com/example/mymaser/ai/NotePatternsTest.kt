@@ -6,6 +6,7 @@ import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.Prefill
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -134,6 +135,16 @@ class NotePatternsTest {
         assertNull(input.note)
         val cleared = with(AmountInput.Saver) { SaverScope { true }.save(input) }
         assertNull(AmountInput.Saver.restore(cleared!!)?.note)
+    }
+
+    @Test
+    fun `an amount from a note is the user's own, also when its wording can't be learned`() {
+        val prefill = Prefill("Route 66", 180F, null, isDonation = true)
+        assertFalse(prefill.isStated)
+        for (note in listOf("tzedaka box 180", "180 to Route 66")) {
+            assertTrue(note, prefill.withNote(note, emptyList(), today, readAs = null).isStated)
+        }
+        assertNull(prefill.withNote("180 to Route 66", emptyList(), today, readAs = null).note)
     }
 
     @Test

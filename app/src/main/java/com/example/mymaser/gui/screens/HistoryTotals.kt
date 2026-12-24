@@ -39,7 +39,10 @@ import com.example.mymaser.history.periodTotals
 import com.example.mymaser.history.taxYearDonations
 import java.time.ZonedDateTime
 
-/** Income and donation totals of [entries] in the display currency; those awaiting a rate are left out. */
+/**
+ * Income and donation totals of [entries] in the display currency; those awaiting a rate are left
+ * out. With a weight in a [FlowRow], they move below the label rather than being cut off beside it.
+ */
 @Composable
 internal fun EntryTotals(entries: List<History>, modifier: Modifier = Modifier) {
     val currency = LocalDisplayCurrency.current
@@ -66,16 +69,14 @@ private fun AmountTotals(
             Text(
                 text = formatSignedCurrency(incomeTotal, isNegative = false),
                 style = MaterialTheme.typography.labelMedium.tabular,
-                color = MaterialTheme.maserColors.income,
-                softWrap = false
+                color = MaterialTheme.maserColors.income
             )
         }
         if (donationTotal > 0) {
             Text(
                 text = formatSignedCurrency(donationTotal, isNegative = true),
                 style = MaterialTheme.typography.labelMedium.tabular,
-                color = MaterialTheme.maserColors.donation,
-                softWrap = false
+                color = MaterialTheme.maserColors.donation
             )
         }
     }
@@ -92,12 +93,18 @@ internal fun ResultsSummary(entries: List<History>, onClear: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = pluralStringResource(R.plurals.results_count, entries.size, entries.size),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        EntryTotals(entries, Modifier.weight(1f))
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = pluralStringResource(R.plurals.results_count, entries.size, entries.size),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            EntryTotals(entries, Modifier.weight(1f))
+        }
         TextButton(onClick = onClear) {
             Text(stringResource(R.string.clear_filters))
         }

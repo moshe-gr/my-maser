@@ -58,7 +58,6 @@ class HistoryCalculationsTest {
         assertEquals(30.0, stats.donatedThisMonth, 0.001)
         assertEquals(30.0, stats.donatedThisYear, 0.001)
         assertEquals(50.0, stats.donatedTotal, 0.001)
-        assertEquals(at(2026, 11, 3), stats.lastActionTime)
     }
 
     @Test
@@ -105,8 +104,8 @@ class HistoryCalculationsTest {
     }
 
     @Test
-    fun `empty history has no last action`() {
-        assertNull(computeHomeStats(emptyList(), now).lastActionTime)
+    fun `empty history has no donations`() {
+        assertEquals(HomeStats(), computeHomeStats(emptyList(), now))
     }
 
     @Test

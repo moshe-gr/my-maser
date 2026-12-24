@@ -1,6 +1,5 @@
 package com.example.mymaser.gui.components
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -73,7 +72,6 @@ fun BalanceCard(
         Column(
             modifier = Modifier
                 .background(Brush.linearGradient(listOf(colors.hero, colors.heroEnd)))
-                .animateContentSize(MaserMotion.contentSize)
                 .padding(8.dp)
         ) {
             Column(

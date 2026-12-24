@@ -338,6 +338,7 @@ fun MainScreen(
             composable(ScreenTypes.Home.route) {
                 val totalMaser by viewModel.totalMaser.collectAsStateWithLifecycle()
                 val pace by viewModel.pace.collectAsStateWithLifecycle()
+                val taxProjection by taxViewModel.projection.collectAsStateWithLifecycle()
                 var showForecast by rememberSaveable { mutableStateOf(false) }
                 HomeScreen(
                     history = history,
@@ -347,7 +348,7 @@ fun MainScreen(
                     onAddIncome = { openForm(isDonation = false) },
                     onAddDonation = { openForm(isDonation = true) },
                     onOpenEntry = { navigationViewModel.requestEntry(it.id) },
-                    onSeeAll = { navController.openTab(ScreenTypes.History) },
+                    onSeeAll = { navigationViewModel.requestHistory(HistoryQuery()) },
                     onForecast = { showForecast = true },
                     forecast = forecast,
                     pace = pace,
@@ -366,8 +367,8 @@ fun MainScreen(
                         )
                     }
                 )
-                if (showForecast) {
-                    val taxProjection by taxViewModel.projection.collectAsStateWithLifecycle()
+                // Until the balance is worked out the sheet would say there's nothing to forecast.
+                if (showForecast && history != null && totalMaser != null) {
                     ForecastSheet(
                         forecast = forecast,
                         pace = pace,

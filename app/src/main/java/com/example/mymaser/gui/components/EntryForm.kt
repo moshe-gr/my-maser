@@ -3,6 +3,7 @@ package com.example.mymaser.gui.components
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -72,6 +73,7 @@ import com.example.mymaser.history.Prefill
 import com.example.mymaser.history.formatAmountInput
 import com.example.mymaser.history.maserDelta
 import com.example.mymaser.history.matchSuggestions
+import com.example.mymaser.history.nameKey
 import com.example.mymaser.history.sanitizeAmountInput
 import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
 
@@ -79,6 +81,9 @@ private const val MAX_SUGGESTIONS = 5
 
 /** The likeliest names, offered before anything is typed. */
 private const val MAX_QUICK_NAMES = 6
+
+/** Below this, as in landscape or over the keyboard, a pinned Save would leave no room to type. */
+private val MIN_HEIGHT_TO_PIN_SAVE = 280.dp
 
 /**
  * The typed amount, its currency and the note they came from, held outside the form so they outlive
@@ -89,12 +94,14 @@ class AmountInput(
     text: String = "",
     currency: String? = null,
     autoFilled: String? = null,
-    note: QuickNote? = null
+    note: QuickNote? = null,
+    currencyChosen: Boolean = false
 ) {
     var text by mutableStateOf(text)
 
     /** Null for the display currency. */
     var currency by mutableStateOf(currency)
+        private set
 
     /** The amount last suggested for a name, replaced freely unless the user changed it. */
     var autoFilled by mutableStateOf(autoFilled)
@@ -102,26 +109,67 @@ class AmountInput(
     /** The quick-add note the form was filled in from, to learn its wording once it's saved. */
     var note by mutableStateOf(note)
 
+    /** Whether the user said the currency, rather than it coming with a name. */
+    private var currencyChosen by mutableStateOf(currencyChosen)
+
     fun clear() {
         set("", null)
         note = null
     }
 
-    fun set(text: String, currency: String?) {
+    fun choose(currency: String) {
+        this.currency = currency
+        currencyChosen = true
+    }
+
+    /** Starts over from [prefill]; an amount the user stated counts as typed. */
+    fun fill(prefill: Prefill) {
+        set(
+            text = prefill.amount?.takeIf { it > 0F }?.let(::formatAmountInput).orEmpty(),
+            currency = prefill.currency
+        )
+        if (prefill.isStated) {
+            autoFilled = null
+            currencyChosen = prefill.currency != null
+        }
+        note = prefill.note
+    }
+
+    /**
+     * Takes over what's [usual] for a name just picked, but never replaces what the user typed or
+     * chose. The amount is typed before the name, so without a chosen currency it's in the name's.
+     * Picking the name that's already there only fills in what's missing.
+     */
+    fun follow(usual: AmountSuggestion?, isNewName: Boolean) {
+        val amountIsOurs = text.isEmpty() || (isNewName && text == autoFilled)
+        val currencyIsOurs = currency == null || (isNewName && !currencyChosen)
+        if (amountIsOurs) {
+            text = usual?.takeIf { currencyIsOurs || it.currency == currency }
+                ?.let { formatAmountInput(it.amount) }.orEmpty()
+            autoFilled = text
+        }
+        if (currencyIsOurs) currency = usual?.currency
+    }
+
+    private fun set(text: String, currency: String?) {
         this.text = text
         this.currency = currency
         autoFilled = text
+        currencyChosen = false
     }
 
     companion object {
         val Saver = listSaver<AmountInput, Any?>(
-            save = { listOf(it.text, it.currency, it.autoFilled) + it.note.toSaved() },
+            save = {
+                listOf(it.text, it.currency, it.autoFilled, it.currencyChosen) + it.note.toSaved()
+            },
             restore = { saved ->
                 AmountInput(
                     text = saved[0] as String,
                     currency = saved[1] as String?,
                     autoFilled = saved[2] as String?,
-                    note = noteFrom(saved.drop(3))
+                    note = noteFrom(saved.drop(4)),
+                    currencyChosen = saved[3] as Boolean
                 )
             }
         )
@@ -189,33 +237,23 @@ fun EntryForm(
     }
 
     fun pick(suggestion: String) {
+        val isNewName = nameKey(suggestion) != nameKey(name)
         name = suggestion
         followName(suggestion)
         menuOpen = false
-        val amountIsOurs = amountInput.text.isEmpty() || amountInput.text == amountInput.autoFilled
-        if (amountIsOurs) {
-            val suggested = onSuggestionPicked(suggestion)?.takeIf { it.amount > 0F }
-            amountInput.set(
-                text = suggested?.amount?.let(::formatAmountInput).orEmpty(),
-                currency = suggested?.currency ?: amountInput.currency
-            )
-        }
+        amountInput.follow(onSuggestionPicked(suggestion)?.takeIf { it.amount > 0F }, isNewName)
         if (amountInput.text.isEmpty()) amountFocus.requestFocus() else focusManager.clearFocus()
     }
 
     LaunchedEffect(prefill) {
         if (prefill == null || prefill.isDonation != isDonation) return@LaunchedEffect
         name = prefill.name
-        amountInput.set(
-            text = prefill.amount?.takeIf { it > 0F }?.let(::formatAmountInput).orEmpty(),
-            currency = prefill.currency
-        )
+        amountInput.fill(prefill)
         isTaxOnly = prefill.isTaxOnly
         taxCredit = prefill.taxCredit || (isDonation && taxCreditFor(prefill.name))
         taxCreditChosen = false
         chosenRate = null
         menuOpen = false
-        amountInput.note = prefill.note
         onPrefillConsumed()
     }
 
@@ -260,111 +298,127 @@ fun EntryForm(
         )
     }
 
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        ScreenColumn(
-            modifier = Modifier
-                .weight(1f)
-                .pointerInput(Unit) {
-                    detectTapGestures(onTap = { focusManager.clearFocus() })
-                }
-        ) {
-            header()
-            AmountField(
-                value = amountInput.text,
-                onChange = { amountInput.text = it },
-                label = stringResource(
-                    if (isDonation) R.string.type_donation else R.string.type_income
-                ),
-                supporting = when {
-                    !isDonation && amount > 0F -> stringResource(
-                        R.string.adds_to_maser,
-                        formatCurrency(
-                            maserDelta(amount, false, rate).toDouble(),
-                            currencyCode = currency
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val pinned = maxHeight >= MIN_HEIGHT_TO_PIN_SAVE
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            ScreenColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { focusManager.clearFocus() })
+                    }
+            ) {
+                header()
+                AmountField(
+                    value = amountInput.text,
+                    onChange = { amountInput.text = it },
+                    label = stringResource(
+                        if (isDonation) R.string.type_donation else R.string.type_income
+                    ),
+                    supporting = when {
+                        !isDonation && amount > 0F -> stringResource(
+                            R.string.adds_to_maser,
+                            formatCurrency(
+                                maserDelta(amount, false, rate).toDouble(),
+                                currencyCode = currency
+                            )
                         )
-                    )
 
-                    isDonation && isTaxOnly -> stringResource(R.string.tax_only_hint)
+                        isDonation && isTaxOnly -> stringResource(R.string.tax_only_hint)
 
-                    else -> null
-                },
-                currency = currency,
-                onCurrencyChange = { amountInput.currency = it },
-                onNext = { nameFocus.requestFocus() },
-                focusRequester = amountFocus
-            )
-            NameField(
-                value = name,
-                onChange = {
-                    name = it
-                    followName(it)
-                    menuOpen = true
-                },
-                label = stringResource(
-                    if (isDonation) R.string.donate_to else R.string.source_of_income
-                ),
-                suggestions = suggestions,
-                menuOpen = menuOpen && name.isNotBlank() && suggestions.isNotEmpty(),
-                onMenuChange = { menuOpen = it },
-                onPick = ::pick,
-                onDone = {
-                    menuOpen = false
-                    focusManager.clearFocus()
-                    submit()
-                },
-                focusRequester = nameFocus
-            )
-            if (names.isNotEmpty()) {
-                ChipRow {
-                    names.take(MAX_QUICK_NAMES).forEach { option ->
-                        FilterChip(
-                            selected = option == name,
-                            onClick = { pick(option) },
-                            label = { Text(option) }
-                        )
+                        else -> null
+                    },
+                    currency = currency,
+                    onCurrencyChange = amountInput::choose,
+                    onNext = { nameFocus.requestFocus() },
+                    focusRequester = amountFocus
+                )
+                NameField(
+                    value = name,
+                    onChange = {
+                        name = it
+                        followName(it)
+                        menuOpen = true
+                    },
+                    label = stringResource(
+                        if (isDonation) R.string.donate_to else R.string.source_of_income
+                    ),
+                    suggestions = suggestions,
+                    menuOpen = menuOpen && name.isNotBlank() && suggestions.isNotEmpty(),
+                    onMenuChange = { menuOpen = it },
+                    onPick = ::pick,
+                    onDone = {
+                        menuOpen = false
+                        focusManager.clearFocus()
+                        submit()
+                    },
+                    focusRequester = nameFocus
+                )
+                if (names.isNotEmpty()) {
+                    ChipRow {
+                        names.take(MAX_QUICK_NAMES).forEach { option ->
+                            FilterChip(
+                                selected = nameKey(option) == nameKey(name),
+                                onClick = { pick(option) },
+                                label = { Text(option) }
+                            )
+                        }
                     }
                 }
-            }
-            Card(modifier = Modifier.fillMaxWidth(), colors = surfaceCardColors()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isDonation) {
-                        DonationTypeSelector(
-                            isTaxOnly = isTaxOnly,
-                            onChange = {
-                                isTaxOnly = it
-                                if (it) taxCredit = true else followName(name)
-                            }
-                        )
-                        TaxCreditSwitch(
-                            checked = taxCredit,
-                            onChange = {
-                                taxCredit = it
-                                taxCreditChosen = true
-                            }
-                        )
-                    } else {
-                        IncomeRateSelector(
-                            rate = rate,
-                            usualRate = maserPercentage,
-                            onChange = { chosenRate = it }
-                        )
+                Card(modifier = Modifier.fillMaxWidth(), colors = surfaceCardColors()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (isDonation) {
+                            DonationTypeSelector(
+                                isTaxOnly = isTaxOnly,
+                                onChange = {
+                                    isTaxOnly = it
+                                    if (it) taxCredit = true else followName(name)
+                                }
+                            )
+                            TaxCreditSwitch(
+                                checked = taxCredit,
+                                onChange = {
+                                    taxCredit = it
+                                    taxCreditChosen = true
+                                }
+                            )
+                        } else {
+                            IncomeRateSelector(
+                                rate = rate,
+                                usualRate = maserPercentage,
+                                onChange = { chosenRate = it }
+                            )
+                        }
                     }
                 }
+                if (!pinned) SaveButton(canSave, ::submit)
+                LastEntryRow(isDonation, lastEntry)
             }
-            LastEntryRow(isDonation, lastEntry)
+            if (pinned) {
+                SaveButton(
+                    enabled = canSave,
+                    onClick = ::submit,
+                    modifier = Modifier.padding(16.dp).widthIn(max = ContentMaxWidth)
+                )
+            }
         }
-        Button(
-            onClick = ::submit,
-            enabled = canSave,
-            modifier = Modifier
-                .padding(16.dp)
-                .widthIn(max = ContentMaxWidth)
-                .fillMaxWidth()
-                .heightIn(min = 56.dp),
-            shape = MaterialTheme.shapes.large
-        ) {
-            Text(stringResource(R.string.save), style = MaterialTheme.typography.titleMedium)
-        }
+    }
+}
+
+@Composable
+private fun SaveButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Text(stringResource(R.string.save), style = MaterialTheme.typography.titleMedium)
     }
 }
 

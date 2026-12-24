@@ -1,5 +1,6 @@
 package com.example.mymaser.gui.screens
 
+import com.example.mymaser.history.HistoryQuery
 import com.example.mymaser.reminders.AppDestination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -16,6 +17,15 @@ class NavigationViewModelTest {
         assertEquals(7, navigation.entry.value)
         assertEquals(AppDestination.History, navigation.destinationRequest.value)
         assertNull(navigation.historyFilter.value)
+    }
+
+    @Test
+    fun `asking for all of History drops an earlier filter`() {
+        navigation.requestHistory(HistoryQuery(text = "Shul"))
+        navigation.requestHistory(HistoryQuery())
+
+        assertEquals(false, navigation.historyFilter.value?.isActive)
+        assertEquals(AppDestination.History, navigation.destinationRequest.value)
     }
 
     @Test

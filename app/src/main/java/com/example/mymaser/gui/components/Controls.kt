@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -79,13 +80,17 @@ fun <T> SegmentedChoice(
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
     ) {
         options.forEachIndexed { index, [value, label] ->
+            val isSelected = value == selected
             ToggleButton(
-                checked = value == selected,
+                checked = isSelected,
                 onCheckedChange = { onSelect(value) },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .semantics { role = Role.RadioButton },
+                    .semantics {
+                        role = Role.RadioButton
+                        this.selected = isSelected
+                    },
                 icon = iconOf?.let { { Icon(it(value), contentDescription = null) } },
                 shapes = when (index) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
