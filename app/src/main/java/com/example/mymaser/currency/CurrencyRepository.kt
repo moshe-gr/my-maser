@@ -80,52 +80,56 @@ class CurrencyRepository private constructor(context: Context) {
 
     /**
      * Makes sure every currency in use, and shekels, has rates from the first entry's date to
-     * today. Returns false if a needed download failed, so callers can offer a retry.
+     * today. Returns false if a needed download failed, so callers can offer a retry. [more]
+     * currencies [since] a day are for amounts kept elsewhere.
      */
-    suspend fun ensureRates(): Boolean = mutex.withLock {
-        val prefs = appContext.dataStore.data.first()
-        val entries = historyDao.getAll()
-        val zone = ZoneId.systemDefault()
-        val display = prefs.displayCurrency()
-        val adjustmentCurrency = prefs[SettingsKeys.BALANCE_ADJUSTMENT_CURRENCY]
-        val needed = currenciesNeeded(
-            entries.map { it.currency }.toSet(),
-            display,
-            adjustmentCurrency
-        )
-        if (needed.size <= 1) return@withLock true
+    suspend fun ensureRates(more: Set<String> = emptySet(), since: LocalDate? = null): Boolean =
+        mutex.withLock {
+            val prefs = appContext.dataStore.data.first()
+            val entries = historyDao.getAll()
+            val zone = ZoneId.systemDefault()
+            val display = prefs.displayCurrency()
+            val adjustmentCurrency = prefs[SettingsKeys.BALANCE_ADJUSTMENT_CURRENCY]
+            val needed = currenciesNeeded(
+                entries.map { it.currency }.toSet() + more,
+                display,
+                adjustmentCurrency
+            )
+            if (needed.size <= 1) return@withLock true
 
-        val symbols = needed - BASE_CURRENCY
-        val today = LocalDate.now(zone).toEpochDay()
-        val firstNeeded = listOfNotNull(
-            entries.minOfOrNull { it.epochDay(zone) },
-            prefs[SettingsKeys.BALANCE_ADJUSTMENT_DAY]
-        ).minOrNull() ?: today
+            val symbols = needed - BASE_CURRENCY
+            val today = LocalDate.now(zone).toEpochDay()
+            val firstNeeded = listOfNotNull(
+                entries.minOfOrNull { it.epochDay(zone) },
+                since?.toEpochDay(),
+                prefs[SettingsKeys.BALANCE_ADJUSTMENT_DAY]
+            ).minOrNull() ?: today
 
-        val cached = symbols.map { currency ->
-            val first = rateDao.firstDay(currency)
-            val last = rateDao.lastDay(currency)
-            if (first == null || last == null) null else first..last
+            val cached = symbols.map { currency ->
+                val first = rateDao.firstDay(currency)
+                val last = rateDao.lastDay(currency)
+                if (first == null || last == null) null else first..last
+            }
+            val fetchedToday = prefs[SettingsKeys.LAST_RATES_FETCH_DAY] == today
+            val from =
+                downloadStart(firstNeeded, today, cached, fetchedToday) ?: return@withLock true
+
+            _status.value = RateStatus.Loading
+            try {
+                val downloaded =
+                    fetchRange(LocalDate.ofEpochDay(from), LocalDate.ofEpochDay(today), symbols)
+                rateDao.insertAll(downloaded)
+                appContext.dataStore.edit { it[SettingsKeys.LAST_RATES_FETCH_DAY] = today }
+                _status.value = RateStatus.Idle
+                true
+            } catch (e: CancellationException) {
+                _status.value = RateStatus.Idle
+                throw e
+            } catch (_: Exception) {
+                _status.value = RateStatus.Failed
+                false
+            }
         }
-        val fetchedToday = prefs[SettingsKeys.LAST_RATES_FETCH_DAY] == today
-        val from = downloadStart(firstNeeded, today, cached, fetchedToday) ?: return@withLock true
-
-        _status.value = RateStatus.Loading
-        try {
-            val downloaded =
-                fetchRange(LocalDate.ofEpochDay(from), LocalDate.ofEpochDay(today), symbols)
-            rateDao.insertAll(downloaded)
-            appContext.dataStore.edit { it[SettingsKeys.LAST_RATES_FETCH_DAY] = today }
-            _status.value = RateStatus.Idle
-            true
-        } catch (e: CancellationException) {
-            _status.value = RateStatus.Idle
-            throw e
-        } catch (_: Exception) {
-            _status.value = RateStatus.Failed
-            false
-        }
-    }
 
     private suspend fun fetchRange(
         start: LocalDate,

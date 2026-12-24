@@ -9,10 +9,13 @@ import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.VolunteerActivism
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +37,9 @@ import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.domain.AccountSummary
+import com.example.mymaser.finance.domain.MaserGaps
+import com.example.mymaser.finance.domain.Money
+import com.example.mymaser.finance.domain.MonthPart
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.minorToAmount
 import com.example.mymaser.gui.components.ActionCard
@@ -52,17 +58,28 @@ import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.gui.theme.tabular
 import java.time.LocalDate
 
-/** The accounts as their last statements left them. Null [accounts] aren't read yet. */
+/** What the cards over the month lead to. */
+internal class OverviewCards(
+    val onReviewMissing: () -> Unit,
+    val onIgnoreMissing: () -> Unit,
+    val onIgnoreSalaries: () -> Unit,
+    val onBackUp: () -> Unit
+)
+
+/** A month's money, and the accounts as their last statements left them. Null isn't read yet. */
 @Composable
 internal fun FinanceOverview(
     accounts: List<AccountSummary>?,
+    money: Money?,
+    gaps: MaserGaps?,
     suggestBackup: Boolean,
     isImporting: Boolean,
     onContinueImport: () -> Unit,
     onImport: () -> Unit,
     onOpenAccount: (Long) -> Unit,
     onOpenAll: () -> Unit,
-    onBackUp: () -> Unit,
+    onOpenPart: (MonthPart) -> Unit,
+    cards: OverviewCards,
     onRestore: () -> Unit,
     onDeleteAll: () -> Unit
 ) {
@@ -82,15 +99,8 @@ internal fun FinanceOverview(
             Introduction(onImport, onRestore)
             return@ScreenColumn
         }
-        if (suggestBackup) {
-            ActionCard(
-                icon = Icons.Outlined.Save,
-                title = stringResource(R.string.finance_backup_due_title),
-                text = stringResource(R.string.finance_backup_due_text)
-            ) {
-                TextButton(onClick = onBackUp) { Text(stringResource(R.string.finance_back_up)) }
-            }
-        }
+        ToReview(gaps ?: MaserGaps(), suggestBackup, cards)
+        money?.let { MonthSection(it, onOpenPart) }
         SectionHeader(stringResource(R.string.finance_accounts)) {
             TextButton(onClick = onOpenAll) {
                 Text(stringResource(R.string.finance_all_transactions))
@@ -103,7 +113,58 @@ internal fun FinanceOverview(
         }
         ImportStatementButton(onImport)
         SectionHeader(stringResource(R.string.finance_your_data))
-        YourData(onBackUp, onRestore, onDeleteAll)
+        YourData(cards.onBackUp, onRestore, onDeleteAll)
+    }
+}
+
+@Composable
+private fun ToReview(gaps: MaserGaps, suggestBackup: Boolean, cards: OverviewCards) {
+    val hasMissing = gaps.missing.isNotEmpty()
+    val hasSalaries = gaps.salaries.isNotEmpty()
+    if (hasMissing) MissingCard(gaps, cards.onReviewMissing, cards.onIgnoreMissing)
+    if (hasSalaries) PayslipsCard(gaps.salaries.size, cards.onIgnoreSalaries)
+    // At most two at once, so the month isn't pushed off the screen.
+    if (suggestBackup && !(hasMissing && hasSalaries)) BackupCard(cards.onBackUp)
+}
+
+/** Income and donations the maser records may be missing. None is added without the user. */
+@Composable
+private fun MissingCard(gaps: MaserGaps, onReview: () -> Unit, onIgnore: () -> Unit) {
+    val counts = listOfNotNull(
+        gaps.incomes.takeIf { it > 0 }?.let { R.plurals.finance_gap_incomes to it },
+        gaps.donations.takeIf { it > 0 }?.let { R.plurals.finance_gap_donations to it }
+    ).map { [text, count] -> pluralStringResource(text, count, count) }
+    ActionCard(
+        icon = Icons.Outlined.VolunteerActivism,
+        title = stringResource(R.string.finance_gap_title),
+        text = counts.joinToString(" · ")
+    ) {
+        TextButton(onClick = onIgnore) { Text(stringResource(R.string.finance_gap_ignore)) }
+        FilledTonalButton(onClick = onReview) {
+            Text(stringResource(R.string.finance_gap_review))
+        }
+    }
+}
+
+@Composable
+private fun PayslipsCard(count: Int, onIgnore: () -> Unit) {
+    ActionCard(
+        icon = Icons.Outlined.Payments,
+        title = pluralStringResource(R.plurals.finance_payslips_title, count, count),
+        text = stringResource(R.string.finance_payslips_text)
+    ) {
+        TextButton(onClick = onIgnore) { Text(stringResource(R.string.finance_payslips_done)) }
+    }
+}
+
+@Composable
+private fun BackupCard(onBackUp: () -> Unit) {
+    ActionCard(
+        icon = Icons.Outlined.Save,
+        title = stringResource(R.string.finance_backup_due_title),
+        text = stringResource(R.string.finance_backup_due_text)
+    ) {
+        TextButton(onClick = onBackUp) { Text(stringResource(R.string.finance_back_up)) }
     }
 }
 
@@ -239,9 +300,11 @@ private fun FinanceOverviewPreview() {
                     31
                 )
             ),
+            money = null,
+            gaps = MaserGaps(missing = listOf(sampleSorted, sampleSorted)),
             suggestBackup = true,
             isImporting = false,
-            {}, {}, {}, {}, {}, {}, {}
+            {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), {}, {}
         )
     }
 }
@@ -249,5 +312,10 @@ private fun FinanceOverviewPreview() {
 @ScreenPreviews
 @Composable
 private fun FinanceIntroductionPreview() {
-    MaserPreview { FinanceOverview(emptyList(), false, false, {}, {}, {}, {}, {}, {}, {}) }
+    MaserPreview {
+        FinanceOverview(
+            emptyList(), null, null, false, false,
+            {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), {}, {}
+        )
+    }
 }

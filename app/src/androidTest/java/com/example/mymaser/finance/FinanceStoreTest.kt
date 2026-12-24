@@ -21,6 +21,8 @@ import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceDb
 import com.example.mymaser.finance.data.FinanceKey
 import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.finance.data.MaserMark
+import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
 import com.example.mymaser.finance.data.Txn
@@ -88,7 +90,12 @@ class FinanceStoreTest {
         txns(count),
         StatementLayout("key", StatementKind.Bank, "0:Date"),
         dataVersion = store::dataVersion
-    )!!
+    )!!.also {
+        val id = dao.txns().first().id
+        dao.chooseCategory(id, "Bills", ruleKey = null)
+        dao.chooseCategory(dao.txns().last().id, "Groceries", "-invented grocer")
+        dao.decideMaser(mapOf(id to MaserMark.Ignored), mapOf("+work" to "Work"))
+    }
 
     private suspend fun read(bytes: ByteArray, password: String = PASSWORD) =
         store.readBackup(ByteArrayInputStream(bytes), password)
@@ -127,6 +134,26 @@ class FinanceStoreTest {
         }
         reopen()
         assertEquals(before, dao.snapshot())
+    }
+
+    @Test
+    fun aRuleKeepsBothThingsTaughtAboutAName() = runBlocking {
+        fill()
+        val [first, second] = dao.txns().map { it.id }
+        assertEquals(listOf("Bills", null, null), dao.txns().map { it.category })
+        assertEquals(MaserMark.Ignored, dao.txns().first().maser)
+        dao.decideMaser(mapOf(second to MaserMark.Added), mapOf("-invented grocer" to "Name"))
+        val expected = ShopRule("-invented grocer", "Groceries", "Name")
+        assertEquals(expected, dao.rule("-invented grocer"))
+        dao.chooseCategory(second, "Home", "-invented grocer")
+        assertEquals(expected.copy(category = "Home"), dao.rule("-invented grocer"))
+        // One transaction's own category teaches nothing, and gives way to a new rule.
+        dao.chooseCategory(second, "Bills", null)
+        assertEquals(expected.copy(category = "Home"), dao.rule("-invented grocer"))
+        dao.chooseCategory(second, "Home", "-invented grocer")
+        assertEquals(listOf("Bills", null, null), dao.txns().map { it.category })
+        dao.decideMaser(mapOf(first to null, second to null))
+        assertTrue(dao.txns().all { it.maser == null })
     }
 
     @Test

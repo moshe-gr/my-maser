@@ -1,6 +1,7 @@
 package com.example.mymaser.finance.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -13,8 +14,15 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
  * of reach of the chat, the Gmail check and the reminders.
  */
 @Database(
-    entities = [Account::class, Statement::class, Txn::class, StatementLayout::class],
-    version = 1
+    entities = [
+        Account::class,
+        Statement::class,
+        Txn::class,
+        StatementLayout::class,
+        ShopRule::class
+    ],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)]
 )
 @TypeConverters(FinanceConverters::class)
 abstract class FinanceDb : RoomDatabase() {

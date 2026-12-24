@@ -1,0 +1,246 @@
+package com.example.mymaser.gui.finance
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.mymaser.R
+import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.domain.Category
+import com.example.mymaser.finance.domain.CategoryTotal
+import com.example.mymaser.finance.domain.Money
+import com.example.mymaser.finance.domain.MonthOverview
+import com.example.mymaser.finance.domain.MonthPart
+import com.example.mymaser.finance.statement.StatementKind
+import com.example.mymaser.gui.components.LabelValueRow
+import com.example.mymaser.gui.components.Note
+import com.example.mymaser.gui.components.SectionHeader
+import com.example.mymaser.gui.components.TargetBar
+import com.example.mymaser.gui.components.monthYearLabel
+import com.example.mymaser.gui.components.surfaceCardColors
+import com.example.mymaser.gui.theme.MaserPreview
+import com.example.mymaser.gui.theme.ScreenPreviews
+import com.example.mymaser.gui.theme.maserColors
+import com.example.mymaser.gui.theme.tabular
+import java.time.YearMonth
+
+/** Categories past these are shown when asked for. */
+private const val TOP_CATEGORIES = 6
+
+/** One month of [money] at a time: what came in, what went out and on what. */
+@Composable
+internal fun MonthSection(money: Money, onOpenPart: (MonthPart) -> Unit) {
+    val months = money.months ?: return
+    // Kept as text, and only once the user chose one, so a new statement brings its own month.
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    val month = (chosen?.let(YearMonth::parse) ?: money.latest ?: months.endInclusive)
+        .coerceIn(months)
+    val overview = remember(money, month) { money.month(month) }
+    MonthSwitcher(month, months) { chosen = it.toString() }
+    MonthTotals(overview)
+    MonthNotes(overview)
+    Spending(overview) { onOpenPart(MonthPart(month, it)) }
+}
+
+@Composable
+private fun MonthSwitcher(
+    month: YearMonth,
+    months: ClosedRange<YearMonth>,
+    onChange: (YearMonth) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        IconButton(
+            onClick = { onChange(month.minusMonths(1)) },
+            enabled = month > months.start
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                contentDescription = stringResource(R.string.finance_previous_month)
+            )
+        }
+        Text(
+            month.monthYearLabel(),
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .weight(1f)
+                .semantics {
+                    heading()
+                    liveRegion = LiveRegionMode.Polite
+                }
+        )
+        IconButton(
+            onClick = { onChange(month.plusMonths(1)) },
+            enabled = month < months.endInclusive
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = stringResource(R.string.finance_next_month)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MonthTotals(overview: MonthOverview) {
+    val style = MaterialTheme.typography.titleMedium.tabular
+    Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LabelValueRow(
+                stringResource(R.string.finance_money_in),
+                formatMinor(overview.moneyIn, overview.currency),
+                style,
+                valueColor = MaterialTheme.maserColors.income
+            )
+            LabelValueRow(
+                stringResource(R.string.finance_money_out),
+                formatMinor(overview.moneyOut, overview.currency),
+                style
+            )
+            HorizontalDivider()
+            LabelValueRow(
+                stringResource(R.string.finance_left),
+                formatMinor(overview.left, overview.currency),
+                MaterialTheme.typography.titleLarge.tabular.copy(fontWeight = FontWeight.Bold)
+            )
+        }
+    }
+}
+
+/** Why the totals may not be all there is. */
+@Composable
+private fun MonthNotes(overview: MonthOverview) {
+    if (overview.incomplete.isNotEmpty()) {
+        val names = overview.incomplete.map { it.label() }.joinToString()
+        Note(stringResource(R.string.finance_month_incomplete, names))
+    }
+    if (overview.unconverted > 0) {
+        Note(
+            pluralStringResource(
+                R.plurals.finance_unconverted,
+                overview.unconverted,
+                overview.unconverted
+            )
+        )
+    }
+}
+
+@Composable
+private fun Spending(overview: MonthOverview, onOpen: (Category?) -> Unit) {
+    if (overview.spending.isEmpty()) return
+    var showsAll by rememberSaveable { mutableStateOf(false) }
+    val most = overview.spending.first().total.coerceAtLeast(1)
+    val shown = if (showsAll) overview.spending else overview.spending.take(TOP_CATEGORIES)
+    SectionHeader(stringResource(R.string.finance_spending)) {
+        if (overview.spending.size > TOP_CATEGORIES) {
+            TextButton(onClick = { showsAll = !showsAll }) {
+                Text(
+                    stringResource(if (showsAll) R.string.finance_show_top else R.string.see_all)
+                )
+            }
+        }
+    }
+    Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
+        shown.forEach { total ->
+            CategoryRow(total, overview.currency, total.total.toDouble() / most) {
+                onOpen(total.category)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryRow(
+    total: CategoryTotal,
+    currency: String,
+    fraction: Double,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Icon(
+            total.category.icon(),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LabelValueRow(
+                total.category.label(),
+                formatMinor(total.total, currency),
+                MaterialTheme.typography.titleMedium.tabular
+            )
+            // The amount says it already.
+            TargetBar(
+                fraction,
+                Modifier.clearAndSetSemantics {},
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun MonthPreview() {
+    val overview = MonthOverview(
+        month = YearMonth.of(2026, 12),
+        currency = "ILS",
+        moneyIn = 1_450_000,
+        moneyOut = 1_612_050,
+        spending = listOf(
+            CategoryTotal(Category.Home, 520_000, 1),
+            CategoryTotal(Category.Groceries, 341_090, 14),
+            CategoryTotal(Category.CardPayment, 210_000, 1),
+            CategoryTotal(null, 61_500, 5),
+            CategoryTotal(Category.Clothing, -4_000, 1)
+        ),
+        unconverted = 2,
+        incomplete = listOf(Account(1, StatementKind.Card, "Example card", "4321", "ILS"))
+    )
+    MaserPreview {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            MonthSwitcher(overview.month, YearMonth.of(2026, 1)..overview.month) {}
+            MonthTotals(overview)
+            MonthNotes(overview)
+            Spending(overview) {}
+        }
+    }
+}

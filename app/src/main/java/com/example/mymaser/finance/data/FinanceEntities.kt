@@ -82,7 +82,33 @@ data class Txn(
     val installment: Int? = null,
     val installments: Int? = null,
     val balance: Long? = null,
-    val note: String = ""
+    val note: String = "",
+    /** The name of the `Category` the user chose; null while the app works it out. */
+    val category: String? = null,
+    /** What the user decided about it for the maser records; null while it's undecided. */
+    val maser: MaserMark? = null
+)
+
+/** The names are stored, so they're never changed. */
+enum class MaserMark {
+    /** An entry was added for it. */
+    Added,
+
+    /** It's not for maser, so it isn't suggested again. */
+    Ignored
+}
+
+/**
+ * What the user taught about transactions of one name, see `ruleKey`. Kept here and not with the
+ * app's settings, as it says where money goes and those are in Google's backup.
+ */
+@Entity
+data class ShopRule(
+    @PrimaryKey val key: String,
+    /** The name of the `Category` for all of them. */
+    val category: String? = null,
+    /** What the user calls it in the maser records. */
+    val maserName: String? = null
 )
 
 /** Which column is which in statements laid out like one the user explained; see `layoutKey`. */

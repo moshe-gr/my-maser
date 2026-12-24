@@ -667,6 +667,53 @@
     <string name="finance_save_none">שמור, אין תנועות חדשות</string>
     <string name="finance_not_saved">השמירה נכשלה. בדוק שיש בטלפון מקום פנוי.</string>
     <string name="finance_changed_meanwhile">החשבון השתנה בינתיים. בדוק שוב את התנועות ושמור.</string>
+    <string name="import_unsure">לא ברור מה זה. סמן אם זה שייך לכאן.</string>
+    <string name="finance_left">נשאר</string>
+    <string name="finance_spending">על מה הוצאת</string>
+    <string name="finance_show_top">הצג פחות</string>
+    <string name="finance_previous_month">החודש הקודם</string>
+    <string name="finance_next_month">החודש הבא</string>
+    <string name="finance_month_incomplete">ייתכן שזה לא כל החודש. דפי החשבון שכאן לא מכסים את כולו עבור: %1$s</string>
+    <string name="finance_part_title">%1$s, %2$s</string>
+    <string name="finance_not_counted">לא נספר</string>
+    <string name="finance_category">קטגוריה</string>
+    <string name="finance_category_always">תמיד לשם הזה</string>
+    <string name="finance_category_none">ללא קטגוריה</string>
+    <string name="finance_category_groceries">מכולת וסופר</string>
+    <string name="finance_category_eating_out">אוכל בחוץ</string>
+    <string name="finance_category_home">דיור ובית</string>
+    <string name="finance_category_bills">חשבונות הבית</string>
+    <string name="finance_category_transport">תחבורה ורכב</string>
+    <string name="finance_category_health">בריאות</string>
+    <string name="finance_category_children">ילדים ולימודים</string>
+    <string name="finance_category_clothing">ביגוד והנעלה</string>
+    <string name="finance_category_shopping">קניות</string>
+    <string name="finance_category_leisure">פנאי ונסיעות</string>
+    <string name="finance_category_insurance">ביטוח</string>
+    <string name="finance_category_taxes">מסים</string>
+    <string name="finance_category_loans">הלוואות</string>
+    <string name="finance_category_fees">עמלות וריבית</string>
+    <string name="finance_category_cash">מזומן</string>
+    <string name="finance_category_other_spending">הוצאות אחרות</string>
+    <string name="finance_category_salary">משכורת</string>
+    <string name="finance_category_benefits">קצבאות</string>
+    <string name="finance_category_other_income">הכנסה אחרת</string>
+    <string name="finance_category_savings">חיסכון</string>
+    <string name="finance_category_transfer">העברה</string>
+    <string name="finance_category_card">כרטיס אשראי, בלי פירוט</string>
+    <string name="finance_card_broken_down">זה התשלום על רכישות בכרטיס שכבר נמצאות כאן, ולכן הוא לא נספר שוב.</string>
+    <string name="finance_card_not_here">זה התשלום על כרטיס שדף החשבון שלו לא נמצא כאן. ייבא אותו כדי לראות על מה הוצאת.</string>
+    <string name="finance_card_partly">רכישות בכרטיס שנמצאות כאן הן חלק מהסכום הזה. השאר, %1$s, נספר כמו שהוא.</string>
+    <string name="finance_in_maser">נמצא ברשומות המעשר שלך</string>
+    <string name="finance_add_to_maser">הוסף לרשומות המעשר</string>
+    <string name="finance_gap_title">חסר ברשומות המעשר?</string>
+    <string name="finance_gap_review">עבור עליהן</string>
+    <string name="finance_gap_ignore">אף אחת לא למעשר</string>
+    <string name="finance_gap_ignored">הן לא יוצעו שוב.</string>
+    <string name="finance_gap_note">רק השם, התאריך והסכום של מה שתסמן יתווספו לרשומות המעשר, ויישמרו שם כמו כל רשומה אחרת. מה שלא תסמן לא יוצע שוב.</string>
+    <string name="finance_gap_gross">אתה מחשב מעשר מהברוטו, ובבנק מופיע הנטו. אל תסמן משכורת, והוסף במקומה את סכום הברוטו מהתלוש.</string>
+    <string name="finance_payslips_text">אתה מחשב מעשר מהברוטו, ובבנק מופיע רק הנטו. הוסף את סכום הברוטו מהתלוש, דרך ״הוסף הכנסה״ במסך הבית.</string>
+    <string name="finance_payslips_done">אל תזכיר לי</string>
     <string name="statement_found_title">דף חשבון או פירוט אשראי?</string>
     <string name="statement_open_in_finances">פתח בכספים</string>
     <string name="statement_read_anyway">לא, שלח ל־Gemini לקריאה</string>
@@ -731,5 +778,25 @@
         <item quantity="one">הטלפון לא הצליח לבדוק עד הסוף קובץ PDF אחד, ולכן ייתכן שיש בו דף חשבון או פירוט אשראי. עוד לא נשלח כלום. אם תשלח אותו, הוא יישלח במלואו ל־Google Gemini כמו שהוא, כולל פרטים אישיים שיש בו.</item>
         <item quantity="two">הטלפון לא הצליח לבדוק עד הסוף %d קובצי PDF, ולכן ייתכן שיש בהם דפי חשבון או פירוטי אשראי. עוד לא נשלח כלום. אם תשלח אותם, הם יישלחו במלואם ל־Google Gemini כמו שהם, כולל פרטים אישיים שיש בהם.</item>
         <item quantity="other">הטלפון לא הצליח לבדוק עד הסוף %d קובצי PDF, ולכן ייתכן שיש בהם דפי חשבון או פירוטי אשראי. עוד לא נשלח כלום. אם תשלח אותם, הם יישלחו במלואם ל־Google Gemini כמו שהם, כולל פרטים אישיים שיש בהם.</item>
+    </plurals>
+    <plurals name="finance_unconverted">
+        <item quantity="one">תנועה אחת במטבע אחר לא נספרה, כי אין לה שער המרה.</item>
+        <item quantity="two">%d תנועות במטבעות אחרים לא נספרו, כי אין להן שער המרה.</item>
+        <item quantity="other">%d תנועות במטבעות אחרים לא נספרו, כי אין להן שער המרה.</item>
+    </plurals>
+    <plurals name="finance_gap_incomes">
+        <item quantity="one">הכנסה אחת</item>
+        <item quantity="two">%d הכנסות</item>
+        <item quantity="other">%d הכנסות</item>
+    </plurals>
+    <plurals name="finance_gap_donations">
+        <item quantity="one">תרומה אחת</item>
+        <item quantity="two">%d תרומות</item>
+        <item quantity="other">%d תרומות</item>
+    </plurals>
+    <plurals name="finance_payslips_title">
+        <item quantity="one">משכורת אחת בלי תלוש</item>
+        <item quantity="two">%d משכורות בלי תלוש</item>
+        <item quantity="other">%d משכורות בלי תלוש</item>
     </plurals>
 </resources>

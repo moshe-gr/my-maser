@@ -36,7 +36,11 @@ data class ReviewEntry(
      */
     val splitOf: Int? = null,
     /** The user's names that sound like the document's, to ask about when none was found. */
-    val suggestions: List<NameSuggestion> = emptyList()
+    val suggestions: List<NameSuggestion> = emptyList(),
+    /** Nothing says it really is income or a donation, so it starts out unchosen. */
+    val isUnsure: Boolean = false,
+    /** What it's made from, for whoever opened the review to know which ones were saved. */
+    val sourceId: Long? = null
 )
 
 /** One of the user's names, with whether its donations count for the tax credit. */

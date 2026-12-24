@@ -13,7 +13,8 @@ data class FinanceSnapshot(
     val accounts: List<Account>,
     val statements: List<Statement>,
     val txns: List<Txn>,
-    val layouts: List<StatementLayout>
+    val layouts: List<StatementLayout>,
+    val rules: List<ShopRule>
 )
 
 /** What an import added, to undo it while the data is still of [dataVersion]. */
@@ -36,6 +37,9 @@ interface FinanceDao {
 
     @Query("SELECT * FROM Txn ORDER BY day DESC, id")
     fun observeTxns(): Flow<List<Txn>>
+
+    @Query("SELECT * FROM ShopRule")
+    fun observeRules(): Flow<List<ShopRule>>
 
     @Query("SELECT * FROM Account ORDER BY id")
     suspend fun accounts(): List<Account>
@@ -61,6 +65,12 @@ interface FinanceDao {
     @Query("SELECT * FROM StatementLayout WHERE `key` = :key")
     suspend fun layout(key: String): StatementLayout?
 
+    @Query("SELECT * FROM ShopRule")
+    suspend fun rules(): List<ShopRule>
+
+    @Query("SELECT * FROM ShopRule WHERE `key` = :key")
+    suspend fun rule(key: String): ShopRule?
+
     @Insert
     suspend fun insertAccount(account: Account): Long
 
@@ -79,11 +89,40 @@ interface FinanceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveLayouts(layouts: List<StatementLayout>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveRules(rules: List<ShopRule>)
+
     @Update
     suspend fun updateAccount(account: Account)
 
     @Query("UPDATE Txn SET note = :note WHERE id = :id")
     suspend fun setNote(id: Long, note: String)
+
+    @Query("UPDATE Txn SET category = :category WHERE id = :id")
+    suspend fun setCategory(id: Long, category: String?)
+
+    /**
+     * For all transactions of [ruleKey] when it's given. This one then goes by the rule as well, so
+     * it changes with the others when the user changes their mind.
+     */
+    @Transaction
+    suspend fun chooseCategory(id: Long, category: String, ruleKey: String?) {
+        setCategory(id, category.takeIf { ruleKey == null })
+        if (ruleKey == null) return
+        saveRules(listOf((rule(ruleKey) ?: ShopRule(ruleKey)).copy(category = category)))
+    }
+
+    @Query("UPDATE Txn SET maser = :mark WHERE id = :id")
+    suspend fun setMaser(id: Long, mark: MaserMark?)
+
+    /** [names] are what the user called them, by their `ruleKey`. */
+    @Transaction
+    suspend fun decideMaser(marks: Map<Long, MaserMark?>, names: Map<String, String> = emptyMap()) {
+        marks.forEach { [id, mark] -> setMaser(id, mark) }
+        saveRules(
+            names.map { [key, name] -> (rule(key) ?: ShopRule(key)).copy(maserName = name) }
+        )
+    }
 
     /** Its statements and transactions go with it. */
     @Query("DELETE FROM Account WHERE id = :id")
@@ -98,6 +137,9 @@ interface FinanceDao {
 
     @Query("DELETE FROM StatementLayout")
     suspend fun deleteLayouts()
+
+    @Query("DELETE FROM ShopRule")
+    suspend fun deleteRules()
 
     /**
      * Saves a statement with its [txns] to [account], which is new when it has no id yet, all or
@@ -152,16 +194,18 @@ interface FinanceDao {
 
     @Transaction
     suspend fun snapshot(): FinanceSnapshot =
-        FinanceSnapshot(accounts(), statements(), txns(), layouts())
+        FinanceSnapshot(accounts(), statements(), txns(), layouts(), rules())
 
     /** Puts [snapshot] in place of everything here, or changes nothing if it doesn't fit. */
     @Transaction
     suspend fun replaceAll(snapshot: FinanceSnapshot) {
         deleteAccounts()
         deleteLayouts()
+        deleteRules()
         insertAccounts(snapshot.accounts)
         insertStatements(snapshot.statements)
         insertTxns(snapshot.txns)
         saveLayouts(snapshot.layouts)
+        saveRules(snapshot.rules)
     }
 }

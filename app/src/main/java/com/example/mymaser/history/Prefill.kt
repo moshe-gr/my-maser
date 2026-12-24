@@ -42,7 +42,9 @@ data class NewEntry(
     /** What saving this says about the layout of the document it was read from. */
     val lesson: LayoutLesson? = null,
     /** The quick-add note it was typed as, to learn its wording. */
-    val typedAs: QuickNote? = null
+    val typedAs: QuickNote? = null,
+    /** See `ReviewEntry.sourceId`. */
+    val sourceId: Long? = null
 )
 
 fun Prediction.toNewEntry() =

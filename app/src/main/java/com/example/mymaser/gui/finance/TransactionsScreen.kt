@@ -18,9 +18,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
@@ -41,21 +43,27 @@ import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Txn
+import com.example.mymaser.finance.domain.Category
+import com.example.mymaser.finance.domain.MonthPart
 import com.example.mymaser.finance.domain.SearchableTxn
+import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.TxnDirection
 import com.example.mymaser.finance.domain.TxnFilter
 import com.example.mymaser.finance.domain.filterTxns
+import com.example.mymaser.finance.domain.isForMaser
 import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.minorToAmount
 import com.example.mymaser.gui.components.ChipRow
 import com.example.mymaser.gui.components.ContentMaxWidth
+import com.example.mymaser.gui.components.ControlRow
 import com.example.mymaser.gui.components.LabelValueRow
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.SheetTitle
 import com.example.mymaser.gui.components.isLargeText
 import com.example.mymaser.gui.components.isolated
+import com.example.mymaser.gui.components.monthYearLabel
 import com.example.mymaser.gui.components.rememberSheetState
 import com.example.mymaser.gui.formatSignedCurrency
 import com.example.mymaser.gui.screens.SearchField
@@ -63,6 +71,7 @@ import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.gui.theme.maserColors
 import com.example.mymaser.gui.theme.tabular
+import com.example.mymaser.settings.MaserBasis
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -73,13 +82,23 @@ internal fun LocalDate.shortLabel(): String =
 
 private const val NONE = 0L
 
-/** Transactions by day, of [onlyAccount] when it's given. */
+/** Which transactions are in the maser records, and the ways to change one. */
+internal class TxnActions(
+    val onSetNote: (Txn, String) -> Unit,
+    val onSetCategory: (SortedTxn, Category, always: Boolean) -> Unit,
+    val onAddToMaser: (SortedTxn) -> Unit
+)
+
+/** Transactions by day, of [onlyAccount] or [onlyPart] when it's given. */
 @Composable
 internal fun TransactionsScreen(
     txns: List<SearchableTxn>?,
     accounts: List<Account>?,
     onlyAccount: Long?,
-    onSetNote: (Txn, String) -> Unit,
+    onlyPart: MonthPart?,
+    recorded: Set<Long>,
+    basis: MaserBasis,
+    actions: TxnActions,
     onRename: (Account, String) -> Unit,
     onDelete: (Account) -> Unit
 ) {
@@ -88,8 +107,8 @@ internal fun TransactionsScreen(
     var direction by rememberSaveable { mutableStateOf(TxnDirection.All) }
     var accountId by rememberSaveable { mutableStateOf(onlyAccount) }
     var openId by rememberSaveable { mutableLongStateOf(NONE) }
-    val days = remember(txns, text, direction, accountId) {
-        filterTxns(txns, TxnFilter(accountId, direction, text))
+    val days = remember(txns, text, direction, accountId, onlyPart) {
+        filterTxns(txns, TxnFilter(accountId, direction, text, onlyPart))
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -102,6 +121,18 @@ internal fun TransactionsScreen(
             accounts.firstOrNull { it.id == onlyAccount }?.let { account ->
                 item(key = "account") {
                     AccountHeader(account, { onRename(account, it) }, { onDelete(account) })
+                }
+            }
+            onlyPart?.let { part ->
+                item(key = "part") {
+                    SheetTitle(
+                        stringResource(
+                            R.string.finance_part_title,
+                            part.category.label(),
+                            part.month.monthYearLabel()
+                        ),
+                        Modifier.padding(bottom = 8.dp)
+                    )
                 }
             }
             item(key = "search") {
@@ -148,24 +179,26 @@ internal fun TransactionsScreen(
                 item(key = "day ${day.toEpochDay()}") {
                     SectionHeader(day.shortLabel(), Modifier.padding(top = 12.dp))
                 }
-                itemsIndexed(onDay, key = { _, txn -> txn.id }) { index, txn ->
+                itemsIndexed(onDay, key = { _, sorted -> sorted.txn.id }) { index, sorted ->
                     TxnItem(
-                        txn = txn,
-                        account = accounts.firstOrNull { it.id == txn.accountId }
+                        sorted = sorted,
+                        account = accounts.firstOrNull { it.id == sorted.txn.accountId }
                             ?.takeIf { accountId == null && accounts.size > 1 },
                         index = index,
                         count = onDay.size,
-                        onClick = { openId = txn.id }
+                        onClick = { openId = sorted.txn.id }
                     )
                 }
             }
         }
     }
-    txns.firstOrNull { it.txn.id == openId }?.txn?.let { txn ->
+    txns.firstOrNull { it.txn.id == openId }?.sorted?.let { sorted ->
         TxnSheet(
-            txn = txn,
-            account = accounts.firstOrNull { it.id == txn.accountId },
-            onSetNote = { onSetNote(txn, it) },
+            sorted = sorted,
+            account = accounts.firstOrNull { it.id == sorted.txn.accountId },
+            isRecorded = sorted.txn.id in recorded,
+            basis = basis,
+            actions = actions,
             onDismiss = { openId = NONE }
         )
     }
@@ -258,9 +291,17 @@ internal fun SignedAmount(amount: Long, currency: String) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun TxnItem(txn: Txn, account: Account?, index: Int, count: Int, onClick: () -> Unit) {
+private fun TxnItem(
+    sorted: SortedTxn,
+    account: Account?,
+    index: Int,
+    count: Int,
+    onClick: () -> Unit
+) {
+    val txn = sorted.txn
     val isStacked = isLargeText()
     val lines = listOfNotNull(
+        sorted.category?.label(),
         account?.label(),
         txn.installment?.let {
             stringResource(R.string.finance_installment, it, txn.installments ?: it)
@@ -273,6 +314,7 @@ private fun TxnItem(txn: Txn, account: Account?, index: Int, count: Int, onClick
         colors = ListItemDefaults.segmentedColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
+        leadingContent = { Icon(sorted.category.icon(), contentDescription = null) },
         trailingContent = if (isStacked) {
             null
         } else {
@@ -296,21 +338,45 @@ private fun TxnItem(txn: Txn, account: Account?, index: Int, count: Int, onClick
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TxnSheet(
-    txn: Txn,
+    sorted: SortedTxn,
     account: Account?,
-    onSetNote: (String) -> Unit,
+    isRecorded: Boolean,
+    basis: MaserBasis,
+    actions: TxnActions,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
-        TxnDetails(txn, account) {
-            onSetNote(it)
-            onDismiss()
-        }
+        TxnDetails(
+            sorted,
+            account,
+            isRecorded,
+            basis,
+            onSetNote = {
+                actions.onSetNote(sorted.txn, it)
+                onDismiss()
+            },
+            onSetCategory = { category, always ->
+                actions.onSetCategory(sorted, category, always)
+            },
+            onAddToMaser = {
+                onDismiss()
+                actions.onAddToMaser(sorted)
+            }
+        )
     }
 }
 
 @Composable
-private fun TxnDetails(txn: Txn, account: Account?, onSetNote: (String) -> Unit) {
+private fun TxnDetails(
+    sorted: SortedTxn,
+    account: Account?,
+    isRecorded: Boolean,
+    basis: MaserBasis,
+    onSetNote: (String) -> Unit,
+    onSetCategory: (Category, always: Boolean) -> Unit,
+    onAddToMaser: () -> Unit
+) {
+    val txn = sorted.txn
     var note by rememberSaveable(txn.id) { mutableStateOf(txn.note) }
     Column(
         modifier = Modifier
@@ -322,6 +388,12 @@ private fun TxnDetails(txn: Txn, account: Account?, onSetNote: (String) -> Unit)
     ) {
         SheetTitle(statementText(txn.description))
         SignedAmount(txn.amount, txn.currency)
+        CategoryOf(sorted, onSetCategory)
+        if (sorted.isForMaser) {
+            InMaser(isRecorded, basis == MaserBasis.Gross && sorted.category == Category.Salary) {
+                onAddToMaser()
+            }
+        }
         val style = MaterialTheme.typography.bodyLarge
         LabelValueRow(stringResource(R.string.finance_day), txn.day.shortLabel(), style)
         account?.let {
@@ -389,6 +461,54 @@ private fun TxnDetails(txn: Txn, account: Account?, onSetNote: (String) -> Unit)
     }
 }
 
+@Composable
+private fun CategoryOf(sorted: SortedTxn, onSet: (Category, always: Boolean) -> Unit) {
+    var isChoosing by rememberSaveable { mutableStateOf(false) }
+    ControlRow(
+        title = sorted.category.label(),
+        subtitle = stringResource(R.string.finance_category)
+    ) {
+        TextButton(onClick = { isChoosing = true }) { Text(stringResource(R.string.change)) }
+    }
+    if (sorted.category == Category.CardPayment) {
+        Note(
+            when (sorted.counted) {
+                0L -> stringResource(R.string.finance_card_broken_down)
+
+                sorted.txn.amount -> stringResource(R.string.finance_card_not_here)
+
+                else -> stringResource(
+                    R.string.finance_card_partly,
+                    formatMinor(-sorted.counted, sorted.txn.currency)
+                )
+            }
+        )
+    }
+    if (isChoosing) {
+        CategoryDialog(
+            sorted,
+            onChoose = { category, always ->
+                isChoosing = false
+                onSet(category, always)
+            },
+            onDismiss = { isChoosing = false }
+        )
+    }
+}
+
+@Composable
+private fun InMaser(isRecorded: Boolean, needsPayslip: Boolean, onAdd: () -> Unit) {
+    when {
+        isRecorded -> Note(stringResource(R.string.finance_in_maser))
+
+        needsPayslip -> Note(stringResource(R.string.finance_payslips_text))
+
+        else -> OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.finance_add_to_maser))
+        }
+    }
+}
+
 private val sample = Txn(
     id = 1,
     accountId = 1,
@@ -403,6 +523,7 @@ private val sample = Txn(
     installments = 12,
     note = "A gift"
 )
+internal val sampleSorted = SortedTxn(sample, StatementKind.Card, Category.Donations)
 private val sampleAccount = Account(1, StatementKind.Card, "Example card", "4321", "ILS")
 
 @ScreenPreviews
@@ -410,11 +531,20 @@ private val sampleAccount = Account(1, StatementKind.Card, "Example card", "4321
 private fun TransactionsPreview() {
     MaserPreview {
         TransactionsScreen(
-            txns = listOf(sample, sample.copy(id = 2, amount = 900_000, description = "Salary"))
-                .map(::SearchableTxn),
+            txns = listOf(
+                sampleSorted,
+                SortedTxn(
+                    sample.copy(id = 2, amount = 900_000, description = "Salary"),
+                    StatementKind.Bank,
+                    Category.Salary
+                )
+            ).map(::SearchableTxn),
             accounts = listOf(sampleAccount),
             onlyAccount = 1,
-            onSetNote = { _, _ -> },
+            onlyPart = null,
+            recorded = emptySet(),
+            basis = MaserBasis.Net,
+            actions = TxnActions({ _, _ -> }, { _, _, _ -> }, {}),
             onRename = { _, _ -> },
             onDelete = {}
         )
@@ -424,5 +554,7 @@ private fun TransactionsPreview() {
 @ScreenPreviews
 @Composable
 private fun TxnDetailsPreview() {
-    MaserPreview { TxnDetails(sample, sampleAccount) {} }
+    MaserPreview {
+        TxnDetails(sampleSorted, sampleAccount, false, MaserBasis.Net, {}, { _, _ -> }, {})
+    }
 }
