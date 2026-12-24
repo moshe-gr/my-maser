@@ -705,6 +705,8 @@
     <string name="finance_card_broken_down">זה הסיכום של רכישות בכרטיס שכבר נמצאות כאן, ולכן הוא לא נספר שוב.</string>
     <string name="finance_card_not_here">זה הסיכום של כרטיס שדף החשבון שלו לא נמצא כאן. ייבא אותו כדי לראות על מה הוצאת.</string>
     <string name="finance_card_partly">רכישות בכרטיס שנמצאות כאן הן חלק מהסכום הזה. השאר, %1$s, נספר כמו שהוא.</string>
+    <string name="finance_refunds_here">אלה זיכויים בכרטיס שכבר נמצאים כאן, ולכן הסכום לא נספר שוב.</string>
+    <string name="finance_refunds_partly">זיכויים בכרטיס שנמצאים כאן הם חלק מהסכום הזה. השאר, %1$s, נספר כמו שהוא.</string>
     <string name="finance_in_maser">נמצא ברשומות המעשר שלך</string>
     <string name="finance_add_to_maser">הוסף לרשומות המעשר</string>
     <string name="finance_gap_title">חסר ברשומות המעשר?</string>

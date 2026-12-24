@@ -1,6 +1,7 @@
 package com.example.mymaser.finance
 
 import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.FinanceSnapshot
 import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
@@ -20,12 +21,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private val ZONE = ZoneId.of("Asia/Jerusalem")
 private val TODAY = LocalDate.of(2026, 12, 20)
 private val DAY = LocalDate.of(2026, 12, 9)
+private val BANK_ACCOUNT =
+    Account(id = 1, kind = StatementKind.Bank, name = "Bank", currency = "ILS")
 
 /** All of it invented. */
 class MaserGapsTest {
@@ -208,9 +212,17 @@ class MaserGapsTest {
             importedOn = DAY
         )
 
+        fun backupOf(txn: Txn) = FinanceSnapshot(
+            listOf(BANK_ACCOUNT),
+            listOf(statement),
+            listOf(txn),
+            emptyList(),
+            emptyList()
+        )
+
         fun isKept(txn: Txn, vararg history: History): Boolean {
             val [restored] =
-                withoutLostEntries(listOf(txn), listOf(statement), history.toList(), ZONE)
+                withoutLostEntries(backupOf(txn), history.toList(), ZONE).txns
             assertEquals(txn.copy(maserEntry = restored.maserEntry), restored)
             return restored.maserEntry != null
         }
@@ -237,8 +249,8 @@ class MaserGapsTest {
         val other = entry(180f, true, DAY.minusMonths(1)).copy(id = 50)
         val sorted = SortedTxn(added, StatementKind.Bank, Category.Donations)
         assertEquals(emptyList<SortedTxn>(), gaps(listOf(sorted), other).missing)
-        val restored = withoutLostEntries(listOf(added), emptyList(), listOf(other), ZONE)
-        assertEquals(1, gaps(restored.map { sorted.copy(txn = it) }, other).missing.size)
+        val restored = withoutLostEntries(backupOf(added), listOf(other), ZONE)
+        assertEquals(1, gaps(restored.txns.map { sorted.copy(txn = it) }, other).missing.size)
     }
 
     @Test
@@ -299,6 +311,48 @@ class MaserGapsTest {
         ).single()
         assertEquals(200f, row.entry.amount)
         assertTrue(row.isUnsure)
+    }
+
+    @Test
+    fun `what a card company paid is known whole or without its refunds`() {
+        val paid = txn(120_000, null).copy(counted = 10_000)
+        listOf(1_200f, 100f).forEach {
+            assertEquals(1, gaps(listOf(paid), entry(it, isDonation = false)).recorded.size)
+        }
+        assertEquals(1, gaps(listOf(paid), entry(1_100f, isDonation = false)).missing.size)
+    }
+
+    @Test
+    fun `a restored link to what refunds left of a payment is kept`() {
+        val bank = txn(120_000, null, description = "כאל").txn.copy(maserEntry = 50)
+        val refund = txn(110_000, null, description = "חנות לדוגמה").txn
+            .copy(accountId = 2, statementId = 2, chargeDay = DAY)
+        val card = BANK_ACCOUNT.copy(id = 2, kind = StatementKind.Card)
+        val statement = Statement(1, 1, DAY, DAY, documentHash = "", importedOn = DAY)
+        val backup = FinanceSnapshot(
+            listOf(BANK_ACCOUNT, card),
+            listOf(statement, statement.copy(id = 2, accountId = 2)),
+            listOf(bank, refund),
+            emptyList(),
+            emptyList()
+        )
+
+        fun link(amount: Float) = withoutLostEntries(
+            backup,
+            listOf(entry(amount, isDonation = false).copy(id = 50)),
+            ZONE
+        ).txns.first().maserEntry
+        assertEquals(50, link(100f))
+        assertNull(link(300f))
+    }
+
+    @Test
+    fun `one entry isn't for two equal donations charged as 1 of 1`() {
+        val two = List(2) {
+            txn(-18_000, Category.Donations, kind = StatementKind.Card)
+                .let { it.copy(txn = it.txn.copy(installment = 1, installments = 1)) }
+        }
+        assertEquals(1, gaps(two, entry(180f, isDonation = true)).missing.size)
     }
 
     @Test

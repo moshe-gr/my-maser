@@ -184,8 +184,24 @@ class SortedTxnsTest {
 
     @Test
     fun `a donation named by how it was paid says nothing of others paid so`() {
-        val lines = listOf("משיכת מזומן", "העברה בנקאית לדוגמה", "הוראת קבע", "כרטיס אשראי")
-        val names = listOf("מזומן", "העברה", "העברה בנקאית", "הוראת קבע", "כרטיס אשראי")
+        val lines =
+            listOf(
+                "משיכת מזומן",
+                "כספומט לדוגמה",
+                "העברה בנקאית לדוגמה",
+                "הוראת קבע",
+                "כרטיס אשראי"
+            )
+        val names =
+            listOf(
+                "מזומן",
+                "כספומט",
+                "משיכה מכספומט",
+                "העברה",
+                "העברה בנקאית",
+                "הוראת קבע",
+                "כרטיס אשראי"
+            )
         lines.forEach {
             val sorted = sort(txn(BANK, day(11, 1), -100, it), names = names).single()
             assertNotEquals(it, Category.Donations, sorted.category)

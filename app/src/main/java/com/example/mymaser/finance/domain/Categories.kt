@@ -192,9 +192,11 @@ private val PAYING_WORDS = setOf(
 internal fun saysNoName(shopKey: String): Boolean =
     saysTransfer(shopKey) || shopKey.split(" ").all { it.length == 1 || it in PAYING_WORDS }
 
+private val CASH_WORDS = OUT_WORDS.getValue(Category.Cash).split(",", " ").toSet()
+
 /** Whether a name the user gave a donation may be any other's too, as `cash` or a card's. */
 private fun saysOnlyHowPaid(shopKey: String): Boolean =
-    shopKey in CARD_NAMES || shopKey.split(" ").all(::saysNoName)
+    shopKey in CARD_NAMES || shopKey.split(" ").all { it in CASH_WORDS || saysNoName(it) }
 
 /** From this many letters on, one word of a name says enough. */
 private const val MIN_ONE_WORD = 5

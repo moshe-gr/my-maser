@@ -111,7 +111,7 @@ fun sortTxns(
 }
 
 /** An installment's day is that of a purchase maybe long past, and it's paid when it's charged. */
-internal fun Txn.countedOn(lastDayOfStatement: LocalDate?): LocalDate =
+private fun Txn.countedOn(lastDayOfStatement: LocalDate?): LocalDate =
     (chargeDay ?: lastDayOfStatement).takeIf { installment != null } ?: day
 
 private class Draft(

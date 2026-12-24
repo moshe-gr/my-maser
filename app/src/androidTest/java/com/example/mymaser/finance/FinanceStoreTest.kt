@@ -162,6 +162,14 @@ class FinanceStoreTest {
         assertTrue(dao.txns().any { it.maserEntry != null })
         assertTrue(dao.undecideMaser(decided, store::dataVersion))
         assertTrue(dao.txns().all { it.maserEntry == null && !it.isNotMaser })
+        val names = mapOf("-invented grocer" to "Late name")
+        val added = mapOf(first to 9)
+        assertFalse(dao.decideMaser(decided, added, names) { decided.dataVersion + 1 })
+        assertTrue(dao.txns().all { it.maserEntry == null && !it.isNotMaser })
+        assertEquals("Name", dao.rule("-invented grocer")?.maserName)
+        assertTrue(dao.decideMaser(decided, added, names, store::dataVersion))
+        assertEquals(listOf(9, null, null), dao.txns().map { it.maserEntry })
+        assertEquals(listOf(false, true, true), dao.txns().map { it.isNotMaser })
     }
 
     @Test

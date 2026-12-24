@@ -54,6 +54,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -166,6 +167,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }.flowOn(Dispatchers.Default).whileShown()
 
     private val _maserReview = MutableStateFlow<List<ReviewEntry>?>(null)
+    private var preparingReview: Job? = null
+
+    /** Of the data the review was made from, as a backup's transactions may have the same ids. */
+    private var reviewedVersion = 0
 
     /** Transactions the user is looking over before any is added to the maser records. */
     val maserReview: StateFlow<List<ReviewEntry>?> = _maserReview.asStateFlow()
@@ -257,32 +262,38 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun reviewForMaser(txns: List<SortedTxn>) {
         if (txns.isEmpty()) return
-        viewModelScope.launch {
+        closeMaserReview()
+        val version = store.dataVersion
+        preparingReview = viewModelScope.launch {
             val rules = store.ask { it.rules() }
             val aliases = app.nameAliasesFlow().first()
             val stored = records.getAll()
             val taken = maserGaps.value?.entries.orEmpty()
-            _maserReview.value = withContext(Dispatchers.Default) {
+            val review = withContext(Dispatchers.Default) {
                 toReview(txns, rules, aliases, stored, ZonedDateTime.now(), taken)
             }
+            if (store.dataVersion != version) return@launch
+            reviewedVersion = version
+            _maserReview.value = review
         }
     }
 
     fun closeMaserReview() {
+        preparingReview?.cancel()
         _maserReview.value = null
     }
 
     /** Closes the review once the user confirmed it, and returns the transactions it was of. */
     fun finishMaserReview(): DecidedTxns {
         val reviewed = _maserReview.value.orEmpty().mapNotNull { it.sourceId }.toSet()
-        _maserReview.value = null
-        return DecidedTxns(reviewed, store.dataVersion)
+        closeMaserReview()
+        return DecidedTxns(reviewed, reviewedVersion)
     }
 
     /**
      * Remembers the entry that was added for each of the [reviewed] transactions, and that the rest
      * aren't for maser. The names the user gave stay here, as names in the app's settings are in
-     * Google's backup.
+     * Google's backup. Does nothing once a backup was restored.
      */
     fun rememberMaser(reviewed: DecidedTxns, added: List<Pair<NewEntry, History>>) {
         val entries = added.mapNotNull { [entry, saved] -> entry.sourceId?.let { it to saved } }
@@ -293,16 +304,15 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             if (saysNoName(shopKey(one.txn.description))) return@mapNotNull null
             one.txn.ruleKey(one.kind)?.let { it to saved.name }
         }.toMap()
-        change { dao ->
-            dao.decideMaser(entries.mapValues { it.value.id }, reviewed.ids - entries.keys, names)
-        }
+        val ids = entries.mapValues { it.value.id }
+        changeIf { it.decideMaser(reviewed, ids, names, store::dataVersion) }
     }
 
     /** The user says none of [txns] are for the records. */
     fun ignoreForMaser(txns: List<SortedTxn>): DecidedTxns {
         val ids = txns.map { it.txn.id }.toSet()
         val decided = DecidedTxns(ids, store.dataVersion)
-        change { it.decideMaser(added = emptyMap(), others = ids) }
+        changeIf { it.decideMaser(decided, emptyMap(), emptyMap(), store::dataVersion) }
         return decided
     }
 
@@ -350,14 +360,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         if (importer.isSaving) return@backUp BackupWork.Restored(isDone = false)
         val history = records.getAll()
         val snapshot = withContext(Dispatchers.Default) {
-            backup.snapshot.let {
-                val zone = ZoneId.systemDefault()
-                it.copy(txns = withoutLostEntries(it.txns, it.statements, history, zone))
-            }
+            withoutLostEntries(backup.snapshot, history, ZoneId.systemDefault())
         }
         val isDone = store.restore(snapshot)
         if (isDone) {
-            _maserReview.value = null
+            closeMaserReview()
             importer.dataReplaced()
         }
         BackupWork.Restored(isDone)
@@ -375,7 +382,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteAll() {
         importer.clear()
-        _maserReview.value = null
+        closeMaserReview()
         runChange {
             store.deleteAll()
             app.dataStore.edit {

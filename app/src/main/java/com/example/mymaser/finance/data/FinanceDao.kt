@@ -141,6 +141,19 @@ interface FinanceDao {
         )
     }
 
+    /** What of [decided] has no entry [added] isn't for maser. Returns whether it was saved. */
+    @Transaction
+    suspend fun decideMaser(
+        decided: DecidedTxns,
+        added: Map<Long, Int>,
+        names: Map<String, String>,
+        dataVersion: () -> Int
+    ): Boolean {
+        if (dataVersion() != decided.dataVersion) return false
+        decideMaser(added, decided.ids - added.keys, names)
+        return true
+    }
+
     @Query("UPDATE Txn SET maserEntry = NULL, isNotMaser = 0 WHERE id IN (:ids)")
     suspend fun undecideMaser(ids: Set<Long>)
 

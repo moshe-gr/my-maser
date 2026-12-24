@@ -3,10 +3,11 @@ package com.example.mymaser.finance.domain
 import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.ai.aliasKey
+import com.example.mymaser.ai.names
 import com.example.mymaser.ai.prepareReview
 import com.example.mymaser.currency.SupportedCurrency
+import com.example.mymaser.finance.data.FinanceSnapshot
 import com.example.mymaser.finance.data.ShopRule
-import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.minorToAmount
@@ -61,11 +62,14 @@ private const val MAX_GROSS = 2.5
 /** Older ones than the records reach may have been left out of them on purpose. */
 private const val WITHOUT_RECORDS_DAYS = 60L
 
+/** Whether it's only a part of what was bought. "1 of 1" is all of it. */
+private val Txn.isInParts get() = (installments ?: 1) > 1
+
 /** What an entry for it may say: the amount charged, or what was given in another currency. */
 private fun Txn.amounts(): Set<Pair<String, Long>> = setOfNotNull(
     currency to abs(amount),
     // Of an installment it's the price of the whole.
-    originalAmount?.takeIf { installment == null }
+    originalAmount?.takeIf { !isInParts }
         ?.let { (originalCurrency ?: currency) to abs(it) }
 )
 
@@ -75,6 +79,13 @@ private fun Txn.wholeAmounts(): Set<Pair<String, Long>> = setOfNotNull(
     originalAmount?.let { (originalCurrency ?: currency) to abs(it) }
 )
 
+/**
+ * What a card company paid may be written down whole, or without what refunds explain of it. Either
+ * is for the same money, so the rest isn't offered beside it.
+ */
+private fun SortedTxn.amounts(): Set<Pair<String, Long>> =
+    txn.amounts() + (txn.currency to abs(counted))
+
 /** What was added for it, from either statement that lists it. */
 private fun SortedTxn.addedEntries(): List<Int> = listOfNotNull(txn.maserEntry, twin?.maserEntry)
 
@@ -83,7 +94,7 @@ private val SortedTxn.isDecidedForMaser
     get() = addedEntries().isNotEmpty() || txn.isNotMaser || twin?.isNotMaser == true
 
 /** What tells apart what was bought, which the installments of one purchase share. */
-private fun SortedTxn.purchase(): List<Any?> = if (txn.installments == null) {
+private fun SortedTxn.purchase(): List<Any?> = if (!txn.isInParts) {
     listOf(txn.id)
 } else {
     listOf(
@@ -135,7 +146,7 @@ fun findMaserGaps(
     val taken = linked.associate { [entry, one] -> entry to one.purchase() }.toMutableMap()
     // One entry stands for one transaction, so the second of two equal ones is still found missing.
     candidates.filter { it.txn.id !in linkedIds }.flatMap { one ->
-        val amounts = one.txn.amounts()
+        val amounts = one.amounts()
         val net = abs(one.txn.amount)
         entries[!one.isIncome].orEmpty().mapNotNull { entry ->
             val isExact = entry.currency to entry.minor() in amounts
@@ -153,7 +164,7 @@ fun findMaserGaps(
     // payment of it twice means that there were two such donations. The first of them tell which
     // purchase an entry is for, and the later ones may be charged long after it.
     val covered = mutableSetOf<Pair<Int, Int?>>()
-    candidates.filter { !it.isIncome && it.txn.installments != null }
+    candidates.filter { !it.isIncome && it.txn.isInParts }
         .sortedWith(compareBy({ it.txn.id !in linkedIds }, { it.countedOn }))
         .forEach { one ->
             val whole = one.txn.wholeAmounts()
@@ -185,34 +196,36 @@ fun findMaserGaps(
 }
 
 /**
- * [txns] of a backup without links to entries that aren't theirs. The maser records are backed up
+ * The [backup] without links to entries that aren't theirs. The maser records are backed up
  * and restored apart from Finances, so an id may be of no entry by now, or of another. One the user
  * changed since stays as long as it's around the day and about as much: a gross salary is more than
  * its net. The day has to fit even for the same amount, as many give or get the same each month.
  */
 fun withoutLostEntries(
-    txns: List<Txn>,
-    statements: List<Statement>,
+    backup: FinanceSnapshot,
     history: List<History>,
     zone: ZoneId
-): List<Txn> {
+): FinanceSnapshot {
     val byId = history.associateBy { it.id }
-    val lastDays = statements.associate { it.id to it.lastDay }
+    val names = DonationNames(history.names(isDonation = true))
+    val [accounts, statements, txns, _, rules] = backup
+    val sorted = sortTxns(accounts, statements, txns, rules, names::isIn).associateBy { it.txn.id }
 
-    fun isFor(txn: Txn, entry: History): Boolean {
-        val isIncome = txn.amount > 0
-        val countedOn = txn.countedOn(lastDays[txn.statementId])
+    fun isFor(one: SortedTxn, entry: History): Boolean {
+        val isIncome = one.txn.amount > 0
         val amount = entry.minor().toDouble()
-        val isAsMuch = (txn.amounts() + txn.wholeAmounts()).any { [currency, of] ->
+        val isAsMuch = (one.amounts() + one.txn.wholeAmounts()).any { [currency, of] ->
             currency == entry.currency && amount in of / MAX_GROSS..of * MAX_GROSS
         }
         return entry.isDonation != isIncome && isAsMuch &&
-            daysFrom(entry.localDate(zone), txn, countedOn) <= daysFor(isIncome)
+            daysFrom(entry.localDate(zone), one.txn, one.countedOn) <= daysFor(isIncome)
     }
-    return txns.map { txn ->
-        val id = txn.maserEntry ?: return@map txn
-        if (byId[id]?.let { isFor(txn, it) } == true) txn else txn.copy(maserEntry = null)
+    val kept = txns.map { txn ->
+        val entry = byId[txn.maserEntry]
+        val one = sorted[txn.id]
+        if (entry != null && one != null && isFor(one, entry)) txn else txn.copy(maserEntry = null)
     }
+    return backup.copy(txns = kept)
 }
 
 private val MASKED_NUMBER = Regex("$MASK\\d*")
