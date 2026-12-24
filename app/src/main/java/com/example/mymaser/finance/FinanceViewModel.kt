@@ -41,6 +41,7 @@ import com.example.mymaser.finance.domain.shouldSuggestBackup
 import com.example.mymaser.finance.domain.sortTxns
 import com.example.mymaser.finance.domain.summarize
 import com.example.mymaser.finance.domain.toReview
+import com.example.mymaser.finance.domain.withoutLostEntries
 import com.example.mymaser.history.History
 import com.example.mymaser.history.HistoryDb
 import com.example.mymaser.history.HistoryRepository
@@ -347,7 +348,14 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     /** An import that waits stays, and one being saved is let finish first. */
     fun restore(backup: BackupRead.Read) = backUp {
         if (importer.isSaving) return@backUp BackupWork.Restored(isDone = false)
-        val isDone = store.restore(backup.snapshot)
+        val history = records.getAll()
+        val snapshot = withContext(Dispatchers.Default) {
+            backup.snapshot.let {
+                val zone = ZoneId.systemDefault()
+                it.copy(txns = withoutLostEntries(it.txns, it.statements, history, zone))
+            }
+        }
+        val isDone = store.restore(snapshot)
         if (isDone) {
             _maserReview.value = null
             importer.dataReplaced()

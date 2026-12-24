@@ -20,7 +20,9 @@ data class SortedTxn(
     /** Of the amount; less than all for a card's bill, as its purchases count themselves. */
     val counted: Long = txn.amount,
     /** By the user, for it alone or for all of its name. */
-    val isDecided: Boolean = false
+    val isDecided: Boolean = false,
+    /** The bank's line for the same one as this card's, which the user may have decided about. */
+    val twin: Txn? = null
 ) {
     val flow: CategoryFlow
         get() = category?.flow
@@ -38,7 +40,8 @@ private const val MAX_BILLS_TOGETHER = 10
 
 /**
  * Tells what each of [txns] is for: what the user chose, else a rule they taught, what it's
- * matched with, or its words. [isDonationName] knows the names the user gives maser to.
+ * matched with, or its words. For what two statements list, a choice for either goes for both.
+ * [isDonationName] knows the names the user gives maser to.
  *
  * Nothing of this is stored but the user's own choices, so it's right again by itself when a
  * statement is added or undone.
@@ -53,30 +56,25 @@ fun sortTxns(
     val kinds = accounts.associate { it.id to it.kind }
     val lastDays = statements.associate { it.id to it.lastDay }
     val taught = rules.associate { it.key to Category.fromName(it.category) }
-    val byWords = mutableMapOf<Pair<String?, StatementKind>, Category?>()
+    val byWords = mutableMapOf<Pair<String, StatementKind>, Category?>()
+    val donations = mutableMapOf<String, Boolean>()
     val drafts = txns.mapNotNull { txn ->
         val kind = kinds[txn.accountId] ?: return@mapNotNull null
         val key = txn.ruleKey(kind)
-        val chosen = Category.fromName(txn.category)
-        val rule = key?.let(taught::get)
-        val words = if (key == null) {
-            null
-        } else {
-            byWords.getOrPut(key to kind) {
-                val name = shopKey(txn.description)
-                // A whole name of the user's own says more than one word that many names have.
-                Category.Donations.takeIf { !isMoneyIn(txn.amount, kind) && isDonationName(name) }
-                    ?: categoryByWords(name, txn.amount, kind)
-            }
-        }
-        val chargedOn = txn.chargeDay ?: lastDays[txn.statementId]
+        val name = shopKey(txn.description)
+        val lastDay = lastDays[txn.statementId]
         Draft(
             txn = txn,
             kind = kind,
-            chargedOn = chargedOn,
-            countedOn = chargedOn.takeIf { txn.installment != null } ?: txn.day,
-            isDecided = chosen != null || rule != null,
-            category = chosen ?: rule ?: words
+            chargedOn = txn.chargeDay ?: lastDay,
+            countedOn = txn.countedOn(lastDay),
+            chosen = Category.fromName(txn.category),
+            rule = key?.let(taught::get),
+            words = key?.let {
+                byWords.getOrPut(key to kind) { categoryByWords(name, txn.amount, kind) }
+            },
+            isDonation = !isMoneyIn(txn.amount, kind) &&
+                donations.getOrPut(name) { isDonationName(name) }
         )
     }
     val transfers = matchTransfers(drafts, accounts)
@@ -87,33 +85,64 @@ fun sortTxns(
     return drafts.map { draft ->
         val id = draft.txn.id
         val payment = payments[id]
+        val twin = debits[id]
         SortedTxn(
             txn = draft.txn,
             kind = draft.kind,
             category = when {
                 id in transfers -> Category.Transfer
-                payment != null -> Category.CardPayment
+
+                // Of money in, what no refunds come to may be income.
+                payment != null && (payment == 0L || draft.txn.amount < 0) -> Category.CardPayment
+
+                draft.kind == StatementKind.Card && twin != null -> draft.categoryWith(twin)
+
                 else -> draft.category
             },
             countedOn = draft.countedOn,
             counted = when {
-                draft.kind == StatementKind.Bank && id in debits -> 0
+                draft.kind == StatementKind.Bank && twin != null -> 0
                 else -> payment ?: draft.txn.amount
             },
-            isDecided = draft.isDecided
+            isDecided = draft.isDecided,
+            twin = twin?.txn?.takeIf { draft.kind == StatementKind.Card }
         )
     }
 }
+
+/** An installment's day is that of a purchase maybe long past, and it's paid when it's charged. */
+internal fun Txn.countedOn(lastDayOfStatement: LocalDate?): LocalDate =
+    (chargeDay ?: lastDayOfStatement).takeIf { installment != null } ?: day
 
 private class Draft(
     val txn: Txn,
     val kind: StatementKind,
     val chargedOn: LocalDate?,
     val countedOn: LocalDate,
-    /** By the user, for it or for all of its name, which no match overrules. */
-    val isDecided: Boolean,
-    val category: Category?
+    /** By the user, for it alone. */
+    val chosen: Category?,
+    /** By the user, for all of its name. */
+    val rule: Category?,
+    val words: Category?,
+    /** Whether it's to one the user gives maser to. */
+    val isDonation: Boolean
 ) {
+    /** Which no match overrules. */
+    val isDecided = chosen != null || rule != null
+
+    /** A whole name of the user's own says more than one word that many names have. */
+    val category = chosen ?: rule ?: if (isDonation) Category.Donations else words
+
+    val isCash get() = words == Category.Cash
+
+    /** Whether a card company is on the other side. */
+    val namesCard = category == Category.CardPayment ||
+        (category == null && isMoneyIn(txn.amount, kind) && namesCard(shopKey(txn.description)))
+
+    /** What it's for when [twin] is the same one in another statement. */
+    fun categoryWith(twin: Draft): Category? =
+        chosen ?: twin.chosen ?: rule ?: twin.rule ?: category
+
     /** Whether it names an account or card by the last [digits] of it, as all there is or masked. */
     fun mentions(digits: String?): Boolean {
         val number = Regex("(?<!\\d)${digits ?: return false}(?!\\d)")
@@ -133,7 +162,7 @@ private fun matchTransfers(drafts: List<Draft>, accounts: List<Account>): Set<Lo
 
     fun Draft.saysTransfer() = saysTransfer(shopKey(txn.description))
     val open = drafts.filter {
-        it.kind == StatementKind.Bank && !it.isDecided &&
+        it.kind == StatementKind.Bank && !it.isDecided && !it.namesCard &&
             (it.category == null || it.category == Category.Transfer)
     }
     val incoming = open.filter { it.txn.amount > 0 }.groupBy { it.txn.currency to it.txn.amount }
@@ -160,9 +189,10 @@ private fun matchTransfers(drafts: List<Draft>, accounts: List<Account>): Set<Lo
 
 /**
  * Cash, purchases charged at once and their refunds, which both the bank and the card list one by
- * one: the ids of both sides. The card's counts, and it's part of no bill.
+ * one: the other side of each, by its id. The card's counts, and it's part of no bill. Cash goes by
+ * its words, as what the user makes of one side doesn't make it two.
  */
-private fun matchDebits(drafts: List<Draft>): Set<Long> {
+private fun matchDebits(drafts: List<Draft>): Map<Long, Draft> {
     val [cards, banks] = drafts.partition { it.kind == StatementKind.Card }
     val onCards = cards.groupBy { it.txn.currency to it.txn.amount }
     val pairs = banks.filter { it.category != Category.CardPayment }.flatMap { bank ->
@@ -172,15 +202,15 @@ private fun matchDebits(drafts: List<Draft>): Set<Long> {
             val key = shopKey(bank.txn.description)
             days <= MATCH_DAYS && (
                 (key.isNotEmpty() && key == shopKey(card.txn.description)) ||
-                    (bank.category == Category.Cash && card.category == Category.Cash)
+                    (bank.isCash && card.isCash)
                 )
         }
     }
-    val matched = mutableSetOf<Long>()
+    val matched = mutableMapOf<Long, Draft>()
     pairs.sortedBy { it.third }.forEach { [bank, card, _] ->
         if (bank.txn.id in matched || card.txn.id in matched) return@forEach
-        matched += bank.txn.id
-        matched += card.txn.id
+        matched[bank.txn.id] = card
+        matched[card.txn.id] = bank
     }
     return matched
 }
@@ -250,7 +280,7 @@ private fun matchCardBills(
         it.kind == StatementKind.Bank && it.txn.amount > 0 == isMoneyBack && !it.isDecided &&
             (it.category == null || it.category == Category.CardPayment)
     }
-    val [named, others] = lines.partition { it.category == Category.CardPayment }
+    val [named, others] = lines.partition { it.namesCard }
     val counted = mutableMapOf<Long, Long>()
 
     /** Only of the card the [line] names, if it's one of the user's. */

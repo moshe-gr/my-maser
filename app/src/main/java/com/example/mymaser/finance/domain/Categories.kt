@@ -146,12 +146,13 @@ private const val CARD_WORDS = "ישראכרט,כאל,ויזה כאל,ויזה,�
     "אמריקן אקספרס,דיינרס,מסטרקארד,כרטיס אשראי,כרטיסי אשראי,חיוב כרטיס,isracard,cal,visa,max," +
     "max it,amex,american express,diners,mastercard,credit card"
 
+private val CARD_NAMES = CARD_WORDS.split(",")
+
 private fun Map<Category, String>.byWords(): List<Pair<String, Category>> =
     flatMap { [category, words] -> words.split(",").map { " $it " to category } }
         // The longest says the most: a pharmacy may have the word for a grocery in its name.
         .sortedByDescending { it.first.length }
 
-private val CARD_BY_WORDS = mapOf(Category.CardPayment to CARD_WORDS).byWords()
 private val IN_BY_WORDS = IN_WORDS.byWords()
 private val OUT_BY_WORDS = OUT_WORDS.byWords()
 private val BANK_OUT_BY_WORDS = (OUT_WORDS + (Category.CardPayment to CARD_WORDS)).byWords()
@@ -164,10 +165,7 @@ internal fun categoryByWords(shopKey: String, amount: Long, kind: StatementKind)
         else -> OUT_BY_WORDS
     }
     val text = " $shopKey "
-
-    fun find(words: List<Pair<String, Category>>) = words.firstOrNull { it.first in text }?.second
-    // A card company may pay a salary too, so its name comes last. It may give back a refund.
-    return find(words) ?: if (isMoneyIn(amount, kind)) find(CARD_BY_WORDS) else null
+    return words.firstOrNull { it.first in text }?.second
 }
 
 private val TRANSFER_WORDS = listOf("העברה", "העברת", "העב", "הע", "transfer", "trf")
@@ -176,23 +174,35 @@ private val TRANSFER_WORDS = listOf("העברה", "העברת", "העב", "הע"
 internal fun saysTransfer(shopKey: String): Boolean =
     shopKey.split(" ").any { it in TRANSFER_WORDS }
 
+/**
+ * Whether money in may be a refund of a card. Its company also pays businesses what was bought from
+ * them, so the name alone doesn't tell, and someone who sends a transfer may have the same one.
+ */
+internal fun namesCard(shopKey: String): Boolean =
+    !saysTransfer(shopKey) && CARD_NAMES.any { " $it " in " $shopKey " }
+
 /** Ways of paying, which say as little about who was paid as a transfer does. */
 private val PAYING_WORDS = setOf(
     "שיק", "שק", "צק", "המחאה", "המחאת", "הפקדה", "הפקדת", "משיכה", "משיכת", "זיכוי", "חיוב",
-    "תשלום", "הוראת", "קבע", "הוק", "ביט", "פייבוקס", "bit", "paybox", "cheque", "check",
-    "deposit", "credit", "debit", "payment"
+    "תשלום", "הוראת", "קבע", "הוק", "ביט", "פייבוקס", "מזומן", "מזומנים", "במזומן", "בנקאית",
+    "bit", "paybox", "cheque", "check", "deposit", "credit", "debit", "payment", "cash"
 )
 
 /** Whether the next one of the same words may be to or from someone else. */
 internal fun saysNoName(shopKey: String): Boolean =
     saysTransfer(shopKey) || shopKey.split(" ").all { it.length == 1 || it in PAYING_WORDS }
 
+/** Whether a name the user gave a donation may be any other's too, as `cash` or a card's. */
+private fun saysOnlyHowPaid(shopKey: String): Boolean =
+    shopKey in CARD_NAMES || shopKey.split(" ").all(::saysNoName)
+
 /** From this many letters on, one word of a name says enough. */
 private const val MIN_ONE_WORD = 5
 
 /** The names the user gives maser to, to find in what a bank or a card calls them. */
 class DonationNames(names: List<String>) {
-    private val keys = names.map(::shopKey).filter { it.length >= MIN_ONE_WORD }.distinct()
+    private val keys = names.map(::shopKey)
+        .filter { it.length >= MIN_ONE_WORD && !saysOnlyHowPaid(it) }.distinct()
 
     /** Whether all the words of one of them are in [shopKey]. */
     fun isIn(shopKey: String): Boolean {

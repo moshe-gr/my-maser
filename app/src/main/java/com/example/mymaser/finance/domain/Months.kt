@@ -57,8 +57,11 @@ internal const val MINOR_PER_UNIT = 100
 /** The first or last days of a month may just have no transactions. */
 private const val QUIET_DAYS = 4L
 
-/** The same between two statements; a month's statement left out makes a longer gap. */
-private const val GAP_DAYS = 15L
+/** The same between two statements. One left out makes a longer gap, even that of February. */
+private const val GAP_DAYS = 28L
+
+/** From one charge of a card to the next, which a weekend or a holiday may put off. */
+private const val CHARGE_DAYS = 35L
 
 /** The currency most transactions are in; the others are converted to it. */
 fun mainCurrency(sorted: List<SortedTxn>): String? =
@@ -112,36 +115,57 @@ fun monthOverview(
         unconverted = unconverted,
         incomplete = accounts.filter { account ->
             periods(statements.filter { it.accountId == account.id }, sorted).none {
-                !it.start.isAfter(month.atDay(1).plusDays(QUIET_DAYS)) &&
-                    !it.endInclusive.isBefore(month.atEndOfMonth().minusDays(QUIET_DAYS))
+                !it.from.isAfter(month.atDay(1).plusDays(QUIET_DAYS)) &&
+                    !it.until.isBefore(month.atEndOfMonth().minusDays(QUIET_DAYS))
             }
         }
     )
 }
 
+/** From the first transaction of a statement to the last, or of several that follow each other. */
+private class Period(
+    val from: LocalDate,
+    val until: LocalDate,
+    /** When a card was last charged for it, if the statement says so. */
+    val chargedOn: LocalDate?
+) {
+    /** A card may be used so little that only the days it's charged on tell. */
+    fun isFollowedBy(next: Period): Boolean = !next.from.isAfter(until.plusDays(GAP_DAYS)) || (
+        chargedOn != null && next.chargedOn != null &&
+            !next.chargedOn.isAfter(chargedOn.plusDays(CHARGE_DAYS))
+        )
+
+    operator fun plus(next: Period) = Period(
+        from,
+        maxOf(until, next.until),
+        listOfNotNull(chargedOn, next.chargedOn).maxOrNull()
+    )
+}
+
 /** What [statements] of one account cover, as one period where they follow each other. */
-private fun periods(
-    statements: List<Statement>,
-    sorted: List<SortedTxn>
-): List<ClosedRange<LocalDate>> {
+private fun periods(statements: List<Statement>, sorted: List<SortedTxn>): List<Period> {
     val txnsOf = sorted.groupBy { it.txn.statementId }
     val each = statements.map { statement ->
         val txns = txnsOf[statement.id].orEmpty()
+        val chargedOn = txns.filter { it.kind == StatementKind.Card }
+            .mapNotNull { it.txn.chargeDay }.maxOrNull()
         // An installment is listed with the day of a purchase made long before the statement.
-        val firstDay = if (txns.any { it.txn.installment != null }) {
-            txns.filter { it.txn.installment == null }.minOfOrNull { it.txn.day }
-                ?: statement.lastDay
-        } else {
-            statement.firstDay
+        val [installments, others] = txns.partition { it.txn.installment != null }
+        when {
+            installments.isEmpty() -> Period(statement.firstDay, statement.lastDay, chargedOn)
+
+            others.isEmpty() -> installments.maxOf { it.countedOn }
+                .let { Period(it, it, chargedOn) }
+
+            else -> Period(others.minOf { it.txn.day }, statement.lastDay, chargedOn)
         }
-        firstDay..statement.lastDay
-    }.sortedBy { it.start }
+    }.sortedBy { it.from }
     return each.fold(emptyList()) { joined, next ->
         val last = joined.lastOrNull()
-        if (last != null && !next.start.isAfter(last.endInclusive.plusDays(GAP_DAYS))) {
-            joined.dropLast(1) + listOf(last.start..maxOf(last.endInclusive, next.endInclusive))
+        if (last != null && last.isFollowedBy(next)) {
+            joined.dropLast(1) + (last + next)
         } else {
-            joined + listOf(next)
+            joined + next
         }
     }
 }

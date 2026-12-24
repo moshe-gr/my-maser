@@ -60,6 +60,7 @@ import com.example.mymaser.R
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.CategoryFlow
 import com.example.mymaser.finance.domain.SortedTxn
+import com.example.mymaser.finance.domain.namesCard
 import com.example.mymaser.finance.domain.ruleKey
 import com.example.mymaser.finance.domain.saysNoName
 import com.example.mymaser.finance.domain.shopKey
@@ -142,12 +143,14 @@ internal fun CategoryDialog(
 ) {
     val description = sorted.txn.description
     val hasName = sorted.txn.ruleKey(sorted.kind) != null
+    val isOfCard = sorted.category == Category.CardPayment ||
+        (sorted.category == null && namesCard(shopKey(description)))
     var chosen by rememberSaveable { mutableStateOf(sorted.category) }
-    // One transfer or cheque says little about the next, which may be to someone else.
+    // One transfer or cheque says little about the next, which may be to someone else. What a card
+    // company pays may be a refund the next time.
     var always by rememberSaveable {
         mutableStateOf(
-            hasName && sorted.category != Category.CardPayment &&
-                !saysNoName(shopKey(description))
+            hasName && !isOfCard && !saysNoName(shopKey(description))
         )
     }
     AlertDialog(

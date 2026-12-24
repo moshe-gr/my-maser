@@ -478,23 +478,22 @@ private fun CategoryOf(
     ) {
         TextButton(onClick = { isChoosing = true }) { Text(stringResource(R.string.change)) }
     }
-    if (sorted.category == Category.CardPayment) {
-        Note(
-            when (sorted.counted) {
-                0L -> stringResource(R.string.finance_card_broken_down)
+    val isCardPayment = sorted.category == Category.CardPayment
+    val howCounted = when (sorted.counted) {
+        sorted.txn.amount ->
+            if (isCardPayment) stringResource(R.string.finance_card_not_here) else null
 
-                sorted.txn.amount -> stringResource(R.string.finance_card_not_here)
+        0L -> stringResource(
+            if (isCardPayment) R.string.finance_card_broken_down else R.string.finance_on_card_too
+        )
 
-                else -> stringResource(
-                    R.string.finance_card_partly,
-                    formatMinor(abs(sorted.counted), sorted.txn.currency)
-                )
-            }
+        // Also of what a card company paid in, as only some of it may be a refund.
+        else -> stringResource(
+            R.string.finance_card_partly,
+            formatMinor(abs(sorted.counted), sorted.txn.currency)
         )
     }
-    if (sorted.category != Category.CardPayment && sorted.counted == 0L) {
-        Note(stringResource(R.string.finance_on_card_too))
-    }
+    howCounted?.let { Note(it) }
     if (isChoosing) {
         CategoryDialog(
             sorted,

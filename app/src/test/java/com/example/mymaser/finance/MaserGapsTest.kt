@@ -1,13 +1,17 @@
 package com.example.mymaser.finance
 
+import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.ShopRule
+import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.MaserGaps
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.findMaserGaps
 import com.example.mymaser.finance.domain.ruleKey
+import com.example.mymaser.finance.domain.sortTxns
 import com.example.mymaser.finance.domain.toReview
+import com.example.mymaser.finance.domain.withoutLostEntries
 import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.history.History
@@ -131,6 +135,113 @@ class MaserGapsTest {
     }
 
     @Test
+    fun `what was decided about the bank's line goes for the card's`() {
+        val accounts = listOf(
+            Account(1, StatementKind.Bank, "Bank", "1111", "ILS"),
+            Account(2, StatementKind.Card, "Card", "3333", "ILS")
+        )
+        val bank = txn(-18_000, null, day = DAY.plusDays(2), description = "יד שרה").txn
+        val card = txn(-18_000, null, description = "יד שרה").txn
+            .copy(accountId = 2, chargeDay = DAY.plusDays(1))
+        val entry = entry(180f, isDonation = true, day = DAY.plusDays(2))
+
+        fun gapsOf(vararg txns: Txn) =
+            gaps(sortTxns(accounts, emptyList(), txns.toList(), emptyList()), entry)
+        val added = gapsOf(bank.copy(maserEntry = entry.id), card)
+        assertEquals(MaserGaps(recorded = setOf(card.id), entries = setOf(entry.id)), added)
+
+        // The entry is for another, so it doesn't tell of this one.
+        val other = card.copy(id = 1_000, description = "עזר מציון", maserEntry = entry.id)
+        val ignored = gapsOf(bank.copy(isNotMaser = true), card, other)
+        assertEquals(emptyList<SortedTxn>(), ignored.missing)
+        // Each was added, as before the two were known to be one: neither entry is free.
+        val second = entry(180f, isDonation = true)
+        val twice = sortTxns(
+            accounts,
+            emptyList(),
+            listOf(bank.copy(maserEntry = entry.id), card.copy(maserEntry = second.id)),
+            emptyList()
+        )
+        assertEquals(setOf(entry.id, second.id), gaps(twice, entry, second).entries)
+    }
+
+    @Test
+    fun `later installments go by the entry added for the first`() {
+        val bought = LocalDate.of(2026, 10, 20)
+        val [first, second] = (1..2).map { number ->
+            txn(-10_000, Category.Donations, day = bought, kind = StatementKind.Card).let {
+                it.copy(
+                    txn = it.txn.copy(installment = number, installments = 12),
+                    countedOn = LocalDate.of(2026, 10 + number, 10)
+                )
+            }
+        }
+        val entry = entry(1_200f, isDonation = true, day = first.countedOn)
+        val linked = first.copy(txn = first.txn.copy(maserEntry = entry.id))
+        assertEquals(emptyList<SortedTxn>(), gaps(listOf(linked, second), entry).missing)
+        // Nor does it matter whose statement was imported first, or who wrote the entry.
+        assertEquals(emptyList<SortedTxn>(), gaps(listOf(second, first), entry).missing)
+        // Another such donation of that day isn't the one the entry was added for.
+        val other = first.copy(txn = first.txn.copy(id = 1_000))
+        assertEquals(listOf(other), gaps(listOf(other, linked, second), entry).missing)
+        // An entry for one of them says nothing of the next.
+        val one = entry(100f, isDonation = true, day = first.countedOn)
+        assertEquals(listOf(second), gaps(listOf(first, second), one).missing)
+    }
+
+    @Test
+    fun `a restored link is kept only to an entry that may be its own`() {
+        val added = txn(-18_000, Category.Donations).txn.copy(maserEntry = 50)
+        val salary = txn(900_000, Category.Salary).txn.copy(maserEntry = 50)
+        val installment = txn(-10_000, Category.Donations).txn.copy(
+            day = DAY.minusMonths(1),
+            installment = 2,
+            installments = 12,
+            maserEntry = 50
+        )
+        val statement = Statement(
+            id = 1,
+            accountId = 1,
+            firstDay = DAY.minusMonths(1),
+            lastDay = DAY,
+            documentHash = "",
+            importedOn = DAY
+        )
+
+        fun isKept(txn: Txn, vararg history: History): Boolean {
+            val [restored] =
+                withoutLostEntries(listOf(txn), listOf(statement), history.toList(), ZONE)
+            assertEquals(txn.copy(maserEntry = restored.maserEntry), restored)
+            return restored.maserEntry != null
+        }
+        val donation = entry(180f, isDonation = true, day = DAY.minusDays(2)).copy(id = 50)
+        assertTrue(isKept(added, donation))
+        // Corrected since, or in the currency the card was charged for.
+        assertTrue(isKept(added, donation.copy(amount = 200f)))
+        val dollars = added.copy(originalAmount = 5_000, originalCurrency = "USD")
+        assertTrue(isKept(dollars, donation.copy(amount = 50f, currency = "USD")))
+        assertTrue(isKept(salary, entry(12_000f, isDonation = false).copy(id = 50)))
+        assertTrue(isKept(installment, entry(1_200f, isDonation = true).copy(id = 50)))
+        assertFalse(isKept(added.copy(maserEntry = null, isNotMaser = true)))
+
+        assertFalse(isKept(added))
+        assertFalse(isKept(added, donation.copy(id = 51)))
+        assertFalse(isKept(added, donation.copy(isDonation = false)))
+        assertFalse(isKept(added, donation.copy(currency = "USD")))
+        assertFalse(isKept(added, donation.copy(amount = 5_000f)))
+        // The same as every month, but another month's.
+        assertFalse(isKept(added, entry(180f, true, DAY.minusMonths(1)).copy(id = 50)))
+        assertFalse(isKept(salary, entry(220f, isDonation = false).copy(id = 50)))
+
+        // So it's offered again, rather than never.
+        val other = entry(180f, true, DAY.minusMonths(1)).copy(id = 50)
+        val sorted = SortedTxn(added, StatementKind.Bank, Category.Donations)
+        assertEquals(emptyList<SortedTxn>(), gaps(listOf(sorted), other).missing)
+        val restored = withoutLostEntries(listOf(added), emptyList(), listOf(other), ZONE)
+        assertEquals(1, gaps(restored.map { sorted.copy(txn = it) }, other).missing.size)
+    }
+
+    @Test
     fun `a donation in dollars is known though the card charged shekels`() {
         val donation = txn(-37_000, Category.Donations, kind = StatementKind.Card).let {
             it.copy(txn = it.txn.copy(originalAmount = 10_000, originalCurrency = "USD"))
@@ -174,6 +285,20 @@ class MaserGapsTest {
         assertEquals(2, gaps(parts + again, entry).missing.size)
         val other = entry(1_200f, isDonation = true)
         assertEquals(emptyList<SortedTxn>(), gaps(parts + again, entry, other).missing)
+    }
+
+    @Test
+    fun `only what refunds don't explain is offered`() {
+        val paid = txn(30_000, null).copy(counted = 20_000)
+        val row = toReview(
+            listOf(paid),
+            emptyList(),
+            emptyMap(),
+            emptyList(),
+            TODAY.atStartOfDay(ZONE)
+        ).single()
+        assertEquals(200f, row.entry.amount)
+        assertTrue(row.isUnsure)
     }
 
     @Test

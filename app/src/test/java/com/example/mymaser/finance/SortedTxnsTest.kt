@@ -16,6 +16,7 @@ import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.TxnFilter
 import com.example.mymaser.finance.domain.filterTxns
+import com.example.mymaser.finance.domain.isForMaser
 import com.example.mymaser.finance.domain.latestMonth
 import com.example.mymaser.finance.domain.mainCurrency
 import com.example.mymaser.finance.domain.monthOverview
@@ -179,6 +180,19 @@ class SortedTxnsTest {
             Category.Donations,
             sort(school, names = listOf("תלמוד תורה אורות")).single().category
         )
+    }
+
+    @Test
+    fun `a donation named by how it was paid says nothing of others paid so`() {
+        val lines = listOf("משיכת מזומן", "העברה בנקאית לדוגמה", "הוראת קבע", "כרטיס אשראי")
+        val names = listOf("מזומן", "העברה", "העברה בנקאית", "הוראת קבע", "כרטיס אשראי")
+        lines.forEach {
+            val sorted = sort(txn(BANK, day(11, 1), -100, it), names = names).single()
+            assertNotEquals(it, Category.Donations, sorted.category)
+        }
+        val transfer = txn(BANK, day(11, 1), -100, "העברה אורות לדוגמה")
+        val named = sort(transfer, names = listOf("העברה אורות")).single()
+        assertEquals(Category.Donations, named.category)
     }
 
     @Test
@@ -369,6 +383,44 @@ class SortedTxnsTest {
     }
 
     @Test
+    fun `what the user made of cash doesn't make it count twice`() {
+        val bank = txn(BANK, day(11, 5), -50_000, "משיכת מזומן")
+        val card = txn(CARD, day(11, 5), -50_000, "כספומט לדוגמה", day(11, 5))
+        val home = Category.Home.name
+
+        fun rule(txn: Txn, kind: StatementKind) = listOf(ShopRule(txn.ruleKey(kind)!!, home))
+        listOf(
+            sort(bank.copy(category = home), card),
+            sort(bank, card.copy(category = home)),
+            sort(bank, card, rules = rule(bank, StatementKind.Bank)),
+            sort(bank, card, rules = rule(card, StatementKind.Card))
+        ).forEach {
+            assertEquals(listOf(CategoryTotal(Category.Home, 50_000, 1)), it.of(11).spending)
+        }
+        // A donation once written down as cash doesn't make all cash one.
+        val named = sort(bank, card, names = listOf("מזומן", "במזומן", "כספומט לדוגמה"))
+        assertEquals(listOf(0L), named.counted(BANK))
+        assertEquals(Category.Cash, named.first().category)
+    }
+
+    @Test
+    fun `what the user made of the bank's line goes for the card's`() {
+        val bank = txn(BANK, day(11, 5), -18_000, "חנות לדוגמה")
+            .copy(category = Category.Donations.name)
+        val card = txn(CARD, day(11, 5), -18_000, "חנות לדוגמה", day(11, 6))
+        val sorted = sort(bank, card)
+        assertEquals(listOf(0L, -18_000L), sorted.map { it.counted })
+        assertEquals(Category.Donations, sorted.last().category)
+        // There's nothing of its own to take back.
+        assertTrue(!sorted.last().isDecided)
+        val both = sort(bank, card.copy(category = Category.Children.name))
+        assertEquals(Category.Children, both.last().category)
+        // One choice says more than a rule.
+        val rule = ShopRule(card.ruleKey(StatementKind.Card)!!, Category.Clothing.name)
+        assertEquals(Category.Donations, sort(bank, card, rules = listOf(rule)).last().category)
+    }
+
+    @Test
     fun `a refund both statements list counts once, as less spent`() {
         val sorted = sort(
             txn(BANK, day(11, 5), 10_000, "שופרסל"),
@@ -428,12 +480,41 @@ class SortedTxnsTest {
         assertEquals(listOf(0L), here.counted(BANK))
         assertEquals(0, here.of(11).moneyIn)
         assertEquals(-30_000, here.of(10).moneyOut)
-        val notHere = sort(txn(BANK, day(11, 10), 30_000, "ישראכרט")).of(11)
-        assertEquals(0, notHere.moneyIn)
-        assertEquals(-30_000, notHere.moneyOut)
-        // A card company's own workers are paid by it.
-        val salary = sort(txn(BANK, day(11, 10), 900_000, "ישראכרט משכורת"))
-        assertEquals(Category.Salary, salary.single().category)
+        assertEquals(Category.CardPayment, here.first().category)
+    }
+
+    @Test
+    fun `what a card company pays may be income, unless a card's refunds come to it`() {
+        // It pays a business what its customers paid, and its own workers.
+        val paid = sort(
+            txn(BANK, day(11, 10), 1_200_000, "כאל"),
+            txn(BANK, day(11, 11), 50_000, "העברה מאת מקס לוי"),
+            txn(BANK, day(11, 12), 900_000, "ישראכרט משכורת")
+        )
+        assertEquals(listOf(null, null, Category.Salary), paid.categories())
+        assertTrue(paid.all { it.isForMaser })
+        assertEquals(2_150_000, paid.of(11).moneyIn)
+        assertEquals(0, paid.of(11).moneyOut)
+        // What a refund explains of it is less spent, and only the rest came in.
+        val partly = sort(
+            txn(BANK, day(11, 10), 1_200_000, "כאל"),
+            *purchases(CARD, day(11, 10), -20_000, 50_000)
+        )
+        assertNull(partly.first().category)
+        assertEquals(1_170_000, partly.of(11).moneyIn)
+        assertEquals(-30_000, partly.of(10).moneyOut)
+        // Someone who's called as a card is has nothing to do with it.
+        val someone = sort(
+            txn(BANK, day(11, 10), 50_000, "העברה מאת מקס לוי"),
+            *purchases(CARD, day(11, 10), -20_000, 50_000)
+        )
+        assertEquals(50_000, someone.of(11).moneyIn)
+        // Nor does it move money from the user's other account.
+        val apart = sort(
+            txn(BANK, day(11, 10), 50_000, "כאל"),
+            txn(OTHER_BANK, day(11, 10), -50_000, "העברה לדוגמה")
+        )
+        assertEquals(listOf(null, null), apart.categories())
     }
 
     @Test
@@ -452,6 +533,7 @@ class SortedTxnsTest {
     @Test
     fun `the way it was paid says nothing about to whom`() {
         listOf(
+            "משיכת מזומן",
             "שיק 1001",
             "הפקדת שיק",
             "צ'ק",
@@ -493,6 +575,80 @@ class SortedTxnsTest {
         assertEquals(3_700L + 4_000 + 3, money.month(YearMonth.of(2026, 11)).moneyOut)
         assertEquals(setOf("USD", "ILS"), money.currencies)
         assertEquals(day(11, 3), money.firstDay)
+    }
+
+    @Test
+    fun `a refund in another currency cancels its purchase out`() {
+        val txns = listOf(-1L, 1L).map {
+            txn(CARD, day(11, 3), it, "א").copy(currency = "USD")
+        }
+        val rates = RateTable(
+            listOf(
+                ExchangeRate(day(11, 1).toEpochDay(), "ILS", 4.5),
+                ExchangeRate(day(11, 1).toEpochDay(), "USD", 1.0)
+            )
+        )
+        val sorted = sortTxns(accounts, emptyList(), txns, emptyList())
+        val money = Money(sorted, accounts, emptyList(), "ILS", rates)
+        assertEquals(0, money.month(YearMonth.of(2026, 11)).moneyOut)
+    }
+
+    @Test
+    fun `a card little used is whole when no statement of it is missing`() {
+        /** A statement for each list of purchase days, charged on the 10th of the next month. */
+        fun incomplete(hasChargeDays: Boolean, vararg purchases: List<LocalDate>): List<Int> {
+            val statements = purchases.mapIndexed { index, days ->
+                statement(CARD, days.min(), days.max()).copy(id = index + 1L)
+            }
+            val txns = purchases.flatMapIndexed { index, days ->
+                val chargeDay = days.max().plusMonths(1).withDayOfMonth(10)
+                days.map {
+                    txn(CARD, it, -100, "א", chargeDay.takeIf { hasChargeDays })
+                        .copy(statementId = index + 1L)
+                }
+            }
+            val sorted = sortTxns(accounts, statements, txns, emptyList())
+            return (1..4).filter { month ->
+                monthOverview(
+                    sorted,
+                    YearMonth.of(2026, month),
+                    "ILS",
+                    accounts.filter { it.id == CARD },
+                    statements
+                ) { _, _, _ -> null }.incomplete.isNotEmpty()
+            }
+        }
+        val quiet = arrayOf(
+            listOf(day(1, 3), day(1, 8)),
+            listOf(day(2, 4), day(2, 9)),
+            listOf(day(3, 2), day(3, 7))
+        )
+        assertEquals(listOf(3, 4), incomplete(hasChargeDays = false, *quiet))
+        // Charged a month after each other, however far apart what was bought is.
+        val quieter = arrayOf(listOf(day(1, 3)), listOf(day(2, 25)), listOf(day(3, 30)))
+        assertEquals(listOf(4), incomplete(hasChargeDays = true, *quieter))
+        // February's was left out, though the others reach into it and into March.
+        val gap = arrayOf(listOf(day(1, 2), day(2, 8)), listOf(day(3, 10), day(4, 30)))
+        assertEquals(listOf(2, 3), incomplete(hasChargeDays = false, *gap))
+        val uncharged = arrayOf(listOf(day(1, 2), day(1, 31)), listOf(day(3, 2), day(3, 31)))
+        assertEquals(listOf(2, 4), incomplete(hasChargeDays = true, *uncharged))
+    }
+
+    @Test
+    fun `a statement of nothing but installments is of when they were charged`() {
+        val txns = (1..3).map { month ->
+            txn(CARD, day(1, 1).minusYears(1), -100, "א", day(month, 28))
+                .copy(statementId = month.toLong(), installment = month, installments = 12)
+        }
+        val statements = txns.map { statement(CARD, it.day, it.day).copy(id = it.statementId) }
+        val overview = monthOverview(
+            sortTxns(accounts, statements, txns, emptyList()),
+            YearMonth.of(2026, 2),
+            "ILS",
+            accounts.filter { it.id == CARD },
+            statements
+        ) { _, _, _ -> null }
+        assertEquals(emptyList<Account>(), overview.incomplete)
     }
 
     @Test
