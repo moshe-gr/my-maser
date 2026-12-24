@@ -123,13 +123,14 @@ fun parseStatement(
     // the user says it's a card's doesn't.
     val isOutMinus = shownKind == StatementKind.Bank ||
         (hasMinusForOut ?: isMostlyNegative(cells(StatementColumn.Amount)))
+    val dates = dateOrder(cells(StatementColumn.Date))
     val reader = StatementReader(
         today,
         currency,
         shownKind,
         columns,
-        dateOrder(cells(StatementColumn.Date)),
-        dateOrder(cells(StatementColumn.ChargeDate)),
+        dates,
+        dateOrder(cells(StatementColumn.ChargeDate), otherwise = dates),
         isOutMinus
     )
     table.rows.forEachIndexed { index, row ->

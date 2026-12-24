@@ -299,6 +299,8 @@ fun MainScreen(
             )
         },
         onReadStatements = importViewModel::readStatementsAnyway,
+        onSendUnchecked = importViewModel::sendUnchecked,
+        onSkipUnchecked = importViewModel::skipUnchecked,
         onDismiss = importViewModel::dismiss
     )
 
@@ -489,7 +491,7 @@ fun MainScreen(
                     onAttach = chatViewModel::attach,
                     onRemoveAttachment = chatViewModel::removeAttachment,
                     onStatements = chatViewModel::decideStatements,
-                    onTooLong = chatViewModel::decideTooLong,
+                    onUnchecked = chatViewModel::decideUnchecked,
                     onAsk = { chatViewModel.ask(it, viewModel::chatData, ::describe) },
                     onAskSuggested = { question, text ->
                         chatViewModel.askSuggested(question, text, viewModel::chatData, ::describe)

@@ -138,11 +138,18 @@ class StatementFilesTest {
 
         fun reason(unlocker: PdfUnlocker) = (read(pdf, unlocker) as StatementRead.Failed).reason
         val whole = PdfOpen.Text("text", page.glyphs)
-        listOf(opening(PdfOpen.NotLocked, whole), opening(whole)).forEach {
+        listOf(opening(PdfOpen.NotLocked(), whole), opening(whole)).forEach {
             assertEquals(3, (read(pdf, it) as StatementRead.Table).table.rows.size)
         }
         val stamp = PdfOpen.Text("text", Page().apply { left(1, 80f, 100f, "1") }.glyphs)
-        listOf(opening(PdfOpen.NoText), opening(PdfOpen.NotLocked), opening(stamp)).forEach {
+        // One with a page missing would look like the whole statement.
+        val partly = opening(PdfOpen.NotLocked(), whole.copy(isPartial = true))
+        listOf(
+            opening(PdfOpen.NoText),
+            opening(PdfOpen.NotLocked()),
+            opening(stamp),
+            partly
+        ).forEach {
             assertEquals(StatementRead.Reason.Picture, reason(it))
         }
     }
@@ -231,12 +238,43 @@ class StatementFilesTest {
     @Test(timeout = 20_000)
     fun aPageOfNothingButStartsIsReadQuickly() {
         val table = "<table><tr><td>א</td><td>1</td></tr></table>"
-        listOf("<!--", "<script>", "<style ", "<head", "<a ").forEach { start ->
+        listOf(
+            "<!--",
+            "<script>",
+            "<style ",
+            "<head",
+            "<a ",
+            "<!---->",
+            "<b>",
+            "<script></script  >",
+            "<script></script "
+        ).forEach { start ->
             val page = table + start.repeat(200_000) + table
             assertEquals(start, listOf("א", "1"), rows(page.toByteArray()).first())
         }
         val hidden = "<!--$table--><STYLE>$table</style ><script>$table</script>"
         assertEquals(1, rows((hidden + table).toByteArray()).size)
+        // The first end is no whole one, and the other is no name the app knows.
+        val odd = "<script>$table</scripts></SCRIPT\n>$table<\u017Fcript>"
+        assertEquals(1, rows(odd.toByteArray()).size)
+    }
+
+    @Test
+    fun aCellLongerThanExcelAllowsIsCutShort() {
+        val long = "א".repeat(MAX_CELL_CHARS + 10)
+        val page = "<table><tr><td>$long<br>$long</td><td>1</td></tr></table>"
+        val sheet = "<worksheet><sheetData><row><c t=\"s\"><v>0</v></c>" +
+            "<c t=\"str\"><v>$long</v></c></row></sheetData></worksheet>"
+        val strings = "<sst><si><t>$long</t></si></sst>"
+        listOf(
+            "$long,1\n\"$long\",2".toByteArray(),
+            page.toByteArray(),
+            zip(SHEET_1 to sheet, "xl/sharedStrings.xml" to strings)
+        ).forEach { file ->
+            val cells = rows(file).flatten().filter { it.length > 1 }
+            assertTrue(cells.isNotEmpty())
+            cells.forEach { assertEquals(MAX_CELL_CHARS, it.length) }
+        }
     }
 
     @Test

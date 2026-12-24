@@ -166,7 +166,7 @@ fun Preferences.gmailSettings(): GmailSettings = GmailSettings(
     needsReconnect = this[SettingsKeys.GMAIL_NEEDS_RECONNECT] ?: false,
     keywords = this[SettingsKeys.GMAIL_KEYWORDS] ?: DEFAULT_GMAIL_KEYWORDS,
     lastCheck = gmailLastCheck(),
-    statements = this[SettingsKeys.GMAIL_STATEMENTS] ?: 0
+    statements = this[SettingsKeys.GMAIL_STATEMENT_EMAILS].orEmpty().size
 )
 
 private fun Preferences.gmailLastCheck(): GmailLastCheck? {

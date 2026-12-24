@@ -83,6 +83,10 @@ private fun separated(text: String, separator: Char, maxRows: Int): List<List<St
     val cell = StringBuilder()
     var quoted = false
 
+    fun add(char: Char) {
+        if (cell.length < MAX_CELL_CHARS) cell.append(char)
+    }
+
     fun endCell() {
         if (row.size < MAX_COLUMNS) row += cell.toString().trim()
         cell.clear()
@@ -99,13 +103,13 @@ private fun separated(text: String, separator: Char, maxRows: Int): List<List<St
         val char = text[at]
         when {
             quoted && char == '"' && text.getOrNull(at + 1) == '"' -> {
-                cell.append('"')
+                add('"')
                 at++
             }
 
             quoted && char == '"' -> quoted = false
 
-            quoted -> cell.append(char)
+            quoted -> add(char)
 
             // Only at a value's start: ש"ח and סה"כ hold a quote of their own.
             char == '"' && cell.isBlank() -> {
@@ -117,7 +121,7 @@ private fun separated(text: String, separator: Char, maxRows: Int): List<List<St
 
             char == '\n' -> endRow()
 
-            char != '\r' -> cell.append(char)
+            char != '\r' -> add(char)
         }
         at++
     }
@@ -132,31 +136,49 @@ private val TAG = Regex(
     "<(/?)([a-zA-Z][a-zA-Z0-9]*)((?:\"[^\"]*+\"|'[^']*+'|[^<>\"']++){0,200}+)>"
 )
 private val UNSEEN_START = Regex("<!--|<(script|style|head)\\b", RegexOption.IGNORE_CASE)
-private val UNSEEN_ENDS = listOf("script", "style", "head")
-    .associateWith { Regex("</$it\\s*>", RegexOption.IGNORE_CASE) } + ("" to Regex("-->"))
 private val SPAN = Regex("colspan\\s*=\\s*[\"']?(\\d{1,2})", RegexOption.IGNORE_CASE)
 private val ENTITY = Regex("&(#\\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});")
 private val WHITESPACE = Regex("\\s+")
 
-/** [html] without what a browser doesn't show. What never ends is left in. */
+/** Where the part that [name] opened before [from] ends, null when it never does. */
+private fun endOfUnseen(html: String, name: String, from: Int): Int? {
+    val ending = if (name.isEmpty()) "--" else "</$name"
+    var at = html.indexOf(ending, from, ignoreCase = true)
+    while (at >= 0) {
+        var end = at + ending.length
+        while (name.isNotEmpty() && html.getOrNull(end)?.isWhitespace() == true) end++
+        if (html.getOrNull(end) == '>') return end + 1
+        at = html.indexOf(ending, at + 1, ignoreCase = true)
+    }
+    return null
+}
+
+/**
+ * [html] without what a browser doesn't show. What never ends is left in. One matcher goes over all
+ * of the page, as on Android each new one, or one told where to start, copies the page first.
+ */
 private fun withoutUnseen(html: String): String = buildString {
     // Looked for only once, or a page of nothing but starts would take minutes.
     val endless = mutableSetOf<String>()
     var at = 0
-    var start = UNSEEN_START.find(html)
-    while (start != null) {
-        val name = start.groupValues[1].lowercase()
-        val inside = start.range.last + 1
-        val end = if (name in endless) null else UNSEEN_ENDS.getValue(name).find(html, inside)
+    val starts = UNSEEN_START.toPattern().matcher(html)
+    while (starts.find()) {
+        if (starts.start() < at) continue
+        val name = starts.group(1).orEmpty().lowercase()
+        val end = if (name in endless) null else endOfUnseen(html, name, starts.end())
         if (end == null) {
             endless += name
         } else {
-            append(html, at, start.range.first).append(' ')
-            at = end.range.last + 1
+            append(html, at, starts.start()).append(' ')
+            at = end
         }
-        start = UNSEEN_START.find(html, maxOf(at, inside))
     }
     append(html, at, html.length)
+}
+
+/** Adds the part of [text] given, as far as the cell has room for it. */
+private fun StringBuilder.appendCut(text: CharSequence, from: Int = 0, to: Int = text.length) {
+    append(text, from, minOf(to, from + MAX_CELL_CHARS - length))
 }
 
 /**
@@ -186,12 +208,14 @@ internal fun readHtmlTables(html: String): StatementTable {
         row = null
     }
 
-    for (tag in TAG.findAll(page)) {
-        cell?.append(page, at, tag.range.first)
-        at = tag.range.last + 1
+    // One matcher for all of them, as in [withoutUnseen].
+    val tag = TAG.toPattern().matcher(page)
+    while (tag.find()) {
+        cell?.appendCut(page, at, tag.start())
+        at = tag.end()
         if (rows.size > MAX_ROWS) break
-        val isEnd = tag.groupValues[1].isNotEmpty()
-        when (tag.groupValues[2].lowercase()) {
+        val isEnd = !tag.group(1).isNullOrEmpty()
+        when (tag.group(2).orEmpty().lowercase()) {
             "tr" -> {
                 endRow()
                 if (!isEnd) row = mutableListOf()
@@ -201,13 +225,13 @@ internal fun readHtmlTables(html: String): StatementTable {
                 endCell()
                 if (!isEnd && (row?.size ?: MAX_COLUMNS) < MAX_COLUMNS) {
                     cell = StringBuilder()
-                    span = SPAN.find(tag.groupValues[3])?.groupValues?.get(1)?.toInt() ?: 1
+                    span = SPAN.find(tag.group(3).orEmpty())?.groupValues?.get(1)?.toInt() ?: 1
                 }
             }
 
             "table" -> if (isEnd) endRow()
 
-            "br", "p", "div" -> cell?.append(' ')
+            "br", "p", "div" -> cell?.appendCut(" ")
         }
     }
     endRow()

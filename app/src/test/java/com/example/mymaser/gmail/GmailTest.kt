@@ -333,7 +333,7 @@ class GmailTest {
     fun `an email with a statement is settled without sending any of it`() {
         val store = FakeStore()
         val statement = AiInput.File(byteArrayOf(1), "application/pdf")
-        val heard = mutableListOf<Pair<Int, Int>>()
+        val heard = mutableListOf<Pair<String, Int>>()
         val run = runBlocking {
             GmailImporter(
                 store,
@@ -346,7 +346,7 @@ class GmailTest {
                         statements = listOf(statement)
                     )
                 },
-                onStatements = { heard += it to store.items.size }
+                onStatement = { heard += it to store.items.size }
             ).run(
                 FakeSource(
                     mapOf("1" to message("1", "statement"), "2" to message("2", "statement"))
@@ -359,8 +359,20 @@ class GmailTest {
         }
         assertEquals(GmailRun(found = 0), run)
         // Told of before it's settled, or stopping the run in between would hide it for good.
-        assertEquals(listOf(1 to 0, 2 to 1), heard)
+        assertEquals(listOf("1" to 0, "2" to 1), heard)
         assertEquals(PendingImport.DONE, store.items.getValue("1").status)
+    }
+
+    @Test
+    fun `emails with statements add up over checks, each counted once and for a while`() {
+        val first = emptySet<String>().withStatement("a", nowMillis = 100)
+            .withStatement("b", nowMillis = 200)
+        assertEquals(2, first.size)
+        // The next check reads one it was stopped at again.
+        val next = first.withStatement("b", nowMillis = 300).withStatement("c", nowMillis = 300)
+        assertEquals(3, next.size)
+        assertEquals(setOf("300:b", "300:c"), next.foundSince(200))
+        assertTrue(next.foundSince(301).isEmpty())
     }
 
     /** Runs over one email that has [receipt] read on the phone, and [others] besides. */
@@ -516,7 +528,7 @@ class GmailTest {
     }
 
     @Test
-    fun `an email with a PDF too long to check is settled without sending any of it`() {
+    fun `an email with a PDF that can't be checked is settled without sending any of it`() {
         val store = FakeStore()
         runBlocking {
             GmailImporter(
@@ -527,7 +539,7 @@ class GmailTest {
                         listOf(AiInput.Text("Your charge is ₪3,200")),
                         locked = 0,
                         unreadable = 0,
-                        tooLong = listOf(AiInput.File(byteArrayOf(1), "application/pdf"))
+                        unchecked = listOf(AiInput.File(byteArrayOf(1), "application/pdf"))
                     )
                 }
             ).run(

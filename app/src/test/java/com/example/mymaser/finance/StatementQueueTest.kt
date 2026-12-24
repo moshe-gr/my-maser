@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** What the queue shows here is the name of the file it read. */
@@ -103,12 +105,12 @@ class StatementQueueTest {
     @Test
     fun `work going on starts over, and finished work doesn't`() {
         queue.add(listOf(ready("a"), ready("b")))
-        queue.startOver()
+        assertFalse(queue.startOver())
         assertEquals(shown("a"), queue.state.value)
         val answers = List(2) { CompletableDeferred<StatementImport>() }
         var started = 0
         queue.run { answers[started++].await() }
-        queue.startOver()
+        assertTrue(queue.startOver())
         answers[0].complete(shown("old"))
         assertEquals(StatementImport.Reading, queue.state.value)
         answers[1].complete(shown("new"))
@@ -116,6 +118,19 @@ class StatementQueueTest {
         // What waits is still there.
         queue.next()
         assertEquals(shown("b"), queue.state.value)
+    }
+
+    @Test
+    fun `work that starts over can be gone on with, and that isn't lost by another start`() {
+        queue.add(listOf(ready("a")))
+        val answers = List(3) { CompletableDeferred<StatementImport>() }
+        var started = 0
+        queue.run(meanwhile = shown("comparing")) { answers[started++].await() }
+        assertTrue(queue.startOver { shown((it as StatementImport.Failed).layout + ", moved") })
+        assertTrue(queue.startOver())
+        assertEquals(shown("comparing"), queue.state.value)
+        answers.forEachIndexed { index, answer -> answer.complete(shown("answer $index")) }
+        assertEquals(shown("answer 2, moved"), queue.state.value)
     }
 
     @Test

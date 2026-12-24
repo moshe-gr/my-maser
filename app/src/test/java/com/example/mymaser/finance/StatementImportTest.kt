@@ -11,6 +11,7 @@ import com.example.mymaser.finance.statement.StatementRow
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.SumCheck
 import com.example.mymaser.finance.statement.mergeStatement
+import com.example.mymaser.finance.statement.parseStatement
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,6 +81,32 @@ class StatementImportTest {
         assertTrue(shown.canSave)
         assertFalse(unsure.canSave)
         assertTrue(unsure.copy(hasMinusForOut = true).canSave)
+    }
+
+    @Test
+    fun `the user's word on one line tells what every minus means`() {
+        fun read(vararg rows: String, hasMinusForOut: Boolean? = null) = parseStatement(
+            StatementTable(rows.map { row -> row.split("|").map { it.trim() } }),
+            DAY.plusMonths(1),
+            "ILS",
+            StatementKind.Card,
+            hasMinusForOut = hasMinusForOut
+        )!!
+        val title = "Date | Merchant | Amount"
+        val grocery = "01/12/2026 | Grocery | -50.00"
+        val refunds = arrayOf("02/12/2026 | Refund | 100.00", "03/12/2026 | Refund | 200.00")
+        val mostlyMinus = arrayOf("02/12/2026 | Books | -80.00", "03/12/2026 | Refund | 20.00")
+        listOf(refunds, mostlyMinus).forEach { others ->
+            val rows = arrayOf(title, grocery, *others)
+            val asked = read(*rows)
+            assertEquals("Grocery", asked.signExample?.description)
+            listOf(true to -5_000L, false to 5_000L).forEach { [isPurchase, amount] ->
+                val answered = read(*rows, hasMinusForOut = asked.minusForOutIf(isPurchase))
+                assertEquals(amount, answered.rows.first().amount)
+                // The same answer again changes nothing.
+                assertEquals(answered.hasMinusForOut, answered.minusForOutIf(isPurchase))
+            }
+        }
     }
 
     @Test

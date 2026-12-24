@@ -29,18 +29,26 @@ private fun List<String>.digitsAfter(label: Regex): Sequence<String> =
         .flatMap { label.findAll(it) }.map { it.groupValues[1] }
 
 private const val DAY_COMES = "(?! \\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}(?!\\d))"
-private const val MARKS = "[\\s:.#-]"
-private const val NUMBER_WORD = "(?:(?:מס['׳]?|מספר|no|number)$MARKS{1,3})?"
+private const val MARKS = "[\\s:.#\\-־–]"
+private const val NUMBER_WORD = "(?:(?:מס['׳]?|מספר|no|number)$MARKS{0,3})?"
+private const val ACCOUNT_WORD = "(?:חשבון|ח(?:[-־–]|[\"״”'׳]{1,2})ן|\\bacc(?:oun)?t)"
 
-/** A number that's an account's by the word before it. A bill is called the same in Hebrew. */
+/**
+ * A number that's an account's by the word before it. A bill is called the same in Hebrew. Without
+ * a limit on its digits, a cell of nothing else would overflow the stack.
+ */
 private val ACCOUNT_NUMBER = Regex(
-    "((?:חשבון|ח-ן|ח\"ן|\\bacc(?:oun)?t)$MARKS{0,3}$NUMBER_WORD)" +
-        "(\\d(?:$DAY_COMES[ /-]?\\d){4,})(?![\\d.,]*\\d)",
+    "($ACCOUNT_WORD$MARKS{0,3}$NUMBER_WORD)" +
+        "(\\d(?:$DAY_COMES[ /\\-־–]?\\d){4,40})(?!\\d|[.,][\\d.,]*\\d)",
     RegexOption.IGNORE_CASE
 )
-private val IBAN = Regex("\\bIL(?:[ -]?\\d){21}(?!\\d)", RegexOption.IGNORE_CASE)
+
+/** What may be an IBAN of any country, and maybe the start of a word after it. */
+private val IBAN_LIKE = Regex("\\b[A-Za-z]{2}\\d{2}(?:[ -]?[A-Za-z\\d]){11,30}")
+private const val IBAN_START = 4
+private const val SHORTEST_IBAN = 15
 private val CARD_NUMBER = Regex(
-    "(?<![\\d.,-])[3-6]\\d{3}([ -]?)(?:\\d{4}\\1\\d{4}\\1\\d{4}|\\d{6}\\1\\d{5})(?![\\d.,-]*\\d)"
+    "(?<![\\d.,-])(?:[3-6]\\d{3}|2[2-7]\\d{2})([ -]?)(?:\\d{4}\\1\\d{4}\\1\\d{4}|\\d{6}\\1\\d{5})(?![\\d.,-]*\\d)"
 )
 private const val KEPT_DIGITS = 4
 
@@ -56,9 +64,38 @@ private fun isCardNumber(number: String): Boolean =
         value / 10 + value % 10
     }.sum() % 10 == 0
 
+/** The check every IBAN passes: as a number, with its start put last, it's 1 over a multiple of 97. */
+private fun isIban(printed: String): Boolean {
+    val shown = printed.filter(Char::isLetterOrDigit)
+    if (shown.length < SHORTEST_IBAN) return false
+    val left = (shown.drop(IBAN_START) + shown.take(IBAN_START)).fold(0) { left, char ->
+        val value = char.digitToInt(radix = 36)
+        (left * (if (value < 10) 10 else 100) + value) % 97
+    }
+    return left == 1
+}
+
+private fun withoutIbans(text: String): String = buildString {
+    var at = 0
+    while (true) {
+        val start = IBAN_LIKE.find(text, at)?.range ?: break
+        // Printed in groups, only the check tells where it ends and the next word starts.
+        val end = (start.last + 1 downTo start.first + SHORTEST_IBAN).firstOrNull {
+            text.getOrNull(it)?.isLetterOrDigit() != true && isIban(text.substring(start.first, it))
+        }
+        append(text, at, start.first)
+        if (end == null) {
+            append(text, start.first, start.first + IBAN_START)
+        } else {
+            append(lastDigitsOf(text.substring(start.first, end)))
+        }
+        at = end ?: (start.first + IBAN_START)
+    }
+    append(text, at, text.length)
+}
+
 /** [text] with no more than the last digits of any account or card it names. */
-internal fun withoutOwners(text: String): String = text
-    .replace(IBAN) { lastDigitsOf(it.value) }
+internal fun withoutOwners(text: String): String = withoutIbans(text)
     .replace(CARD_NUMBER) { if (isCardNumber(it.value)) lastDigitsOf(it.value) else it.value }
     .replace(ACCOUNT_NUMBER) {
         val [_, label, number] = it.groupValues

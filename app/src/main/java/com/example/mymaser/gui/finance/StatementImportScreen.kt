@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.minusForOutIf
 import com.example.mymaser.finance.statement.ColumnMap
 import com.example.mymaser.finance.statement.KnownRow
 import com.example.mymaser.finance.statement.MergedRow
@@ -506,7 +507,7 @@ private fun Findings(
             )
         }
         parsed.signExample?.let { SignChoice(state, it, onSetSigns) }
-        TextButton(onClick = onFixColumns, enabled = !state.isSaving) {
+        TextButton(onClick = onFixColumns, enabled = !state.isSaving && !state.isComparing) {
             Text(stringResource(R.string.finance_fix_columns))
         }
     }
@@ -519,26 +520,23 @@ private fun SignChoice(
     example: StatementRow,
     onSetSigns: (Boolean) -> Unit
 ) {
-    val hasMinusForOut = state.parsed.hasMinusForOut
     val isPurchase = example.amount < 0
     Finding(Icons.Outlined.Info, stringResource(R.string.finance_signs_unsure))
     Text(
         listOf(
-            isolated(example.description),
+            statementText(example.description),
             example.day.shortLabel(),
             formatMinor(abs(example.amount), example.currency)
         ).filter { it.isNotBlank() }.joinToString(" · "),
         style = MaterialTheme.typography.titleSmall
     )
-    SegmentedChoice<Boolean?>(
+    SegmentedChoice(
         options = listOf(
             true to stringResource(R.string.finance_purchase),
             false to stringResource(R.string.finance_refund)
         ),
         selected = isPurchase.takeUnless { state.isAskingOfSigns },
-        onSelect = {
-            onSetSigns(if (it == isPurchase) hasMinusForOut else !hasMinusForOut)
-        }
+        onSelect = { onSetSigns(state.parsed.minusForOutIf(isPurchase = it)) }
     )
 }
 
@@ -563,7 +561,7 @@ private fun UnsureRow(row: MergedRow, isAdded: Boolean, onChange: (Boolean) -> U
         Column(Modifier.weight(1f)) {
             RowLine(row.row)
             row.known?.let {
-                Note(stringResource(R.string.finance_already_as, isolated(it.description)))
+                Note(stringResource(R.string.finance_already_as, statementText(it.description)))
             }
         }
     }
@@ -573,7 +571,7 @@ private fun UnsureRow(row: MergedRow, isAdded: Boolean, onChange: (Boolean) -> U
 private fun RowLine(row: StatementRow, modifier: Modifier = Modifier) {
     if (isLargeText()) {
         Column(modifier) {
-            Text(isolated(row.description))
+            Text(statementText(row.description))
             Note(row.day.shortLabel())
             SignedAmount(row.amount, row.currency)
         }
@@ -585,7 +583,7 @@ private fun RowLine(row: StatementRow, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(isolated(row.description))
+            Text(statementText(row.description))
             Note(row.day.shortLabel())
         }
         SignedAmount(row.amount, row.currency)

@@ -45,6 +45,7 @@ import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.TxnDirection
 import com.example.mymaser.finance.domain.TxnFilter
 import com.example.mymaser.finance.domain.filterTxns
+import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.minorToAmount
 import com.example.mymaser.gui.components.ChipRow
@@ -170,6 +171,15 @@ internal fun TransactionsScreen(
     }
 }
 
+private val MASKED = Regex("$MASK\\d*")
+
+/**
+ * What a statement says, for the screen. A number cut short keeps its dots before its digits, or in
+ * Hebrew they'd come after them, as if the first digits were kept.
+ */
+internal fun statementText(text: String): String =
+    isolated(text.replace(MASKED) { "\u2066${it.value}\u2069" })
+
 @Composable
 internal fun Account.label(): String = isolated(
     lastDigits?.let { stringResource(R.string.finance_account_label, name, it) } ?: name
@@ -279,7 +289,7 @@ private fun TxnItem(txn: Txn, account: Account?, index: Int, count: Int, onClick
             }
         }
     ) {
-        Text(isolated(txn.description), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(statementText(txn.description), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -310,7 +320,7 @@ private fun TxnDetails(txn: Txn, account: Account?, onSetNote: (String) -> Unit)
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SheetTitle(isolated(txn.description))
+        SheetTitle(statementText(txn.description))
         SignedAmount(txn.amount, txn.currency)
         val style = MaterialTheme.typography.bodyLarge
         LabelValueRow(stringResource(R.string.finance_day), txn.day.shortLabel(), style)
@@ -359,12 +369,12 @@ private fun TxnDetails(txn: Txn, account: Account?, onSetNote: (String) -> Unit)
         if (txn.reference.isNotEmpty()) {
             LabelValueRow(
                 stringResource(R.string.finance_reference),
-                isolated(txn.reference),
+                statementText(txn.reference),
                 style,
                 wraps = true
             )
         }
-        if (txn.details.isNotEmpty()) Text(isolated(txn.details), style = style)
+        if (txn.details.isNotEmpty()) Text(statementText(txn.details), style = style)
         OutlinedTextField(
             value = note,
             onValueChange = { note = it },

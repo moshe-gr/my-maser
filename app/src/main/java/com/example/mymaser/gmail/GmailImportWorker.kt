@@ -78,7 +78,7 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
                 context.aiEnabledFlow().first()
             },
             unlock = { LockedPdfOpener(context).openRedacted(it) },
-            onStatements = { keepStatements(context, it) },
+            onStatement = { keepStatement(context, it) },
             log = { Log.i(TAG, it) }
         )
 
@@ -156,20 +156,18 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
     }
 
     /** Such an email isn't looked at again, so what's said about it stays for a while. */
-    private suspend fun keepStatements(context: Context, statements: Int) {
+    private suspend fun keepStatement(context: Context, messageId: String) {
         context.dataStore.edit {
-            it[SettingsKeys.GMAIL_STATEMENTS] = statements
-            it[SettingsKeys.GMAIL_STATEMENTS_AT] = System.currentTimeMillis()
+            it[SettingsKeys.GMAIL_STATEMENT_EMAILS] = it[SettingsKeys.GMAIL_STATEMENT_EMAILS]
+                .orEmpty().withStatement(messageId, System.currentTimeMillis())
         }
     }
 
     private suspend fun dropOldStatements(context: Context) {
-        val before = System.currentTimeMillis() - KEEP_STATEMENTS_MILLIS
         context.dataStore.edit {
-            if ((it[SettingsKeys.GMAIL_STATEMENTS_AT] ?: 0) < before) {
-                it.remove(SettingsKeys.GMAIL_STATEMENTS)
-                it.remove(SettingsKeys.GMAIL_STATEMENTS_AT)
-            }
+            val kept = it[SettingsKeys.GMAIL_STATEMENT_EMAILS] ?: return@edit
+            it[SettingsKeys.GMAIL_STATEMENT_EMAILS] =
+                kept.foundSince(System.currentTimeMillis() - KEEP_STATEMENTS_MILLIS)
         }
     }
 

@@ -105,6 +105,31 @@ class LockedPdfTest {
     }
 
     @Test
+    fun `a page that can't be read is noticed, and the others are still read`() {
+        fun page(number: Int, text: String?) = PdfPage(
+            text,
+            listOf(PdfGlyph(number, 0f, 0f, 5f, "$number"))
+        )
+        val garbled = "\u0014\u0015\u000F\u001B\n"
+        val pages = listOf(page(1, "Shul 100\n"), page(2, garbled), page(3, null))
+
+        fun join(again: List<PdfPage> = pages) = joinPages(pages, again)!!
+        val once = join()
+        assertEquals("Shul 100\n" to true, once.text to once.isPartial)
+        assertEquals(listOf(1), once.glyphs.map { it.page })
+        // Read another way, it's better only when that works.
+        val fixed = join(listOf(page(1, garbled), page(2, "Kollel 300\n"), page(3, "Gemach\n")))
+        assertEquals("Shul 100\nKollel 300\nGemach\n" to false, fixed.text to fixed.isPartial)
+        assertEquals("Shul 100\n", join(listOf(page(1, null), page(2, null), page(3, null))).text)
+
+        // Pages without any text are pictures, which is no failure.
+        val scan = listOf(page(1, "\n"), page(2, ""))
+        assertEquals(null, joinPages(scan, scan))
+        val long = joinPages(pages.take(1), pages.take(1), isCut = true)!!
+        assertTrue(long.text.endsWith(PDF_TEXT_CUT))
+    }
+
+    @Test
     fun `locked PDFs become redacted text, unopened ones are counted, others pass through`() {
         val open = AiInput.File(byteArrayOf(1), MIME_PDF)
         val secret = AiInput.File(byteArrayOf(2), MIME_PDF)
@@ -114,7 +139,7 @@ class LockedPdfTest {
         val note = AiInput.Text("note")
         val unlocker = PdfUnlocker { bytes, passwords ->
             when (bytes.single().toInt()) {
-                1 -> PdfOpen.NotLocked
+                1 -> PdfOpen.NotLocked()
                 2 -> if ("pw12" in passwords) PdfOpen.Text("נטו 100 pw12") else PdfOpen.Locked
                 3 -> PdfOpen.Locked
                 else -> PdfOpen.NoText

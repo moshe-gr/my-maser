@@ -139,7 +139,7 @@ private class SharedStrings : PlainXml() {
         when (name) {
             "t" -> if (!inPhonetic) current.append(text)
             "rPh" -> inPhonetic = false
-            "si" -> strings += current.toString()
+            "si" -> strings += current.take(MAX_CELL_CHARS).toString()
         }
     }
 }
@@ -232,9 +232,9 @@ private class Sheet(
 
     override fun endElement(uri: String?, name: String, qName: String?) {
         when (name) {
-            "v" -> value = text.toString()
+            "v" -> value = text.take(MAX_CELL_CHARS).toString()
 
-            "t" -> value += text
+            "t" -> value = (value + text).take(MAX_CELL_CHARS)
 
             "c" -> if (column < MAX_COLUMNS) {
                 while (cells.size <= column) cells += ""

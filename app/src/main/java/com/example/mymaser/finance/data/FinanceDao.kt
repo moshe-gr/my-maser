@@ -17,7 +17,12 @@ data class FinanceSnapshot(
 )
 
 /** What an import added, to undo it. */
-data class SavedStatement(val statementId: Long, val newAccountId: Long?, val txns: Int)
+data class SavedStatement(
+    val statementId: Long,
+    val documentHash: String,
+    val newAccountId: Long?,
+    val txns: Int
+)
 
 @Dao
 interface FinanceDao {
@@ -83,8 +88,9 @@ interface FinanceDao {
     @Query("DELETE FROM Account WHERE id = :id")
     suspend fun deleteAccount(id: Long)
 
-    @Query("DELETE FROM Statement WHERE id = :id")
-    suspend fun deleteStatement(id: Long)
+    /** How many were deleted, as [id] alone may be another statement's after a restore. */
+    @Query("DELETE FROM Statement WHERE id = :id AND documentHash = :documentHash")
+    suspend fun deleteStatement(id: Long, documentHash: String): Int
 
     @Query("DELETE FROM Account")
     suspend fun deleteAccounts()
@@ -115,7 +121,12 @@ interface FinanceDao {
         val statementId = insertStatement(statement.copy(accountId = accountId))
         insertTxns(txns.map { it.copy(accountId = accountId, statementId = statementId) })
         layout?.let { saveLayouts(listOf(it)) }
-        return SavedStatement(statementId, accountId.takeIf { isNew }, txns.size)
+        return SavedStatement(
+            statementId = statementId,
+            documentHash = statement.documentHash,
+            newAccountId = accountId.takeIf { isNew },
+            txns = txns.size
+        )
     }
 
     @Query(
@@ -126,7 +137,7 @@ interface FinanceDao {
     /** The account it made stays when another statement was added to it meanwhile. */
     @Transaction
     suspend fun undo(saved: SavedStatement) {
-        deleteStatement(saved.statementId)
+        if (deleteStatement(saved.statementId, saved.documentHash) == 0) return
         saved.newAccountId?.let { deleteAccountIfEmpty(it) }
     }
 

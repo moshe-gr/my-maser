@@ -31,6 +31,9 @@ sealed interface StatementRead {
 internal const val MAX_ROWS = 20_000
 internal const val MAX_COLUMNS = 60
 
+/** As many characters as Excel itself allows; the rest of a longer cell is left out. */
+internal const val MAX_CELL_CHARS = 32_767
+
 /**
  * The row the first transaction is on, going by a date and an amount beside each other. Excel keeps
  * `400.00` as `400`, so the dated rows just above, or all when none is surer, need only a number.

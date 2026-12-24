@@ -109,4 +109,13 @@ class DocumentImporterTest {
         assertEquals(ReadOptions(readHere = false, allowStatements = true, shown), options)
         assertEquals(options, ReadOptions().withGemini(shown).anyway())
     }
+
+    @Test
+    fun `agreeing to send some files whole allows no statements, and the other way round`() {
+        val file = AiInput.File(byteArrayOf(1), MIME_PDF)
+        val whole = ReadOptions().withWhole(listOf(file))
+        assertEquals(ReadOptions(sendWhole = setOf(file)), whole)
+        assertEquals(emptySet<AiInput.File>(), ReadOptions().anyway().sendWhole)
+        assertEquals(setOf(file), whole.anyway().withGemini(null).sendWhole)
+    }
 }

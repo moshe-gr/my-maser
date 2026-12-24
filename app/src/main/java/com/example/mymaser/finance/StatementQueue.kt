@@ -90,10 +90,14 @@ internal class StatementQueue(
         }
     }
 
-    /** Does the work still going on from its beginning, as what it goes by has changed. */
-    fun startOver() {
-        val going = work?.takeIf { job?.isActive == true } ?: return
-        run(_state.value, going)
+    /**
+     * Does the work still going on from its beginning, as what it goes by has changed, and [then]
+     * goes on with what it gave. Returns whether there was any.
+     */
+    fun startOver(then: suspend (StatementImport) -> StatementImport = { it }): Boolean {
+        val going = work?.takeIf { job?.isActive == true } ?: return false
+        run(_state.value) { then(going()) }
+        return true
     }
 
     fun update(change: (StatementImport) -> StatementImport) = _state.update(change)

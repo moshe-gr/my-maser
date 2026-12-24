@@ -17,10 +17,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -106,7 +108,7 @@ fun ChatScreen(
     onAttach: (List<Uri>) -> Unit,
     onRemoveAttachment: (ChatAttachment) -> Unit,
     onStatements: (attach: Boolean) -> Unit,
-    onTooLong: (attach: Boolean) -> Unit,
+    onUnchecked: (attach: Boolean) -> Unit,
     onAsk: (String) -> Unit,
     onAskSuggested: (SuggestedQuestion, String) -> Unit,
     onRetry: () -> Unit,
@@ -233,10 +235,10 @@ fun ChatScreen(
                 onStatements
             )
 
-            draft.tooLong.isNotEmpty() -> HeldDialog(
-                R.string.pdf_too_long_title,
-                R.string.pdf_too_long_text,
-                onTooLong
+            draft.unchecked.isNotEmpty() -> HeldDialog(
+                R.string.pdf_unchecked_title,
+                R.string.pdf_unchecked_chat_text,
+                onUnchecked
             )
         }
         OutlinedTextField(
@@ -296,7 +298,8 @@ private fun HeldDialog(
     AlertDialog(
         onDismissRequest = { onDecide(false) },
         title = { Text(stringResource(title)) },
-        text = { Text(stringResource(text)) },
+        // On a small screen with large letters it's longer than what's shown.
+        text = { Text(stringResource(text), Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
             TextButton(onClick = { onDecide(false) }) {
                 Text(stringResource(R.string.statement_leave_out))
@@ -506,8 +509,8 @@ private fun StatementDialogPreview() {
 
 @ScreenPreviews
 @Composable
-private fun TooLongDialogPreview() {
-    MaserPreview { HeldDialog(R.string.pdf_too_long_title, R.string.pdf_too_long_text) {} }
+private fun UncheckedDialogPreview() {
+    MaserPreview { HeldDialog(R.string.pdf_unchecked_title, R.string.pdf_unchecked_chat_text) {} }
 }
 
 @ScreenPreviews
@@ -554,7 +557,7 @@ private fun ChatScreenPreview() {
             onAttach = {},
             onRemoveAttachment = {},
             onStatements = {},
-            onTooLong = {},
+            onUnchecked = {},
             onAsk = {},
             onAskSuggested = { _, _ -> },
             onRetry = {},

@@ -298,6 +298,31 @@ class FinanceStoreTest {
     }
 
     @Test
+    fun undoAfterARestoreLeavesTheStatementThatHasTheSameId() = runBlocking {
+        val saved = fill()
+        val before = dao.snapshot()
+        val other = before.copy(
+            statements = before.statements.map { it.copy(documentHash = "another") }
+        )
+        assertTrue(store.restore(other))
+        dao.undo(saved)
+        assertEquals(other, dao.snapshot())
+    }
+
+    @Test
+    fun twoBackupsReadAtOnceDoNotMixUp() = runBlocking {
+        val copies = listOf(3, 500).map { count ->
+            fill(count)
+            val copy = File(directory, "copy$count.db")
+            val snapshot = dao.snapshot()
+            store.writeBackup(snapshot, copy, PASSWORD)
+            snapshot to copy.readBytes()
+        }
+        val reads = copies.map { [_, bytes] -> async(Dispatchers.IO) { read(bytes) } }
+        assertEquals(copies.map { BackupRead.Read(it.first) }, reads.map { it.await() })
+    }
+
+    @Test
     fun deletingEverythingLeavesNothingOfItBehind() = runBlocking {
         fill()
         val old = File(directory, "finance.key").readBytes()

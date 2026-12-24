@@ -117,6 +117,44 @@ class StatementMergeTest {
             listOf(RowState.Known, RowState.Unsure),
             states(listOf(row("קפה"), row("מאפה")), stored)
         )
+        // Another reference can't be the second row's, and the first is as sure as it was.
+        val other = listOf(known(1, "קפה"), known(2, "תה", "77"))
+        assertEquals(
+            listOf(RowState.Known, RowState.New),
+            states(listOf(row("קפה"), row("מאפה", "78")), other)
+        )
+    }
+
+    @Test
+    fun aReferenceStoredWholeMatchesOneCutShort() {
+        val stored = listOf(known(1, "Transfer", "1234567890 / 55"))
+        listOf(
+            "account •••7890 transfer 55" to RowState.Known,
+            "account •••7891 transfer 55" to RowState.New,
+            "account •••7890 transfer 56" to RowState.New
+        ).forEach { [reference, state] ->
+            assertEquals(
+                reference,
+                listOf(state),
+                states(listOf(row("Transfer", reference)), stored)
+            )
+        }
+    }
+
+    @Test
+    fun anAccountIsTheSameHoweverItIsPrinted() {
+        val cut = "חשבון •••7890"
+        listOf("12/345/67890", "12-345-67890", "1234567890").forEach { whole ->
+            listOf(whole to cut, cut to whole).forEach { [reference, other] ->
+                assertEquals(
+                    "$reference, $other",
+                    listOf(RowState.Known),
+                    states(listOf(row("העברה", reference)), listOf(known(1, "העברה", other)))
+                )
+            }
+        }
+        val other = listOf(known(1, "העברה", "12/345/67891"))
+        assertEquals(listOf(RowState.New), states(listOf(row("העברה", cut)), other))
     }
 
     @Test

@@ -470,13 +470,72 @@ class StatementParserTest {
     }
 
     @Test
+    fun aChargeDateThatMayBeEitherGoesByTheOtherDates() {
+        val title = "Date | Merchant | Charge amount | Charge date"
+
+        fun chargeDay(vararg rows: String) = parse(table(title, *rows)).rows.first().chargeDay
+        val monthFirst = "03/25/2026 | Grocery | 50.00 | 04/10/2026"
+        assertEquals(LocalDate.of(2026, 4, 10), chargeDay(monthFirst))
+        val dayFirst = "25/03/2026 | Grocery | 50.00 | 10/04/2026"
+        assertEquals(LocalDate.of(2026, 4, 10), chargeDay(dayFirst))
+        // When those don't tell either, it's left out rather than guessed.
+        assertNull(chargeDay(monthFirst, dayFirst))
+    }
+
+    @Test
+    fun aPurchaseIsKnownInALaterFileThatTellsTheOrderOfItsChargeDates() {
+        val title = "Date | Merchant | Charge amount | Charge date"
+        val row = "03/25/2026 | Grocery | 50.00 | 04/10/2026"
+        val stored = parse(table(title, row)).rows.single()
+        val later = parse(table(title, row, "03/26/2026 | Books | 20.00 | 04/22/2026"))
+        val known = KnownRow(
+            1,
+            stored.day,
+            stored.amount,
+            stored.currency,
+            stored.description,
+            stored.chargeDay
+        )
+        assertEquals(
+            listOf(RowState.Known, RowState.New),
+            mergeStatement(later.rows, listOf(known)).map { it.state }
+        )
+    }
+
+    @Test
+    fun theBalancesTellTheOrderOfASingleDay() {
+        val rows = arrayOf(
+            "01/12/2026 | Water | -200.00 | 700.00",
+            "01/12/2026 | Gas | -100.00 | 900.00"
+        )
+        listOf(rows, rows.reversedArray()).forEach {
+            val read = parse(table("Date | Description | Amount | Balance", *it))
+            assertEquals(SumCheck.AddsUp, read.sums)
+            assertEquals(100000L to 70000L, read.opening to read.closing)
+        }
+    }
+
+    @Test
     fun onlyTheLastDigitsOfAnAccountOrCardAreKept() {
         mapOf(
             "Transfer to account 12-345-678901" to "Transfer to account •••8901",
             "העברה לחשבון מס' 12-345-678901 01/12/2026" to
                 "העברה לחשבון מס' •••8901 01/12/2026",
             "Card 4580 0000 0000 0000" to "Card •••0000",
-            "IL62 0108 0000 0009 9999 999" to "•••9999"
+            "Card 3782 822463 10005" to "Card •••0005",
+            "Card 2223003122003222" to "Card •••3222",
+            "IL62 0108 0000 0009 9999 999" to "•••9999",
+            "To DE89370400440532013000" to "To •••3000",
+            "gb29 nwbk 6016 1331 9268 19 John Smith" to "•••6819 John Smith",
+            "DE89 3704 0044 0532 0130 00 to GB29NWBK60161331926819" to "•••3000 to •••6819",
+            "ח״ן 12-345-678901" to "ח״ן •••8901",
+            "ח''ן 12-345-678901" to "ח''ן •••8901",
+            "ח”ן 12-345-678901" to "ח”ן •••8901",
+            "ח־ן 12־345־678901" to "ח־ן •••8901",
+            "חשבון־12345678" to "חשבון־•••5678",
+            "חשבון – 12–345–678901" to "חשבון – •••8901",
+            "חשבון מס'12345678" to "חשבון מס'•••5678",
+            "account 12/345/67890, 10.50" to "account •••7890, 10.50"
         ).forEach { [text, kept] ->
             assertEquals(kept, withoutOwners(text))
             assertEquals(kept, withoutOwners(kept))
@@ -488,6 +547,8 @@ class StatementParserTest {
             "חשבונית 123456",
             "4580123412341234",
             "Order 0012345678",
+            "Order AB12 3456 7890 1234 5678",
+            "account 12345.67",
             "account 1234"
         ).forEach { assertEquals(it, withoutOwners(it)) }
         val read = parse(
@@ -497,6 +558,23 @@ class StatementParserTest {
             )
         ).rows.single()
         assertEquals("Transfer to account •••8901" to "0012345", read.description to read.reference)
+        val others = parse(
+            table(
+                "Date | Description | Details | Reference | Amount | Balance",
+                "01/12/2026 | Transfer | IL62 0108 0000 0009 9999 999 | account 12-345-678901 | " +
+                    "-10.00 | 90.00"
+            )
+        ).rows.single()
+        assertEquals("•••9999" to "account •••8901", others.details to others.reference)
+    }
+
+    @Test(timeout = 20_000)
+    fun aCellOfNothingButDigitsIsReadQuickly() {
+        listOf("account ", "", "IL62 ", "account 1 ").forEach { start ->
+            listOf("1", "1 ", "1.", "1-").forEach { part ->
+                repeat(20) { withoutOwners(start + part.repeat(MAX_CELL_CHARS / part.length)) }
+            }
+        }
     }
 
     @Test

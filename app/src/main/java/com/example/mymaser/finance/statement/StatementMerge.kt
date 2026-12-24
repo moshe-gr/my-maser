@@ -73,6 +73,9 @@ private class Traits(
     val name = nameKey(description)
     val isNameMasked = MASK in description
     val reference = referenceKey(reference)
+
+    /** The same if a slash inside it is part of the number, as in the account `12/345/67890`. */
+    val joinedReference = referenceKey(reference.visible().replace(SLASH_INSIDE, ""))
     val referenceWords = WORD.findAll(reference.visible()).map { it.value.lowercase() }.toSet()
     val isReferenceMasked = MASK in reference
 }
@@ -115,7 +118,8 @@ private fun likeness(row: Traits, known: Traits): Likeness? {
     val maySayOther = isOneMasked && !row.referenceWords.containsAll(known.referenceWords) &&
         !known.referenceWords.containsAll(row.referenceWords)
     val areOthers = if (isOneMasked) {
-        !agree(row.reference, known.reference)
+        !agree(row.reference, known.reference) &&
+            !agree(row.joinedReference, known.joinedReference)
     } else {
         row.reference != known.reference
     }
@@ -196,6 +200,7 @@ private class Pairing(private val rows: List<Traits>, private val stored: List<T
     }
 }
 
+private val SLASH_INSIDE = Regex("(?<=\\d)/(?=\\d)")
 private val BETWEEN_DIGITS = Regex("[\\s\\-־–]")
 
 /** The same reference is `0012345` in a PDF and 12345 in Excel. Empty when there's none. */

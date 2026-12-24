@@ -25,17 +25,19 @@ private fun printedDate(text: String): PrintedDate? {
     return PrintedDate(parseDate("$first/$second/$year"), parseDate("$second/$first/$year"))
 }
 
-/** Israeli statements print the day first; month first takes a date that can't be otherwise. */
-internal fun dateOrder(dates: List<String>): DateOrder {
+/**
+ * Israeli statements print the day first; month first takes a date that can't be otherwise. When
+ * all of [dates] may be either, it's [otherwise].
+ */
+internal fun dateOrder(dates: List<String>, otherwise: DateOrder = DateOrder.DayFirst): DateOrder {
     val printed = dates.mapNotNull(::printedDate)
     val isMonthFirst = printed.any { it.dayFirst == null && it.monthFirst != null }
+    val isDayFirst = printed.any { it.monthFirst == null && it.dayFirst != null }
     return when {
-        isMonthFirst && printed.any { it.monthFirst == null && it.dayFirst != null } ->
-            DateOrder.Unclear
-
+        isMonthFirst && isDayFirst -> DateOrder.Unclear
         isMonthFirst -> DateOrder.MonthFirst
-
-        else -> DateOrder.DayFirst
+        isDayFirst -> DateOrder.DayFirst
+        else -> otherwise
     }
 }
 

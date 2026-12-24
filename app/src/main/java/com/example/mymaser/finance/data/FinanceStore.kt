@@ -76,6 +76,9 @@ class FinanceStore internal constructor(
 
     /** Of its own, as where a backup is written to may be slow. */
     private val exportMutex = Mutex()
+
+    /** The same for the file a backup is read from. */
+    private val restoreMutex = Mutex()
     private var isTidy = false
     private val _access = MutableStateFlow<FinanceAccess?>(null)
 
@@ -252,8 +255,11 @@ class FinanceStore internal constructor(
             }
         }
 
-    /** The backup may be large, so it goes straight to a file. */
-    internal suspend fun readBackup(source: InputStream, password: String): BackupRead {
+    internal suspend fun readBackup(source: InputStream, password: String): BackupRead =
+        restoreMutex.withLock { copyAndRead(source, password) }
+
+    /** The backup may be large, so it goes straight to a file. One at a time, as they share it. */
+    private suspend fun copyAndRead(source: InputStream, password: String): BackupRead {
         SQLiteDatabase.deleteDatabase(restored)
         return try {
             val isWhole =

@@ -160,6 +160,8 @@ fun ImportReviewSheet(
     onOpenSettings: () -> Unit,
     onOpenInFinances: () -> Unit,
     onReadStatements: () -> Unit,
+    onSendUnchecked: () -> Unit,
+    onSkipUnchecked: () -> Unit,
     onDismiss: () -> Unit
 ) {
     if (state == ImportState.Idle) return
@@ -193,6 +195,9 @@ fun ImportReviewSheet(
                 is ImportState.Statement ->
                     StatementFound(state.count, onOpenInFinances, onReadStatements)
 
+                is ImportState.Unchecked ->
+                    UncheckedFound(state.count, onSendUnchecked, onSkipUnchecked)
+
                 is ImportState.Failed -> Failure(state.error, onRetry, onOpenSettings, onDismiss)
 
                 is ImportState.Review -> Review(
@@ -223,6 +228,22 @@ private fun StatementFound(count: Int, onOpenInFinances: () -> Unit, onReadAnywa
     }
     TextButton(onClick = onReadAnyway, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.statement_read_anyway))
+    }
+}
+
+/** Nothing was sent yet: the phone couldn't take personal details out of these, nor tell what they are. */
+@Composable
+private fun UncheckedFound(count: Int, onSend: () -> Unit, onSkip: () -> Unit) {
+    SheetTitle(stringResource(R.string.pdf_unchecked_title))
+    Text(
+        pluralStringResource(R.plurals.pdf_unchecked_text, count, count),
+        style = MaterialTheme.typography.bodyLarge
+    )
+    Button(onClick = onSend, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.pdf_unchecked_send))
+    }
+    TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.pdf_unchecked_skip))
     }
 }
 
@@ -393,6 +414,12 @@ internal fun ColumnScope.Unfinished(error: AiError, onRetry: () -> Unit) {
 @Composable
 private fun StatementFoundPreview() {
     MaserPreview { Column { StatementFound(count = 1, {}, {}) } }
+}
+
+@ScreenPreviews
+@Composable
+private fun UncheckedFoundPreview() {
+    MaserPreview { Column { UncheckedFound(count = 1, {}, {}) } }
 }
 
 @ScreenPreviews

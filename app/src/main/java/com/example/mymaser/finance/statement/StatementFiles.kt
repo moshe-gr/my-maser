@@ -55,8 +55,12 @@ private fun readPdf(
 ): StatementRead {
     val content = when (val opened = unlocker.open(bytes, passwords)) {
         PdfOpen.Locked -> return StatementRead.Failed(StatementRead.Reason.Locked)
-        PdfOpen.NotLocked -> unlocker.read(bytes)
+
+        // Some of its transactions would be missing.
+        is PdfOpen.NotLocked -> unlocker.read(bytes)?.takeUnless { it.isPartial }
+
         PdfOpen.NoText -> null
+
         is PdfOpen.Text -> opened
     }
     val cells = content?.let { cellsOf(it.glyphs) }.orEmpty()

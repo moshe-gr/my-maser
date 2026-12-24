@@ -153,7 +153,7 @@ class StatementImporter internal constructor(
 
     /** The user says something was read from the wrong column. */
     fun fixColumns() {
-        val shown = review?.takeIf { !it.isSaving } ?: return
+        val shown = review?.takeIf { !it.isSaving && !it.isComparing } ?: return
         queue.run {
             askForColumns(
                 shown.table,
@@ -198,34 +198,31 @@ class StatementImporter internal constructor(
         )
     }
 
-    /** [shown] beside what the data holds now. */
+    /** [shown] beside what the data holds now. A new account's name may be typed meanwhile. */
     private suspend fun compare(shown: StatementImport.Review): StatementImport.Review {
         val accounts = store.ask { it.accounts() }
         val account = shown.accountAmong(accounts)
         val statements = store.ask { it.statements() }
         val stored = if (account.id == 0L) emptyList() else store.ask { it.txnsOf(account.id) }
-        return withContext(Dispatchers.Default) {
+        val compared = withContext(Dispatchers.Default) {
             shown.comparedAgain(accounts, account, statements, stored)
         }
+        val name = review?.takeIf { it.isNewAccount }?.account?.name
+        if (!compared.isNewAccount || name == null) return compared
+        return compared.copy(account = compared.account.copy(name = name))
     }
 
     private fun compareAgain(
         shown: StatementImport.Review,
         change: suspend (StatementImport.Review) -> StatementImport.Review = { it }
-    ) = queue.run(meanwhile = shown.copy(isComparing = true)) {
-        val compared = compare(change(shown))
-        // Its name may be typed meanwhile.
-        val name = review?.takeIf { it.isNewAccount }?.account?.name
-        if (compared.isNewAccount && name != null) {
-            compared.copy(account = compared.account.copy(name = name))
-        } else {
-            compared
-        }
-    }
+    ) = queue.run(meanwhile = shown.copy(isComparing = true)) { compare(change(shown)) }
 
-    /** After something was undone or deleted, which may have been what the review compared with. */
+    /**
+     * After something was undone or deleted, which may have been what the review compared with. Work
+     * still going on starts over rather than give way, as it may hold what the user just answered.
+     */
     internal fun refresh() {
-        review?.takeIf { !it.isSaving }?.let(::compareAgain)
+        if (!queue.startOver()) review?.takeIf { !it.isSaving }?.let(::compareAgain)
     }
 
     /**
@@ -233,9 +230,12 @@ class StatementImporter internal constructor(
      * the one to add to is found again.
      */
     internal fun dataReplaced() {
-        val shown = review ?: return queue.startOver()
-        if (shown.isSaving) return
-        compareAgain(shown) { it.withAccountAmong(store.ask { dao -> dao.accounts() }) }
+        suspend fun inNewData(shown: StatementImport.Review) =
+            shown.withAccountAmong(store.ask { it.accounts() })
+        val isGoingOn = queue.startOver {
+            if (it is StatementImport.Review) compare(inNewData(it)) else it
+        }
+        if (!isGoingOn) review?.takeIf { !it.isSaving }?.let { compareAgain(it, ::inNewData) }
     }
 
     /** The user says whether a card's minus means a purchase, rather than money back. */

@@ -212,7 +212,7 @@ class KnownDocumentsTest {
     }
 
     private class FakeUnlocker(private val contents: Map<Byte, List<PdfGlyph>>) : PdfUnlocker {
-        override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+        override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked()
 
         override fun read(bytes: ByteArray) =
             PdfOpen.Text("Total: 77.00", contents[bytes.single()].orEmpty())
@@ -379,7 +379,7 @@ class KnownDocumentsTest {
     @Test
     fun `an allowed statement goes as text alone, unless it's for a question`() {
         val open = object : PdfUnlocker {
-            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked()
 
             override fun read(bytes: ByteArray) = PdfOpen.Text("חשמל 100.00 ₪", statement())
         }
@@ -407,7 +407,7 @@ class KnownDocumentsTest {
             val last = before.maxOf { it.page }
             val all = before + statement().map { it.copy(page = last + 1) }
             val open = object : PdfUnlocker {
-                override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+                override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked()
 
                 override fun read(bytes: ByteArray) = PdfOpen.Text("", all)
             }
@@ -435,7 +435,7 @@ class KnownDocumentsTest {
 
         fun isHeld(glyphs: List<PdfGlyph>): Boolean {
             val open = object : PdfUnlocker {
-                override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+                override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked()
 
                 override fun read(bytes: ByteArray) = PdfOpen.Text("", glyphs)
             }
@@ -470,42 +470,136 @@ class KnownDocumentsTest {
         }
     }
 
+    /** Opens any file, and counts how many it was asked to [read]. */
+    private class CountingUnlocker(
+        private val isLong: Boolean,
+        private val content: PdfOpen.Text?
+    ) : PdfUnlocker {
+        var reads = 0
+
+        override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked(isLong)
+
+        override fun read(bytes: ByteArray) = content.also { reads++ }
+    }
+
+    private val receiptText = PdfOpen.Text("Total: 77.00", receipt())
+    private val file = AiInput.File(byteArrayOf(9), MIME_PDF)
+
     @Test
     fun `a question's PDF too long to check waits for the user, unread`() {
-        val long = object : PdfUnlocker {
-            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
-
-            override fun read(bytes: ByteArray) = PdfOpen.Text("Total: 77.00", receipt())
-
-            override fun isTooLong(bytes: ByteArray) = bytes.single() == 9.toByte()
-        }
-        val file = AiInput.File(byteArrayOf(9), MIME_PDF)
-        val held = unlockPdfs(listOf(receiptPdf, file), long, emptyList())
-        assertEquals(listOf(file), held.tooLong)
+        val long = CountingUnlocker(isLong = true, receiptText)
+        val photo = AiInput.File(byteArrayOf(1), "image/jpeg")
+        val held = unlockPdfs(listOf(photo, file), long, emptyList())
+        assertEquals(listOf(file), held.unchecked)
         assertTrue(held.statements.isEmpty())
-        assertEquals(listOf<AiInput>(receiptPdf), held.inputs)
-        val sent = unlockPdfs(listOf(file), long, emptyList(), allowStatements = true)
+        assertEquals(listOf<AiInput>(photo), held.inputs)
+        val sent = unlockPdfs(listOf(file), long, emptyList(), sendWhole = setOf(file))
         assertEquals(listOf<AiInput>(file), sent.inputs)
+        assertEquals(0, long.reads)
         // An import sends only the text the phone has read and checked.
-        assertTrue(unlockPdfs(listOf(file), long, emptyList(), redactAll = true).tooLong.isEmpty())
+        val read = unlockPdfs(listOf(file), long, emptyList(), redactAll = true)
+        assertTrue(read.unchecked.isEmpty())
         // With none on the pages it read, the file would go as it is, whatever is on the rest.
-        val blank = object : PdfUnlocker by long {
-            override fun read(bytes: ByteArray) = null
-        }
+        val blank = CountingUnlocker(isLong = true, content = null)
         val message = AiInput.Text("Paid 500")
         val left = unlockPdfs(listOf(file, message), blank, emptyList(), redactAll = true)
-        assertEquals(listOf(file), left.tooLong)
+        assertEquals(listOf(file), left.unchecked)
         assertTrue(left.inputs.isEmpty())
-        val scan = AiInput.File(byteArrayOf(8), MIME_PDF)
-        val short = unlockPdfs(listOf(scan), blank, emptyList(), redactAll = true)
-        assertEquals(listOf<AiInput>(scan), short.inputs)
+        val scan = CountingUnlocker(isLong = false, content = null)
+        val short = unlockPdfs(listOf(file), scan, emptyList(), redactAll = true)
+        assertEquals(listOf<AiInput>(file), short.inputs)
+    }
+
+    @Test
+    fun `a PDF with a page that can't be read is sent only when the user says so`() {
+        val damaged = CountingUnlocker(isLong = false, PdfOpen.Text("", isPartial = true))
+        val partly = CountingUnlocker(isLong = false, receiptText.copy(isPartial = true))
+        listOf(true, false).forEach { redactAll ->
+            listOf(damaged, partly).forEach {
+                val held = unlockPdfs(listOf(file), it, emptyList(), redactAll = redactAll)
+                assertEquals(listOf(file), held.unchecked)
+                assertTrue(held.inputs.isEmpty() && held.entries.isEmpty())
+                val reads = it.reads
+                val sent = unlockPdfs(
+                    listOf(file, AiInput.Text("Paid 500")),
+                    it,
+                    emptyList(),
+                    redactAll = redactAll,
+                    sendWhole = setOf(file)
+                )
+                assertEquals(file, sent.inputs.first())
+                assertEquals(2, sent.inputs.size)
+                assertTrue(sent.unchecked.isEmpty() && sent.page == null)
+                assertEquals(reads, it.reads)
+            }
+        }
+    }
+
+    @Test
+    fun `a statement isn't hidden by a page that can't be read, and is asked about by itself`() {
+        // Whatever else is in the file, as all of it would be sent.
+        val report = taxReport() + statement().map { it.copy(page = 9) }
+        listOf(statement(), report).forEach { glyphs ->
+            val partly = CountingUnlocker(isLong = false, PdfOpen.Text("", glyphs, true))
+            listOf(true, false).forEach { redactAll ->
+                val held = unlockPdfs(listOf(file), partly, emptyList(), redactAll = redactAll)
+                assertEquals(listOf(file), held.statements)
+                assertEquals(listOf(file), held.unchecked)
+                val allowed = unlockPdfs(
+                    listOf(file),
+                    partly,
+                    emptyList(),
+                    redactAll = redactAll,
+                    allowStatements = true
+                )
+                assertEquals(listOf(file), allowed.unchecked)
+                assertTrue(allowed.statements.isEmpty() && allowed.inputs.isEmpty())
+            }
+        }
+        // Nor does agreeing to send one file say anything of another.
+        val whole = CountingUnlocker(isLong = false, PdfOpen.Text("", statement()))
+        val other = AiInput.File(byteArrayOf(8), MIME_PDF)
+        val held = unlockPdfs(listOf(file, other), whole, emptyList(), sendWhole = setOf(file))
+        assertEquals(listOf(other), held.statements)
+    }
+
+    @Test
+    fun `agreeing about statements says nothing of a long PDF without text`() {
+        val blank = CountingUnlocker(isLong = true, content = null)
+        val held = unlockPdfs(
+            listOf(file),
+            blank,
+            emptyList(),
+            redactAll = true,
+            allowStatements = true
+        )
+        assertEquals(listOf(file), held.unchecked)
+        assertTrue(held.inputs.isEmpty())
+    }
+
+    @Test
+    fun `a receipt is read on the phone even when the message beside a held file isn't sent`() {
+        val message = AiInput.Text("Thank you for your donation of ₪180")
+        val held = listOf(PdfOpen.Text("", isPartial = true), PdfOpen.Text("", statement()))
+        held.forEach { content ->
+            val fake = object : PdfUnlocker {
+                override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked()
+
+                override fun read(bytes: ByteArray) =
+                    if (bytes.single() == 1.toByte()) receiptText else content
+            }
+            val given = listOf(message, receiptPdf, file)
+            val opened = unlockPdfs(given, fake, emptyList(), redactAll = true)
+            assertEquals(listOf(180.0), opened.entries.map { it.amount })
+            assertTrue(opened.inputs.isEmpty())
+        }
     }
 
     @Test
     fun `a statement is held back until the user says to send it`() {
         val pages = listOf(receipt(), taxReport(), statement())
         val fake = object : PdfUnlocker {
-            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked()
 
             override fun read(bytes: ByteArray) =
                 PdfOpen.Text("חשמל 100.00 ₪", pages[bytes.single().toInt()])

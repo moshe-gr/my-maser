@@ -24,6 +24,17 @@ interface GmailSource {
     suspend fun pdf(messageId: String, ref: GmailMessage.PdfRef): ByteArray?
 }
 
+/**
+ * These emails with a statement, each as when it was found and its id, and [messageId] with them. One
+ * found again, as when the check was stopped before settling it, counts once.
+ */
+internal fun Set<String>.withStatement(messageId: String, nowMillis: Long): Set<String> =
+    filterNot { it.substringAfter(':') == messageId }.toSet() + "$nowMillis:$messageId"
+
+/** Those of [withStatement] found at [millis] or later. */
+internal fun Set<String>.foundSince(millis: Long): Set<String> =
+    filter { (it.substringBefore(':').toLongOrNull() ?: 0) >= millis }.toSet()
+
 /** What the importer needs to store; [PendingImportDao] in the app. */
 interface PendingImportStore {
     /** Ids already settled, so not read again; emails waiting for a retry aren't among them. */
@@ -51,11 +62,11 @@ data class GmailRun(
  * kept for review, and emails with nothing to add are remembered so they're skipped next time.
  * [unlock] redacts what's sent and reads the documents the phone knows by itself. An email with no
  * amount in it isn't sent at all, and neither is one with a bank or card statement, or with a PDF
- * too big to tell.
+ * that's too big to tell or that the phone couldn't check all of.
  * An entry the document gives no date is dated the day the email arrived in [zone] (see
  * [parseExtraction][com.example.mymaser.ai.parseExtraction]), not the day it's reviewed.
- * [onStatements] hears how many emails so far held a statement, before the last of them is settled,
- * as it isn't looked at again even if the run is stopped just then.
+ * [onStatement] hears the id of each email with a statement before it's settled, as it isn't looked at
+ * again even if the run is stopped just then.
  * [log] gets one line per step, with message ids but never mail content.
  */
 class GmailImporter(
@@ -64,7 +75,7 @@ class GmailImporter(
     private val unlock: suspend (
         List<AiInput>
     ) -> Unlocked = { Unlocked(it, locked = 0, unreadable = 0) },
-    private val onStatements: suspend (Int) -> Unit = {},
+    private val onStatement: suspend (messageId: String) -> Unit = {},
     private val log: (String) -> Unit = {},
     private val zone: ZoneId = ZoneId.systemDefault()
 ) {
@@ -93,7 +104,6 @@ class GmailImporter(
         log("Search matched ${ids.size}, already read ${known.size}, unread ${unread.size}")
         var found = 0
         var locked = 0
-        var statements = 0
         var sentToAi = 0
 
         suspend fun settle(id: String, status: String, entriesJson: String = "[]") = store.insert(
@@ -120,7 +130,7 @@ class GmailImporter(
             }
             val opened = unlock(attached)
             val leftOut =
-                message.pdfs.size - attached.count { it is AiInput.File } + opened.tooLong.size
+                message.pdfs.size - attached.count { it is AiInput.File } + opened.unchecked.size
             val parts =
                 "text=${message.text.length} pdfs=${message.pdfs.size} attached=${attached.size}"
             if (opened.locked > 0) {
@@ -137,10 +147,10 @@ class GmailImporter(
             val readHere = opened.entries
                 .toExtracted(basis, fallbackCurrency, today, sentOn, onPhone = true)
             if (opened.statements.isNotEmpty()) {
-                onStatements(++statements)
+                onStatement(id)
                 log("$id: a bank or card statement, not sent")
             }
-            if (leftOut > 0) log("$id: $leftOut PDF(s) too big or too long to check, not sent")
+            if (leftOut > 0) log("$id: $leftOut PDF(s) too big or not fully checked, not sent")
             val nothingToSend = opened.statements.isNotEmpty() || leftOut > 0 ||
                 inputs.all { it is AiInput.Text && !mayHoldAmount(it.text) }
             if (nothingToSend && readHere.isNotEmpty()) {
@@ -149,7 +159,7 @@ class GmailImporter(
                 found++
                 continue
             }
-            if (inputs.isEmpty() && opened.statements.isEmpty()) {
+            if (inputs.isEmpty() && opened.statements.isEmpty() && leftOut == 0) {
                 log("$id: $parts, nothing readable (${opened.unreadable} unreadable PDF(s)), done")
                 settle(id, PendingImport.DONE)
                 continue

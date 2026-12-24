@@ -87,6 +87,12 @@ sealed interface StatementImport {
     }
 }
 
+/** What a card's minus means when [ParsedStatement.signExample] is a purchase, or money back. */
+internal fun ParsedStatement.minusForOutIf(isPurchase: Boolean): Boolean {
+    val isReadAsPurchase = signExample != null && signExample.amount < 0
+    return if (isPurchase == isReadAsPurchase) hasMinusForOut else !hasMinusForOut
+}
+
 internal fun newAccount(parsed: ParsedStatement) = Account(
     kind = parsed.kind,
     name = parsed.institution.orEmpty(),
