@@ -147,12 +147,13 @@ val ColumnMap.isEnough: Boolean
 /** The columns [row] names if it's a table's title row; null for any other row. */
 fun headerIn(row: List<String>): ColumnMap? {
     val found = mutableMapOf<Int, StatementColumn>()
-    row.forEachIndexed { index, title ->
-        val column = columnOf(title)
+    val keys = row.map(::headerKey)
+    keys.forEachIndexed { index, key ->
+        val column = TITLES[key]
         if (column != null && column !in found.values) found[index] = column
     }
     if (StatementColumn.Description !in found.values) {
-        val source = row.indexOfFirst { headerKey(it) == SOURCE_TITLE }
+        val source = keys.indexOf(SOURCE_TITLE)
         if (source >= 0) found[source] = StatementColumn.Description
     }
     return found.takeIf { it.isEnough }

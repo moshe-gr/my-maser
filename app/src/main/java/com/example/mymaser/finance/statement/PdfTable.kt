@@ -6,19 +6,22 @@ import com.example.mymaser.ai.words
 import kotlin.math.abs
 
 /** Lines of a PDF, each its cells from left to right. */
-private fun linesOf(cells: List<PdfCell>): List<List<PdfCell>> {
+internal fun printedLines(cells: List<PdfCell>): List<List<PdfCell>> {
     val lines = mutableListOf<MutableList<PdfCell>>()
     cells.forEach { cell ->
         val line = lines.lastOrNull()?.takeIf { it.first().isOnLineOf(cell) }
         if (line == null) lines += mutableListOf(cell) else line += cell
     }
-    return lines.fold(mutableListOf()) { joined, line ->
+    return lines
+}
+
+private fun linesOf(cells: List<PdfCell>): List<List<PdfCell>> =
+    printedLines(cells).fold(mutableListOf()) { joined, line ->
         val before = joined.lastOrNull()?.takeIf { it.isSameRowAs(line) }
         if (before != null) joined.removeAt(joined.lastIndex)
         joined += if (before == null) line else (before + line).sortedBy { it.left }
         joined
     }
-}
 
 /** Some software prints one column in smaller letters, a little off the line of the others. */
 private const val SAME_ROW = 3f
@@ -141,6 +144,7 @@ private val MARK = Regex("\\d{1,2}")
 
 /** Takes a day or an amount out of a longer text when it's under a title of its own. */
 private fun PdfCell.split(titles: List<PdfCell>, columns: ColumnMap): List<PdfCell> {
+    if (text.none(Char::isDigit)) return listOf(this)
     val words = words()
     if (words.size < 2 || isValue()) return listOf(this)
     for (count in MAX_VALUE_WORDS downTo 1) {
@@ -208,6 +212,15 @@ private fun joinedTitles(lines: List<List<PdfCell>>): List<PdfCell> =
         }
     }.sortedBy { it.left }
 
+/** Some banks leave the day out when it's the one above, so what moved tells a transaction too. */
+private fun PdfLine.isTransaction(titles: List<PdfCell>): Boolean {
+    if (cells.any(PdfCell::isDay)) return true
+    val amounts = cells.filter { isPrintedAmount(it.text) }
+    if (amounts.isEmpty() || cells.any { isSectionText(it.text) }) return false
+    val columns = headerIn(titles.texts()) ?: return true
+    return amounts.any { columns[it.titleAmong(titles)] in MONEY_COLUMNS }
+}
+
 /** Every transaction with the lines its name takes above and below the one its day is on. */
 private fun withJoinedNames(lines: List<PdfLine>): List<PdfLine> {
     var titles: List<PdfCell>? = null
@@ -216,18 +229,21 @@ private fun withJoinedNames(lines: List<PdfLine>): List<PdfLine> {
         titles
     }
 
-    fun isDated(at: Int) =
-        under[at] != null && !lines[at].isTitles && lines[at].cells.any(PdfCell::isDay)
-
-    fun isPartOfName(at: Int) = under[at] != null && !lines[at].isTitles &&
-        lines.getOrNull(at + 1)?.isTitles != true &&
-        lines[at].cells.none { it.isValue() || isSectionText(it.text) }
+    val isTransaction = lines.mapIndexed { at, line ->
+        val shown = under[at]
+        shown != null && !line.isTitles && line.isTransaction(shown)
+    }
+    val isPartOfName = lines.mapIndexed { at, line ->
+        under[at] != null && !line.isTitles && !isTransaction[at] &&
+            lines.getOrNull(at + 1)?.isTitles != true &&
+            line.cells.none { it.isValue() || isSectionText(it.text) }
+    }
 
     /** The line that the one [at] goes on from or leads to: the closer of the two beside it. */
     fun nextTo(at: Int): Int? {
         fun pitch(other: Int) = lines.getOrNull(other)
             ?.takeIf { it.cells.isNear(lines[at].cells, NAME_PITCH) }
-            ?.takeIf { isDated(other) || isPartOfName(other) }
+            ?.takeIf { isTransaction[other] || isPartOfName[other] }
             ?.let { abs(it.cells.first().y - lines[at].cells.first().y) }
 
         val above = pitch(at - 1)
@@ -243,13 +259,12 @@ private fun withJoinedNames(lines: List<PdfLine>): List<PdfLine> {
         var at = line
         repeat(MAX_NAME_LINES) {
             at = nextTo(at) ?: return null
-            if (isDated(at)) return at
+            if (isTransaction[at]) return at
         }
         return null
     }
 
-    val parts = lines.indices.filter { !isDated(it) && isPartOfName(it) }
-        .groupBy(::transactionOf)
+    val parts = lines.indices.filter { isPartOfName[it] }.groupBy(::transactionOf)
     val joined = mutableSetOf<Int>()
     val whole = lines.mapIndexed { index, line ->
         val shown = under[index]
@@ -281,8 +296,12 @@ private fun List<PdfCell>.withPartOfName(
     isAbove: Boolean
 ): List<PdfCell>? {
     val columns = headerIn(titles.texts())
-    return part.fold(this) { row, cell ->
-        val index = cell.titleAmong(titles)
+    val cells = part.groupBy { it.titleAmong(titles) }.map { [index, beside] ->
+        index to beside.reduce { left, right ->
+            left.joinedWith(right).copy(text = inReadingOrder(left.text, right.text))
+        }
+    }
+    return cells.fold(this) { row, [index, cell] ->
         val column = columns?.get(index)
         val beside = row.filter { it.titleAmong(titles) == index }
         val isName = column in NAME_COLUMNS ||
@@ -319,12 +338,15 @@ private fun List<PdfCell>.placedUnder(titles: List<PdfCell>): List<String> {
     val row = MutableList(titles.size) { "" }
     forEach { cell ->
         val index = cell.titleAmong(titles)
-        // Cells come left to right, and Hebrew is read the other way.
-        val parts = listOf(row[index], cell.text).filter { it.isNotEmpty() }
-        val isHebrew = parts.any { part -> part.any { it in 'א'..'ת' } }
-        row[index] = (if (isHebrew) parts.asReversed() else parts).joinToString(" ")
+        row[index] = if (row[index].isEmpty()) cell.text else inReadingOrder(row[index], cell.text)
     }
     return row
+}
+
+/** Cells come left to right, and Hebrew is read the other way. */
+private fun inReadingOrder(left: String, right: String): String {
+    val isHebrew = (left + right).any { it in 'א'..'ת' }
+    return if (isHebrew) "$right $left" else "$left $right"
 }
 
 /** Which of [titles] this is printed under. */

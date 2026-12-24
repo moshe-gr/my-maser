@@ -168,7 +168,13 @@ private fun LayoutReport(layout: String) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeader(stringResource(R.string.finance_layout_title))
         Note(stringResource(R.string.finance_layout_text))
-        Text(isolated(layout), style = MaterialTheme.typography.bodySmall)
+        // Each cell by itself, so that all rows show their columns in the same order.
+        val shown = remember(layout) {
+            layout.lines().joinToString("\n") { row ->
+                row.split(" | ").joinToString(" | ", transform = ::isolated)
+            }
+        }
+        Text(shown, style = MaterialTheme.typography.bodySmall)
         OutlinedButton(
             onClick = {
                 scope.launch {
@@ -481,7 +487,13 @@ private fun Findings(
         if (parsed.isMostlyUnread) {
             Finding(
                 Icons.Outlined.ReportProblem,
-                stringResource(R.string.finance_mostly_unread),
+                stringResource(
+                    if (state.columns == null) {
+                        R.string.finance_mostly_unread
+                    } else {
+                        R.string.finance_mostly_unread_columns
+                    }
+                ),
                 isProblem = true
             )
         }
@@ -607,9 +619,8 @@ private fun RowLine(row: StatementRow, modifier: Modifier = Modifier) {
 
 private val sampleRow = StatementRow(LocalDate.of(2026, 12, 1), -4_050, "ILS", "חנות לדוגמה")
 
-@ScreenPreviews
 @Composable
-private fun ReviewPreview() {
+private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? = null) {
     val rows = listOf(
         MergedRow(sampleRow, RowState.New),
         MergedRow(
@@ -626,8 +637,8 @@ private fun ReviewPreview() {
                 parsed = ParsedStatement(
                     StatementKind.Bank,
                     rows.map { it.row },
-                    SumCheck.Off(4_050, sampleRow.day),
-                    unread = listOf("01/12/2026 ??? 40.5O"),
+                    sums,
+                    unread = unread,
                     pending = 2,
                     lastDigits = "1234",
                     signExample = sampleRow
@@ -636,7 +647,8 @@ private fun ReviewPreview() {
                 accounts = listOf(Account(1, StatementKind.Card, "Example card", "4321", "ILS")),
                 account = Account(0, StatementKind.Bank, "", "1234", "ILS"),
                 columns = null,
-                importedBefore = null
+                importedBefore = null,
+                layout = layout
             ),
             {},
             { _, _ -> },
@@ -650,6 +662,19 @@ private fun ReviewPreview() {
         )
     }
 }
+
+@ScreenPreviews
+@Composable
+private fun ReviewPreview() =
+    ReviewSample(listOf("01/12/2026 ??? 40.5O"), SumCheck.Off(4_050, sampleRow.day))
+
+@ScreenPreviews
+@Composable
+private fun MostlyUnreadPreview() = ReviewSample(
+    unread = List(3) { "0${it + 1}/12 חנות לדוגמה 40.50" },
+    sums = SumCheck.None,
+    layout = "תאריך | תיאור | סכום\n99/99 | xxxx xxxxxx | 99.99"
+)
 
 @ScreenPreviews
 @Composable

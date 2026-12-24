@@ -48,20 +48,24 @@ private val TELLING_COLUMNS = setOf(
  * sign of one is enough.
  */
 fun looksLikeStatement(cells: List<PdfCell>, isPart: Boolean = false): Boolean {
-    val table = pdfTable(cells)
+    // Two amounts under one title are none in the table, so the lines as printed count too.
+    val printed = printedLines(cells).map { line -> line.map { it.text } }
+    val tables = listOf(pdfTable(cells).rows, printed)
     if (isPart) {
-        return cells.any { isStatementTitle(it.text) } || table.rows.any { row ->
+        return cells.any { isStatementTitle(it.text) } || tables.flatten().any { row ->
             headerIn(row) != null || row.any { looksLikeDate(it) || isPrintedAmount(it) }
         }
     }
-    val listed = table.rows.count { row ->
-        row.any(::looksLikeDate) && row.any { !looksLikeDate(it) && isPrintedAmount(it) }
+    val listed = tables.maxOf { rows ->
+        rows.count { row ->
+            row.any(::looksLikeDate) && row.any { !looksLikeDate(it) && isPrintedAmount(it) }
+        }
     }
     val isNamed = cells.any { isStatementTitle(it.text) }
     if (isNamed && listed >= MIN_LISTED_WHEN_NAMED) return true
     if (listed >= MIN_LISTED_UNTITLED && cells.any { STATEMENT_WORD.containsMatchIn(it.text) }) {
         return true
     }
-    val columns = table.rows.mapNotNull(::headerIn)
+    val columns = tables.flatten().mapNotNull(::headerIn)
     return listed >= MIN_LISTED && columns.any { map -> map.values.any { it in TELLING_COLUMNS } }
 }

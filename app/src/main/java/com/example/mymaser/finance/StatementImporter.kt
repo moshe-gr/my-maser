@@ -28,6 +28,7 @@ import java.security.MessageDigest
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -112,7 +113,8 @@ class StatementImporter internal constructor(
                 LocalDate.now(),
                 currency,
                 known?.columns?.let(::columnsFromText),
-                known?.kind
+                known?.kind,
+                checkActive = { ensureActive() }
             )
         }
         return if (isAsking) {
