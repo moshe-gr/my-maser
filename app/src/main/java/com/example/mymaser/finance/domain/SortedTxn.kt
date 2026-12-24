@@ -279,6 +279,7 @@ private fun matchCardBills(
             val bill = exact.minByOrNull { it.distance(line.txn.day) } ?: return@forEach
             settle(line, listOf(bill))
         }
+
         fun open() = lines.filter { it in named && it.txn.id !in counted }
         // One line may pay the bills of several cards.
         open().forEach { line ->

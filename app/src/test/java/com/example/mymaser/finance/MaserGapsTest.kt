@@ -168,6 +168,12 @@ class MaserGapsTest {
         val entry = entry(1_200f, isDonation = true)
         assertEquals(parts, gaps(listOf(single) + parts, entry).missing)
         assertEquals(emptyList<SortedTxn>(), gaps(parts, entry).missing)
+
+        // Two such donations on one day.
+        val again = parts.map { it.copy(txn = it.txn.copy(id = it.txn.id + 1_000)) }
+        assertEquals(2, gaps(parts + again, entry).missing.size)
+        val other = entry(1_200f, isDonation = true)
+        assertEquals(emptyList<SortedTxn>(), gaps(parts + again, entry, other).missing)
     }
 
     @Test

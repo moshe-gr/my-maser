@@ -136,16 +136,20 @@ fun findMaserGaps(
         recorded += it.one.txn.id
         taken[it.entry.id] = it.one.purchase()
     }
-    // A donation in installments may have been written down once, with all it comes to.
+    // A donation in installments may have been written down once, with all it comes to. The same
+    // payment of it twice means that there were two such donations.
+    val covered = mutableSetOf<Pair<Int, Int?>>()
     candidates.filter { !it.isIncome && it.txn.installments != null }.forEach { one ->
         val whole = one.wholeAmounts()
         val purchase = one.purchase()
         val entry = entries[true].orEmpty().firstOrNull {
             it.currency to it.minor() in whole && distance(one, it) <= DONATION_DAYS &&
-                taken.getOrDefault(it.id, purchase) == purchase
+                taken.getOrDefault(it.id, purchase) == purchase &&
+                it.id to one.txn.installment !in covered
         } ?: return@forEach
         recorded += one.txn.id
         taken[entry.id] = purchase
+        covered += entry.id to one.txn.installment
     }
 
     val start = days.values.minOrNull()?.let { maxOf(it, today.minusYears(1)) }
