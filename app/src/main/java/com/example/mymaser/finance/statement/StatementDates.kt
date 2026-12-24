@@ -59,7 +59,9 @@ internal fun readDate(text: String, order: DateOrder): LocalDate? {
         ?: return parseDate(text)
     return when (order) {
         DateOrder.DayFirst -> printed.dayFirst
+
         DateOrder.MonthFirst -> printed.monthFirst
+
         DateOrder.Unclear ->
             listOfNotNull(printed.dayFirst, printed.monthFirst).distinct().singleOrNull()
     }
@@ -93,19 +95,15 @@ internal fun readDayAndMonth(text: String, days: StatementDays, order: DateOrder
         )
 
 /** The only day from [from] to [to] that [text], which has no year, may be. */
-internal fun dayWithin(
-    text: String,
-    from: LocalDate,
-    to: LocalDate,
-    order: DateOrder
-): LocalDate? = (from.year..to.year).mapNotNull { inYear(text, it) }
-    .flatMap { printed ->
-        listOfNotNull(
-            printed.dayFirst.takeIf { order != DateOrder.MonthFirst },
-            printed.monthFirst.takeIf { order != DateOrder.DayFirst }
-        )
-    }
-    .filter { it in from..to }.distinct().singleOrNull()
+internal fun dayWithin(text: String, from: LocalDate, to: LocalDate, order: DateOrder): LocalDate? =
+    (from.year..to.year).mapNotNull { inYear(text, it) }
+        .flatMap { printed ->
+            listOfNotNull(
+                printed.dayFirst.takeIf { order != DateOrder.MonthFirst },
+                printed.monthFirst.takeIf { order != DateOrder.DayFirst }
+            )
+        }
+        .filter { it in from..to }.distinct().singleOrNull()
 
 /**
  * The days a statement is of, going by the dates over its table, for transactions without a year.
