@@ -228,6 +228,16 @@ class StatementImporter internal constructor(
         review?.takeIf { !it.isSaving }?.let(::compareAgain)
     }
 
+    /**
+     * After all of the data was replaced. Its accounts are others now, even under the same ids, so
+     * the one to add to is found again.
+     */
+    internal fun dataReplaced() {
+        val shown = review ?: return queue.startOver()
+        if (shown.isSaving) return
+        compareAgain(shown) { it.withAccountAmong(store.ask { dao -> dao.accounts() }) }
+    }
+
     /** The user says a card's minus means the other of a purchase and a refund. */
     fun swapSigns() {
         val shown = review?.takeIf { !it.isSaving } ?: return

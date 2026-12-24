@@ -64,6 +64,16 @@ class StatementImportTest {
     }
 
     @Test
+    fun `another account under the same id isn't added to`() {
+        val shown = review(listOf(row("Shop")), account).copy(added = setOf(0))
+        val other = account.copy(name = "Other", lastDigits = "9999")
+        val replaced = shown.withAccountAmong(listOf(other))
+        assertTrue(replaced.isNewAccount && replaced.added.isEmpty())
+        val same = account.copy(id = 7)
+        assertEquals(same, shown.withAccountAmong(listOf(other, same)).account)
+    }
+
+    @Test
     fun `what a minus means is kept while the amounts are read from the same column`() {
         val columns = mapOf(0 to StatementColumn.Date, 1 to StatementColumn.Amount)
         val shown = StatementImport.Columns(

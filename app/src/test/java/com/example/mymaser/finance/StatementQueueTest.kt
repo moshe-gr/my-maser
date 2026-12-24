@@ -101,6 +101,24 @@ class StatementQueueTest {
     }
 
     @Test
+    fun `work going on starts over, and finished work doesn't`() {
+        queue.add(listOf(ready("a"), ready("b")))
+        queue.startOver()
+        assertEquals(shown("a"), queue.state.value)
+        val answers = List(2) { CompletableDeferred<StatementImport>() }
+        var started = 0
+        queue.run { answers[started++].await() }
+        queue.startOver()
+        answers[0].complete(shown("old"))
+        assertEquals(StatementImport.Reading, queue.state.value)
+        answers[1].complete(shown("new"))
+        assertEquals(shown("new"), queue.state.value)
+        // What waits is still there.
+        queue.next()
+        assertEquals(shown("b"), queue.state.value)
+    }
+
+    @Test
     fun `only a few files are in memory at a time`() {
         val loaded = mutableListOf<Int>()
         queue.add(

@@ -267,18 +267,22 @@ private class StatementReader(
         text: String,
         isPlaced: Boolean
     ) {
-        // A shop may be called that too, and its line has a day even when it can't be read.
-        val hasDay = cells[StatementColumn.Date].orEmpty()
-            .let { NUMBERS.matches(it) || looksLikeDate(it) }
-        if (!hasDay && TOTAL.containsMatchIn(text)) {
-            above.clear()
-            if (!isPending) checkTotal(cells, filled)
-            return
-        }
         val hasMoved = (isPlaced || isPrintedAmount(text)) &&
             moneyColumns.any { column ->
                 cells[column]?.let(::parseMoney)?.let { it.minor != 0L } == true
             }
+        // A shop may be called that too, and its line has a day even when it can't be read.
+        val day = cells[StatementColumn.Date].orEmpty()
+        val hasDay = NUMBERS.matches(day) || looksLikeDate(day)
+        if (!hasDay && TOTAL.containsMatchIn(text)) {
+            above.clear()
+            if (isPending) return
+            // Something else where the day should be: a total only if it adds up.
+            val isMaybeShop = hasMoved && day.isNotEmpty() && !TOTAL.containsMatchIn(day)
+            val isTotal = checkTotal(cells, filled, isSure = !isMaybeShop)
+            if (isMaybeShop && !isTotal) unread += text
+            return
+        }
         if (hasMoved || filled.size > SECTION_CELLS || filled.any(::isPrintedAmount)) {
             above.clear()
             if (hasMoved) unread += text
@@ -385,30 +389,39 @@ private class StatementReader(
         return Moved(if (isCharge) money.copy(minor = -money.minor) else money, column)
     }
 
-    /** A total may be of its own section or of all of them so far. */
-    private fun checkTotal(cells: Map<StatementColumn, String>, filled: List<String>) {
+    /**
+     * Whether a total is that of its own section or of all of them so far. One that [isSure] to be
+     * a total and isn't means something is missing.
+     */
+    private fun checkTotal(
+        cells: Map<StatementColumn, String>,
+        filled: List<String>,
+        isSure: Boolean
+    ): Boolean {
         // A bank's total would need a sum for each of its columns; its balances do better.
-        if (kind == StatementKind.Bank) return
+        if (kind == StatementKind.Bank) return false
         val column = moneyColumns.firstOrNull { cells[it]?.let(::parseMoney) != null }
         val printed = column?.let { parseMoney(cells.getValue(it)) }
             ?: filled.filter(::isPrintedAmount).singleOrNull()?.let(::parseMoney)
-            ?: return
+            ?: return false
         val unit = printed.currency
             ?: normalizeCurrency(cells[StatementColumn.Currency])
             ?: currencies[column]
             ?: rows.drop(sectionStart).map { it.currency }.distinct().singleOrNull()
             ?: currency
         val section = rows.drop(sectionStart).filter { it.currency == unit }
-        if (section.isEmpty()) return
+        if (section.isEmpty()) return false
         // One of purchases with a minus may have it too, or say what's owed without.
         val totals = listOf(printed.minor, -printed.minor).take(if (hasMinusForOut) 2 else 1)
         val sums = listOf(section, rows.filter { it.currency == unit })
             .map { part -> -part.sumOf { it.amount } }
-        if (totals.any { it in sums }) {
+        val isTotal = totals.any { it in sums }
+        if (isTotal) {
             totalsSeen++
-        } else if (firstOff == null) {
+        } else if (isSure && firstOff == null) {
             firstOff = SumCheck.Off(totals.minOf { abs(it - sums.first()) }, around = null)
         }
+        return isTotal
     }
 
     private companion object {

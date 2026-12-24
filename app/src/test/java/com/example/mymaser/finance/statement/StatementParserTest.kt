@@ -419,6 +419,24 @@ class StatementParserTest {
     }
 
     @Test
+    fun aTotalWithSomethingElseForItsDayHasToAddUp() {
+        fun read(vararg last: String) = parse(
+            table(
+                "Purchase date | Merchant | Charge amount",
+                "01/12/2026 | Gas | 10.00",
+                "02/12/2026 | Books | 20.00",
+                *last
+            )
+        )
+        val shop = read("bad date | TOTAL station | 50.00")
+        assertEquals(1 to SumCheck.None, shop.unread.size to shop.sums)
+        val total = read("Card 1234 | Total | 30.00")
+        assertEquals(0 to SumCheck.AddsUp, total.unread.size to total.sums)
+        val off = read("Total | | 50.00")
+        assertEquals(0 to SumCheck.Off(2_000, null), off.unread.size to off.sums)
+    }
+
+    @Test
     fun theDaysTellTheOrderBeforeTheBalancesDo() {
         val rows = arrayOf(
             "01/12/2026 | Gas | -100.00 | 900.00",

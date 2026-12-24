@@ -103,6 +103,12 @@ internal fun StatementImport.Review.accountAmong(accounts: List<Account>): Accou
         ?: newAccount(parsed).copy(name = account.name)
 }
 
+/** For [accounts] that have nothing to do with the ones there were, so what was chosen doesn't count. */
+internal fun StatementImport.Review.withAccountAmong(accounts: List<Account>) = copy(
+    account = accountFor(parsed, accounts) ?: newAccount(parsed),
+    added = emptySet()
+)
+
 /**
  * The review compared again with what the data holds now, where [stored] are the transactions of
  * [account]. What the user ticked stays, unless it's no longer in doubt.

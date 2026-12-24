@@ -36,6 +36,7 @@ internal class StatementQueue(
     private val room = Semaphore(MAX_FILES_HELD)
     private var current: Waiting? = null
     private var job: Job? = null
+    private var work: (suspend () -> StatementImport)? = null
 
     /** The first few are loaded at once, as another app's access to them may not last. */
     fun add(loads: List<suspend () -> StatementFile?>) {
@@ -62,6 +63,7 @@ internal class StatementQueue(
         val turn = waiting.removeFirstOrNull()
         current = turn
         if (turn == null) {
+            work = null
             _state.value = StatementImport.Idle
             return
         }
@@ -79,12 +81,19 @@ internal class StatementQueue(
         work: suspend () -> StatementImport
     ) {
         job?.cancel()
+        this.work = work
         _state.value = meanwhile
         job = scope.launch {
             val shown = work()
             ensureActive()
             _state.value = shown
         }
+    }
+
+    /** Does the work still going on from its beginning, as what it goes by has changed. */
+    fun startOver() {
+        val going = work?.takeIf { job?.isActive == true } ?: return
+        run(_state.value, going)
     }
 
     fun update(change: (StatementImport) -> StatementImport) = _state.update(change)
