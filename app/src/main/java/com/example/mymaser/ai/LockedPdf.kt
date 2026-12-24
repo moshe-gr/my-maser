@@ -107,7 +107,7 @@ fun isGarbled(text: String): Boolean = GLYPH_NUMBERS.containsMatchIn(text)
  * Bank and card statements are held back, unless the user said to go on with [allowStatements]. So
  * are PDFs that would be sent though the phone couldn't check all of them, unless they're among
  * [sendWhole]: those the user agreed to send as they are, so they aren't read again. A message that
- * came with a file held back is left out too, see [leavingOut].
+ * came with a file held back, or with one that stays locked, is left out too, see [leavingOut].
  */
 fun unlockPdfs(
     given: List<AiInput>,
@@ -132,7 +132,9 @@ fun unlockPdfs(
         opened.filterValues { it.isStatement(layouts) }.keys
     }
     val partlyRead = opened.filterValues { it.isPartlyRead }.keys - statements
-    val held = unchecked + statements + partlyRead
+    // Nobody can tell what's in one that stays locked, so its message waits for the password too.
+    val locked = opened.filterValues { it.result == PdfOpen.Locked }.keys
+    val held = unchecked + statements + partlyRead + locked
     val pdfs = opened - held
     val inputs = given.leavingOut(held)
     val known = if (readHere) readOnPhone(inputs, pdfs, layouts) else emptyMap()
@@ -169,7 +171,7 @@ fun unlockPdfs(
     val sentFile = inputs.filterIsInstance<AiInput.File>().filterNot { it in known }.singleOrNull()
     return Unlocked(
         inputs = ready,
-        locked = pdfs.values.count { it.result == PdfOpen.Locked },
+        locked = locked.size,
         unreadable = pdfs.values.count { it.result == PdfOpen.NoText } + partlyRead.size,
         entries = known.values.flatten(),
         page = if (redactAll) pdfs[sentFile]?.cells else null,

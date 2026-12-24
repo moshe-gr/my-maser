@@ -136,7 +136,8 @@ class LockedPdfTest {
         val stuck = AiInput.File(byteArrayOf(3), MIME_PDF)
         val scan = AiInput.File(byteArrayOf(4), MIME_PDF)
         val photo = AiInput.File(byteArrayOf(2), "image/jpeg")
-        val note = AiInput.Text("note")
+        val note = AiInput.Text("note", isReady = true)
+        val message = AiInput.Text("Your card charge is ₪3,200")
         val unlocker = PdfUnlocker { bytes, passwords ->
             when (bytes.single().toInt()) {
                 1 -> PdfOpen.NotLocked()
@@ -146,8 +147,8 @@ class LockedPdfTest {
             }
         }
 
-        val result =
-            unlockPdfs(listOf(note, open, secret, stuck, scan, photo), unlocker, listOf("pw12"))
+        val given = listOf(note, message, open, secret, stuck, scan, photo)
+        val result = unlockPdfs(given, unlocker, listOf("pw12"))
 
         assertEquals(1, result.locked)
         assertEquals(1, result.unreadable)
@@ -157,6 +158,16 @@ class LockedPdfTest {
         val text = (result.inputs[2] as AiInput.Text).text
         assertTrue(text.contains("נטו 100") && !text.contains("pw12"))
         assertEquals(photo, result.inputs[3])
+
+        // A message waits for the password with the PDF it came with, and is read once that opens.
+        fun with(password: String) = unlockPdfs(
+            listOf(message, secret),
+            unlocker,
+            listOf(password),
+            redactAll = true
+        )
+        assertEquals(emptyList<AiInput>() to 1, with("other").let { it.inputs to it.locked })
+        assertEquals(2 to 0, with("pw12").let { it.inputs.size to it.locked })
     }
 
     @Test
