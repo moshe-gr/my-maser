@@ -596,6 +596,28 @@ class KnownDocumentsTest {
     }
 
     @Test
+    fun `a message beside a locked PDF that's only partly read isn't sent`() {
+        val message = AiInput.Text("Your card charge is ₪3,200")
+
+        fun open(content: PdfOpen.Text, allowStatements: Boolean = false) = unlockPdfs(
+            listOf(message, file),
+            { _, _ -> content.copy(isPartial = true) },
+            listOf("pw12"),
+            redactAll = true,
+            allowStatements = allowStatements
+        )
+        val receipt = open(receiptText)
+        assertTrue(receipt.inputs.isEmpty() && receipt.entries.isEmpty())
+        assertEquals(1 to 1, receipt.unreadable to receipt.partlyRead)
+        // The pages that could be read may still tell that it's a statement.
+        val shown = PdfOpen.Text("", statement())
+        assertEquals(listOf(file) to 0, open(shown).let { it.statements to it.partlyRead })
+        val agreed = open(shown, allowStatements = true)
+        assertTrue(agreed.inputs.isEmpty() && agreed.statements.isEmpty())
+        assertEquals(1, agreed.partlyRead)
+    }
+
+    @Test
     fun `a message stays out once the files it came with are left out`() {
         val message = AiInput.Text("Your card charge is ₪3,200")
         val ready = AiInput.Text("Shul 100", isReady = true)

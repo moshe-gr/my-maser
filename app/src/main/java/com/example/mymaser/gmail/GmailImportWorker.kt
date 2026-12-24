@@ -200,7 +200,6 @@ class GmailImportWorker(context: Context, params: WorkerParameters) :
 
         /** Well past the 35 days the search looks back, so no email is read twice. */
         const val KEEP_SETTLED_DAYS = 60L
-        val KEEP_LEFT_OUT_MILLIS = TimeUnit.DAYS.toMillis(7)
         val runLock = Mutex()
     }
 }

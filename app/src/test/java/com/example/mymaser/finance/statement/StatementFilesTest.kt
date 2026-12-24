@@ -148,13 +148,18 @@ class StatementFilesTest {
             opening(PdfOpen.NoText),
             opening(PdfOpen.NotLocked()),
             opening(stamp),
-            partly
+            partly,
+            opening(whole.copy(isPartial = true))
         ).forEach {
             assertEquals(StatementRead.Reason.Picture, reason(it))
         }
         // Nor may one with more pages than are read, whether it was locked or not.
         val cut = whole.copy(isCut = true)
-        listOf(opening(PdfOpen.NotLocked(), cut), opening(cut)).forEach {
+        listOf(
+            opening(PdfOpen.NotLocked(), cut),
+            opening(cut),
+            opening(cut.copy(isPartial = true))
+        ).forEach {
             assertEquals(StatementRead.Reason.TooLarge, reason(it))
         }
     }

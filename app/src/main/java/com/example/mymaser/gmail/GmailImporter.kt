@@ -40,6 +40,9 @@ enum class GmailLeftOut {
 internal fun Set<String>.withLeftOut(messageId: String, nowMillis: Long): Set<String> =
     filterNot { it.substringAfter(':') == messageId }.toSet() + "$nowMillis:$messageId"
 
+/** How long Settings tells of an email that was left out. */
+internal const val KEEP_LEFT_OUT_MILLIS = 7L * 24 * 60 * 60 * 1000
+
 /** Those of [withLeftOut] found at [millis] or later. */
 internal fun Set<String>.foundSince(millis: Long): Set<String> =
     filter { (it.substringBefore(':').toLongOrNull() ?: 0) >= millis }.toSet()
@@ -138,8 +141,8 @@ class GmailImporter(
                 return stoppedByNetwork(e, found, locked)
             }
             val opened = unlock(attached)
-            val leftOut =
-                message.pdfs.size - attached.count { it is AiInput.File } + opened.unchecked.size
+            val leftOut = message.pdfs.size - attached.count { it is AiInput.File } +
+                opened.unchecked.size + opened.partlyRead
             val parts =
                 "text=${message.text.length} pdfs=${message.pdfs.size} attached=${attached.size}"
             if (opened.locked > 0) {

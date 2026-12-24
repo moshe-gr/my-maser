@@ -16,12 +16,13 @@ data class FinanceSnapshot(
     val layouts: List<StatementLayout>
 )
 
-/** What an import added, to undo it. */
+/** What an import added, to undo it while the data is still of [dataVersion]. */
 data class SavedStatement(
     val statementId: Long,
     val documentHash: String,
     val newAccountId: Long?,
-    val txns: Int
+    val txns: Int,
+    val dataVersion: Int
 )
 
 @Dao
@@ -104,6 +105,7 @@ interface FinanceDao {
      *
      * [txns] were picked by comparing with the account's transactions of ids [comparedWith]. If
      * those aren't the ones here any more, as after an undo, nothing is saved and this is null.
+     * [dataVersion] is asked while nothing else can change the data.
      */
     @Transaction
     suspend fun saveStatement(
@@ -111,7 +113,8 @@ interface FinanceDao {
         statement: Statement,
         txns: List<Txn>,
         layout: StatementLayout?,
-        comparedWith: Set<Long> = emptySet()
+        comparedWith: Set<Long> = emptySet(),
+        dataVersion: () -> Int
     ): SavedStatement? {
         val isNew = account.id == 0L
         val isStale = !isNew &&
@@ -125,7 +128,8 @@ interface FinanceDao {
             statementId = statementId,
             documentHash = statement.documentHash,
             newAccountId = accountId.takeIf { isNew },
-            txns = txns.size
+            txns = txns.size,
+            dataVersion = dataVersion()
         )
     }
 
@@ -135,14 +139,15 @@ interface FinanceDao {
     suspend fun deleteAccountIfEmpty(id: Long)
 
     /**
-     * The account it made stays when another statement was added to it meanwhile. Nothing is undone
-     * unless [isStillHere], asked while nothing else can change the data.
+     * The account it made stays when another statement was added to it meanwhile. Returns whether
+     * it was there to undo: not once all of the data was replaced, which [dataVersion] tells.
      */
     @Transaction
-    suspend fun undo(saved: SavedStatement, isStillHere: () -> Boolean) {
-        if (!isStillHere()) return
-        if (deleteStatement(saved.statementId, saved.documentHash) == 0) return
+    suspend fun undo(saved: SavedStatement, dataVersion: () -> Int): Boolean {
+        if (dataVersion() != saved.dataVersion) return false
+        if (deleteStatement(saved.statementId, saved.documentHash) == 0) return false
         saved.newAccountId?.let { deleteAccountIfEmpty(it) }
+        return true
     }
 
     @Transaction

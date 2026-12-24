@@ -96,8 +96,8 @@ class PdfBoxUnlockerTest {
         assertEquals(PdfOpen.Text("", isPartial = true), unlocker.read(damaged))
     }
 
-    /** Three pages, and what [change] made of the second. */
-    private fun threePages(change: (PDPage) -> Unit): ByteArray {
+    /** Three pages, and what [change] made of the second, locked with [password] if there's one. */
+    private fun threePages(password: String? = null, change: (PDPage) -> Unit): ByteArray {
         fun PDDocument.toBytes() = ByteArrayOutputStream().also { save(it) }.toByteArray()
         val whole = PDDocument().use { document ->
             // Holds only the letters that are used, and no table of its own of what they are.
@@ -117,6 +117,9 @@ class PdfBoxUnlockerTest {
         }
         return PDDocument.load(whole).use { document ->
             change(document.getPage(1))
+            if (password != null) {
+                document.protect(StandardProtectionPolicy("owner-pw", password, AccessPermission()))
+            }
             document.toBytes()
         }
     }
@@ -134,10 +137,12 @@ class PdfBoxUnlockerTest {
                 contents.setItem(COSName.FILTER, COSName.getPDFName("Unknown"))
             }
         ).forEachIndexed { index, change ->
-            val read = unlocker.read(threePages(change))
+            val read = unlocker.read(threePages(change = change))
             assertEquals("$index", true, read?.isPartial)
             assertEquals("$index", setOf(1, 3), read?.glyphs.orEmpty().map { it.page }.toSet())
             assertTrue("$index", read?.text.orEmpty().contains("page 3"))
+            // A password doesn't hide that.
+            assertEquals("$index", read, unlocker.open(threePages("pw12", change), listOf("pw12")))
         }
     }
 

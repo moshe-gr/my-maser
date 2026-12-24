@@ -37,8 +37,8 @@ private const val SAMPLES = 3
 
 /** How saving a statement went. */
 sealed interface ImportSaved {
-    /** [saved] is what was added, to undo it while the data is still of [dataVersion]. */
-    data class Done(val saved: SavedStatement, val dataVersion: Int) : ImportSaved
+    /** [saved] is what was added, to undo it. */
+    data class Done(val saved: SavedStatement) : ImportSaved
 
     /** The account isn't as the review saw it. Nothing was saved; it's compared again. */
     data object Changed : ImportSaved
@@ -309,15 +309,15 @@ class StatementImporter internal constructor(
             shown.parsed.layout?.let { StatementLayout(it, shown.parsed.kind, columns.toText()) }
         }
         runChange {
-            val dataVersion = store.dataVersion
             val result = store.save { dao ->
                 dao.saveStatement(
                     account = shown.account.copy(name = accountName),
                     statement = statement,
                     txns = shown.chosen.map { it.toTxn() },
                     layout = layout,
-                    comparedWith = shown.comparedWith
-                )?.let { ImportSaved.Done(it, dataVersion) } ?: ImportSaved.Changed
+                    comparedWith = shown.comparedWith,
+                    dataVersion = store::dataVersion
+                )?.let(ImportSaved::Done) ?: ImportSaved.Changed
             } ?: ImportSaved.Failed
             // Everything may have been deleted meanwhile, with the import.
             if (state.value === saving) {

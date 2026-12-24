@@ -29,7 +29,7 @@ sealed interface PdfOpen {
 
     data object Locked : PdfOpen
 
-    /** Opened with a password but holds no readable text, e.g. a scan or a damaged file. */
+    /** Opened with a password but holds no text, as a scan doesn't. */
     data object NoText : PdfOpen
 
     /**
@@ -58,7 +58,8 @@ fun interface PdfUnlocker {
  * the PDF in [inputs] when it's the only file there. [statements] are bank and card statements, kept
  * out of [inputs] as they must not be sent unless the user says so. Neither must those [unchecked],
  * which may be statements too: the phone couldn't read all of what would be sent. A file may be in
- * both, when a page that could be read is a statement's.
+ * both, when a page that could be read is a statement's. [partlyRead] of the [unreadable] are locked
+ * PDFs that may be as well, but can't be sent whatever the user says, as Gemini can't open them.
  */
 data class Unlocked(
     val inputs: List<AiInput>,
@@ -67,7 +68,8 @@ data class Unlocked(
     val entries: List<DocumentEntry> = emptyList(),
     val page: List<PdfCell>? = null,
     val statements: List<AiInput.File> = emptyList(),
-    val unchecked: List<AiInput.File> = emptyList()
+    val unchecked: List<AiInput.File> = emptyList(),
+    val partlyRead: Int = 0
 )
 
 /** For imports and the Gmail check, whose payslips and receipts are short. */
@@ -129,7 +131,8 @@ fun unlockPdfs(
     } else {
         opened.filterValues { it.isStatement(layouts) }.keys
     }
-    val held = unchecked + statements
+    val partlyRead = opened.filterValues { it.isPartlyRead }.keys - statements
+    val held = unchecked + statements + partlyRead
     val pdfs = opened - held
     val inputs = given.leavingOut(held)
     val known = if (readHere) readOnPhone(inputs, pdfs, layouts) else emptyMap()
@@ -167,11 +170,12 @@ fun unlockPdfs(
     return Unlocked(
         inputs = ready,
         locked = pdfs.values.count { it.result == PdfOpen.Locked },
-        unreadable = pdfs.values.count { it.result == PdfOpen.NoText },
+        unreadable = pdfs.values.count { it.result == PdfOpen.NoText } + partlyRead.size,
         entries = known.values.flatten(),
         page = if (redactAll) pdfs[sentFile]?.cells else null,
         statements = statements.toList(),
-        unchecked = unchecked.toList()
+        unchecked = unchecked.toList(),
+        partlyRead = partlyRead.size
     )
 }
 
@@ -224,6 +228,9 @@ private class OpenedPdf(
     val isUnchecked: Boolean
         get() = result is PdfOpen.NotLocked && !isAgreed &&
             (content?.isPartial == true || (isLong && (!redactAll || text == null)))
+
+    /** Locked, with a page that couldn't be read. The rest of it would pass for all of it. */
+    val isPartlyRead: Boolean get() = result is PdfOpen.Text && result.isPartial
 
     /**
      * Goes by all of the pages, as a statement may come after any number of others. A document the
@@ -305,12 +312,11 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
             } catch (_: InvalidPasswordException) {
                 continue
             } catch (_: IOException) {
-                return PdfOpen.NoText
+                UNREAD
             } catch (_: RuntimeException) {
-                return PdfOpen.NoText
+                UNREAD
             }
-            // Gemini can't open it either, and part of its text would pass for all of it.
-            return content?.takeUnless { it.isPartial } ?: PdfOpen.NoText
+            return content ?: PdfOpen.NoText
         }
         return PdfOpen.Locked
     }

@@ -16,6 +16,7 @@ import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.finance.data.SavedStatement
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.AccountSummary
@@ -139,9 +140,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun importFiles(files: List<StatementFile>) = importer.add(files.map { { it } })
 
     /** Does nothing once a backup was restored, which may have a statement of the same id. */
-    fun undoImport(done: ImportSaved.Done) = change { dao ->
-        dao.undo(done.saved) { store.dataVersion == done.dataVersion }
-    }
+    fun undoImport(saved: SavedStatement) = changeIf { it.undo(saved, store::dataVersion) }
 
     // Accounts and transactions.
 
@@ -153,8 +152,14 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun setNote(txn: Txn, note: String) = change { it.setNote(txn.id, note.trim()) }
 
     /** For all but an import, whose statement has its own day. */
-    private fun change(change: suspend (FinanceDao) -> Unit) = runChange {
-        if (store.save(change) == null) return@runChange
+    private fun change(change: suspend (FinanceDao) -> Unit) = changeIf {
+        change(it)
+        true
+    }
+
+    /** The same for a [change] that says whether there was anything to change. */
+    private fun changeIf(change: suspend (FinanceDao) -> Boolean) = runChange {
+        if (store.save(change) != true) return@runChange
         app.dataStore.edit {
             it[SettingsKeys.FINANCE_CHANGED_DAY] = LocalDate.now().toEpochDay()
         }

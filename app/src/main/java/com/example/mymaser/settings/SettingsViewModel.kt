@@ -51,7 +51,7 @@ class SettingsViewModel(private val app: Application) : AndroidViewModel(app) {
                 maserBasis = prefs.maserBasis(),
                 hasPdfPassword = prefs[SettingsKeys.PDF_PASSWORD] != null,
                 hasLearned = prefs.hasLearned(),
-                gmail = prefs.gmailSettings(),
+                gmail = prefs.gmailSettings(System.currentTimeMillis()),
                 reminders = prefs.reminderSettings(),
                 reminderMinuteOfDay = prefs.reminderMinuteOfDay()
             )

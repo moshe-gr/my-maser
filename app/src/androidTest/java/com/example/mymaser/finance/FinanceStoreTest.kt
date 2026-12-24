@@ -74,7 +74,8 @@ class FinanceStoreTest {
         Account(kind = StatementKind.Bank, name = "Bank", lastDigits = "1234", currency = "ILS"),
         statement,
         txns(count),
-        StatementLayout("key", StatementKind.Bank, "0:Date")
+        StatementLayout("key", StatementKind.Bank, "0:Date"),
+        dataVersion = store::dataVersion
     )!!
 
     private suspend fun read(bytes: ByteArray, password: String = PASSWORD) =
@@ -273,14 +274,14 @@ class FinanceStoreTest {
         val compared = dao.txnIdsOf(account.id).toSet()
 
         suspend fun save(account: Account, comparedWith: Set<Long>) =
-            dao.saveStatement(account, statement, txns(1), null, comparedWith)
+            dao.saveStatement(account, statement, txns(1), null, comparedWith, store::dataVersion)
         assertNull(save(account, emptySet()))
         assertEquals(3, dao.txns().size)
         assertEquals(1, save(account, compared)?.txns)
 
         // An undo at the same time takes back only its own statement.
         val now = dao.txnIdsOf(account.id).toSet()
-        val undoing = async(Dispatchers.IO) { dao.undo(saved) { true } }
+        val undoing = async(Dispatchers.IO) { dao.undo(saved, store::dataVersion) }
         val added = async(Dispatchers.IO) { save(account, now) }
         undoing.await()
         val kept = 1 + if (added.await() == null) 0 else 1
@@ -292,7 +293,7 @@ class FinanceStoreTest {
 
     @Test
     fun undoRemovesTheStatementAndItsNewAccount() = runBlocking {
-        dao.undo(fill()) { true }
+        assertTrue(dao.undo(fill(), store::dataVersion))
         assertTrue(dao.txns().isEmpty() && dao.accounts().isEmpty())
         assertEquals(1, dao.layouts().size)
     }
@@ -305,17 +306,16 @@ class FinanceStoreTest {
             statements = before.statements.map { it.copy(documentHash = "another") }
         )
         assertTrue(store.restore(other))
-        dao.undo(saved) { true }
+        dao.undo(saved, store::dataVersion)
         assertEquals(other, dao.snapshot())
     }
 
     @Test
     fun undoAfterARestoreLeavesEvenTheSameStatement() = runBlocking {
-        val version = store.dataVersion
         val saved = fill()
         val before = dao.snapshot()
         assertTrue(store.restore(before))
-        dao.undo(saved) { store.dataVersion == version }
+        assertFalse(dao.undo(saved, store::dataVersion))
         assertEquals(before, dao.snapshot())
     }
 
