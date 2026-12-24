@@ -48,6 +48,9 @@ object SettingsKeys {
     val DISPLAY_CURRENCY = stringPreferencesKey("display_currency")
     val LAST_RATES_FETCH_DAY = longPreferencesKey("last_rates_fetch_day")
 
+    /** Epoch day finance data was last exported on; the data itself is in its own database. */
+    val FINANCE_BACKED_UP_DAY = longPreferencesKey("finance_backed_up_day")
+
     val BALANCE_ADJUSTMENT = doublePreferencesKey("balance_adjustment")
     val BALANCE_ADJUSTMENT_CURRENCY = stringPreferencesKey("balance_adjustment_currency")
     val BALANCE_ADJUSTMENT_DAY = longPreferencesKey("balance_adjustment_day")

@@ -48,20 +48,19 @@ fun isShareableUri(scheme: String?, authority: String?, ownPackage: String): Boo
     scheme == ContentResolver.SCHEME_CONTENT && authority != null &&
         authority != ownPackage && !authority.startsWith("$ownPackage.")
 
+internal fun Intent.sharedUris(): List<Uri> = if (action == Intent.ACTION_SEND_MULTIPLE) {
+    IntentCompat.getParcelableArrayListExtra(this, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+} else {
+    listOfNotNull(IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java))
+}
+
 /** The text and files another app shared, read off the main thread. */
 suspend fun readShare(context: Context, intent: Intent): ReadDocuments {
     val text = listOfNotNull(
         intent.getStringExtra(Intent.EXTRA_SUBJECT),
         intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
     ).filter { it.isNotBlank() }.joinToString("\n")
-    val uris = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-        IntentCompat
-            .getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            .orEmpty()
-    } else {
-        listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-    }
-    val [shareable, refused] = uris.partition {
+    val [shareable, refused] = intent.sharedUris().partition {
         isShareableUri(it.scheme, it.authority, context.packageName)
     }
     val files = readFiles(context, shareable, fallbackMimeType = intent.type)

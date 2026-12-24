@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.finance.statement.looksLikeStatement
 import com.example.mymaser.settings.MaserBasis
 import java.time.LocalDate
 import java.time.YearMonth
@@ -8,44 +9,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
-private const val LETTER = 5f
-private const val SPACE = 2.5f
-
-/** Lays text out as a PDF does: each letter at its place, Hebrew from right to left. */
-private class Page {
-    val glyphs = mutableListOf<PdfGlyph>()
-
-    private fun widthOf(text: String) = text.sumOf { (if (it == ' ') SPACE else LETTER).toDouble() }
-
-    fun left(page: Int, y: Float, x: Float, text: String) {
-        var at = x
-        text.asPrinted().forEach {
-            if (it != ' ') glyphs += PdfGlyph(page, at, y, LETTER, it.toString())
-            at += if (it == ' ') SPACE else LETTER
-        }
-    }
-
-    fun right(page: Int, y: Float, x: Float, text: String) =
-        left(page, y, x - widthOf(text).toFloat(), text)
-
-    fun center(page: Int, y: Float, x: Float, text: String) =
-        left(page, y, x - widthOf(text).toFloat() / 2, text)
-
-    private fun String.asPrinted(): String {
-        if (none { it in 'א'..'ת' }) return this
-        return reversed().replace(Regex("\\d[\\d.,/]*\\d")) { it.value.reversed() }
-            .map {
-                if (it == '(') {
-                    ')'
-                } else if (it == ')') {
-                    '('
-                } else {
-                    it
-                }
-            }.joinToString("")
-    }
-}
 
 private fun receipt(
     total: String = "₪180.00",
@@ -342,5 +305,50 @@ class KnownDocumentsTest {
         assertEquals(receiptPdf, sent[0])
         assertTrue(sent[1] is AiInput.Text)
         assertEquals(listOf<Byte>(2), read)
+    }
+
+    private fun statement() = Page().apply {
+        right(1, 40f, 560f, "חשבון 12-345-678901")
+
+        fun line(y: Float, vararg cells: String) = cells.forEachIndexed { index, text ->
+            if (text.isNotEmpty()) right(1, y, 100f + index * 110f, text)
+        }
+        line(80f, "יתרה", "זכות", "חובה", "תיאור", "תאריך")
+        line(95f, "1,500.00", "500.00", "", "הפקדה", "01/12/2026")
+        line(110f, "1,400.00", "", "100.00", "חשמל", "02/12/2026")
+        line(125f, "1,350.00", "", "50.00", "תרומה לישיבה", "03/12/2026")
+    }.glyphs
+
+    @Test
+    fun `only a statement looks like one`() {
+        assertTrue(looksLikeStatement(cellsOf(statement())))
+        listOf(receipt(), payslip(), taxReport()).forEach {
+            assertFalse(looksLikeStatement(cellsOf(it)))
+        }
+    }
+
+    @Test
+    fun `a statement is held back until the user says to send it`() {
+        val pages = listOf(receipt(), taxReport(), statement())
+        val fake = object : PdfUnlocker {
+            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked
+
+            override fun read(bytes: ByteArray) =
+                PdfOpen.Text("חשמל 100.00 ₪", pages[bytes.single().toInt()])
+        }
+        val [receipt, report, statement] =
+            pages.indices.map { AiInput.File(byteArrayOf(it.toByte()), MIME_PDF) }
+        val all = listOf(receipt, report, statement)
+        listOf(true, false).forEach { redactAll ->
+            val held = unlockPdfs(all, fake, emptyList(), redactAll = redactAll)
+            assertEquals(listOf(statement), held.statements)
+            assertFalse(held.inputs.any { it is AiInput.Text && "חשמל" in it.text })
+            assertFalse(statement in held.inputs)
+        }
+        val asked = unlockPdfs(listOf(statement), fake, emptyList(), redactAll = true)
+        assertTrue(asked.inputs.isEmpty())
+        val sent = unlockPdfs(listOf(statement), fake, emptyList(), allowStatements = true)
+        assertEquals(listOf<AiInput>(statement), sent.inputs)
+        assertTrue(sent.statements.isEmpty())
     }
 }

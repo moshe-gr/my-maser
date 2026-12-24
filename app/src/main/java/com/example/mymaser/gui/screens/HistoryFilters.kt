@@ -64,12 +64,16 @@ private fun TimeFilter.labelRes() = when (this) {
 }
 
 @Composable
-internal fun SearchField(value: String, onValueChange: (String) -> Unit) {
+internal fun SearchField(
+    value: String,
+    hint: String = stringResource(R.string.search_hint),
+    onValueChange: (String) -> Unit
+) {
     val focusManager = LocalFocusManager.current
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        placeholder = { Text(stringResource(R.string.search_hint)) },
+        placeholder = { Text(hint) },
         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
         trailingIcon = if (value.isNotEmpty()) {
             {

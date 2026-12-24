@@ -329,6 +329,34 @@ class GmailTest {
         assertTrue(entry.onPhone)
     }
 
+    @Test
+    fun `an email with a statement is settled without sending any of it`() {
+        val store = FakeStore()
+        val statement = AiInput.File(byteArrayOf(1), "application/pdf")
+        val run = runBlocking {
+            GmailImporter(
+                store,
+                DocumentImporter(ScriptedClient(emptyMap())) { error("Nothing is sent") },
+                unlock = {
+                    Unlocked(
+                        listOf(AiInput.Text("Your charge is ₪3,200")),
+                        locked = 0,
+                        unreadable = 0,
+                        statements = listOf(statement)
+                    )
+                }
+            ).run(
+                FakeSource(mapOf("1" to message("1", "statement"))),
+                "q",
+                MaserBasis.Net,
+                "ILS",
+                nowMillis = 1
+            )
+        }
+        assertEquals(GmailRun(found = 0), run)
+        assertEquals(PendingImport.DONE, store.items.getValue("1").status)
+    }
+
     /** Runs over one email that has [receipt] read on the phone, and [others] besides. */
     private fun runPartly(
         others: List<AiInput>,

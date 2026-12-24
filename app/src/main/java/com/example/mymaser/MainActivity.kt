@@ -2,6 +2,7 @@ package com.example.mymaser
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -10,6 +11,9 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.example.mymaser.ai.ImportViewModel
 import com.example.mymaser.ai.isDocumentShare
+import com.example.mymaser.finance.FinanceLock
+import com.example.mymaser.finance.FinanceViewModel
+import com.example.mymaser.finance.isSpreadsheetShare
 import com.example.mymaser.gmail.GmailScheduler
 import com.example.mymaser.gui.screens.MainScreen
 import com.example.mymaser.gui.screens.NavigationViewModel
@@ -23,6 +27,7 @@ class MainActivity : AppCompatActivity() {
     private var appearanceLoaded = false
     private val navigationViewModel: NavigationViewModel by viewModels()
     private val importViewModel: ImportViewModel by viewModels()
+    private val financeViewModel: FinanceViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { !appearanceLoaded }
@@ -38,10 +43,21 @@ class MainActivity : AppCompatActivity() {
             MaserAppTheme(onLoaded = { appearanceLoaded = true }) {
                 MainScreen(
                     navigationViewModel = navigationViewModel,
-                    importViewModel = importViewModel
+                    importViewModel = importViewModel,
+                    financeViewModel = financeViewModel
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        FinanceLock.instance.onReturn(SystemClock.elapsedRealtime())
+    }
+
+    override fun onStop() {
+        FinanceLock.instance.onLeave(SystemClock.elapsedRealtime())
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -53,10 +69,10 @@ class MainActivity : AppCompatActivity() {
         if (intent == null) return
         // Reopening from Recents delivers the old share or notification again.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        if (intent.isDocumentShare()) {
-            importViewModel.readShare(intent)
-        } else {
-            intent.toDeepLink()?.let(navigationViewModel::openLink)
+        when {
+            intent.isSpreadsheetShare() -> financeViewModel.importShare(intent)
+            intent.isDocumentShare() -> importViewModel.readShare(intent)
+            else -> intent.toDeepLink()?.let(navigationViewModel::openLink)
         }
     }
 }

@@ -58,6 +58,12 @@ sealed interface ImportState {
     data class Empty(val skipped: Int, val locked: Int = 0) : ImportState
 
     data class Failed(val error: AiError) : ImportState
+
+    /**
+     * [count] of the documents look like bank or card statements. Nothing was sent; the user
+     * chooses between Finances and going on.
+     */
+    data class Statement(val count: Int) : ImportState
 }
 
 val AiError.canRetry: Boolean
@@ -118,6 +124,11 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     /** What the phone read by itself, kept while its review is open. */
     private var readOnPhone: ReadDocuments? = null
     private var job: Job? = null
+
+    /** What was given and the statements among it, while the user is asked about them. */
+    private class Held(val documents: ReadDocuments, val statements: List<AiInput.File>)
+
+    private var held: Held? = null
 
     fun readShare(intent: Intent) = start { readShare(app, intent) }
 
@@ -187,6 +198,25 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         start(readHere = false, before = shown) { documents }
     }
 
+    /** Hands over the statements for Finances, and goes on with the other documents, if any. */
+    fun takeStatements(): List<AiInput.File> {
+        val asked = held ?: return emptyList()
+        val rest = asked.documents.inputs - asked.statements.toSet()
+        // A message that came with nothing but statements is about them.
+        if (rest.any { it is AiInput.File }) {
+            start { asked.documents.copy(inputs = rest) }
+        } else {
+            dismiss()
+        }
+        return asked.statements
+    }
+
+    /** The user says they're no statements, or wants them read anyway. */
+    fun readStatementsAnyway() {
+        val asked = held ?: return
+        start(allowStatements = true) { asked.documents }
+    }
+
     private fun learn(lessons: List<LayoutLesson>) {
         if (lessons.isEmpty()) return
         runChange { app.updateLearnedLayouts { it.after(lessons) } }
@@ -244,6 +274,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         job?.cancel()
         pendingRetry = null
         readOnPhone = null
+        held = null
     }
 
     /**
@@ -255,13 +286,19 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         lockedBefore: Int = 0,
         readHere: Boolean = true,
         before: ImportState.Review? = null,
+        allowStatements: Boolean = false,
         load: suspend () -> ReadDocuments
     ) {
         clear()
         _state.value = ImportState.Reading
         job = viewModelScope.launch {
             val loaded = load()
-            val opened = pdfs.openRedacted(loaded.inputs, readHere)
+            val opened = pdfs.openRedacted(loaded.inputs, readHere, allowStatements)
+            if (opened.statements.isNotEmpty()) {
+                held = Held(loaded, opened.statements)
+                _state.value = ImportState.Statement(opened.statements.size)
+                return@launch
+            }
             val documents = ReadDocuments(
                 opened.inputs,
                 loaded.skipped + opened.unreadable,

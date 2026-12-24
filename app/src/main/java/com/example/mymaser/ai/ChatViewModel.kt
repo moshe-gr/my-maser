@@ -84,12 +84,16 @@ data class ChatFile(val name: String?, val isPdf: Boolean)
 /** A file ready to send: a locked PDF's [input] is already its redacted text. */
 class ChatAttachment(val file: ChatFile, val input: AiInput)
 
-/** Files waiting to be sent with the next question, and how many of the last picked were left out. */
+/**
+ * Files waiting to be sent with the next question, and how many of the last picked were left out.
+ * [statements] look like bank or card statements, and wait for the user to say they may be sent.
+ */
 data class ChatDraft(
     val attachments: List<ChatAttachment> = emptyList(),
     val reading: Boolean = false,
     val skipped: Int = 0,
-    val locked: Int = 0
+    val locked: Int = 0,
+    val statements: List<ChatAttachment> = emptyList()
 )
 
 /**
@@ -158,21 +162,43 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val attached = _draft.value.attachments.map { it.input }
                 val left = MAX_FILE_BYTES - attached.sumOf { it.sentBytes }
                 val read = readFiles(app, listOf(uri), limit = left)
-                val opened = lockedPdfs.open(read.inputs, maxChars = pdfTextLeft(attached))
-                // A locked PDF's text can be larger than the PDF itself.
-                val [kept, tooLong] = opened.inputs.partition { it.sentBytes <= left }
                 val isPdf = read.inputs.any { it is AiInput.File && it.mimeType == MIME_PDF }
                 val file = ChatFile(displayName(app, uri), isPdf)
-                _draft.update { draft ->
-                    draft.copy(
-                        attachments =
-                            draft.attachments + kept.map { ChatAttachment(file, it) },
-                        skipped =
-                            draft.skipped + read.skipped + opened.unreadable + tooLong.size,
-                        locked = draft.locked + opened.locked
-                    )
-                }
+                _draft.update { it.copy(skipped = it.skipped + read.skipped) }
+                add(file, read.inputs)
             }
+            _draft.update { it.copy(reading = false) }
+        }
+    }
+
+    private suspend fun add(
+        file: ChatFile,
+        inputs: List<AiInput>,
+        allowStatements: Boolean = false
+    ) {
+        val attached = _draft.value.attachments.map { it.input }
+        val left = MAX_FILE_BYTES - attached.sumOf { it.sentBytes }
+        val opened = lockedPdfs.open(inputs, pdfTextLeft(attached), allowStatements)
+        // A locked PDF's text can be larger than the PDF itself.
+        val [kept, tooLong] = opened.inputs.partition { it.sentBytes <= left }
+        _draft.update { draft ->
+            draft.copy(
+                attachments = draft.attachments + kept.map { ChatAttachment(file, it) },
+                skipped = draft.skipped + opened.unreadable + tooLong.size,
+                locked = draft.locked + opened.locked,
+                statements = draft.statements + opened.statements.map { ChatAttachment(file, it) }
+            )
+        }
+    }
+
+    /** What the user decided about the statements among the files: attach them, or leave them out. */
+    fun decideStatements(attach: Boolean) {
+        val statements = _draft.value.statements
+        if (statements.isEmpty() || busy) return
+        _draft.update { it.copy(statements = emptyList(), reading = attach) }
+        if (!attach) return
+        viewModelScope.launch {
+            statements.forEach { add(it.file, listOf(it.input), allowStatements = true) }
             _draft.update { it.copy(reading = false) }
         }
     }

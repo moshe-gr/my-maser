@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -103,6 +104,7 @@ fun ChatScreen(
     draft: ChatDraft,
     onAttach: (List<Uri>) -> Unit,
     onRemoveAttachment: (ChatAttachment) -> Unit,
+    onStatements: (attach: Boolean) -> Unit,
     onAsk: (String) -> Unit,
     onAskSuggested: (SuggestedQuestion, String) -> Unit,
     onRetry: () -> Unit,
@@ -220,6 +222,7 @@ fun ChatScreen(
             }
         }
         Attachments(draft, onRemoveAttachment)
+        if (draft.statements.isNotEmpty() && !draft.reading) StatementDialog(onStatements)
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
@@ -265,6 +268,26 @@ private fun AttachButton(enabled: Boolean, onAttach: (List<Uri>) -> Unit) {
         }
         DocumentMenu(menuOpen, onDismiss = { menuOpen = false }, onDocuments = onAttach)
     }
+}
+
+/** Asks before a bank or card statement is attached, as the whole of it would be sent. */
+@Composable
+private fun StatementDialog(onDecide: (attach: Boolean) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { onDecide(false) },
+        title = { Text(stringResource(R.string.statement_found_title)) },
+        text = { Text(stringResource(R.string.statement_chat_text)) },
+        confirmButton = {
+            TextButton(onClick = { onDecide(false) }) {
+                Text(stringResource(R.string.statement_leave_out))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onDecide(true) }) {
+                Text(stringResource(R.string.statement_attach_anyway))
+            }
+        }
+    )
 }
 
 /** The files going out with the next question, and why any that were picked aren't among them. */
@@ -496,6 +519,7 @@ private fun ChatScreenPreview() {
             ),
             onAttach = {},
             onRemoveAttachment = {},
+            onStatements = {},
             onAsk = {},
             onAskSuggested = { _, _ -> },
             onRetry = {},

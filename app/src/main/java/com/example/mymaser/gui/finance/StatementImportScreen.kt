@@ -1,0 +1,595 @@
+package com.example.mymaser.gui.finance
+
+import android.content.ClipData
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.ReportProblem
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.toClipEntry
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.example.mymaser.R
+import com.example.mymaser.finance.StatementImport
+import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.statement.ColumnMap
+import com.example.mymaser.finance.statement.KnownRow
+import com.example.mymaser.finance.statement.MergedRow
+import com.example.mymaser.finance.statement.ParsedStatement
+import com.example.mymaser.finance.statement.RowState
+import com.example.mymaser.finance.statement.StatementColumn
+import com.example.mymaser.finance.statement.StatementKind
+import com.example.mymaser.finance.statement.StatementRead
+import com.example.mymaser.finance.statement.StatementRow
+import com.example.mymaser.finance.statement.StatementTable
+import com.example.mymaser.finance.statement.SumCheck
+import com.example.mymaser.finance.statement.firstDatedRow
+import com.example.mymaser.finance.statement.isEnough
+import com.example.mymaser.finance.statement.titles
+import com.example.mymaser.gui.components.ChipRow
+import com.example.mymaser.gui.components.ContentMaxWidth
+import com.example.mymaser.gui.components.Note
+import com.example.mymaser.gui.components.ScreenColumn
+import com.example.mymaser.gui.components.SectionHeader
+import com.example.mymaser.gui.components.SegmentedChoice
+import com.example.mymaser.gui.components.SheetTitle
+import com.example.mymaser.gui.components.isolated
+import com.example.mymaser.gui.theme.MaserPreview
+import com.example.mymaser.gui.theme.ScreenPreviews
+import java.time.LocalDate
+import kotlinx.coroutines.launch
+
+/** Everything between choosing a statement and saving it. Nothing is saved before the user says so. */
+@Composable
+internal fun StatementImportScreen(
+    state: StatementImport,
+    onSkip: () -> Unit,
+    onSetColumns: (ColumnMap, StatementKind) -> Unit,
+    onFixColumns: () -> Unit,
+    onChooseAccount: (Account?) -> Unit,
+    onNameAccount: (String) -> Unit,
+    onSetAdded: (Int, Boolean) -> Unit,
+    onSave: (accountName: String) -> Unit
+) {
+    var isLeaving by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = state != StatementImport.Idle) {
+        if (state is StatementImport.Failed) onSkip() else isLeaving = true
+    }
+    when (state) {
+        StatementImport.Idle -> Unit
+
+        StatementImport.Reading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                CircularProgressIndicator()
+                Text(stringResource(R.string.finance_reading))
+            }
+        }
+
+        is StatementImport.Failed -> Failure(state, onSkip)
+
+        is StatementImport.Columns -> ColumnChoice(state, onSetColumns)
+
+        is StatementImport.Review -> Review(
+            state,
+            onFixColumns,
+            onChooseAccount,
+            onNameAccount,
+            onSetAdded,
+            onSave
+        )
+    }
+    if (isLeaving) {
+        MessageDialog(
+            title = stringResource(R.string.finance_discard_title),
+            text = stringResource(R.string.finance_discard_text),
+            confirm = stringResource(R.string.finance_discard),
+            onConfirm = {
+                isLeaving = false
+                onSkip()
+            },
+            onDismiss = { isLeaving = false }
+        )
+    }
+}
+
+@StringRes
+private fun StatementRead.Reason.text(): Int = when (this) {
+    StatementRead.Reason.Locked -> R.string.finance_failed_locked
+    StatementRead.Reason.OldExcel -> R.string.finance_failed_old_excel
+    StatementRead.Reason.Picture -> R.string.finance_failed_picture
+    StatementRead.Reason.TooLarge -> R.string.finance_failed_too_large
+    StatementRead.Reason.Unknown -> R.string.finance_failed_unknown
+}
+
+@Composable
+private fun Failure(state: StatementImport.Failed, onClose: () -> Unit) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    ScreenColumn {
+        SheetTitle(stringResource(R.string.finance_failed_title))
+        Text(stringResource(state.reason.text()), style = MaterialTheme.typography.bodyLarge)
+        state.layout?.takeIf { it.isNotEmpty() }?.let { layout ->
+            SectionHeader(stringResource(R.string.finance_layout_title))
+            Note(stringResource(R.string.finance_layout_text))
+            Text(isolated(layout), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        clipboard.setClipEntry(ClipData.newPlainText("", layout).toClipEntry())
+                    }
+                }
+            ) { Text(stringResource(R.string.finance_copy)) }
+        }
+        Button(onClick = onClose, modifier = Modifier.align(Alignment.End)) {
+            Text(stringResource(R.string.close))
+        }
+    }
+}
+
+@StringRes
+private fun StatementColumn?.label(): Int = when (this) {
+    null -> R.string.finance_column_none
+    StatementColumn.Date -> R.string.finance_column_date
+    StatementColumn.ChargeDate -> R.string.finance_column_charge_date
+    StatementColumn.Description -> R.string.finance_column_description
+    StatementColumn.Details -> R.string.finance_column_details
+    StatementColumn.Reference -> R.string.finance_reference
+    StatementColumn.Debit -> R.string.finance_column_debit
+    StatementColumn.Credit -> R.string.finance_column_credit
+    StatementColumn.Amount -> R.string.finance_column_amount
+    StatementColumn.Charged -> R.string.finance_column_charged
+    StatementColumn.Original -> R.string.finance_original
+    StatementColumn.Currency -> R.string.finance_column_currency
+    StatementColumn.OriginalCurrency -> R.string.finance_column_original_currency
+    StatementColumn.Balance -> R.string.finance_balance_after
+    StatementColumn.Card -> R.string.finance_column_card
+}
+
+private const val SAMPLES = 3
+
+/** The user says which column is which; it's remembered for statements laid out the same. */
+@Composable
+private fun ColumnChoice(
+    state: StatementImport.Columns,
+    onDone: (ColumnMap, StatementKind) -> Unit
+) {
+    var columns by remember(state) { mutableStateOf(state.columns) }
+    var kind by remember(state) { mutableStateOf(state.kind) }
+    val titles = remember(state) { state.table.titles().orEmpty() }
+    val samples = remember(state) {
+        state.table.rows.drop(maxOf(state.table.firstDatedRow(), 0)).take(SAMPLES)
+    }
+    ScreenColumn {
+        SheetTitle(stringResource(R.string.finance_columns_title))
+        Text(stringResource(R.string.finance_columns_text))
+        SegmentedChoice(
+            options = listOf(
+                StatementKind.Bank to stringResource(R.string.finance_kind_bank),
+                StatementKind.Card to stringResource(R.string.finance_kind_card)
+            ),
+            selected = kind,
+            onSelect = { kind = it }
+        )
+        repeat(state.table.width) { index ->
+            val values = samples.mapNotNull { it.getOrNull(index)?.takeIf(String::isNotBlank) }
+            val title = titles.getOrNull(index).orEmpty()
+            if (title.isNotBlank() || values.isNotEmpty()) {
+                ColumnRow(
+                    title = title.ifBlank {
+                        stringResource(R.string.finance_column_number, index + 1)
+                    },
+                    values = values,
+                    column = columns[index],
+                    onChange = { chosen ->
+                        // Each is one column at most, so choosing it again moves it here.
+                        columns = columns.filter { it.key != index && it.value != chosen } +
+                            listOfNotNull(chosen?.let { index to it })
+                    }
+                )
+            }
+        }
+        if (!columns.isEnough) Note(stringResource(R.string.finance_columns_needed))
+        Button(
+            onClick = { onDone(columns, kind) },
+            enabled = columns.isEnough,
+            modifier = Modifier.align(Alignment.End)
+        ) { Text(stringResource(R.string.finance_continue)) }
+    }
+}
+
+@Composable
+private fun ColumnRow(
+    title: String,
+    values: List<String>,
+    column: StatementColumn?,
+    onChange: (StatementColumn?) -> Unit
+) {
+    var isOpen by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(isolated(title), style = MaterialTheme.typography.titleMedium)
+        if (values.isNotEmpty()) Note(values.joinToString(" · ") { isolated(it) })
+        Box {
+            OutlinedButton(onClick = { isOpen = true }) {
+                Text(stringResource(column.label()))
+                Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+            }
+            DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+                (listOf(null) + StatementColumn.entries).forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(option.label())) },
+                        onClick = {
+                            isOpen = false
+                            onChange(option)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Review(
+    state: StatementImport.Review,
+    onFixColumns: () -> Unit,
+    onChooseAccount: (Account?) -> Unit,
+    onNameAccount: (String) -> Unit,
+    onSetAdded: (Int, Boolean) -> Unit,
+    onSave: (String) -> Unit
+) {
+    var showsNew by rememberSaveable { mutableStateOf(false) }
+    var showsKnown by rememberSaveable { mutableStateOf(false) }
+    val indexed = state.rows.withIndex().groupBy { it.value.state }
+    val defaultName = stringResource(state.parsed.kind.defaultName())
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .widthIn(max = ContentMaxWidth)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item { AccountChoice(state, defaultName, onChooseAccount, onNameAccount) }
+            item { Findings(state, onFixColumns) }
+            if (state.parsed.unread.isNotEmpty()) {
+                item { SectionHeader(stringResource(R.string.finance_unread_title)) }
+                items(state.parsed.unread) { Note(isolated(it)) }
+            }
+            val unsure = indexed[RowState.Unsure].orEmpty()
+            if (unsure.isNotEmpty()) {
+                item {
+                    SectionHeader(stringResource(R.string.finance_unsure_title))
+                    Note(stringResource(R.string.finance_unsure_text))
+                }
+                items(unsure, key = { it.index }) { [index, row] ->
+                    UnsureRow(row, index in state.added) { onSetAdded(index, it) }
+                }
+            }
+            folded(
+                indexed[RowState.New].orEmpty().map { it.value },
+                showsNew,
+                R.string.finance_show_new
+            ) { showsNew = !showsNew }
+            folded(
+                indexed[RowState.Known].orEmpty().map { it.value },
+                showsKnown,
+                R.string.finance_show_known
+            ) { showsKnown = !showsKnown }
+        }
+        val count = state.chosen.size
+        Button(
+            onClick = { onSave(state.account.name.trim().ifEmpty { defaultName }) },
+            enabled = !state.isSaving,
+            modifier = Modifier
+                .widthIn(max = ContentMaxWidth)
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Text(
+                if (count == 0) {
+                    stringResource(R.string.finance_save_none)
+                } else {
+                    pluralStringResource(R.plurals.finance_save, count, count)
+                }
+            )
+        }
+    }
+}
+
+@StringRes
+private fun StatementKind.defaultName(): Int = when (this) {
+    StatementKind.Bank -> R.string.finance_kind_bank
+    StatementKind.Card -> R.string.finance_kind_card
+}
+
+private fun LazyListScope.folded(
+    rows: List<MergedRow>,
+    isShown: Boolean,
+    @StringRes label: Int,
+    onToggle: () -> Unit
+) {
+    if (rows.isEmpty()) return
+    item {
+        TextButton(onClick = onToggle) {
+            Text(
+                if (isShown) {
+                    stringResource(R.string.finance_hide)
+                } else {
+                    stringResource(label, rows.size)
+                }
+            )
+        }
+    }
+    if (isShown) items(rows) { RowLine(it.row, Modifier.fillMaxWidth()) }
+}
+
+/** Which account it's added to, as mixing two up is hard to take apart later. */
+@Composable
+private fun AccountChoice(
+    state: StatementImport.Review,
+    defaultName: String,
+    onChoose: (Account?) -> Unit,
+    onName: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeader(stringResource(R.string.finance_add_to))
+        if (state.accounts.isNotEmpty()) {
+            ChipRow {
+                state.accounts.forEach { account ->
+                    FilterChip(
+                        selected = state.account.id == account.id,
+                        onClick = { onChoose(account) },
+                        label = { Text(account.label()) }
+                    )
+                }
+                FilterChip(
+                    selected = state.isNewAccount,
+                    onClick = { onChoose(null) },
+                    label = { Text(stringResource(R.string.finance_new_account)) }
+                )
+            }
+        }
+        if (state.isNewAccount) {
+            OutlinedTextField(
+                value = state.account.name,
+                onValueChange = onName,
+                label = { Text(stringResource(R.string.finance_account_name)) },
+                placeholder = { Text(defaultName) },
+                supportingText = state.account.lastDigits?.let {
+                    { Text(stringResource(R.string.finance_ends_in, it)) }
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            val digits = state.parsed.lastDigits
+            val isOther = digits != null && state.account.lastDigits != null &&
+                digits != state.account.lastDigits
+            if (isOther || state.parsed.kind != state.account.kind) {
+                Finding(
+                    Icons.Outlined.ReportProblem,
+                    stringResource(R.string.finance_other_account),
+                    isProblem = true
+                )
+            }
+        }
+    }
+}
+
+/** What was found, and whether it agrees with the statement's own balances or total. */
+@Composable
+private fun Findings(state: StatementImport.Review, onFixColumns: () -> Unit) {
+    val parsed = state.parsed
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            stringResource(
+                R.string.finance_period,
+                parsed.rows.minOf { it.day }.shortLabel(),
+                parsed.rows.maxOf { it.day }.shortLabel()
+            ),
+            style = MaterialTheme.typography.titleMedium
+        )
+        val counts = listOf(
+            RowState.New to R.plurals.finance_count_new,
+            RowState.Known to R.plurals.finance_count_known,
+            RowState.Unsure to R.plurals.finance_count_unsure
+        ).filter { state.count(it.first) > 0 }
+        Text(
+            counts.map { [kind, label] ->
+                pluralStringResource(label, state.count(kind), state.count(kind))
+            }
+                .joinToString(" · ")
+        )
+        val off = parsed.sums as? SumCheck.Off
+        when (parsed.sums) {
+            SumCheck.AddsUp -> Finding(
+                Icons.Outlined.CheckCircle,
+                stringResource(R.string.finance_adds_up)
+            )
+
+            SumCheck.None -> Finding(
+                Icons.Outlined.Info,
+                stringResource(R.string.finance_cannot_check)
+            )
+
+            is SumCheck.Off -> Unit
+        }
+        if (off != null) {
+            val by = formatMinor(off.by, parsed.rows.first().currency)
+            Finding(
+                Icons.Outlined.ReportProblem,
+                off.around?.let {
+                    stringResource(R.string.finance_off_around, by, it.shortLabel())
+                } ?: stringResource(R.string.finance_off, by),
+                isProblem = true
+            )
+        }
+        state.importedBefore?.let {
+            Finding(
+                Icons.Outlined.Info,
+                stringResource(R.string.finance_imported_before, it.shortLabel())
+            )
+        }
+        if (parsed.pending > 0) {
+            Finding(
+                Icons.Outlined.Info,
+                pluralStringResource(R.plurals.finance_pending, parsed.pending, parsed.pending)
+            )
+        }
+        TextButton(onClick = onFixColumns, enabled = !state.isSaving) {
+            Text(stringResource(R.string.finance_fix_columns))
+        }
+    }
+}
+
+@Composable
+private fun Finding(icon: ImageVector, text: String, isProblem: Boolean = false) {
+    val color = with(MaterialTheme.colorScheme) { if (isProblem) error else onSurfaceVariant }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icon, contentDescription = null, tint = color)
+        Text(text, color = color, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun UnsureRow(row: MergedRow, isAdded: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(isAdded, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked = isAdded, onCheckedChange = null, modifier = Modifier.padding(12.dp))
+        Column(Modifier.weight(1f)) {
+            RowLine(row.row)
+            row.known?.let {
+                Note(stringResource(R.string.finance_already_as, isolated(it.description)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowLine(row: StatementRow, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(isolated(row.description))
+            Note(row.day.shortLabel())
+        }
+        SignedAmount(row.amount, row.currency)
+    }
+}
+
+private val sampleRow = StatementRow(LocalDate.of(2026, 12, 1), -4_050, "ILS", "חנות לדוגמה")
+
+@ScreenPreviews
+@Composable
+private fun ReviewPreview() {
+    val rows = listOf(
+        MergedRow(sampleRow, RowState.New),
+        MergedRow(
+            sampleRow,
+            RowState.Unsure,
+            KnownRow(1, sampleRow.day, sampleRow.amount, "ILS", "Example shop")
+        )
+    )
+    MaserPreview {
+        StatementImportScreen(
+            StatementImport.Review(
+                table = StatementTable(emptyList()),
+                documentHash = "",
+                parsed = ParsedStatement(
+                    StatementKind.Bank,
+                    rows.map { it.row },
+                    SumCheck.Off(4_050, sampleRow.day),
+                    unread = listOf("01/12/2026 ??? 40.5O"),
+                    pending = 2,
+                    lastDigits = "1234"
+                ),
+                rows = rows,
+                accounts = listOf(Account(1, StatementKind.Card, "Example card", "4321", "ILS")),
+                account = Account(0, StatementKind.Bank, "", "1234", "ILS"),
+                columns = null,
+                importedBefore = null
+            ),
+            {},
+            { _, _ -> },
+            {},
+            {},
+            {},
+            { _, _ -> },
+            {}
+        )
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun ColumnChoicePreview() {
+    MaserPreview {
+        ColumnChoice(
+            StatementImport.Columns(
+                StatementTable(listOf(listOf("א", "ב", "ג"), listOf("01/12/2026", "Shop", "4.00"))),
+                "",
+                mapOf(0 to StatementColumn.Date),
+                StatementKind.Bank
+            )
+        ) { _, _ -> }
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun FailurePreview() {
+    MaserPreview {
+        Failure(StatementImport.Failed(StatementRead.Reason.Unknown, "תאריך | סכום")) {}
+    }
+}

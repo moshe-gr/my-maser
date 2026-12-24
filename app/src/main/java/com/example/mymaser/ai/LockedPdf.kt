@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
 import android.content.Context
+import com.example.mymaser.finance.statement.looksLikeStatement
 import com.example.mymaser.settings.learnedLayouts
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.pdfPasswords
@@ -42,14 +43,16 @@ fun interface PdfUnlocker {
 /**
  * Inputs ready to send, with locked PDFs replaced by their redacted text or left out. [entries] were
  * read on the phone, from documents that aren't in [inputs] any more. [page] is what's printed on
- * the PDF in [inputs] when it's the only file there.
+ * the PDF in [inputs] when it's the only file there. [statements] are bank and card statements, kept
+ * out of [inputs] as they must not be sent unless the user says so.
  */
 data class Unlocked(
     val inputs: List<AiInput>,
     val locked: Int,
     val unreadable: Int,
     val entries: List<DocumentEntry> = emptyList(),
-    val page: List<PdfCell>? = null
+    val page: List<PdfCell>? = null,
+    val statements: List<AiInput.File> = emptyList()
 )
 
 /** For imports and the Gmail check, whose payslips and receipts are short. */
@@ -84,18 +87,27 @@ fun isGarbled(text: String): Boolean = GLYPH_NUMBERS.containsMatchIn(text)
  * text and PDFs that aren't locked are sent as redacted text too, and PDFs that [readKnownDocument]
  * or one of the learned [layouts] can read aren't sent at all, unless [readHere] is off. Photos and
  * scans can only be read as they are. The Tax Authority's report is always sent as its table alone.
+ * Bank and card statements are held back, unless the user said to go on with [allowStatements].
  */
 fun unlockPdfs(
-    inputs: List<AiInput>,
+    given: List<AiInput>,
     unlocker: PdfUnlocker,
     passwords: List<String>,
     maxChars: Int = MAX_PDF_TEXT_CHARS,
     redactAll: Boolean = false,
     readHere: Boolean = redactAll,
-    layouts: List<LearnedLayout> = emptyList()
+    layouts: List<LearnedLayout> = emptyList(),
+    allowStatements: Boolean = false
 ): Unlocked {
-    val pdfs = inputs.filterIsInstance<AiInput.File>().filter { it.mimeType == MIME_PDF }
+    val opened = given.filterIsInstance<AiInput.File>().filter { it.mimeType == MIME_PDF }
         .associateWith { OpenedPdf(unlocker.open(it.bytes, passwords), it, unlocker) }
+    val statements = if (allowStatements) {
+        emptyList()
+    } else {
+        opened.filterValues { it.isStatement(wholeFile = redactAll, layouts) }.keys.toList()
+    }
+    val inputs = given - statements.toSet()
+    val pdfs = opened - statements.toSet()
     val known = if (readHere) readOnPhone(inputs, pdfs, layouts) else emptyMap()
 
     fun openText(file: AiInput.File, content: PdfOpen.Text?): AiInput {
@@ -105,7 +117,7 @@ fun unlockPdfs(
         return AiInput.Text(OPEN_PDF_HEADER + redacted, isReady = true)
     }
 
-    val opened = inputs.mapNotNull { input ->
+    val ready = inputs.mapNotNull { input ->
         if (input is AiInput.Text && redactAll && !input.isReady) {
             // It came with the documents, so it's about what they already gave.
             if (known.isNotEmpty()) return@mapNotNull null
@@ -129,11 +141,12 @@ fun unlockPdfs(
     }
     val sentFile = inputs.filterIsInstance<AiInput.File>().filterNot { it in known }.singleOrNull()
     return Unlocked(
-        inputs = opened,
+        inputs = ready,
         locked = pdfs.values.count { it.result == PdfOpen.Locked },
         unreadable = pdfs.values.count { it.result == PdfOpen.NoText },
         entries = known.values.flatten(),
-        page = if (redactAll) pdfs[sentFile]?.cells else null
+        page = if (redactAll) pdfs[sentFile]?.cells else null,
+        statements = statements
     )
 }
 
@@ -158,10 +171,18 @@ private class OpenedPdf(val result: PdfOpen, file: AiInput.File, unlocker: PdfUn
     }
     val cells: List<PdfCell>? by lazy { content?.let { cellsOf(it.glyphs) } }
 
-    /** Told by the first page, so a file sent as it is isn't read whole for nothing. */
-    val mayBeTaxReport: Boolean by lazy {
+    /** Enough to tell what a file is, so one sent as it is isn't read whole for nothing. */
+    private val firstPage: List<PdfCell> by lazy {
         val first = if (result == PdfOpen.NotLocked) unlocker.readFirstPage(file.bytes) else content
-        first != null && hasTaxReportTitle(cellsOf(first.glyphs))
+        first?.let { cellsOf(it.glyphs) }.orEmpty()
+    }
+    val mayBeTaxReport: Boolean get() = hasTaxReportTitle(firstPage)
+
+    /** Not for documents the phone knows, which may have a table of payments too. */
+    fun isStatement(wholeFile: Boolean, layouts: List<LearnedLayout>): Boolean {
+        val shown = (if (wholeFile) cells else firstPage) ?: return false
+        return looksLikeStatement(shown) && !hasTaxReportTitle(shown) &&
+            readKnownDocument(shown) == null && readLearnedDocument(shown, layouts) == null
     }
 }
 
@@ -310,7 +331,11 @@ class LockedPdfOpener(private val context: Context) {
     private val unlocker by lazy { PdfBoxUnlocker(context) }
 
     /** Keeps at most [maxChars] of each PDF's text. */
-    suspend fun open(inputs: List<AiInput>, maxChars: Int = MAX_PDF_TEXT_CHARS): Unlocked {
+    suspend fun open(
+        inputs: List<AiInput>,
+        maxChars: Int = MAX_PDF_TEXT_CHARS,
+        allowStatements: Boolean = false
+    ): Unlocked {
         if (inputs.none { it is AiInput.File && it.mimeType == MIME_PDF }) {
             return Unlocked(
                 inputs,
@@ -320,7 +345,7 @@ class LockedPdfOpener(private val context: Context) {
         }
         val passwords = context.pdfPasswords()
         return withContext(Dispatchers.Default) {
-            unlockPdfs(inputs, unlocker, passwords, maxChars)
+            unlockPdfs(inputs, unlocker, passwords, maxChars, allowStatements = allowStatements)
         }
     }
 
@@ -329,7 +354,11 @@ class LockedPdfOpener(private val context: Context) {
      * every PDF that has text are redacted as well. With [readHere] off, documents the phone could
      * read are sent too.
      */
-    suspend fun openRedacted(inputs: List<AiInput>, readHere: Boolean = true): Unlocked {
+    suspend fun openRedacted(
+        inputs: List<AiInput>,
+        readHere: Boolean = true,
+        allowStatements: Boolean = false
+    ): Unlocked {
         val passwords = context.pdfPasswords()
         val basis = context.maserBasisFlow().first()
         val layouts = context.learnedLayouts().filter { it.suits(basis) }
@@ -340,7 +369,8 @@ class LockedPdfOpener(private val context: Context) {
                 passwords,
                 redactAll = true,
                 readHere = readHere,
-                layouts = layouts
+                layouts = layouts,
+                allowStatements = allowStatements
             )
         }
     }

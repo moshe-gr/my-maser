@@ -50,7 +50,7 @@ data class GmailRun(
  * Reads new matching emails into [PendingImport]s. Each email is looked at once: what it holds is
  * kept for review, and emails with nothing to add are remembered so they're skipped next time.
  * [unlock] redacts what's sent and reads the documents the phone knows by itself. An email with no
- * amount in it isn't sent at all.
+ * amount in it isn't sent at all, and neither is one with a bank or card statement.
  * An entry the document gives no date is dated the day the email arrived in [zone] (see
  * [parseExtraction][com.example.mymaser.ai.parseExtraction]), not the day it's reviewed.
  * [log] gets one line per step, with message ids but never mail content.
@@ -129,20 +129,22 @@ class GmailImporter(
             }
             val readHere = opened.entries
                 .toExtracted(basis, fallbackCurrency, today, sentOn, onPhone = true)
-            val nothingToSend = inputs.all { it is AiInput.Text && !mayHoldAmount(it.text) }
+            if (opened.statements.isNotEmpty()) log("$id: a bank or card statement, not sent")
+            val nothingToSend = opened.statements.isNotEmpty() ||
+                inputs.all { it is AiInput.Text && !mayHoldAmount(it.text) }
             if (nothingToSend && readHere.isNotEmpty()) {
                 log("$id: $parts, ${readHere.size} entr(ies) read on the phone")
                 settle(id, PendingImport.PENDING, entriesToJson(readHere))
                 found++
                 continue
             }
-            if (inputs.isEmpty()) {
+            if (inputs.isEmpty() && opened.statements.isEmpty()) {
                 log("$id: $parts, nothing readable (${opened.unreadable} unreadable PDF(s)), done")
                 settle(id, PendingImport.DONE)
                 continue
             }
             if (nothingToSend) {
-                log("$id: $parts, no amount in it, done without AI")
+                log("$id: $parts, nothing to send, done without AI")
                 settle(id, PendingImport.DONE)
                 continue
             }

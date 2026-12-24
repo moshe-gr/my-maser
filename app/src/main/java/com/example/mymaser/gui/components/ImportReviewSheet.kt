@@ -158,6 +158,8 @@ fun ImportReviewSheet(
     onRetry: () -> Unit,
     onReadWithGemini: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenInFinances: () -> Unit,
+    onReadStatements: () -> Unit,
     onDismiss: () -> Unit
 ) {
     if (state == ImportState.Idle) return
@@ -188,6 +190,9 @@ fun ImportReviewSheet(
                     onDismiss = onDismiss
                 )
 
+                is ImportState.Statement ->
+                    StatementFound(state.count, onOpenInFinances, onReadStatements)
+
                 is ImportState.Failed -> Failure(state.error, onRetry, onOpenSettings, onDismiss)
 
                 is ImportState.Review -> Review(
@@ -202,6 +207,22 @@ fun ImportReviewSheet(
                 )
             }
         }
+    }
+}
+
+/** Nothing was sent yet: a statement belongs in Finances, which reads it on the phone. */
+@Composable
+private fun StatementFound(count: Int, onOpenInFinances: () -> Unit, onReadAnyway: () -> Unit) {
+    SheetTitle(stringResource(R.string.statement_found_title))
+    Text(
+        pluralStringResource(R.plurals.statement_found_text, count, count),
+        style = MaterialTheme.typography.bodyLarge
+    )
+    Button(onClick = onOpenInFinances, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.statement_open_in_finances))
+    }
+    TextButton(onClick = onReadAnyway, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.statement_read_anyway))
     }
 }
 

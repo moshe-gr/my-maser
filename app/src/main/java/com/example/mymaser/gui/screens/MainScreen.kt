@@ -1,6 +1,7 @@
 package com.example.mymaser.gui.screens
 
 import android.content.Intent
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -51,6 +52,9 @@ import com.example.mymaser.ai.ChosenChanges
 import com.example.mymaser.ai.ImportViewModel
 import com.example.mymaser.ai.QueryAnswer
 import com.example.mymaser.ai.action
+import com.example.mymaser.finance.FinanceViewModel
+import com.example.mymaser.finance.StatementFile
+import com.example.mymaser.finance.data.SavedStatement
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.AnimatedPresence
@@ -70,6 +74,10 @@ import com.example.mymaser.gui.components.ReminderPromptCard
 import com.example.mymaser.gui.components.RemindersOffDialog
 import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.rememberAmountInput
+import com.example.mymaser.gui.finance.SecureWindow
+import com.example.mymaser.gui.finance.financeGraph
+import com.example.mymaser.gui.finance.financePageTitle
+import com.example.mymaser.gui.finance.openStatementImport
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.gui.words
 import com.example.mymaser.history.History
@@ -106,6 +114,7 @@ private fun NavHostController.openTab(screen: ScreenTypes) {
 fun MainScreen(
     navigationViewModel: NavigationViewModel = viewModel(),
     importViewModel: ImportViewModel = viewModel(),
+    financeViewModel: FinanceViewModel = viewModel(),
     viewModel: HistoryViewModel = viewModel(),
     taxViewModel: TaxCreditViewModel = viewModel(),
     chatViewModel: ChatViewModel = viewModel()
@@ -119,7 +128,9 @@ fun MainScreen(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
     val onForm = destination?.route == ADD_ROUTE
+    val financeTitle = financePageTitle(destination?.route)
     val current = ScreenTypes.entries.firstOrNull { destination.isOn(it) } ?: ScreenTypes.Home
+    SecureWindow(isSecure = current == ScreenTypes.Finances)
     var addingDonation by rememberSaveable { mutableStateOf(true) }
 
     val history by viewModel.history.collectAsStateWithLifecycle()
@@ -134,6 +145,8 @@ fun MainScreen(
     val savedMessage = stringResource(R.string.information_saved_successfully)
     val deletedMessage = stringResource(R.string.entry_deleted)
     val namesNotSaved = stringResource(R.string.names_not_saved)
+    val statementNotSaved = stringResource(R.string.finance_not_saved)
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
 
     fun openSettings() = context.startActivity(Intent(context, SettingsActivity::class.java))
 
@@ -170,6 +183,17 @@ fun MainScreen(
             resources.getQuantityString(R.plurals.import_saved, entries.size, entries.size),
             emailIds
         )
+    }
+
+    fun statementSaved(saved: SavedStatement?) {
+        if (saved == null) {
+            scope.launch { snackbarHostState.showSnackbar(statementNotSaved) }
+            return
+        }
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        val message =
+            resources.getQuantityString(R.plurals.finance_saved, saved.txns, saved.txns)
+        offerUndo(message) { financeViewModel.undoImport(saved) }
     }
 
     /** Says so when a day to be reminded on was saved and no reminder would come. */
@@ -238,6 +262,14 @@ fun MainScreen(
         }
     )
 
+    val openStatement by financeViewModel.openImport.collectAsStateWithLifecycle()
+    LaunchedEffect(openStatement) {
+        if (!openStatement) return@LaunchedEffect
+        navController.openTab(ScreenTypes.Finances)
+        navController.openStatementImport()
+        financeViewModel.importOpened()
+    }
+
     ImportReviewSheet(
         state = importState,
         onCheck = viewModel::checkNewEntry,
@@ -248,6 +280,12 @@ fun MainScreen(
             importViewModel.dismiss()
             openSettings()
         },
+        onOpenInFinances = {
+            financeViewModel.importFiles(
+                importViewModel.takeStatements().map { StatementFile(it.bytes, name = null) }
+            )
+        },
+        onReadStatements = importViewModel::readStatementsAnyway,
         onDismiss = importViewModel::dismiss
     )
 
@@ -285,20 +323,32 @@ fun MainScreen(
             MainTopBar(
                 title = stringResource(
                     when {
+                        financeTitle != null -> financeTitle
                         onForm -> if (addingDonation) R.string.add_donation else R.string.add_income
                         current == ScreenTypes.Home -> R.string.app_name
                         current == ScreenTypes.Ask -> R.string.chat_title
                         else -> current.label
                     }
                 ),
-                onForm = onForm,
+                onForm = onForm || financeTitle != null,
                 scrollBehavior = scrollBehavior,
-                onBack = { navController.popBackStack() },
+                onBack = {
+                    // As the back gesture, so an import asks before it's given up.
+                    if (financeTitle != null) {
+                        backDispatcher?.onBackPressed()
+                    } else {
+                        navController.popBackStack()
+                    }
+                },
                 onOpenSettings = ::openSettings
             )
         },
         bottomBar = {
-            MainBottomBar(visible = !onForm, current = current, onSelect = navController::openTab)
+            MainBottomBar(
+                visible = !onForm && financeTitle == null,
+                current = current,
+                onSelect = navController::openTab
+            )
         },
         floatingActionButton = {
             AddEntryButton(
@@ -404,6 +454,7 @@ fun MainScreen(
                     notice = ratesNotice
                 )
             }
+            financeGraph(navController, financeViewModel, onSaved = ::statementSaved)
             composable(ScreenTypes.Ask.route) {
                 val messages by chatViewModel.messages.collectAsStateWithLifecycle()
                 val thinking by chatViewModel.thinking.collectAsStateWithLifecycle()
@@ -424,6 +475,7 @@ fun MainScreen(
                     draft = draft,
                     onAttach = chatViewModel::attach,
                     onRemoveAttachment = chatViewModel::removeAttachment,
+                    onStatements = chatViewModel::decideStatements,
                     onAsk = { chatViewModel.ask(it, viewModel::chatData, ::describe) },
                     onAskSuggested = { question, text ->
                         chatViewModel.askSuggested(question, text, viewModel::chatData, ::describe)
