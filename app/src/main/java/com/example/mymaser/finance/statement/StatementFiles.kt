@@ -1,0 +1,78 @@
+package com.example.mymaser.finance.statement
+
+import com.example.mymaser.ai.PdfOpen
+import com.example.mymaser.ai.PdfUnlocker
+import com.example.mymaser.ai.cellsOf
+
+/**
+ * Reads a statement into rows, on the phone alone. What it is goes by its first bytes, as banks name
+ * web pages and text files `.xls` too.
+ */
+fun readStatementFile(
+    bytes: ByteArray,
+    unlocker: PdfUnlocker,
+    passwords: List<String>
+): StatementRead = when {
+    bytes.startsWith(0x50, 0x4B, 0x03, 0x04) -> readSpreadsheet(bytes)
+
+    bytes.startsWith(0x25, 0x50, 0x44, 0x46) -> readPdf(bytes, unlocker, passwords)
+
+    bytes.startsWith(0xD0, 0xCF, 0x11, 0xE0) ->
+        StatementRead.Failed(StatementRead.Reason.OldExcel)
+
+    isPicture(bytes) -> StatementRead.Failed(StatementRead.Reason.Picture)
+
+    else -> readText(bytes)
+}
+
+private fun isPicture(bytes: ByteArray): Boolean = bytes.startsWith(0xFF, 0xD8, 0xFF) ||
+    bytes.startsWith(0x89, 0x50, 0x4E, 0x47) || bytes.startsWith(0x47, 0x49, 0x46) ||
+    // HEIC and WebP name themselves after a length.
+    (
+        bytes.size > 12 &&
+            String(bytes, 4, 8, Charsets.ISO_8859_1).let { "ftyp" in it || "WEBP" in it }
+        )
+
+private fun StatementTable.orUnknown(): StatementRead =
+    if (rows.any { row -> row.count { it.isNotBlank() } > 1 }) {
+        StatementRead.Table(this)
+    } else {
+        StatementRead.Failed(StatementRead.Reason.Unknown)
+    }
+
+private fun readSpreadsheet(bytes: ByteArray): StatementRead = try {
+    readXlsx(bytes).orUnknown()
+} catch (e: SpreadsheetException) {
+    StatementRead.Failed(
+        if (e.isTooLarge) StatementRead.Reason.TooLarge else StatementRead.Reason.Unknown
+    )
+}
+
+private fun readPdf(
+    bytes: ByteArray,
+    unlocker: PdfUnlocker,
+    passwords: List<String>
+): StatementRead {
+    val content = when (val opened = unlocker.open(bytes, passwords)) {
+        PdfOpen.Locked -> return StatementRead.Failed(StatementRead.Reason.Locked)
+        PdfOpen.NotLocked -> unlocker.read(bytes)
+        PdfOpen.NoText -> null
+        is PdfOpen.Text -> opened
+    }
+    val cells = content?.let { cellsOf(it.glyphs) }.orEmpty()
+    // With hardly any text, the pages are pictures.
+    if (cells.size < MIN_PDF_CELLS) return StatementRead.Failed(StatementRead.Reason.Picture)
+    return pdfTable(cells).orUnknown()
+}
+
+private const val MIN_PDF_CELLS = 10
+private const val CONTROL_SAMPLE = 1_000
+
+private fun readText(bytes: ByteArray): StatementRead {
+    val text = decodeText(bytes)
+    if (text.take(CONTROL_SAMPLE).any { it == '\u0000' }) {
+        return StatementRead.Failed(StatementRead.Reason.Unknown)
+    }
+    val isPage = text.contains("<table", ignoreCase = true)
+    return (if (isPage) readHtmlTables(text) else readCsv(text)).orUnknown()
+}

@@ -15,3 +15,9 @@
 .cxx
 local.properties
 /app/google-services.json
+# This repository is public: bank and card statements, and the app's own backups, never belong here.
+*.xls
+*.xlsx
+*.csv
+*.pdf
+*.mymaser
