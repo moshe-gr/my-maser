@@ -74,6 +74,7 @@ import com.example.mymaser.gui.components.ReminderPromptCard
 import com.example.mymaser.gui.components.RemindersOffDialog
 import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.rememberAmountInput
+import com.example.mymaser.gui.finance.MaserLinks
 import com.example.mymaser.gui.finance.SecureWindow
 import com.example.mymaser.gui.finance.financeGraph
 import com.example.mymaser.gui.finance.financePageTitle
@@ -153,6 +154,7 @@ fun MainScreen(
     val namesNotSaved = stringResource(R.string.names_not_saved)
     val statementNotSaved = stringResource(R.string.finance_not_saved)
     val statementChanged = stringResource(R.string.finance_changed_meanwhile)
+    val notSuggested = stringResource(R.string.finance_gap_ignored)
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
 
     fun openSettings() = context.startActivity(Intent(context, SettingsActivity::class.java))
@@ -207,6 +209,20 @@ fun MainScreen(
         val message =
             resources.getQuantityString(R.plurals.finance_saved, saved.txns, saved.txns)
         offerUndo(message) { financeViewModel.undoImport(saved) }
+    }
+
+    fun addFromFinances(entries: List<NewEntry>) {
+        val reviewed = financeViewModel.finishMaserReview()
+        viewModel.addEntries(entries) { saved ->
+            financeViewModel.rememberMaser(reviewed, entries.zip(saved))
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            val message =
+                resources.getQuantityString(R.plurals.import_saved, entries.size, entries.size)
+            offerUndo(message) {
+                viewModel.undoSave(saved, emptyList())
+                financeViewModel.undoMaser(reviewed)
+            }
+        }
     }
 
     /** Says so when a day to be reminded on was saved and no reminder would come. */
@@ -469,7 +485,18 @@ fun MainScreen(
                     notice = ratesNotice
                 )
             }
-            financeGraph(navController, financeViewModel, onSaved = ::statementSaved)
+            financeGraph(
+                navController,
+                financeViewModel,
+                MaserLinks(
+                    onCheck = viewModel::checkNewEntry,
+                    onAdd = ::addFromFinances,
+                    onIgnored = { ids ->
+                        offerUndo(notSuggested) { financeViewModel.undoMaser(ids) }
+                    }
+                ),
+                onSaved = ::statementSaved
+            )
             composable(ScreenTypes.Ask.route) {
                 val messages by chatViewModel.messages.collectAsStateWithLifecycle()
                 val thinking by chatViewModel.thinking.collectAsStateWithLifecycle()

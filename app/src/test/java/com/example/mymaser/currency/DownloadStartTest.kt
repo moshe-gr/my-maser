@@ -31,6 +31,11 @@ class DownloadStartTest {
     }
 
     @Test
+    fun `a currency the last download left out is fetched the same day`() {
+        assertEquals(901L, start(firstNeeded = 850, 850L..today, 850L..900L))
+    }
+
+    @Test
     fun `entries in any currency need shekel rates, for the tax credit`() {
         assertEquals(setOf("USD", "ILS"), currenciesNeeded(setOf("USD"), "USD", null))
         assertEquals(setOf("EUR", "GBP", "ILS"), currenciesNeeded(setOf("EUR"), "EUR", "GBP"))

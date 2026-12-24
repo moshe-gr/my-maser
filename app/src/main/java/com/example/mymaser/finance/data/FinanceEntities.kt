@@ -1,5 +1,6 @@
 package com.example.mymaser.finance.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -82,7 +83,26 @@ data class Txn(
     val installment: Int? = null,
     val installments: Int? = null,
     val balance: Long? = null,
-    val note: String = ""
+    val note: String = "",
+    /** The name of the `Category` the user chose; null while the app works it out. */
+    val category: String? = null,
+    /** The id of the `History` entry added for it. The user may have deleted that since. */
+    val maserEntry: Int? = null,
+    /** The user said it's not for maser, so it isn't suggested again. */
+    @ColumnInfo(defaultValue = "0") val isNotMaser: Boolean = false
+)
+
+/**
+ * What the user taught about transactions of one name, see `ruleKey`. Kept here and not with the
+ * app's settings, as it says where money goes and those are in Google's backup.
+ */
+@Entity
+data class ShopRule(
+    @PrimaryKey val key: String,
+    /** The name of the `Category` for all of them. */
+    val category: String? = null,
+    /** What the user calls it in the maser records. */
+    val maserName: String? = null
 )
 
 /** Which column is which in statements laid out like one the user explained; see `layoutKey`. */

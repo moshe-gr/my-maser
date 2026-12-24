@@ -4,6 +4,7 @@ import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.history.nameKey
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.math.abs
 
 enum class TxnDirection { All, In, Out }
@@ -12,16 +13,26 @@ enum class TxnDirection { All, In, Out }
 data class TxnFilter(
     val accountId: Long? = null,
     val direction: TxnDirection = TxnDirection.All,
-    val text: String = ""
+    val text: String = "",
+    /** Only what makes up a category's total in a month. */
+    val part: MonthPart? = null
 )
 
-data class TxnDay(val day: LocalDate, val txns: List<Txn>)
+/** A null [category] is what has none. */
+data class MonthPart(val month: YearMonth, val category: Category?) {
+    fun holds(sorted: SortedTxn): Boolean = YearMonth.from(sorted.countedOn) == month &&
+        sorted.category == category && sorted.flow == (category?.flow ?: CategoryFlow.Out) &&
+        sorted.counted != 0L
+}
+
+data class TxnDay(val day: LocalDate, val txns: List<SortedTxn>)
 
 /**
  * A transaction with its text and amounts ready to search, as preparing them for thousands takes
  * too long to do again at each letter typed.
  */
-class SearchableTxn(val txn: Txn) {
+class SearchableTxn(val sorted: SortedTxn) {
+    val txn: Txn get() = sorted.txn
     private val texts = listOf(txn.description, txn.details, txn.note, txn.reference)
         .filter { it.isNotEmpty() }.map(::nameKey)
     private val amounts = listOfNotNull(txn.amount, txn.originalAmount).distinct().map {
@@ -46,9 +57,10 @@ fun filterTxns(txns: List<SearchableTxn>, filter: TxnFilter): List<TxnDay> {
             TxnDirection.Out -> txn.amount < 0
         }
         isRightWay && (filter.accountId == null || txn.accountId == filter.accountId) &&
+            filter.part?.holds(searchable.sorted) != false &&
             (
                 key.isEmpty() || searchable.mentions(key) ||
                     (amount != null && searchable.isFor(amount))
                 )
-    }.groupBy({ it.txn.day }, { it.txn }).map { [day, onDay] -> TxnDay(day, onDay) }
+    }.groupBy({ it.txn.day }, { it.sorted }).map { [day, onDay] -> TxnDay(day, onDay) }
 }
