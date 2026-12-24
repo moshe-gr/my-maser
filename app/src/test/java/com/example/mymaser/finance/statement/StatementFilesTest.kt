@@ -210,6 +210,16 @@ class StatementFilesTest {
     }
 
     @Test
+    fun balancesOverTheTableDoNotTellItsSeparator() {
+        val text = "Opening balance,01/12/2026,100.00\nClosing balance,03/12/2026,50.00\n" +
+            "Date;Description;Amount\n01/12/2026;Gas;10\n02/12/2026;Shop;20\n03/12/2026;Water;20"
+        assertEquals(listOf("03/12/2026", "Water", "20"), rows(text.toByteArray()).last())
+        // Nor do two tables' worth of titles, when only one has whole amounts under them.
+        val titled = "Date,Description,Amount\nDate;Description;Amount\n01/12/2026;Gas;10"
+        assertEquals(listOf("01/12/2026", "Gas", "10"), rows(titled.toByteArray()).last())
+    }
+
+    @Test
     fun whatIsWrittenOverTheTableDoesNotTellItsSeparator() {
         val over = "Bank, branch 123\nAccount, 4567\nPeriod, December 2026\n"
         listOf("Date;Description;Debit;Credit;Balance", "א;ב;ג;ד;ה").forEach { titles ->

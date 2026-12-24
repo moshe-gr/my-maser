@@ -124,7 +124,7 @@ private val TITLES: Map<String, StatementColumn> = buildMap {
 
 internal fun columnOf(title: String): StatementColumn? = TITLES[headerKey(title)]
 
-private val MONEY_COLUMNS = setOf(
+internal val MONEY_COLUMNS = setOf(
     StatementColumn.Debit,
     StatementColumn.Credit,
     StatementColumn.Amount,

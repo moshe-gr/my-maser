@@ -44,10 +44,16 @@ private val TELLING_COLUMNS = setOf(
 /**
  * Whether a PDF is a bank or card statement, which must not be sent anywhere unasked. Errs on the
  * side of yes for a page that lists transactions, days in any form: missing a statement is worse
- * than asking once too often.
+ * than asking once too often. With [isPart], [cells] are only the start of a page, where the least
+ * sign of one is enough.
  */
-fun looksLikeStatement(cells: List<PdfCell>): Boolean {
+fun looksLikeStatement(cells: List<PdfCell>, isPart: Boolean = false): Boolean {
     val table = pdfTable(cells)
+    if (isPart) {
+        return cells.any { isStatementTitle(it.text) } || table.rows.any { row ->
+            headerIn(row) != null || row.any { looksLikeDate(it) || isPrintedAmount(it) }
+        }
+    }
     val listed = table.rows.count { row ->
         row.any(::looksLikeDate) && row.any { !looksLikeDate(it) && isPrintedAmount(it) }
     }

@@ -104,11 +104,12 @@ fun unlockPdfs(
 ): Unlocked {
     val opened = given.filterIsInstance<AiInput.File>().filter { it.mimeType == MIME_PDF }
         .associateWith { OpenedPdf(unlocker.open(it.bytes, passwords), it, unlocker) }
-    val tooLong = if (allowStatements || redactAll) {
+    val tooLong = if (allowStatements) {
         emptySet()
     } else {
         opened.filter { [file, pdf] ->
-            pdf.result == PdfOpen.NotLocked && unlocker.isTooLong(file.bytes)
+            val isSentWhole = pdf.result == PdfOpen.NotLocked && !(redactAll && pdf.text != null)
+            isSentWhole && unlocker.isTooLong(file.bytes)
         }.keys
     }
     val statements = if (allowStatements) {
@@ -120,8 +121,8 @@ fun unlockPdfs(
     val pdfs = opened - tooLong - statements
     val known = if (readHere) readOnPhone(inputs, pdfs, layouts) else emptyMap()
 
-    fun openText(file: AiInput.File, content: PdfOpen.Text?): AiInput {
-        val text = content?.text?.takeUnless(::isOnlyStamp) ?: return file
+    fun openText(file: AiInput.File, pdf: OpenedPdf): AiInput {
+        val text = pdf.text ?: return file
         val others = passwords.filter { it.length >= MIN_OTHER_PASSWORD_LENGTH }
         val redacted = redactPdfText(text, others, MAX_OPEN_PDF_TEXT_CHARS)
         return AiInput.Text(OPEN_PDF_HEADER + redacted, isReady = true)
@@ -129,8 +130,8 @@ fun unlockPdfs(
 
     val ready = inputs.mapNotNull { input ->
         if (input is AiInput.Text && redactAll && !input.isReady) {
-            // It came with the documents, so it's about what they already gave.
-            if (known.isNotEmpty()) return@mapNotNull null
+            // It came with the documents, so it's about what they already gave, or one held back.
+            if (known.isNotEmpty() || tooLong.isNotEmpty()) return@mapNotNull null
             return@mapNotNull AiInput.Text(redactMessage(input.text, passwords), isReady = true)
         }
         val pdf = pdfs[input] ?: return@mapNotNull input
@@ -139,7 +140,7 @@ fun unlockPdfs(
         if (report != null) return@mapNotNull AiInput.Text(report.asText(), isReady = true)
         when (pdf.result) {
             PdfOpen.NotLocked ->
-                if (redactAll) openText(input as AiInput.File, pdf.content) else input
+                if (redactAll) openText(input as AiInput.File, pdf) else input
 
             PdfOpen.Locked, PdfOpen.NoText -> null
 
@@ -181,6 +182,9 @@ private class OpenedPdf(val result: PdfOpen, file: AiInput.File, unlocker: PdfUn
         if (result == PdfOpen.NotLocked) unlocker.read(file.bytes) else result as? PdfOpen.Text
     }
     val cells: List<PdfCell>? by lazy { content?.let { cellsOf(it.glyphs) } }
+
+    /** What its pages say, or null when they're pictures, or can't be read. */
+    val text: String? by lazy { content?.text?.takeUnless(::isOnlyStamp) }
 
     /**
      * Goes by all of the pages, as a statement may come after any number of others. A document the

@@ -68,6 +68,22 @@ class StatementMergeTest {
         assertEquals(listOf(RowState.Known), states(listOf(row("העברה", "•••8901")), cut))
         assertEquals(listOf(RowState.Unsure), states(listOf(row("זיכוי", "•••8901")), cut))
         assertEquals(listOf(RowState.New), states(listOf(row("העברה", "•••8902")), cut))
+        // So can one with more written after it, or cut short in one kind of file only.
+        val named = listOf(known(1, "Transfer", "account •••7890 transfer 55"))
+        listOf(
+            "account •••7890 transfer 55" to RowState.Known,
+            "account •••7891 transfer 55" to RowState.New,
+            "account •••7890 transfer 56" to RowState.New,
+            "1234567890 / 55" to RowState.Known,
+            "1234567891 / 55" to RowState.New,
+            "1234567890 / 56" to RowState.New
+        ).forEach { [reference, state] ->
+            assertEquals(
+                reference,
+                listOf(state),
+                states(listOf(row("Transfer", reference)), named)
+            )
+        }
     }
 
     @Test

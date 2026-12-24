@@ -451,6 +451,23 @@ class KnownDocumentsTest {
         }
         assertTrue(looksLikeStatement(cellsOf(first + attendance)))
         assertFalse(isHeld(first + attendance))
+        // However its days and amounts are written, and with its name over the first of them.
+        listOf("Mar 25" to "₪500", "25 במרץ" to "₪500", "Mar 25" to "500").forEach { [day, sum] ->
+            listOf(true, false).forEach { isNamed ->
+                val listed = Page().apply {
+                    if (isNamed) right(2, 40f, 580f, "Account statement")
+                    right(2, 60f, 580f, day)
+                    right(2, 60f, 430f, "מפעלי דוגמה")
+                    right(2, 60f, 200f, sum)
+                    (1..9).forEach {
+                        right(2, 90f + it * 15, 580f, "0$it/11/2026")
+                        right(2, 90f + it * 15, 300f, "8.50")
+                    }
+                    right(2, 300f, 580f, "יתרה")
+                }.glyphs
+                assertTrue("$day $sum", isHeld(first + listed))
+            }
+        }
     }
 
     @Test
@@ -471,6 +488,17 @@ class KnownDocumentsTest {
         assertEquals(listOf<AiInput>(file), sent.inputs)
         // An import sends only the text the phone has read and checked.
         assertTrue(unlockPdfs(listOf(file), long, emptyList(), redactAll = true).tooLong.isEmpty())
+        // With none on the pages it read, the file would go as it is, whatever is on the rest.
+        val blank = object : PdfUnlocker by long {
+            override fun read(bytes: ByteArray) = null
+        }
+        val message = AiInput.Text("Paid 500")
+        val left = unlockPdfs(listOf(file, message), blank, emptyList(), redactAll = true)
+        assertEquals(listOf(file), left.tooLong)
+        assertTrue(left.inputs.isEmpty())
+        val scan = AiInput.File(byteArrayOf(8), MIME_PDF)
+        val short = unlockPdfs(listOf(scan), blank, emptyList(), redactAll = true)
+        assertEquals(listOf<AiInput>(scan), short.inputs)
     }
 
     @Test

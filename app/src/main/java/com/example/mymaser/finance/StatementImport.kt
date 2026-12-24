@@ -75,7 +75,7 @@ sealed interface StatementImport {
         val isComparing: Boolean = false
     ) : StatementImport {
         /** Taking purchases for refunds would turn all of the amounts around. */
-        val isAskingOfSigns: Boolean get() = parsed.isSignUnsure && hasMinusForOut == null
+        val isAskingOfSigns: Boolean get() = parsed.signExample != null && hasMinusForOut == null
         val canSave: Boolean get() = !isSaving && !isComparing && !isAskingOfSigns
         val isNewAccount: Boolean get() = account.id == 0L
 

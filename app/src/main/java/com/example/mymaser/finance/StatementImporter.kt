@@ -268,7 +268,8 @@ class StatementImporter internal constructor(
 
     /** Null is a new account. */
     fun chooseAccount(account: Account?) {
-        val shown = review?.takeIf { !it.isSaving } ?: return
+        // Those shown may be of data that was just replaced.
+        val shown = review?.takeIf { !it.isSaving && !it.isComparing } ?: return
         compareAgain(
             shown.copy(account = account ?: newAccount(shown.parsed), added = emptySet())
         )

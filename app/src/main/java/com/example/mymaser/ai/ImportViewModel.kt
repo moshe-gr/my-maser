@@ -316,7 +316,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             }
             val documents = ReadDocuments(
                 opened.inputs,
-                loaded.skipped + opened.unreadable,
+                loaded.skipped + opened.unreadable + opened.tooLong.size,
                 loaded.entries + opened.entries,
                 opened.page ?: loaded.page
             )

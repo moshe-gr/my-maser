@@ -42,7 +42,7 @@ private val IBAN = Regex("\\bIL(?:[ -]?\\d){21}(?!\\d)", RegexOption.IGNORE_CASE
 private val CARD_NUMBER = Regex(
     "(?<![\\d.,-])[3-6]\\d{3}([ -]?)(?:\\d{4}\\1\\d{4}\\1\\d{4}|\\d{6}\\1\\d{5})(?![\\d.,-]*\\d)"
 )
-internal const val KEPT_DIGITS = 4
+private const val KEPT_DIGITS = 4
 
 /** Stands for the digits left out of a number. */
 internal const val MASK = "•••"

@@ -119,7 +119,8 @@ class GmailImporter(
                 return stoppedByNetwork(e, found, locked)
             }
             val opened = unlock(attached)
-            val leftOut = message.pdfs.size - attached.count { it is AiInput.File }
+            val leftOut =
+                message.pdfs.size - attached.count { it is AiInput.File } + opened.tooLong.size
             val parts =
                 "text=${message.text.length} pdfs=${message.pdfs.size} attached=${attached.size}"
             if (opened.locked > 0) {
@@ -139,7 +140,7 @@ class GmailImporter(
                 onStatements(++statements)
                 log("$id: a bank or card statement, not sent")
             }
-            if (leftOut > 0) log("$id: $leftOut PDF(s) too big to read, not sent")
+            if (leftOut > 0) log("$id: $leftOut PDF(s) too big or too long to check, not sent")
             val nothingToSend = opened.statements.isNotEmpty() || leftOut > 0 ||
                 inputs.all { it is AiInput.Text && !mayHoldAmount(it.text) }
             if (nothingToSend && readHere.isNotEmpty()) {

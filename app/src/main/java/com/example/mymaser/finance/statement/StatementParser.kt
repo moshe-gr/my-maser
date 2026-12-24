@@ -55,8 +55,11 @@ data class ParsedStatement(
     val layout: String? = null,
     /** Whether money out was read as printed with a minus, rather than money back. */
     val hasMinusForOut: Boolean = kind == StatementKind.Bank,
-    /** The minus may as well mean the other, as a card's file has both and doesn't say. */
-    val isSignUnsure: Boolean = false
+    /**
+     * One of the amounts whose minus may as well mean the other, as a card's file has both and
+     * doesn't say; null when there's no doubt.
+     */
+    val signExample: StatementRow? = null
 )
 
 private val TOTAL = Regex("סה[\"״'׳]{0,2}כ|סך הכו?ל|\\btotal\\b", RegexOption.IGNORE_CASE)
@@ -156,7 +159,7 @@ fun parseStatement(
         institution = institutionIn(preface),
         layout = titles.takeIf { it.isNotEmpty() }?.let(::layoutKey),
         hasMinusForOut = isOutMinus,
-        isSignUnsure = shownKind == StatementKind.Card && reader.hasBothSigns
+        signExample = reader.signExample.takeIf { shownKind == StatementKind.Card }
     )
 }
 
@@ -195,9 +198,13 @@ private class StatementReader(
     var pending = 0
         private set
 
-    /** Of the amounts whose column doesn't say which way they went. */
-    private val signs = mutableSetOf<Boolean>()
-    val hasBothSigns get() = signs.size > 1
+    /** Those whose column doesn't say which way they went. */
+    private val signed = mutableListOf<StatementRow>()
+
+    /** One with a name is easier to tell. Null when all of them went the same way. */
+    val signExample: StatementRow?
+        get() = signed.takeIf { rows -> rows.distinctBy { it.amount > 0 }.size > 1 }
+            ?.let { rows -> rows.firstOrNull { it.description.isNotBlank() } ?: rows.first() }
 
     private var titles = emptyList<String>()
     private var columns: ColumnMap = emptyMap()
@@ -329,7 +336,6 @@ private class StatementReader(
         }
         val amount = moved.money.minor
         if (amount == 0L) return
-        if (moved.column == StatementColumn.Amount) signs += amount > 0
         val currency = ownCurrency ?: currencies[moved.column] ?: currency
         val original = money(StatementColumn.Original).takeUnless { isPrice }
         val originalCurrency = original?.currency
@@ -352,6 +358,7 @@ private class StatementReader(
             installment = installmentIn(row),
             balance = money(StatementColumn.Balance)?.minor
         )
+        if (moved.column == StatementColumn.Amount) signed += rows.last()
     }
 
     /** Each cell by itself: a date after "payment" isn't a payment's number. */

@@ -76,7 +76,7 @@ class StatementImportTest {
     @Test
     fun `nothing is saved before the user says which amounts are refunds`() {
         val shown = review(listOf(row("Shop"), row("Refund", 100)), account)
-        val unsure = shown.copy(parsed = shown.parsed.copy(isSignUnsure = true))
+        val unsure = shown.copy(parsed = shown.parsed.copy(signExample = row("Shop")))
         assertTrue(shown.canSave)
         assertFalse(unsure.canSave)
         assertTrue(unsure.copy(hasMinusForOut = true).canSave)

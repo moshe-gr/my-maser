@@ -516,6 +516,32 @@ class GmailTest {
     }
 
     @Test
+    fun `an email with a PDF too long to check is settled without sending any of it`() {
+        val store = FakeStore()
+        runBlocking {
+            GmailImporter(
+                store,
+                DocumentImporter(ScriptedClient(emptyMap())) { error("Nothing is sent") },
+                unlock = {
+                    Unlocked(
+                        listOf(AiInput.Text("Your charge is ₪3,200")),
+                        locked = 0,
+                        unreadable = 0,
+                        tooLong = listOf(AiInput.File(byteArrayOf(1), "application/pdf"))
+                    )
+                }
+            ).run(
+                FakeSource(mapOf("1" to message("1", "statement"))),
+                "q",
+                MaserBasis.Net,
+                "ILS",
+                nowMillis = 1
+            )
+        }
+        assertEquals(PendingImport.DONE, store.items.getValue("1").status)
+    }
+
+    @Test
     fun `a PDF bigger than what's left of the budget isn't downloaded`() {
         val requested = mutableListOf<Int>()
         val big = GmailMessage.PdfRef("att", null, MAX_FILE_BYTES + 1)

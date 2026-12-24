@@ -505,7 +505,7 @@ private fun Findings(
                 pluralStringResource(R.plurals.finance_pending, parsed.pending, parsed.pending)
             )
         }
-        if (parsed.isSignUnsure) SignChoice(state, onSetSigns)
+        parsed.signExample?.let { SignChoice(state, it, onSetSigns) }
         TextButton(onClick = onFixColumns, enabled = !state.isSaving) {
             Text(stringResource(R.string.finance_fix_columns))
         }
@@ -514,9 +514,12 @@ private fun Findings(
 
 /** Asks about one of the statement's own lines, which is easier to tell than what a minus means. */
 @Composable
-private fun SignChoice(state: StatementImport.Review, onSetSigns: (Boolean) -> Unit) {
-    val parsed = state.parsed
-    val example = parsed.rows.firstOrNull { it.description.isNotBlank() } ?: parsed.rows.first()
+private fun SignChoice(
+    state: StatementImport.Review,
+    example: StatementRow,
+    onSetSigns: (Boolean) -> Unit
+) {
+    val hasMinusForOut = state.parsed.hasMinusForOut
     val isPurchase = example.amount < 0
     Finding(Icons.Outlined.Info, stringResource(R.string.finance_signs_unsure))
     Text(
@@ -534,7 +537,7 @@ private fun SignChoice(state: StatementImport.Review, onSetSigns: (Boolean) -> U
         ),
         selected = isPurchase.takeUnless { state.isAskingOfSigns },
         onSelect = {
-            onSetSigns(if (it == isPurchase) parsed.hasMinusForOut else !parsed.hasMinusForOut)
+            onSetSigns(if (it == isPurchase) hasMinusForOut else !hasMinusForOut)
         }
     )
 }
@@ -614,7 +617,7 @@ private fun ReviewPreview() {
                     unread = listOf("01/12/2026 ??? 40.5O"),
                     pending = 2,
                     lastDigits = "1234",
-                    isSignUnsure = true
+                    signExample = sampleRow
                 ),
                 rows = rows,
                 accounts = listOf(Account(1, StatementKind.Card, "Example card", "4321", "ILS")),

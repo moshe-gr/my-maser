@@ -36,11 +36,26 @@ internal fun readCsv(text: String): StatementTable =
 
 /** How well a separator suits a file, by its first rows. */
 private class Fit(rows: List<List<String>>) {
-    /** Rows that come out as column titles or a transaction. */
-    val telling = rows.count { row ->
-        headerIn(row) != null ||
-            (row.any(::isDate) && row.any { !isDate(it) && isPrintedAmount(it) })
+    private val titlesAt = rows.indexOfFirst { headerIn(it) != null }
+    private val columns = rows.getOrNull(titlesAt)?.let(::headerIn).orEmpty()
+
+    /** Column titles say more than any number of dates and balances written over a table. */
+    val hasTitles = titlesAt >= 0
+    val transactions = rows.withIndex().count { [index, row] ->
+        (row.any(::isDate) && row.any { !isDate(it) && isPrintedAmount(it) }) ||
+            (index > titlesAt && isUnderTitles(row))
     }
+
+    /** Its column tells that a whole number is an amount. */
+    private fun isUnderTitles(row: List<String>): Boolean {
+        fun has(columns: Set<StatementColumn>, isOne: (String) -> Boolean) =
+            this.columns.any { [index, column] ->
+                column in columns && row.getOrNull(index)?.let(isOne) == true
+            }
+        return has(setOf(StatementColumn.Date), ::isDate) &&
+            has(MONEY_COLUMNS) { parseMoney(it) != null }
+    }
+
     private val usual = rows.map { it.size }.filter { it > 1 }.groupingBy { it }.eachCount()
         .maxWithOrNull(compareBy({ it.value }, { it.key }))
     val alike = usual?.value ?: 0
@@ -53,7 +68,14 @@ private class Fit(rows: List<List<String>>) {
  */
 private fun separatorOf(text: String): Char =
     SEPARATORS.associateWith { Fit(separated(text, it, SAMPLE_ROWS)) }
-        .maxWith(compareBy({ it.value.telling }, { it.value.alike }, { it.value.width })).key
+        .maxWith(
+            compareBy(
+                { it.value.hasTitles },
+                { it.value.transactions },
+                { it.value.alike },
+                { it.value.width }
+            )
+        ).key
 
 private fun separated(text: String, separator: Char, maxRows: Int): List<List<String>> {
     val rows = mutableListOf<List<String>>()

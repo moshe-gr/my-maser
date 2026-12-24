@@ -80,6 +80,27 @@ private fun StatementRow.traits() = Traits(description, reference, chargeDay, in
 
 private fun KnownRow.traits() = Traits(description, reference, chargeDay, installment)
 
+private val NUMBER = Regex("($MASK)?(\\d+)")
+
+/**
+ * Whether the numbers of two references may be the same in turn, as far as is kept of them. Only
+ * one names an account in words the app knows, so what's written around them says nothing.
+ */
+private fun agree(reference: String, other: String): Boolean {
+    val [numbers, others] = listOf(reference, other).map { text ->
+        NUMBER.findAll(text).map { it.groupValues[2] to it.groupValues[1].isNotEmpty() }.toList()
+    }
+    return numbers.size == others.size && numbers.zip(others).all { [mine, theirs] ->
+        val [number, isCut] = mine
+        val [their, isTheirsCut] = theirs
+        when {
+            isCut -> their.padStart(number.length, '0').endsWith(number)
+            isTheirsCut -> number.padStart(their.length, '0').endsWith(their)
+            else -> number == their
+        }
+    }
+}
+
 /** Null when both say something about themselves that can't be true of one transaction. */
 private fun likeness(row: Traits, known: Traits): Likeness? {
     fun differ(mine: Any?, other: Any?) = mine != null && other != null && mine != other
@@ -87,8 +108,8 @@ private fun likeness(row: Traits, known: Traits): Likeness? {
     // What's kept of a masked one can tell that they differ, but not that they're the same.
     val isMasked = row.isReferenceMasked || known.isReferenceMasked
     val hasReferences = areBothThere && !isMasked
-    val areOthers = if (isMasked) {
-        row.reference.takeLast(KEPT_DIGITS) != known.reference.takeLast(KEPT_DIGITS)
+    val areOthers = if (row.isReferenceMasked != known.isReferenceMasked) {
+        !agree(row.reference, known.reference)
     } else {
         row.reference != known.reference
     }

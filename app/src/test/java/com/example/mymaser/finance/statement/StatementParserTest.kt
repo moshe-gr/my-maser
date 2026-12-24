@@ -376,7 +376,7 @@ class StatementParserTest {
             "03/12/2026 | Refund | 200.00"
         )
         val read = parse(rows)
-        assertTrue(read.isSignUnsure)
+        assertEquals(read.rows.first(), read.signExample)
         assertEquals(listOf(5000L, -10000L, -20000L), read.rows.map { it.amount })
         val swapped = parseStatement(
             rows,
@@ -386,8 +386,17 @@ class StatementParserTest {
             hasMinusForOut = !read.hasMinusForOut
         )!!
         assertEquals(listOf(-5000L, 10000L, 20000L), swapped.rows.map { it.amount })
-        assertFalse(parse(StatementTable(rows.rows.take(2))).isSignUnsure)
-        assertFalse(parse(card).isSignUnsure)
+        assertNull(parse(StatementTable(rows.rows.take(2))).signExample)
+        assertNull(parse(card).signExample)
+        // What a column says is charged tells nothing of the minus in another.
+        val mixed = table(
+            "Date | Merchant | Charged amount",
+            "01/12/2026 | Gas | 10.00",
+            "Date | Merchant | Amount",
+            "02/12/2026 | Grocery | -50.00",
+            "03/12/2026 | Refund | 100.00"
+        )
+        assertEquals("Grocery", parse(mixed).signExample?.description)
     }
 
     @Test

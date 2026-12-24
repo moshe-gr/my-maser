@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.finance.statement.looksLikeStatement
 import java.time.YearMonth
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -28,9 +29,9 @@ private val DATE_OR_AMOUNT = Regex("\\d[.,/-]\\d")
 /** Whether [employer] stands over the page: a bank lists it too, beside the salary it paid. */
 private fun List<PdfCell>.isHeadedBy(employer: String): Boolean {
     val name = filter { it.text == employer }.minByOrNull { it.y } ?: return false
-    return none {
-        DATE_OR_AMOUNT.containsMatchIn(it.text) && (it.y < name.y || it.isOnLineOf(name))
-    }
+    val start = filter { it.y < name.y || it.isOnLineOf(name) }
+    return start.none { DATE_OR_AMOUNT.containsMatchIn(it.text) } &&
+        !looksLikeStatement(start, isPart = true)
 }
 
 private const val ILS = "ILS"
