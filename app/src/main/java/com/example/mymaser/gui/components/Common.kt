@@ -2,7 +2,6 @@ package com.example.mymaser.gui.components
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -25,7 +23,6 @@ import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
@@ -43,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -81,6 +79,13 @@ fun rememberSheetState(): SheetState {
     }
     return state
 }
+
+/** Text enlarged past this doesn't leave room for a name and an amount side by side. */
+private const val LARGE_TEXT_SCALE = 1.3f
+
+/** Whether the user enlarged text so much that things side by side should be stacked. */
+@Composable
+fun isLargeText(): Boolean = LocalDensity.current.fontScale > LARGE_TEXT_SCALE
 
 /** Today's date, checked again on every resume so an app left open overnight moves on. */
 @Composable
@@ -141,12 +146,7 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(48.dp)
-        )
+        IconBadge(icon, size = 80.dp)
         Text(
             text = message,
             style = MaterialTheme.typography.bodyLarge,
@@ -171,28 +171,15 @@ fun AiError.messageRes(@StringRes failed: Int): Int = when (this) {
 
 /** The round income or donation icon that leads entry rows and cards. */
 @Composable
-fun EntryTypeBadge(isDonation: Boolean, size: Dp = 40.dp, iconSize: Dp = 20.dp) {
+fun EntryTypeBadge(isDonation: Boolean, size: Dp = 40.dp) {
     val colors = MaterialTheme.maserColors
-    Box(
-        modifier = Modifier
-            .size(size)
-            .background(
-                color = if (isDonation) colors.donationContainer else colors.incomeContainer,
-                shape = CircleShape
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = with(Icons.Filled) {
-                if (isDonation) VolunteerActivism else AccountBalanceWallet
-            },
-            contentDescription = stringResource(
-                if (isDonation) R.string.donation else R.string.income
-            ),
-            tint = if (isDonation) colors.donation else colors.income,
-            modifier = Modifier.size(iconSize)
-        )
-    }
+    IconBadge(
+        icon = with(Icons.Filled) { if (isDonation) VolunteerActivism else AccountBalanceWallet },
+        contentDescription = stringResource(if (isDonation) R.string.donation else R.string.income),
+        containerColor = if (isDonation) colors.donationContainer else colors.incomeContainer,
+        contentColor = if (isDonation) colors.donation else colors.income,
+        size = size
+    )
 }
 
 /** The tags an entry carries, if any: still to be taken care of, tax-only and tax credit. */
@@ -304,6 +291,9 @@ fun LabelValueRow(
 @Composable
 fun rememberDateTimeFormat(): DateFormat =
     remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+
+@Composable
+fun rememberTimeFormat(): DateFormat = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
 
 @Composable
 fun rememberDateFormat(): DateFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }

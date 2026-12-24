@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">המעשר שלי</string>
-    <string name="type_income">הקלד הכנסה כאן</string>
+    <string name="type_income">סכום ההכנסה</string>
     <string name="type_donation">סכום התרומה</string>
     <string name="save">שמור</string>
     <string name="income">הכנסה</string>
@@ -13,7 +13,6 @@
     <string name="last_donation_info">תרומה אחרונה: %s</string>
     <string name="information_saved_successfully">נשמר</string>
     <string name="no_information_yet">אין מידע עדיין</string>
-    <string name="last_action_at">פעולה אחרונה: %s</string>
     <string name="total">סה״כ</string>
     <string name="this_year">השנה</string>
     <string name="this_month">החודש</string>
@@ -30,6 +29,9 @@
     <string name="maser_all_given">המעשר ניתן במלואו</string>
     <string name="maser_given_ahead">ניתן מראש</string>
     <string name="donated_title">נתרם</string>
+    <string name="home_attention">דורש טיפול</string>
+    <string name="home_recent">רשומות אחרונות</string>
+    <string name="see_all">הכול</string>
     <string name="add_income">הוסף הכנסה</string>
     <string name="add_donation">הוסף תרומה</string>
     <string name="home_empty_message">הוסף הכנסה ו־%1$s ממנה יתווספו למעשר. רשום תרומות כדי להפחית אותו.</string>
@@ -301,6 +303,10 @@
     <string name="chat_tab">שאל</string>
     <string name="chat_needs_ai">התשובות מחושבות עם Google Gemini, לכן צריך להפעיל ייבוא חכם בהגדרות.</string>
     <string name="add_entry">הוספה</string>
+    <string name="chat_welcome">שאל על המעשר שלך</string>
+    <string name="chat_privacy_short">על השאלות המוצעות למטה הטלפון עונה בעצמו. שאלות אחרות, וקבצים שצירפת, נשלחים ל-Google Gemini, יחד עם סכומים ורשומות כשיש בהם צורך.</string>
+    <string name="chat_details_show">איך נעשה שימוש בנתונים שלך</string>
+    <string name="chat_details_hide">הסתר פרטים</string>
     <string name="chat_intro">אפשר לשאול כל דבר על ההכנסות, התרומות והמעשר שלך. אפשר גם לצרף תמונה או PDF, שיישלחו ל-Google Gemini עם השאלה. Gemini מבין מה שאלת, וברוב השאלות הטלפון מוצא את התשובה בלי לשלוח את הרשומות שלך. בשאר השאלות נשלחים רק הסכומים והרשומות שהשאלה עוסקת בהן, יחד עם השאלות והתשובות הקודמות בשיחה. השמות ששמרת נשלחים כקודים, אלא אם צירפת קובץ. על השאלות שמוצעות כאן למטה הטלפון עונה בעצמו. אפשר גם לבקש להוסיף, לתקן או למחוק רשומות, לשמור מספרי קבלות, לרשום במה לטפל בהמשך או לקבל תזכורת על רשומה ביום שתבחר, ולעבור על השינויים לפני שהם נשמרים. השיחה לא נשמרת.</string>
     <string name="chat_hint">כתוב שאלה</string>
     <string name="chat_send">שלח</string>

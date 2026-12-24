@@ -2,6 +2,7 @@ package com.example.mymaser.gui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -25,6 +26,7 @@ import com.example.mymaser.R
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.currency.countable
 import com.example.mymaser.gui.LocalDisplayCurrency
+import com.example.mymaser.gui.components.isLargeText
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.formatPercent
 import com.example.mymaser.gui.formatSignedCurrency
@@ -56,7 +58,7 @@ private fun AmountTotals(
     donationTotal: Double,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
     ) {
@@ -64,14 +66,16 @@ private fun AmountTotals(
             Text(
                 text = formatSignedCurrency(incomeTotal, isNegative = false),
                 style = MaterialTheme.typography.labelMedium.tabular,
-                color = MaterialTheme.maserColors.income
+                color = MaterialTheme.maserColors.income,
+                softWrap = false
             )
         }
         if (donationTotal > 0) {
             Text(
                 text = formatSignedCurrency(donationTotal, isNegative = true),
                 style = MaterialTheme.typography.labelMedium.tabular,
-                color = MaterialTheme.maserColors.donation
+                color = MaterialTheme.maserColors.donation,
+                softWrap = false
             )
         }
     }
@@ -152,8 +156,8 @@ internal fun OverviewCard(
         )
     ) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                itemVerticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
@@ -161,7 +165,11 @@ internal fun OverviewCard(
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.semantics { heading() }
                 )
-                AmountTotals(totals.income, totals.donations, Modifier.weight(1f))
+                AmountTotals(
+                    totals.income,
+                    totals.donations,
+                    if (isLargeText()) Modifier else Modifier.weight(1f)
+                )
                 totals.givenShare?.let {
                     Text(
                         formatPercent(it, maxFractionDigits = 1),

@@ -12,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -56,10 +55,7 @@ fun TaxCreditSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                stringResource(R.string.tax_credit_title),
-                style = MaterialTheme.typography.titleLarge
-            )
+            SheetTitle(stringResource(R.string.tax_credit_title))
 
             if (years.none { it.eligible > 0 }) {
                 Note(stringResource(R.string.tax_credit_none))
@@ -101,16 +97,14 @@ private fun ThisYear(year: TaxYearCredit) {
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.semantics { heading() }
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatRow {
             StatTile(
                 label = stringResource(R.string.tax_credit_eligible),
-                value = shekels(year.eligible),
-                modifier = Modifier.weight(1f)
+                value = shekels(year.eligible)
             )
             StatTile(
                 label = stringResource(R.string.tax_credit_estimate),
-                value = shekels(year.credit),
-                modifier = Modifier.weight(1f)
+                value = shekels(year.credit)
             )
         }
         if (!year.reachedMinimum) {
@@ -122,10 +116,7 @@ private fun ThisYear(year: TaxYearCredit) {
                 ),
                 style = MaterialTheme.typography.bodyMedium.tabular
             )
-            LinearProgressIndicator(
-                progress = { (year.eligible / year.minimum).toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth()
-            )
+            TargetBar(year.eligible / year.minimum)
         }
         if (year.overCap > 0) {
             Text(

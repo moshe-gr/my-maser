@@ -10,12 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,6 +69,8 @@ import java.util.Locale
 /** Room below the last row so the Add button never covers its amount. */
 private val FAB_CLEARANCE = 88.dp
 
+private const val OVERVIEW_KEY = "overview"
+
 /** Last 12 months has no matching History filter, so it widens to all time. */
 private fun SummaryPeriod.toTimeFilter() = when (this) {
     SummaryPeriod.ThisMonth -> TimeFilter.ThisMonth
@@ -90,6 +93,8 @@ fun HistoryScreen(
     maserPercentage: Float = DEFAULT_MASER_PERCENTAGE,
     requested: HistoryQuery? = null,
     onRequestedShown: () -> Unit = {},
+    requestedEntry: Int? = null,
+    onRequestedEntryShown: () -> Unit = {},
     notice: @Composable () -> Unit = {}
 ) {
     if (history == null) return
@@ -140,6 +145,14 @@ fun HistoryScreen(
         monthText = requested.month?.toString()
         year = requested.year
         onRequestedShown()
+    }
+
+    LaunchedEffect(requestedEntry, editing == null) {
+        if (requestedEntry == null || editing != null) return@LaunchedEffect
+        showOverview = false
+        showTaxCredit = false
+        selectedId = requestedEntry
+        onRequestedEntryShown()
     }
 
     val now = remember(history, rememberToday()) { ZonedDateTime.now() }
@@ -221,14 +234,6 @@ fun HistoryScreen(
                     now,
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
-            } else {
-                OverviewCard(
-                    history = history,
-                    now = now,
-                    taxYear = taxYears.firstOrNull(),
-                    onOverview = { showOverview = true },
-                    onTaxCredit = { showTaxCredit = true }
-                )
             }
 
             if (groups.isEmpty()) {
@@ -246,7 +251,20 @@ fun HistoryScreen(
                 HistoryList(
                     groups = groups,
                     onClick = { selectedId = it.id },
-                    originalOf = originalOf
+                    originalOf = originalOf,
+                    overview = if (query.isActive) {
+                        null
+                    } else {
+                        {
+                            OverviewCard(
+                                history = history,
+                                now = now,
+                                taxYear = taxYears.firstOrNull(),
+                                onOverview = { showOverview = true },
+                                onTaxCredit = { showTaxCredit = true }
+                            )
+                        }
+                    }
                 )
             }
         }
@@ -313,24 +331,30 @@ fun HistoryScreen(
 private fun HistoryList(
     groups: List<Pair<HistoryPeriod, List<History>>>,
     onClick: (History) -> Unit,
-    originalOf: (History) -> History
+    originalOf: (History) -> History,
+    overview: (@Composable () -> Unit)?
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = FAB_CLEARANCE)
     ) {
+        overview?.let { item(key = OVERVIEW_KEY) { it() } }
         groups.forEach { [period, entries] ->
             stickyHeader(key = "header-$period") {
                 PeriodHeader(period, entries)
             }
-            items(entries, key = { it.id }) { entry ->
+            itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
                 HistoryItem(
                     history = entry,
                     onClick = { onClick(entry) },
                     modifier = Modifier
                         .animateItem()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    original = originalOf(entry)
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = ListItemDefaults.SegmentedGap),
+                    original = originalOf(entry),
+                    index = index,
+                    count = entries.size,
+                    showsTime = period == HistoryPeriod.Today
                 )
             }
         }
@@ -343,14 +367,13 @@ private fun PeriodHeader(period: HistoryPeriod, entries: List<History>) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(start = 20.dp, end = 32.dp, top = 16.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = periodLabel(period),
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { heading() }
             )
             EntryTotals(entries, Modifier.weight(1f))

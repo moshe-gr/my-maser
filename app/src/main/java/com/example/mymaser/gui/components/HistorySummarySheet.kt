@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
@@ -29,14 +27,11 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -55,16 +50,17 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.mymaser.R
 import com.example.mymaser.currency.countable
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.formatPercent
+import com.example.mymaser.gui.formatSignedCurrency
 import com.example.mymaser.gui.label
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
@@ -182,6 +178,15 @@ fun HistorySummarySheet(
         ) {
             SheetHeader(history, Modifier.padding(horizontal = 24.dp))
             EntryNotes(history, onFollowedUp, Modifier.padding(horizontal = 24.dp))
+            EntryButtons(
+                onEdit = onEdit,
+                onDelete = { hideThen(onDelete) },
+                modifier = Modifier.padding(horizontal = 24.dp)
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
 
             ChipRow(contentPadding = 24.dp) {
                 SummaryPeriod.entries.forEach { option ->
@@ -218,9 +223,9 @@ fun HistorySummarySheet(
                 MonthlyBarChart(
                     months = analytics.monthly,
                     color = if (history.isDonation) {
-                        MaterialTheme.maserColors.donation
+                        MaterialTheme.maserColors.donationMark
                     } else {
-                        MaterialTheme.maserColors.income
+                        MaterialTheme.maserColors.incomeMark
                     }
                 )
 
@@ -268,32 +273,6 @@ fun HistorySummarySheet(
                         )
                     }
                 }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(
-                        onClick = onEdit,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
-                        shape = MaterialTheme.shapes.small
-                    ) {
-                        Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
-                        Text(stringResource(R.string.edit), Modifier.padding(start = 8.dp))
-                    }
-                    OutlinedButton(
-                        onClick = { hideThen(onDelete) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
-                        shape = MaterialTheme.shapes.small,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        )
-                    ) {
-                        Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp))
-                        Text(stringResource(R.string.delete), Modifier.padding(start = 8.dp))
-                    }
-                }
             }
         }
     }
@@ -301,30 +280,60 @@ fun HistorySummarySheet(
 
 @Composable
 private fun SheetHeader(history: History, modifier: Modifier = Modifier) {
-    val dateFormat = rememberDateFormat()
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        EntryTypeBadge(history.isDonation, size = 48.dp, iconSize = 24.dp)
+    val dateFormat = rememberDateTimeFormat()
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        EntryTypeBadge(history.isDonation, size = 48.dp)
         Column {
             Text(
                 text = history.name,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() }
+            )
+            StatValue(
+                formatSignedCurrency(
+                    history.amount.toDouble(),
+                    history.isDonation,
+                    history.currency
+                ),
+                style = MaterialTheme.typography.headlineLarge
             )
             Text(
-                text = stringResource(
-                    R.string.summary_entry_subtitle,
-                    formatCurrency(history.amount.toDouble(), currencyCode = history.currency),
-                    dateFormat.format(Date(history.timeStamp))
-                ),
-                style = MaterialTheme.typography.bodyMedium.tabular,
+                text = dateFormat.format(Date(history.timeStamp)),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            EntryTags(history, Modifier.padding(top = 4.dp))
+            EntryTags(history, Modifier.padding(top = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun EntryButtons(onEdit: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FilledTonalButton(
+            onClick = onEdit,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp),
+            shape = MaterialTheme.shapes.small
+        ) {
+            Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
+            Text(stringResource(R.string.edit), Modifier.padding(start = 8.dp))
+        }
+        OutlinedButton(
+            onClick = onDelete,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp),
+            shape = MaterialTheme.shapes.small,
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.error
+            )
+        ) {
+            Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp))
+            Text(stringResource(R.string.delete), Modifier.padding(start = 8.dp))
         }
     }
 }
@@ -368,21 +377,23 @@ private fun EntryNotes(history: History, onFollowedUp: () -> Unit, modifier: Mod
 
 @ScreenPreviews
 @Composable
-private fun EntryNotesPreview() {
+private fun EntryDetailsPreview() {
+    val entry = History(
+        id = 1,
+        timeStamp = 1_794_000_000_000,
+        name = "Yad Eliezer",
+        amount = 200F,
+        isDonation = true,
+        receipt = "12-AB",
+        note = "Not in the 2026 tax report, ask the tax authority",
+        followUp = true
+    )
     MaserPreview {
-        EntryNotes(
-            History(
-                id = 1,
-                timeStamp = 1_794_000_000_000,
-                name = "Yad Eliezer",
-                amount = 200F,
-                isDonation = true,
-                receipt = "12-AB",
-                note = "Not in the 2026 tax report, ask the tax authority",
-                followUp = true
-            ),
-            onFollowedUp = {}
-        )
+        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            SheetHeader(entry)
+            EntryNotes(entry, onFollowedUp = {})
+            EntryButtons(onEdit = {}, onDelete = {})
+        }
     }
 }
 
@@ -402,33 +413,29 @@ private fun StatGrid(history: History, analytics: NameAnalytics, period: Summary
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatRow {
             StatTile(
                 label = stringResource(R.string.total),
                 value = formatCurrency(analytics.total),
-                supporting = changeText,
-                modifier = Modifier.weight(1f)
+                supporting = changeText
             )
             StatTile(
                 label = stringResource(R.string.entries_count),
                 value = analytics.count.toString(),
-                supporting = shareText,
-                modifier = Modifier.weight(1f)
+                supporting = shareText
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatRow {
             StatTile(
                 label = stringResource(R.string.average),
-                value = if (analytics.count > 0) formatCurrency(analytics.average) else EMPTY_VALUE,
-                modifier = Modifier.weight(1f)
+                value = if (analytics.count > 0) formatCurrency(analytics.average) else EMPTY_VALUE
             )
             if (history.isTaxOnlyDonation) {
                 StatTile(
                     label = stringResource(R.string.summary_not_counted),
                     value = formatCurrency(
                         analytics.entries.filter { it.isTaxOnly }.sumOf { it.amount.toDouble() }
-                    ),
-                    modifier = Modifier.weight(1f)
+                    )
                 )
             } else {
                 StatTile(
@@ -439,8 +446,7 @@ private fun StatGrid(history: History, analytics: NameAnalytics, period: Summary
                             R.string.summary_added_to_maser
                         }
                     ),
-                    value = formatCurrency(abs(analytics.maserEffect)),
-                    modifier = Modifier.weight(1f)
+                    value = formatCurrency(abs(analytics.maserEffect))
                 )
             }
         }
@@ -448,49 +454,6 @@ private fun StatGrid(history: History, analytics: NameAnalytics, period: Summary
 }
 
 private const val EMPTY_VALUE = "—"
-private val STAT_MIN_FONT_SIZE = 12.sp
-
-@Composable
-internal fun StatTile(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    supporting: String? = null
-) {
-    Card(
-        modifier = modifier.semantics(mergeDescendants = true) {},
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            // Long amounts shrink to fit rather than being cut off, which would read as another number.
-            BasicText(
-                text = value,
-                style = MaterialTheme.typography.titleLarge.tabular.copy(
-                    color = LocalContentColor.current
-                ),
-                maxLines = 1,
-                autoSize = TextAutoSize.StepBased(
-                    minFontSize = STAT_MIN_FONT_SIZE,
-                    maxFontSize = MaterialTheme.typography.titleLarge.fontSize
-                )
-            )
-            if (supporting != null) {
-                Text(
-                    text = supporting,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun InfoLine(

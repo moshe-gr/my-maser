@@ -60,7 +60,6 @@ import com.example.mymaser.gui.components.EmailImportCard
 import com.example.mymaser.gui.components.EntryForm
 import com.example.mymaser.gui.components.EntryTypeSelector
 import com.example.mymaser.gui.components.FollowUpCard
-import com.example.mymaser.gui.components.ForecastCard
 import com.example.mymaser.gui.components.ForecastSheet
 import com.example.mymaser.gui.components.ImportButton
 import com.example.mymaser.gui.components.ImportReviewSheet
@@ -69,6 +68,7 @@ import com.example.mymaser.gui.components.QuickAddField
 import com.example.mymaser.gui.components.RatesNotice
 import com.example.mymaser.gui.components.ReminderPromptCard
 import com.example.mymaser.gui.components.RemindersOffDialog
+import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.rememberAmountInput
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.gui.words
@@ -79,7 +79,6 @@ import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.NextStep
 import com.example.mymaser.history.TaxCreditViewModel
 import com.example.mymaser.history.TypeFilter
-import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.followUpDay
 import com.example.mymaser.history.toNewEntry
 import com.example.mymaser.history.toPrefill
@@ -338,6 +337,8 @@ fun MainScreen(
         ) {
             composable(ScreenTypes.Home.route) {
                 val totalMaser by viewModel.totalMaser.collectAsStateWithLifecycle()
+                val pace by viewModel.pace.collectAsStateWithLifecycle()
+                var showForecast by rememberSaveable { mutableStateOf(false) }
                 HomeScreen(
                     history = history,
                     totalMaser = totalMaser,
@@ -345,11 +346,14 @@ fun MainScreen(
                     onTotalShown = { viewModel.lastShownTotal = it },
                     onAddIncome = { openForm(isDonation = false) },
                     onAddDonation = { openForm(isDonation = true) },
+                    onOpenEntry = { navigationViewModel.requestEntry(it.id) },
+                    onSeeAll = { navController.openTab(ScreenTypes.History) },
+                    onForecast = { showForecast = true },
+                    forecast = forecast,
+                    pace = pace,
+                    originalOf = viewModel::original,
                     maserPercentage = maserPercentage,
-                    notice = {
-                        ForecastSummary(forecast, viewModel, taxViewModel)
-                        ratesNotice()
-                    },
+                    notice = ratesNotice,
                     actions = {
                         HomeActions(
                             viewModel,
@@ -362,10 +366,20 @@ fun MainScreen(
                         )
                     }
                 )
+                if (showForecast) {
+                    val taxProjection by taxViewModel.projection.collectAsStateWithLifecycle()
+                    ForecastSheet(
+                        forecast = forecast,
+                        pace = pace,
+                        taxCredit = taxProjection,
+                        onDismiss = { showForecast = false }
+                    )
+                }
             }
             composable(ScreenTypes.History.route) {
                 val taxYears by taxViewModel.years.collectAsStateWithLifecycle()
                 val requested by navigationViewModel.historyFilter.collectAsStateWithLifecycle()
+                val requestedEntry by navigationViewModel.entry.collectAsStateWithLifecycle()
                 val claimedTaxYears by taxViewModel.claimedYears.collectAsStateWithLifecycle()
                 HistoryScreen(
                     history = history,
@@ -384,6 +398,8 @@ fun MainScreen(
                     maserPercentage = maserPercentage,
                     requested = requested,
                     onRequestedShown = navigationViewModel::consumeHistoryFilter,
+                    requestedEntry = requestedEntry,
+                    onRequestedEntryShown = navigationViewModel::consumeEntry,
                     notice = ratesNotice
                 )
             }
@@ -501,29 +517,7 @@ private fun NavigationRequests(
     }
 }
 
-/** The year-end forecast card, with its breakdown in a sheet. */
-@Composable
-private fun ForecastSummary(
-    forecast: YearEndForecast?,
-    viewModel: HistoryViewModel,
-    taxViewModel: TaxCreditViewModel
-) {
-    val pace by viewModel.pace.collectAsStateWithLifecycle()
-    val taxProjection by taxViewModel.projection.collectAsStateWithLifecycle()
-    var showDetails by rememberSaveable { mutableStateOf(false) }
-
-    ForecastCard(forecast = forecast, pace = pace, onClick = { showDetails = true })
-    if (showDetails) {
-        ForecastSheet(
-            forecast = forecast,
-            pace = pace,
-            taxCredit = taxProjection,
-            onDismiss = { showDetails = false }
-        )
-    }
-}
-
-/** Emails to review, entries to take care of, quick add, entries due around now, other next steps and the invitation to turn on reminders. */
+/** Quick add, what needs attention, entries due around now and the invitation to turn on reminders. */
 @Composable
 private fun HomeActions(
     viewModel: HistoryViewModel,
@@ -539,6 +533,11 @@ private fun HomeActions(
     val predictions by viewModel.predictions.collectAsStateWithLifecycle()
     val reminderPrompt by viewModel.reminderPrompt.collectAsStateWithLifecycle()
 
+    QuickAddField(onSubmit = importViewModel::quickAdd)
+    val needsAttention = pendingEmails.isNotEmpty() || followUps > 0 || nextSteps.isNotEmpty()
+    AnimatedPresence(Unit.takeIf { needsAttention }) {
+        SectionHeader(stringResource(R.string.home_attention))
+    }
     AnimatedPresence(pendingEmails.size.takeIf { it > 0 }) { count ->
         EmailImportCard(
             emails = count,
@@ -555,13 +554,6 @@ private fun HomeActions(
             onRemind = if (followUpRemindersOn) null else viewModel::enableFollowUpReminders
         )
     }
-    QuickAddField(onSubmit = importViewModel::quickAdd)
-    DueCards(
-        predictions = predictions,
-        onLog = { onSave(it.toNewEntry()) },
-        onOpen = { navigationViewModel.requestPrefill(it.toPrefill()) },
-        onSkip = viewModel::dismissPrediction
-    )
     nextSteps.forEach { step ->
         key(step.key) {
             NextStepCard(
@@ -571,6 +563,12 @@ private fun HomeActions(
             )
         }
     }
+    DueCards(
+        predictions = predictions,
+        onLog = { onSave(it.toNewEntry()) },
+        onOpen = { navigationViewModel.requestPrefill(it.toPrefill()) },
+        onSkip = viewModel::dismissPrediction
+    )
     AnimatedPresence(reminderPrompt) { source ->
         ReminderPromptCard(
             sourceName = source,

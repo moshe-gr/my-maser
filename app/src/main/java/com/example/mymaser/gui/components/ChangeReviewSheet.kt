@@ -157,11 +157,10 @@ private fun ChangeReviewContent(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
+        SheetTitle(
             stringResource(
                 if (review.chooseFrom) R.string.changes_choose else R.string.changes_title
-            ),
-            style = MaterialTheme.typography.titleLarge
+            )
         )
         if (review.isEmpty) {
             Text(stringResource(R.string.changes_none), style = MaterialTheme.typography.bodyLarge)

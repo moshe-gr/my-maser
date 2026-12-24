@@ -295,7 +295,7 @@ private fun ColumnScope.Review(
     val chosen = rows.indices.filter { rows[it].selected }.map { entries[it] }
     val allChosenValid = chosen.none { it == null }
 
-    Text(stringResource(R.string.import_review_title), style = MaterialTheme.typography.titleLarge)
+    SheetTitle(stringResource(R.string.import_review_title))
     ReadOnPhone(state, onReadWithGemini = { readAgain(onReadWithGemini) })
     state.failure?.let { Unfinished(it, onRetry = { readAgain(onRetry) }) }
     LockedNote(state.locked)
