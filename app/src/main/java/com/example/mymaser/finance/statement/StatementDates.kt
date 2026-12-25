@@ -1,7 +1,9 @@
 package com.example.mymaser.finance.statement
 
+import com.example.mymaser.ai.fullYear
 import com.example.mymaser.ai.parseDate
 import java.time.LocalDate
+import java.time.YearMonth
 
 /** Which of the first two numbers in `11/05/2026` is the day. */
 internal enum class DateOrder {
@@ -22,7 +24,17 @@ private class PrintedDate(val dayFirst: LocalDate?, val monthFirst: LocalDate?)
 private fun printedDate(text: String): PrintedDate? {
     val date = text.visible().substringBefore('T').substringBefore(' ')
     val [_, first, second, year] = THREE_NUMBERS.matchEntire(date)?.groupValues ?: return null
-    return PrintedDate(parseDate("$first/$second/$year"), parseDate("$second/$first/$year"))
+    val [one, other] = listOf(first, second).map(String::toInt)
+    return PrintedDate(
+        dayOf(fullYear(year), month = other, day = one),
+        dayOf(fullYear(year), month = one, day = other)
+    )
+}
+
+/** Null when there's no such day. Most dates are one only one way round, and throwing is slow. */
+private fun dayOf(year: Int, month: Int, day: Int): LocalDate? {
+    if (month !in 1..LAST_MONTH) return null
+    return YearMonth.of(year, month).takeIf { it.isValidDay(day) }?.atDay(day)
 }
 
 /**
@@ -30,7 +42,7 @@ private fun printedDate(text: String): PrintedDate? {
  * all of [dates] may be either, it's [otherwise].
  */
 internal fun dateOrder(dates: List<String>, otherwise: DateOrder = DateOrder.DayFirst): DateOrder {
-    val printed = dates.mapNotNull(::printedDate)
+    val printed = dates.mapNotNull { printedDate(it) ?: inYear(it, LEAP_YEAR) }
     val isMonthFirst = printed.any { it.dayFirst == null && it.monthFirst != null }
     val isDayFirst = printed.any { it.monthFirst == null && it.dayFirst != null }
     return when {
@@ -44,9 +56,76 @@ internal fun dateOrder(dates: List<String>, otherwise: DateOrder = DateOrder.Day
 /** The day in [text], or null when it isn't one or, with an unclear [order], may be another. */
 internal fun readDate(text: String, order: DateOrder): LocalDate? {
     val printed = printedDate(text)
-    if (order == DateOrder.DayFirst || printed == null) return parseDate(text)
-    if (order == DateOrder.MonthFirst) return printed.monthFirst
-    return listOfNotNull(printed.dayFirst, printed.monthFirst).distinct().singleOrNull()
+        ?: return parseDate(text)
+    return when (order) {
+        DateOrder.DayFirst -> printed.dayFirst
+
+        DateOrder.MonthFirst -> printed.monthFirst
+
+        DateOrder.Unclear ->
+            listOfNotNull(printed.dayFirst, printed.monthFirst).distinct().singleOrNull()
+    }
+}
+
+private val DAY_AND_MONTH = Regex("\\d{1,2}[/.]\\d{1,2}")
+
+/** Has every day there is. */
+private const val LEAP_YEAR = 2024
+
+private fun inYear(text: String, year: Int): PrintedDate? =
+    text.visible().takeIf(DAY_AND_MONTH::matches)?.let { printedDate("$it/$year") }
+
+/** The first and last of the dates over a statement's table. */
+internal data class StatementDays(val first: LocalDate, val last: LocalDate)
+
+/** A statement's only date may be the first of its days, so one so soon after may be as well. */
+private const val MONTHS_AFTER = 3L
+
+/**
+ * The day in [text], which has no year: one of the statement's own [days], else the last such day
+ * before them. Null when it may as well be one soon after.
+ */
+internal fun readDayAndMonth(text: String, days: StatementDays, order: DateOrder): LocalDate? =
+    dayWithin(text, days.first, days.last, order)
+        ?: dayWithin(
+            text,
+            days.last.minusYears(1).plusDays(1),
+            days.last.plusMonths(MONTHS_AFTER),
+            order
+        )
+
+/** The only day from [from] to [to] that [text], which has no year, may be. */
+internal fun dayWithin(text: String, from: LocalDate, to: LocalDate, order: DateOrder): LocalDate? =
+    (from.year..to.year).mapNotNull { inYear(text, it) }
+        .flatMap { printed ->
+            listOfNotNull(
+                printed.dayFirst.takeIf { order != DateOrder.MonthFirst },
+                printed.monthFirst.takeIf { order != DateOrder.DayFirst }
+            )
+        }
+        .filter { it in from..to }.distinct().singleOrNull()
+
+/**
+ * The days a statement is of, going by the dates over its table, for transactions without a year.
+ * Null when there are none, or they're so far apart that the year could be another. Its last day
+ * may be still to come, but years ahead is something else, such as when a card expires. When they
+ * don't tell their own order, it's [order], that of the transactions; null if that's unclear too.
+ */
+internal fun statementDays(
+    preface: List<String>,
+    today: LocalDate,
+    order: DateOrder
+): StatementDays? {
+    val dates = preface.flatMap { DATE_IN_TEXT.findAll(it.visible()) }.map { it.value }
+        .filter { date ->
+            anyDate(date)?.let { it.year in STATEMENT_YEARS && !it.isAfter(today.plusYears(1)) }
+                ?: false
+        }
+    if (dates.isEmpty()) return null
+    val own = dateOrder(dates, otherwise = order)
+    val days = dates.map { readDate(it, own) ?: return null }
+    return StatementDays(days.min(), days.max())
+        .takeIf { it.first.isAfter(it.last.minusYears(1)) }
 }
 
 private const val SHORTEST_DATE = 6
@@ -59,6 +138,10 @@ private fun anyDate(text: String): LocalDate? {
 }
 
 internal fun isDate(text: String): Boolean = anyDate(text) != null
+
+/** Also a day without a year, as long as nothing else is beside it. */
+internal fun isDay(text: String): Boolean =
+    isDate(text) || (' ' !in text.visible() && looksLikeDate(text))
 
 private const val MONTH_NAME =
     "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|" +

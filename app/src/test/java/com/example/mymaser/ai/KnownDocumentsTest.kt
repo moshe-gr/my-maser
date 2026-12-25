@@ -340,6 +340,40 @@ class KnownDocumentsTest {
         }
     }
 
+    /** Transactions with a balance, printed [offLine], that none of the [titles] is for. */
+    private fun account(titles: List<String>, offLine: Float = 0f) = cellsOf(
+        Page().apply {
+            val columns = listOf(500f, 400f, 250f)
+            right(1, 40f, 560f, "Account statement")
+            titles.forEachIndexed { index, title -> right(1, 65f, columns[index], title) }
+            repeat(9) { index ->
+                val y = 80f + index * 15f
+                listOf("0${index + 1}/03", "Shop", "45.00").forEachIndexed { column, text ->
+                    right(1, y, columns[column], text)
+                }
+                right(1, y - offLine, 150f, "1,045.00")
+            }
+        }.glyphs
+    )
+
+    @Test
+    fun `an amount beside another under one title is still an amount`() {
+        listOf(
+            account(listOf("Day", "What", "Sum")),
+            account(listOf("Branch 12", "Main street", "Page 1")),
+            account(listOf("Date", "Description", "Amount"), offLine = 2.4f)
+        ).forEach { assertTrue(looksLikeStatement(it)) }
+        val start = Page().apply {
+            listOf("Date" to 500f, "Description" to 400f, "Amount" to 250f)
+                .forEach { [title, x] -> right(1, 65f, x, title) }
+        }
+        val amounts = Page().apply {
+            right(1, 80f, 250f, "₪500")
+            right(1, 80f, 200f, "₪900")
+        }
+        assertTrue(looksLikeStatement(cellsOf(start.glyphs + amounts.glyphs), isPart = true))
+    }
+
     @Test
     fun `a statement mentioned in a sentence names no document`() {
         val day = "25/03/2026"

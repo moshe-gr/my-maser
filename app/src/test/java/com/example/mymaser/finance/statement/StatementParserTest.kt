@@ -1,6 +1,7 @@
 package com.example.mymaser.finance.statement
 
 import com.example.mymaser.ai.Page
+import com.example.mymaser.ai.PdfCell
 import com.example.mymaser.ai.cellsOf
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -31,6 +32,18 @@ class StatementMoneyTest {
         listOf("ש''ח", "ש'ח", "ש״ח", "ש׳׳ח").forEach {
             assertEquals(it, StatementMoney(1000, "ILS"), parseMoney("10.00 $it"))
         }
+    }
+
+    @Test
+    fun aBalancesMarkTellsWhetherItIsOwed() {
+        listOf("50.00 ח", "50.00 חובה", "50.00 ח חובה", "-50.00 ח", "₪50.00 ח").forEach {
+            assertEquals(it, -5000L, parseBalance(it)?.minor)
+        }
+        listOf("50.00 ז", "50.00 זכות", "50.00 ז זכות", "50.00", "50.00 ש\"ח").forEach {
+            assertEquals(it, 5000L, parseBalance(it)?.minor)
+        }
+        assertEquals("ILS", parseBalance("50.00 ש\"ח")?.currency)
+        assertNull(parseBalance("חובה"))
     }
 
     @Test
@@ -736,6 +749,510 @@ class StatementParserTest {
         assertEquals("חשמל לבית", read.rows[1].description)
         assertEquals(SumCheck.AddsUp, read.sums)
         assertTrue(looksLikeStatement(cells))
+    }
+
+    /** Prints each text of a line with its right edge at the place given for its column. */
+    private fun Page.line(y: Float, columns: List<Float>, vararg cells: String) =
+        cells.forEachIndexed { index, text ->
+            if (text.isNotEmpty()) right(1, y, columns[index], text)
+        }
+
+    @Test
+    fun aPdfsLongNameStaysUnderItsOwnTitle() {
+        val columns = listOf(80f, 160f, 240f, 320f, 420f, 560f)
+        val name = "העברה לחשבון של חברת הדוגמה הגדולה"
+        val page = Page().apply {
+            line(80f, columns, "יתרה", "זכות", "חובה", "אסמכתא", "תיאור", "תאריך")
+            line(95f, columns, "900.00", "", "100.00", "", name, "01/12/2026")
+            line(110f, columns, "850.00", "", "50.00", "4321", "מים", "02/12/2026")
+        }
+        val read = parse(pdfTable(cellsOf(page.glyphs)))
+        assertEquals(listOf(name, "מים"), read.rows.map { it.description })
+        assertEquals(listOf("", "4321"), read.rows.map { it.reference })
+    }
+
+    @Test
+    fun aPdfsNameUnderTwoTitlesGoesToTheCloserOne() {
+        fun cell(y: Float, left: Float, right: Float, text: String) =
+            PdfCell(page = 1, y = y, left = left, right = right, text = text)
+
+        val read = parse(
+            pdfTable(
+                listOf(
+                    cell(80f, 20f, 50f, "חובה"),
+                    cell(80f, 85f, 100f, "Ref"),
+                    cell(80f, 215f, 240f, "תיאור"),
+                    cell(80f, 300f, 340f, "תאריך"),
+                    cell(95f, 20f, 50f, "100.00"),
+                    // It starts with one title and ends with the other.
+                    cell(95f, 85f, 240f, "העברה לחשבון של חברת הדוגמה"),
+                    cell(95f, 290f, 340f, "01/12/2026")
+                )
+            )
+        )
+        assertEquals("העברה לחשבון של חברת הדוגמה", read.rows.single().description)
+        assertEquals("", read.rows.single().reference)
+    }
+
+    @Test
+    fun aPdfsNameInPartsStaysUnderItsTitle() {
+        fun cell(y: Float, left: Float, right: Float, text: String) =
+            PdfCell(page = 1, y = y, left = left, right = right, text = text)
+
+        val read = parse(
+            pdfTable(
+                listOf(
+                    cell(80f, 20f, 50f, "חובה"),
+                    cell(80f, 85f, 100f, "Ref"),
+                    cell(80f, 215f, 240f, "תיאור"),
+                    cell(80f, 400f, 450f, "תאריך"),
+                    cell(95f, 20f, 50f, "100.00"),
+                    // Together they start closer to the other title than they end to their own.
+                    cell(95f, 95f, 240f, "קבע לחברת הדוגמה"),
+                    cell(95f, 250f, 290f, "הוראת"),
+                    cell(95f, 400f, 450f, "01/12/2026"),
+                    cell(105f, 215f, 240f, "לגז")
+                )
+            )
+        )
+        assertEquals("הוראת קבע לחברת הדוגמה לגז", read.rows.single().description)
+        assertEquals("", read.rows.single().reference)
+    }
+
+    @Test
+    fun aPdfsTitlesMayTakeTwoLines() {
+        val columns = listOf(100f, 200f, 300f, 450f, 560f)
+        val page = Page().apply {
+            right(1, 60f, 560f, "עסקאות בארץ")
+            line(80f, columns, "סכום", "סכום", "תאריך", "שם בית", "תאריך")
+            line(90f, columns, "חיוב", "עסקה", "חיוב", "העסק", "עסקה")
+            line(110f, columns, "50.00", "150.00", "10/12/2026", "מכולת", "01/12/2026")
+        }
+        val read = parse(pdfTable(cellsOf(page.glyphs)))
+        assertEquals(StatementKind.Card, read.kind)
+        val row = read.rows.single()
+        assertEquals(LocalDate.of(2026, 12, 1), row.day)
+        assertEquals(LocalDate.of(2026, 12, 10), row.chargeDay)
+        assertEquals("מכולת", row.description)
+        assertEquals(-5000L, row.amount)
+        assertEquals(15000L, row.originalAmount)
+    }
+
+    @Test
+    fun aPdfsWrappedNameIsReadWhole() {
+        val columns = listOf(100f, 250f, 420f, 560f)
+
+        fun names(print: Page.() -> Unit) = parse(
+            pdfTable(
+                cellsOf(
+                    Page().apply {
+                        line(80f, columns, "יתרה", "חובה", "תיאור", "תאריך")
+                        print()
+                    }.glyphs
+                )
+            )
+        ).rows.map { it.description }
+
+        val expected = listOf("הוראת קבע לחברת הדוגמה", "מים")
+        assertEquals(
+            expected,
+            names {
+                line(100f, columns, "900.00", "100.00", "הוראת קבע", "01/12/2026")
+                line(110f, columns, "", "", "לחברת הדוגמה")
+                line(125f, columns, "850.00", "50.00", "מים", "02/12/2026")
+            }
+        )
+        // Hebrew goes on from the right also when a wide space parts it.
+        assertEquals(
+            expected,
+            names {
+                line(100f, columns, "900.00", "100.00", "הוראת קבע", "01/12/2026")
+                right(1, 110f, 420f, "לחברת")
+                right(1, 110f, 380f, "הדוגמה")
+                line(125f, columns, "850.00", "50.00", "מים", "02/12/2026")
+            }
+        )
+        // The same when it's the transaction's own line that is parted.
+        assertEquals(
+            listOf("הוראת קבע לגז", "מים"),
+            names {
+                line(100f, columns, "900.00", "100.00", "", "01/12/2026")
+                right(1, 100f, 420f, "הוראת")
+                right(1, 100f, 380f, "קבע")
+                line(110f, columns, "", "", "לגז")
+                line(125f, columns, "850.00", "50.00", "מים", "02/12/2026")
+            }
+        )
+        // The day in the middle of the two lines.
+        assertEquals(
+            expected,
+            names {
+                line(100f, columns, "", "", "הוראת קבע")
+                line(105f, columns, "900.00", "100.00", "", "01/12/2026")
+                line(110f, columns, "", "", "לחברת הדוגמה")
+                line(125f, columns, "850.00", "50.00", "מים", "02/12/2026")
+            }
+        )
+    }
+
+    @Test
+    fun aPdfsNameMayTakeTwoLinesOverItsDay() {
+        val columns = listOf(100f, 250f, 420f, 560f)
+
+        fun names(print: Page.() -> Unit) = parse(
+            Page().apply {
+                line(80f, columns, "יתרה", "חובה", "תיאור", "תאריך")
+                print()
+            }
+        ).rows.map { it.description }
+
+        // As far from each other as from the day.
+        assertEquals(
+            listOf("הוראת קבע לחברת הדוגמה", "מים"),
+            names {
+                line(100f, columns, "", "", "הוראת")
+                line(110f, columns, "", "", "קבע")
+                line(120f, columns, "900.00", "100.00", "לחברת הדוגמה", "01/12/2026")
+                line(135f, columns, "850.00", "50.00", "מים", "02/12/2026")
+            }
+        )
+        // Between two transactions, the widest space tells where one name ends.
+        assertEquals(
+            listOf("הוראת קבע לחברת הדוגמה", "העברה לחשבון אחר"),
+            names {
+                line(100f, columns, "900.00", "100.00", "הוראת קבע", "01/12/2026")
+                line(110f, columns, "", "", "לחברת הדוגמה")
+                line(122f, columns, "", "", "העברה")
+                line(131f, columns, "", "", "לחשבון")
+                line(141f, columns, "850.00", "50.00", "אחר", "02/12/2026")
+            }
+        )
+    }
+
+    @Test
+    fun aNameGoesOnWithItsOwnTransactionWhenItsDayIsLeftOut() {
+        val columns = listOf(100f, 250f, 420f, 560f)
+        val page = Page().apply {
+            line(80f, columns, "יתרה", "חובה", "תיאור", "תאריך")
+            line(95f, columns, "900.00", "100.00", "חשמל", "01/12/2026")
+            line(110f, columns, "850.00", "50.00", "הוראת קבע", "")
+            line(120f, columns, "", "", "לחברת הדוגמה")
+            line(132f, columns, "800.00", "50.00", "מים", "02/12/2026")
+        }
+        val read = parse(page)
+        assertEquals(
+            listOf("חשמל", "הוראת קבע לחברת הדוגמה", "מים"),
+            read.rows.map { it.description }
+        )
+        assertEquals(listOf(1, 1, 2), read.rows.map { it.day.dayOfMonth })
+    }
+
+    @Test
+    fun aRemarkUnderAnotherColumnIsNoPartOfAName() {
+        val columns = listOf(100f, 250f, 420f, 560f)
+        val page = Page().apply {
+            line(80f, columns, "יתרה", "חובה", "תיאור", "תאריך")
+            line(95f, columns, "900.00", "100.00", "חשמל", "01/12/2026")
+            line(105f, columns, "", "משוער", "לבית")
+            line(120f, columns, "850.00", "50.00", "מים", "02/12/2026")
+        }
+        val read = parse(page)
+        assertEquals(listOf("חשמל", "מים"), read.rows.map { it.description })
+        assertEquals(SumCheck.AddsUp, read.sums)
+    }
+
+    @Test
+    fun aSectionsNameIsNoPartOfAPdfsTransaction() {
+        val columns = listOf(100f, 420f, 560f)
+
+        fun read(vararg names: String) = parse(
+            Page().apply {
+                line(80f, columns, "סכום חיוב", "בית עסק", "תאריך")
+                line(95f, columns, "50.00", "מכולת", "01/12/2026")
+                names.forEachIndexed { index, name ->
+                    line(107f + index * 24f, columns, "", name)
+                    line(119f + index * 24f, columns, "20.00", "קפה", "02/12/2026")
+                }
+            }
+        )
+        listOf("עסקאות", "עסקות").forEach { word ->
+            val pending = read("$word שטרם נקלטו")
+            assertEquals("מכולת", pending.rows.single().description)
+            assertEquals(1, pending.pending)
+            val posted = read("$word שטרם נקלטו", "$word בארץ")
+            assertEquals(listOf("מכולת", "קפה"), posted.rows.map { it.description })
+            assertEquals(1, posted.pending)
+            assertEquals(1, read("$word עתידיות").pending)
+        }
+    }
+
+    @Test
+    fun aSectionsNameRightOverTwoLinesOfTitlesIsNoTitle() {
+        val columns = listOf(100f, 200f, 300f, 450f, 560f)
+        val page = Page().apply {
+            right(1, 65f, 450f, "עסקאות שטרם נקלטו")
+            line(80f, columns, "סכום", "סכום", "תאריך", "שם בית", "תאריך")
+            line(90f, columns, "חיוב", "עסקה", "חיוב", "העסק", "עסקה")
+            line(110f, columns, "50.00", "150.00", "10/12/2026", "מכולת", "01/12/2026")
+        }
+        val read = parse(page)
+        assertEquals(1, read.pending)
+        assertTrue(read.rows.isEmpty())
+    }
+
+    /** An account's page that prints each day once and without its year, as Leumi's does. */
+    private fun accountPage(vararg preface: String) = Page().apply {
+        val columns = listOf(120f, 220f, 320f, 370f, 500f, 535f, 575f)
+        preface.forEachIndexed { index, text -> right(1, 30f + index * 12f, 575f, text) }
+        line(80f, columns, "יתרה", "חובה", "זכות", "אסמכתא", "מקור", "ערך", "תאריך")
+        line(95f, columns, "50.00 ח חובה", "150.00", "", "111", "חשמל", "", "30/12")
+        // The balance a little over the line of the rest.
+        line(107.6f, columns, "950.00")
+        line(110f, columns, "", "", "1,000.00", "222", "משכורת", "", "")
+        line(125f, columns, "1,150.00", "", "200.00", "333", "העברה", "", "2/01")
+    }
+
+    private fun parse(page: Page) = parse(pdfTable(cellsOf(page.glyphs)))
+
+    @Test
+    fun daysWithoutAYearOrPrintedOnceAreRead() {
+        val page = accountPage("תאריך: 05/01/2026", "דף חשבון")
+        assertTrue(looksLikeStatement(cellsOf(page.glyphs)))
+        val read = parse(page)
+        assertEquals(StatementKind.Bank, read.kind)
+        assertEquals(
+            listOf(
+                LocalDate.of(2025, 12, 30),
+                LocalDate.of(2025, 12, 30),
+                LocalDate.of(2026, 1, 2)
+            ),
+            read.rows.map { it.day }
+        )
+        assertEquals(listOf(-15000L, 100000L, 20000L), read.rows.map { it.amount })
+        assertEquals(listOf(-5000L, 95000L, 115000L), read.rows.map { it.balance })
+        assertEquals(listOf("חשמל", "משכורת", "העברה"), read.rows.map { it.description })
+        assertEquals(SumCheck.AddsUp, read.sums)
+        assertTrue(read.unread.isEmpty())
+    }
+
+    @Test
+    fun aDayWithoutAYearIsNotGuessed() {
+        assertTrue(parse(accountPage()).rows.isEmpty())
+        // The statement may be of either.
+        val unsure = parse(accountPage("תאריך: 05/01/2026", "מיום: 01/01/2024"))
+        assertTrue(unsure.rows.isEmpty())
+        assertEquals(3, unsure.unread.size)
+    }
+
+    private val yearless = "תאריך | תיאור | חובה | יתרה"
+
+    @Test
+    fun aPeriodThatIsNotOverYetTellsTheYear() {
+        val rows = arrayOf("02/12 | חשמל | 100.00 | 900.00", "15/12 | מים | 50.00 | 850.00")
+        listOf("01/12/2026 - 31/12/2026", "01/01/2026 - 31/12/2026", "20/12/2026").forEach {
+            val read = parse(table("לתקופה $it", yearless, *rows))
+            assertEquals(
+                it,
+                listOf(LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 15)),
+                read.rows.map { row -> row.day }
+            )
+        }
+        // A card's last day, years ahead, isn't the statement's.
+        val old = parse(table("05/01/2026 בתוקף עד 31/12/2030", yearless, *rows))
+        assertEquals(listOf(2025, 2025), old.rows.map { it.day.year })
+    }
+
+    @Test
+    fun aDaySoonAfterTheOnlyDateMayBeOfEitherYear() {
+        val read = parse(
+            table(
+                "יתרה ליום 30/11/2026",
+                yearless,
+                "02/12 | חשמל | 100.00 | 900.00",
+                "15/12 | מים | 50.00 | 850.00"
+            )
+        )
+        assertTrue(read.rows.isEmpty())
+        assertEquals(2, read.unread.size)
+    }
+
+    @Test
+    fun aChargeDayWithoutAYearComesAfterItsPurchase() {
+        fun chargeDay(day: String, charged: String) = parse(
+            table(
+                "תאריך הפקה: 15/12/2026",
+                "תאריך עסקה | שם בית עסק | סכום חיוב | תאריך חיוב",
+                "$day | מכולת | 50.00 | $charged"
+            )
+        ).rows.single().chargeDay
+        assertEquals(LocalDate.of(2027, 1, 2), chargeDay("05/12", "02/01"))
+        assertEquals(LocalDate.of(2026, 12, 10), chargeDay("20/11/2026", "10/12"))
+        assertEquals(LocalDate.of(2026, 2, 10), chargeDay("05/02/2026", "10/02"))
+        // A payment for a purchase of long ago may be of either year.
+        assertNull(chargeDay("01/11/2025", "10/12"))
+    }
+
+    @Test
+    fun daysWithoutAYearMayPrintTheMonthFirst() {
+        val read = parse(
+            table(
+                "Account statement 12/15/2026",
+                "Date | Description | Amount | Balance",
+                "11/25 | Gas | -10.00 | 90.00",
+                "12/05 | Water | -5.00 | 85.00"
+            )
+        )
+        assertEquals(
+            listOf(LocalDate.of(2026, 11, 25), LocalDate.of(2026, 12, 5)),
+            read.rows.map { it.day }
+        )
+        assertEquals(DateOrder.Unclear, dateOrder(listOf("11/25", "25/11")))
+        val days = StatementDays(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 15))
+        assertNull(readDayAndMonth("11/05", days, DateOrder.Unclear))
+        assertEquals(LocalDate.of(2026, 11, 25), readDayAndMonth("11/25", days, DateOrder.Unclear))
+    }
+
+    @Test
+    fun theStatementsOwnDateGoesByTheOrderOfItsDays() {
+        fun days(preface: String, vararg days: String) = parse(
+            table(
+                preface,
+                "Date | Description | Amount | Balance",
+                *days.mapIndexed { index, day -> "$day | Gas | -10.00 | ${90 - index * 10}.00" }
+                    .toTypedArray()
+            )
+        ).rows.map { it.day }
+
+        // The first of May, as the days under it print the month first.
+        val april = listOf(LocalDate.of(2026, 4, 25), LocalDate.of(2026, 4, 26))
+        assertEquals(april, days("Statement date 05/01/2026", "04/25", "04/26"))
+        // One that can only be day first tells of those beside it.
+        assertEquals(april, days("01/04/2026 - 30/04/2026", "04/25", "04/26"))
+        // Nothing tells which of the two it is.
+        assertTrue(days("Statement date 05/01/2026", "04/25", "26/04").isEmpty())
+    }
+
+    @Test
+    fun aTotalWithoutADayIsNoTransactionOfTheOneAbove() {
+        val read = parse(
+            table(
+                yearless,
+                "02/12/2026 | מים | 50.00 | 850.00",
+                "01/12/2026 | חשמל | 100.00 | 900.00",
+                " | סה\"כ | 150.00 | 1,000.00"
+            )
+        )
+        assertEquals(listOf("מים", "חשמל"), read.rows.map { it.description })
+        assertEquals(SumCheck.AddsUp, read.sums)
+    }
+
+    @Test
+    fun aLineWithoutADayIsReadOnlyWhenTheBalanceFollows() {
+        val title = "תאריך | תיאור | חובה | יתרה"
+        val first = "01/12/2026 | חשמל | 100.00 | 900.00"
+        val read = parse(table(title, first, " | מים | 50.00 | 850.00"))
+        assertEquals(listOf(1, 1), read.rows.map { it.day.dayOfMonth })
+        val unsure = parse(table(title, first, " | מים | 50.00 | 800.00"))
+        assertEquals("חשמל", unsure.rows.single().description)
+        assertEquals(1, unsure.unread.size)
+    }
+
+    @Test
+    fun aLineWithoutADayIsOfTheLastDayPrintedEvenIfNothingMovedThen() {
+        val title = "תאריך | תיאור | חובה | יתרה"
+        val first = "01/12/2026 | חשמל | 100.00 | 900.00"
+        val last = " | מים | 50.00 | 850.00"
+        val read = parse(table(title, first, "02/12/2026 | הודעה | 0.00 | 900.00", last))
+        assertEquals(listOf(1, 2), read.rows.map { it.day.dayOfMonth })
+        // A day that can't be read isn't the one before it either.
+        listOf("32/12/2026", "??/12/2026", "יום 2").forEach { day ->
+            val unsure = parse(table(title, first, "$day | הודעה | 0.00 | 900.00", last))
+            assertEquals(day, "חשמל", unsure.rows.single().description)
+            assertEquals(day, 1, unsure.unread.size)
+        }
+        // A page's number is no day, nor are words alone, such as a balance brought over from it.
+        listOf("יתרה מועברת | | | 900.00", "עמוד 2", "Page 2 | | |").forEach { between ->
+            val nextPage = parse(table(title, first, between, last))
+            assertEquals(between, listOf(1, 1), nextPage.rows.map { it.day.dayOfMonth })
+        }
+    }
+
+    @Test
+    fun aPdfsNameRightBesideItsDayIsAColumnOfItsOwn() {
+        val columns = listOf(150f, 263f, 310f, 500f, 550f)
+        val page = Page().apply {
+            line(80f, columns, "הערות", "סכום", "סכום", "שם בית העסק/העסקה", "תאריך")
+            line(88f, columns, "", "החיוב", "העסקה", "", "העסקה")
+            line(100f, columns, "", "50.00", "50.00")
+            // With the number of a remark before the day.
+            right(1, 100f, 557.5f, "1 01/12/26 מכולת השכונה")
+            line(112f, columns, "", "20.00", "20.00")
+            right(1, 112f, 550f, "02/12/26 קפה")
+            line(124f, columns, "", "70.00")
+            right(1, 124f, 550f, "סה\"כ חיוב לתאריך 10/12/26 :")
+        }
+        val name = Page().apply { right(1, 40f, 550f, "פירוט חיובים") }
+        assertTrue(looksLikeStatement(cellsOf(name.glyphs + page.glyphs)))
+        val read = parse(page)
+        assertEquals(StatementKind.Card, read.kind)
+        assertEquals(listOf("מכולת השכונה", "קפה"), read.rows.map { it.description })
+        assertEquals(listOf(1, 2), read.rows.map { it.day.dayOfMonth })
+        assertEquals(SumCheck.AddsUp, read.sums)
+        assertTrue(read.unread.isEmpty())
+    }
+
+    @Test
+    fun aSectionMayGoOnOverThePage() {
+        val title = "תאריך | בית עסק | סכום חיוב"
+
+        fun sums(second: String) = parse(
+            table(
+                "עסקות בחו\"ל",
+                title,
+                "01/12/2026 | מלון | 10.00",
+                "סה\"כ | | 10.00",
+                "עסקות בארץ",
+                title,
+                "02/12/2026 | מכולת | 50.00",
+                second,
+                title,
+                "03/12/2026 | קפה | 15.00",
+                "סה\"כ | | 65.00"
+            )
+        ).sums
+        assertEquals(SumCheck.AddsUp, sums("עסקות בארץ - המשך"))
+        assertEquals(SumCheck.Off(5000, null), sums("עסקות אחרות"))
+    }
+
+    @Test
+    fun aTableWithOtherTitlesGoesOnFromNoOther() {
+        val read = parse(
+            table(
+                "עסקות בחו\"ל",
+                "תאריך | בית עסק | סכום חיוב",
+                "01/12/2026 | מלון | 10.00",
+                "סה\"כ | | 10.00",
+                "עסקות בארץ",
+                "תאריך | בית עסק | סכום חיוב",
+                "02/12/2026 | מכולת | 50.00",
+                "עסקות אחרות - המשך",
+                "תאריך | בית עסק | סכום חיוב | הערות",
+                "03/12/2026 | קפה | 15.00 |",
+                "סה\"כ | | 65.00 |"
+            )
+        )
+        assertEquals(SumCheck.Off(5000, null), read.sums)
+    }
+
+    @Test
+    fun aSourceIsTheDescriptionOnlyWhenNothingElseIs() {
+        assertEquals(
+            StatementColumn.Description,
+            headerIn(listOf("חובה", "מקור", "תאריך"))?.get(1)
+        )
+        val both = headerIn(listOf("חובה", "מקור", "תיאור", "תאריך"))
+        assertNull(both?.get(1))
+        assertEquals(StatementColumn.Description, both?.get(2))
     }
 
     @Test

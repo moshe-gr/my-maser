@@ -11,7 +11,8 @@ data class PdfCell(
     val left: Float,
     val right: Float,
     val y: Float,
-    val text: String
+    val text: String,
+    val glyphs: List<PdfGlyph> = emptyList()
 ) {
     val center get() = (left + right) / 2
 
@@ -58,22 +59,40 @@ private fun List<PdfGlyph>.cells(): List<PdfCell> {
             else -> cells.last() += glyph
         }
     }
-    return cells.map { cell ->
-        PdfCell(
-            page = cell.first().page,
-            left = cell.first().x,
-            right = cell.last().x + cell.last().width,
-            y = cell.first().y,
-            text = cell.asRead()
-        )
-    }
+    return cells.map(::cellOf)
 }
+
+/** The cell that [glyphs], from left to right, print together. */
+internal fun cellOf(glyphs: List<PdfGlyph>) = PdfCell(
+    page = glyphs.first().page,
+    left = glyphs.first().x,
+    right = glyphs.last().x + glyphs.last().width,
+    y = glyphs.first().y,
+    text = glyphs.asRead(),
+    glyphs = glyphs
+)
+
+/** The glyphs of each word in the cell, from left to right. */
+internal fun PdfCell.words(): List<List<PdfGlyph>> {
+    val words = mutableListOf<MutableList<PdfGlyph>>()
+    glyphs.forEach { glyph ->
+        val last = words.lastOrNull()?.last()
+        if (last == null || glyph.isApartFrom(last)) {
+            words += mutableListOf(glyph)
+        } else {
+            words.last() += glyph
+        }
+    }
+    return words
+}
+
+private fun PdfGlyph.isApartFrom(before: PdfGlyph) = x - (before.x + before.width) > WORD_GAP
 
 private fun List<PdfGlyph>.asRead(): String {
     val printed = buildString {
         this@asRead.forEachIndexed { index, glyph ->
             val before = this@asRead.getOrNull(index - 1)
-            if (before != null && glyph.x - (before.x + before.width) > WORD_GAP) append(' ')
+            if (before != null && glyph.isApartFrom(before)) append(' ')
             append(glyph.text)
         }
     }

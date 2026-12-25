@@ -64,18 +64,26 @@ data class ParsedStatement(
 
 private val TOTAL = Regex("סה[\"״'׳]{0,2}כ|סך הכו?ל|\\btotal\\b", RegexOption.IGNORE_CASE)
 private val PENDING = Regex(
-    "טרם נקלט|שטרם נקלט|בקליטה|טרם אושר|ממתי[נן]|בהמתנה|עסקאות עתידיות|" +
+    "טרם נקלט|שטרם נקלט|בקליטה|טרם אושר|ממתי[נן]|בהמתנה|עסקא?ות עתידיות|" +
         "\\bpending\\b|not yet posted",
     RegexOption.IGNORE_CASE
 )
 
 /** Names of sections whose transactions are final, which end one of pending transactions. */
 private val POSTED = Regex(
-    "נקלטו|שחויבו|עסקאות (?:במועד|בארץ|בחו|רגילות)|\\b(?:posted|completed)\\b",
+    "נקלטו|שחויבו|עסקא?ות (?:במועד|בארץ|בחו|רגילות)|\\b(?:posted|completed)\\b",
     RegexOption.IGNORE_CASE
 )
+
+/** Beside the name of a section that goes on over the page. */
+private val CONTINUED = Regex("(?<!\\p{L})המשך(?!\\p{L})|\\bcontinued\\b", RegexOption.IGNORE_CASE)
 private val PAGE_NUMBER = Regex("(?:עמוד|דף|page) ?\\d.*", RegexOption.IGNORE_CASE)
 private val NUMBERS = Regex("\\d[\\d/.: -]*")
+
+/** Whether a line says what the ones around it are, rather than being a part of one of them. */
+internal fun isSectionText(text: String): Boolean =
+    listOf(TOTAL, PENDING, POSTED, PAGE_NUMBER).any { it.containsMatchIn(text) }
+
 private val INSTALLMENT = Regex(
     "(?:תשלום|payment|installment) ?(\\d{1,2}) ?(?:מתוך|מ-?|of|/) ?(\\d{1,2})(?!\\d|[/.-]\\d)",
     RegexOption.IGNORE_CASE
@@ -84,6 +92,23 @@ private val LAST_DIGITS = Regex("\\d{4}(?=\\D*$)")
 private val CARD_COLUMNS =
     setOf(StatementColumn.Charged, StatementColumn.Original, StatementColumn.Card)
 private val CARD_TITLE = Regex("עסק|merchant|business", RegexOption.IGNORE_CASE)
+
+/** What reading a table by any of its columns goes by, found once however many are tried. */
+internal class TableFacts(val table: StatementTable) {
+    val headers = table.rows.map(::headerIn)
+    private val header = headers.indexOfFirst { it != null }
+
+    /** Recognized or likely; empty when there are none. */
+    val titles = table.rows.getOrNull(header) ?: table.likelyTitles().orEmpty()
+    val titlesAt = table.rows.indexOfFirst { it === titles }
+    val named = headers.getOrNull(header)
+    val preface = table.rows.take(maxOf(titlesAt.takeIf { it >= 0 } ?: table.firstDatedRow(), 0))
+        .flatten().map { it.visible() }.filter { it.isNotEmpty() }
+    val cards by lazy { cardsIn(preface) }
+    val account by lazy { accountIn(preface) }
+    val institution by lazy { institutionIn(preface) }
+    val layout by lazy { titles.takeIf { it.isNotEmpty() }?.let(::layoutKey) }
+}
 
 /**
  * Reads [table] into transactions, or returns null when it has no title row the app knows and no
@@ -101,13 +126,18 @@ fun parseStatement(
     kind: StatementKind? = null,
     columns: ColumnMap? = null,
     hasMinusForOut: Boolean? = null
+): ParsedStatement? = TableFacts(table).parse(today, currency, kind, columns, hasMinusForOut)
+
+/** See [parseStatement]. */
+internal fun TableFacts.parse(
+    today: LocalDate,
+    currency: String,
+    kind: StatementKind? = null,
+    columns: ColumnMap? = null,
+    hasMinusForOut: Boolean? = null
 ): ParsedStatement? {
-    val titles = table.titles().orEmpty()
-    val header = headerIn(titles)
-    if (columns == null && header == null) return null
-    val shownKind = kind ?: kindOf(columns ?: header.orEmpty(), titles)
-    val headers = table.rows.map(::headerIn)
-    val titlesAt = table.rows.indexOfFirst { it === titles }
+    if (columns == null && named == null) return null
+    val shownKind = kind ?: kindOf(columns ?: named.orEmpty(), titles)
     // Without titles nothing tells where the user's columns begin.
     val from = maxOf(titlesAt, 0)
 
@@ -131,7 +161,8 @@ fun parseStatement(
         columns,
         dates,
         dateOrder(cells(StatementColumn.ChargeDate), otherwise = dates),
-        isOutMinus
+        isOutMinus,
+        statementDays(preface, today, dates)
     )
     table.rows.forEachIndexed { index, row ->
         val isTitles = headers[index] != null || (columns != null && index == titlesAt)
@@ -140,9 +171,6 @@ fun parseStatement(
     }
     val rows = reader.rows
     val balances = checkBalances(rows)
-    val start = titlesAt.takeIf { it >= 0 } ?: table.firstDatedRow()
-    val preface = table.rows.take(maxOf(start, 0))
-        .flatten().map { it.visible() }.filter { it.isNotEmpty() }
     return ParsedStatement(
         kind = shownKind,
         rows = rows,
@@ -153,18 +181,18 @@ fun parseStatement(
         closing = balances?.closing,
         balanceCurrency = balances?.currency,
         lastDigits = if (shownKind == StatementKind.Card) {
-            reader.cards.ifEmpty { cardsIn(preface) + reader.sectionCards }.singleOrNull()
+            reader.cards.ifEmpty { cards + reader.sectionCards }.singleOrNull()
         } else {
-            reader.cards.ifEmpty { setOfNotNull(accountIn(preface)) }.singleOrNull()
+            reader.cards.ifEmpty { setOfNotNull(account) }.singleOrNull()
         },
-        institution = institutionIn(preface),
-        layout = titles.takeIf { it.isNotEmpty() }?.let(::layoutKey),
+        institution = institution,
+        layout = layout,
         hasMinusForOut = isOutMinus,
         signExample = reader.signExample.takeIf { shownKind == StatementKind.Card }
     )
 }
 
-private fun kindOf(columns: ColumnMap, titles: List<String>): StatementKind {
+internal fun kindOf(columns: ColumnMap, titles: List<String>): StatementKind {
     val isCard =
         columns.values.any { it in CARD_COLUMNS } ||
             (StatementColumn.Balance !in columns.values && titles.any(CARD_TITLE::containsMatchIn))
@@ -186,7 +214,9 @@ private class StatementReader(
     private val given: ColumnMap?,
     private val dates: DateOrder,
     private val chargeDates: DateOrder,
-    private val hasMinusForOut: Boolean
+    private val hasMinusForOut: Boolean,
+    /** For days printed without a year; null when it isn't known. */
+    private val statementDays: StatementDays?
 ) {
     val rows = mutableListOf<StatementRow>()
     val unread = mutableListOf<String>()
@@ -216,6 +246,9 @@ private class StatementReader(
     private var sectionStart = 0
     private var isPending = false
 
+    /** The last one printed, whatever its line was; null when that one can't be read. */
+    private var dayPrinted: LocalDate? = null
+
     /** The short lines just over this one, which name a section if a title row comes next. */
     private val above = mutableListOf<List<String>>()
     private var totalsSeen = 0
@@ -228,8 +261,9 @@ private class StatementReader(
         val shown = row.map { it.visible() }
         val near = above.takeLast(SECTION_LINES)
         val names = near.mapNotNull { it.singleOrNull() }.filterNot(PAGE_NUMBER::matches)
-        // The same titles with no name over them are those of a table that goes on over the page.
-        if (names.isNotEmpty() || shown != titles) {
+        // The same titles are those of a table that goes on over the page, unless it's named anew.
+        val isContinued = rows.size > sectionStart && names.any(CONTINUED::containsMatchIn)
+        if (shown != titles || (names.isNotEmpty() && !isContinued)) {
             isPending = names.any(PENDING::containsMatchIn)
             sectionStart = rows.size
         }
@@ -255,17 +289,46 @@ private class StatementReader(
         val cells = columns.entries.associate { [index, column] ->
             column to row.getOrNull(index).orEmpty().visible()
         }
-        val day = cells[StatementColumn.Date]?.let { readDate(it, dates) }
+        val day = cells[StatementColumn.Date]?.let { date ->
+            readDay(date) ?: dayAbove(date, cells).takeUnless { TOTAL.containsMatchIn(text) }
+        }
         if (day == null) {
+            // Words alone, such as those of a balance brought over the page, aren't a day.
+            val date = cells[StatementColumn.Date].orEmpty()
+            if (date.any(Char::isDigit) && !PAGE_NUMBER.matches(date)) dayPrinted = null
             readOther(cells, filled, text, isPlaced = row.size > 1)
             return
         }
+        dayPrinted = day
         above.clear()
         if (isPending || PENDING.containsMatchIn(text) || day.isAfter(today)) {
             pending++
         } else {
             readTransaction(row, cells, day, text)
         }
+    }
+
+    private fun readDay(text: String): LocalDate? =
+        readDate(text, dates) ?: statementDays?.let { readDayAndMonth(text, it, dates) }
+
+    /** Near the day of its transaction or after it, but no later than the next bill. */
+    private fun readChargeDay(text: String, day: LocalDate): LocalDate? =
+        readDate(text, chargeDates) ?: statementDays?.let {
+            dayWithin(text, day.minusMonths(1), it.last.plusMonths(1), chargeDates)
+        }
+
+    /**
+     * Some banks print the day only on its first transaction. The balance has to show that this
+     * one comes right after or before the one above, as anything else may leave the day out too.
+     */
+    private fun dayAbove(date: String, cells: Map<StatementColumn, String>): LocalDate? {
+        if (date.isNotEmpty() || kind != StatementKind.Bank || isPending) return null
+        val above = rows.lastOrNull() ?: return null
+        val before = above.balance ?: return null
+        val after = cells[StatementColumn.Balance]?.let(::parseBalance)?.minor ?: return null
+        val amount = amountOf(cells)?.money?.minor ?: return null
+        val isNext = before + amount == after || after + above.amount == before
+        return dayPrinted.takeIf { isNext }
     }
 
     /** With [isPlaced], the line's cells are in columns, so a whole number in one is an amount. */
@@ -351,13 +414,13 @@ private class StatementReader(
             amount = amount,
             currency = currency,
             description = withoutOwners(cells[StatementColumn.Description].orEmpty()),
-            chargeDay = cells[StatementColumn.ChargeDate]?.let { readDate(it, chargeDates) },
+            chargeDay = cells[StatementColumn.ChargeDate]?.let { readChargeDay(it, day) },
             originalAmount = original?.minor?.let(::abs)?.takeIf { isOther },
             originalCurrency = (originalCurrency ?: currency).takeIf { isOther },
             details = withoutOwners(cells[StatementColumn.Details].orEmpty()),
             reference = withoutOwners(cells[StatementColumn.Reference].orEmpty()),
             installment = installmentIn(row),
-            balance = money(StatementColumn.Balance)?.minor
+            balance = cells[StatementColumn.Balance]?.let(::parseBalance)?.minor
         )
         if (moved.column == StatementColumn.Amount) signed += rows.last()
     }

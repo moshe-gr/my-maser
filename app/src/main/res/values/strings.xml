@@ -633,6 +633,8 @@
     <string name="finance_purchase">A purchase</string>
     <string name="finance_refund">A refund</string>
     <string name="finance_signs_first">Answer the question above to save</string>
+    <string name="finance_mostly_unread">Most of this statement couldn\'t be read, as the app doesn\'t know this layout yet. It\'s not something you did. It\'s best not to save it.</string>
+    <string name="finance_mostly_unread_columns">Most of this statement couldn\'t be read by these columns. You can fix them below. It\'s best not to save it like this.</string>
     <string name="finance_unread_title">Lines that couldn\'t be read</string>
     <string name="finance_unsure_title">Already here?</string>
     <string name="finance_unsure_text">The same day and amount as a transaction you have, described differently. Tick the ones to add.</string>

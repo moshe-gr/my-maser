@@ -174,7 +174,12 @@ fun unlockPdfs(
         locked = locked.size,
         unreadable = pdfs.values.count { it.result == PdfOpen.NoText } + partlyRead.size,
         entries = known.values.flatten(),
-        page = if (redactAll) pdfs[sentFile]?.cells else null,
+        // Kept while the model reads, which their glyphs aren't needed for.
+        page = if (redactAll) {
+            pdfs[sentFile]?.cells?.map { it.copy(glyphs = emptyList()) }
+        } else {
+            null
+        },
         statements = statements.toList(),
         unchecked = unchecked.toList(),
         partlyRead = partlyRead.size

@@ -308,7 +308,10 @@ class LearnedLayoutsTest {
         val withGemini = open(readHere = false, layouts = trusted)
         assertEquals(1, withGemini.inputs.size)
         assertEquals(emptyList<DocumentEntry>(), withGemini.entries)
-        assertEquals(cellsOf(glyphs(THIRD)), withGemini.page)
+        assertEquals(
+            cellsOf(glyphs(THIRD)).map { it.copy(glyphs = emptyList()) },
+            withGemini.page
+        )
         assertEquals(1, open(readHere = true, layouts = emptyList()).inputs.size)
     }
 }

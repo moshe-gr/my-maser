@@ -40,7 +40,7 @@ internal const val MAX_CELL_CHARS = 32_767
  */
 internal fun StatementTable.firstDatedRow(): Int {
     fun hasDateAnd(row: List<String>, isAmount: (String) -> Boolean) =
-        row.any(::isDate) && row.any { !isDate(it) && isAmount(it) }
+        row.any(::isDay) && row.any { !isDay(it) && isAmount(it) }
 
     fun mayBeOne(row: List<String>) = hasDateAnd(row) { parseMoney(it) != null }
     val sure = rows.indexOfFirst { hasDateAnd(it, ::isPrintedAmount) }
@@ -61,7 +61,7 @@ internal fun StatementTable.likelyTitles(): List<String>? {
     val first = firstDatedRow()
     if (first <= 0) return null
     return rows.subList(maxOf(0, first - TITLE_ROWS), first)
-        .filter { row -> row.none { isDate(it) || isPrintedAmount(it) } }
+        .filter { row -> row.none { isDay(it) || isPrintedAmount(it) } }
         .maxByOrNull { row -> row.count { it.isNotBlank() } }
         ?.takeIf { row -> row.count { it.isNotBlank() } >= MIN_TITLES }
 }
@@ -72,7 +72,7 @@ fun StatementTable.titles(): List<String>? =
 
 private const val TITLE_ROWS = 4
 private const val MIN_TITLES = 3
-private const val SHAPES = 2
+private const val SHAPES = 8
 
 /**
  * How the table is built, to report a statement that can't be read: its titles, and the shape of

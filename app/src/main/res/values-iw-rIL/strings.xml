@@ -657,6 +657,8 @@
     <string name="finance_purchase">רכישה</string>
     <string name="finance_refund">זיכוי</string>
     <string name="finance_signs_first">ענה על השאלה שלמעלה כדי לשמור</string>
+    <string name="finance_mostly_unread">רוב דף החשבון לא נקרא, כי האפליקציה עוד לא מכירה את המבנה שלו. זו לא טעות שלך. עדיף לא לשמור אותו.</string>
+    <string name="finance_mostly_unread_columns">רוב דף החשבון לא נקרא לפי העמודות האלה. אפשר לתקן אותן למטה. עדיף לא לשמור אותו כך.</string>
     <string name="finance_unread_title">שורות שלא נקראו</string>
     <string name="finance_unsure_title">כבר כאן?</string>
     <string name="finance_unsure_text">אותו יום ואותו סכום כמו תנועה שכבר יש לך, בתיאור אחר. סמן את אלה שיש להוסיף.</string>
