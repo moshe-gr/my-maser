@@ -9,7 +9,7 @@ import kotlin.math.roundToLong
 sealed interface LoanForecast {
     data class Ends(val month: YearMonth, val interest: Long) : LoanForecast
 
-    /** The payment doesn't cover the interest, or hardly does. */
+    /** The payment doesn't cover the interest, or it would take longer than any loan is for. */
     data object Never : LoanForecast
 }
 

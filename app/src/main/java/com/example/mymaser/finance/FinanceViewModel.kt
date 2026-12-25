@@ -13,7 +13,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.ai.names
 import com.example.mymaser.currency.CurrencyRepository
-import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.dataStore
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
@@ -50,6 +49,7 @@ import com.example.mymaser.history.NewEntry
 import com.example.mymaser.settings.MaserBasis
 import com.example.mymaser.settings.SettingsKeys
 import com.example.mymaser.settings.aiEnabledFlow
+import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.nameAliasesFlow
 import java.time.LocalDate
@@ -143,12 +143,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             }
         },
         history.map { it.names(isDonation = true) }.distinctUntilChanged().map(::DonationNames),
-        currencies.rates
-    ) { stored, names, rates ->
+        currencies.rates,
+        app.displayCurrencyFlow()
+    ) { stored, names, rates, chosen ->
         if (stored == null) return@combine null
         val [accounts, statements, txns, rules] = stored
         val sorted = sortTxns(accounts, statements, txns, rules, names::isIn)
-        Money(sorted, accounts, statements, mainCurrency(sorted) ?: DEFAULT_CURRENCY, rates)
+        Money(sorted, accounts, statements, mainCurrency(sorted, chosen), rates)
     }.flowOn(Dispatchers.Default).whileShown()
 
     /** Newest first; null until read. */
@@ -190,7 +191,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             }
         }.flowOn(Dispatchers.Default).whileShown()
 
-    val planner = PlanKeeper(store, money, ::change)
+    val planner = PlanKeeper(store, money, ::changePlans)
 
     /** Null until read. */
     val plans: StateFlow<Plans?> = planner.plans.flowOn(Dispatchers.Default).whileShown()
@@ -357,11 +358,23 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     /** The same for a [change] that says whether there was anything to change. */
     private fun changeIf(change: suspend (FinanceDao) -> Boolean) = runChange {
-        if (store.save(change) != true) return@runChange
+        if (save(change)) importer.refresh()
+    }
+
+    /** No import goes by the plans, so one that's being read isn't started over. */
+    private fun changePlans(change: suspend (FinanceDao) -> Unit) = runChange {
+        save {
+            change(it)
+            true
+        }
+    }
+
+    private suspend fun save(change: suspend (FinanceDao) -> Boolean): Boolean {
+        if (store.save(change) != true) return false
         app.dataStore.edit {
             it[SettingsKeys.FINANCE_CHANGED_DAY] = LocalDate.now().toEpochDay()
         }
-        importer.refresh()
+        return true
     }
 
     // Backup and deletion.

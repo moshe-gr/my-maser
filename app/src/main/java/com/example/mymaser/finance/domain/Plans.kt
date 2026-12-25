@@ -19,10 +19,19 @@ data class Plans(
     val hasAny: Boolean
         get() = budgets.isNotEmpty() || goals.isNotEmpty() || worth.any { it.holding != null }
 
-    /** What exchange rates are needed for, and from when; goals are never converted. */
+    /** What exchange rates are needed for; goals are never converted. */
     val currencies: Set<String> get() = (budgets.map { it.currency } + worth.map { it.currency })
         .toSet()
-    val firstDay: LocalDate? get() = worth.minOfOrNull { it.points.first().day }
+
+    /**
+     * The first day they're needed for, or null with nothing to convert. A balance may be decades
+     * old, but it's only converted on the days the trend shows.
+     */
+    fun ratesFrom(today: LocalDate): LocalDate? = listOfNotNull(
+        worth.minOfOrNull { it.points.first().day }
+            ?.coerceIn(firstTrendMonth(today).atDay(1), today),
+        today.withDayOfMonth(1).takeIf { budgets.isNotEmpty() }
+    ).minOrNull()
 }
 
 private val TYPED_AMOUNT = Regex("[\\d.,]{0,16}")

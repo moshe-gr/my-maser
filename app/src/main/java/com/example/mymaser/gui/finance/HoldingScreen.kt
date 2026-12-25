@@ -33,6 +33,7 @@ import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.domain.LoanForecast
+import com.example.mymaser.finance.domain.TermsInput
 import com.example.mymaser.finance.domain.Worth
 import com.example.mymaser.finance.domain.forecastLoan
 import com.example.mymaser.finance.domain.minorToTyped
@@ -293,15 +294,6 @@ private fun BalanceFields(
 /** Before anything the date picker shows. */
 private val FIRST_DAY = LocalDate.of(1900, 1, 1)
 
-/** The payment and rate of a loan as they're typed. Both or none are needed. */
-private class TermsInput(val payment: String, val rate: String) {
-    val isEmpty = payment.isBlank() && rate.isBlank()
-    val terms: LoanTerms? = typedToMinor(payment)?.takeIf { it > 0 }?.let { amount ->
-        typedToRate(rate)?.let { LoanTerms(holdingId = 0, payment = amount, yearlyRate = it) }
-    }
-    val isValid = isEmpty || terms != null
-}
-
 @Composable
 private fun TermsFields(
     payment: String,
@@ -310,13 +302,28 @@ private fun TermsFields(
     onRate: (String) -> Unit,
     currency: String
 ) {
+    val input = TermsInput(payment, rate)
     Note(stringResource(R.string.finance_loan_terms_hint))
-    MoneyField(payment, onPayment, stringResource(R.string.finance_loan_payment), currency)
+    MoneyField(
+        payment,
+        onPayment,
+        stringResource(R.string.finance_loan_payment),
+        currency,
+        problem = if (input.needsPayment) {
+            stringResource(R.string.finance_loan_payment_missing)
+        } else {
+            null
+        }
+    )
     OutlinedTextField(
         value = rate,
         onValueChange = { if (it.isEmpty() || typedToRate(it) != null) onRate(it) },
         label = { Text(stringResource(R.string.finance_loan_rate)) },
         suffix = { Text("%") },
+        supportingText = {
+            Text(if (input.needsRate) stringResource(R.string.finance_loan_rate_missing) else "")
+        },
+        isError = input.needsRate,
         singleLine = true,
         shape = MaterialTheme.shapes.small,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

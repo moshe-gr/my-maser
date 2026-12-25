@@ -12,12 +12,14 @@ import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.BUDGET_CATEGORIES
+import com.example.mymaser.finance.domain.BudgetUse
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.GoalState
 import com.example.mymaser.finance.domain.LoanForecast
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.SortedTxn
+import com.example.mymaser.finance.domain.TermsInput
 import com.example.mymaser.finance.domain.forecastLoan
 import com.example.mymaser.finance.domain.goalState
 import com.example.mymaser.finance.domain.isAmountTyping
@@ -49,6 +51,15 @@ private val CARD = Account(2, StatementKind.Card, "Card", "4321", "ILS")
 /** Two dollars or four shekels to the euro, so a dollar is two shekels. */
 private val RATES = RateTable(
     listOf(ExchangeRate(0, "USD", 2.0), ExchangeRate(0, "ILS", 4.0))
+)
+
+/** The same until December, when a dollar became three shekels. */
+private val CHANGED_RATES = RateTable(
+    listOf(
+        ExchangeRate(0, "USD", 2.0),
+        ExchangeRate(0, "ILS", 4.0),
+        ExchangeRate(LocalDate.of(2026, 12, 1).toEpochDay(), "ILS", 6.0)
+    )
 )
 
 private fun statement(
@@ -96,7 +107,7 @@ class PlansTest {
             used.uses.take(2).map { it.category to it.left }
         )
         assertEquals(listOf(true, false, false), used.uses.map { it.isOver })
-        assertEquals(listOf(1, 0), listOf(used.over, used.unconverted))
+        assertEquals(listOf(1, 0), listOf(used.over, used.unconverted.size))
         assertEquals(72_000L to 46_000L, used.limit to used.spent)
     }
 
@@ -111,7 +122,52 @@ class PlansTest {
         )
         val unknown = money(rates = RateTable.EMPTY)
         val used = monthBudgets(budgets, unknown.month(month), unknown::convert)
-        assertEquals(0 to 1, used.uses.size to used.unconverted)
+        assertEquals(emptyList<BudgetUse>() to budgets, used.uses to used.unconverted)
+        // By the rate of its own month, whatever it's now.
+        val changed = money(rates = CHANGED_RATES)
+        assertEquals(
+            listOf(20_000L, 30_000L),
+            listOf(11, 12).map {
+                val overview = changed.month(YearMonth.of(2026, it))
+                monthBudgets(budgets, overview, changed::convert).limit
+            }
+        )
+    }
+
+    @Test
+    fun `all is within budget only when each budget was compared`() {
+        fun isWithin(rates: RateTable, vararg budgets: Budget): Boolean {
+            val money = money(spent(1, TODAY, 15_000, Category.Groceries), rates = rates)
+            val month = money.month(YearMonth.of(2026, 12))
+            return monthBudgets(budgets.toList(), month, money::convert).isWithin
+        }
+        val inShekels = Budget("Groceries", 15_000, "ILS")
+        val inDollars = Budget("Bills", 10_000, "USD")
+        assertTrue(isWithin(RATES, inShekels, inDollars))
+        assertFalse(isWithin(RateTable.EMPTY, inShekels, inDollars))
+        assertFalse(isWithin(RATES, inShekels.copy(amount = 14_999)))
+    }
+
+    @Test
+    fun `a budget worth next to nothing in the other currency is still there`() {
+        val money = Money(emptyList(), emptyList(), emptyList(), "USD", RATES)
+        val budgets = listOf(Budget("Bills", 1, "JPY"))
+        val used = monthBudgets(budgets, money.month(YearMonth.of(2026, 12))) { _, _, _ -> 0 }
+        assertEquals(1L to 0.0, used.uses.single().let { it.limit to it.fraction })
+    }
+
+    @Test
+    fun `the month shown is the chosen one while there's anything in it`() {
+        assertEquals(YearMonth.of(2026, 12), money().shownMonth("2020-01", TODAY))
+        val money = money(
+            spent(1, LocalDate.of(2026, 8, 3), 100, null),
+            spent(2, LocalDate.of(2026, 10, 3), 100, null)
+        )
+        assertEquals(
+            listOf(10, 9, 8, 10),
+            listOf(null, "2026-09", "2026-01", "2026-12")
+                .map { money.shownMonth(it, TODAY).monthValue }
+        )
     }
 
     @Test
@@ -137,6 +193,20 @@ class PlansTest {
         assertEquals(
             mapOf<Category?, Long>(Category.Groceries to 20_000, Category.Leisure to 2_500),
             usualSpending(money(*txns, statements = covered), YearMonth.of(2026, 12))
+        )
+        // June is covered too, but no more than three months count: September had nothing.
+        val longer = covered.map { it.copy(firstDay = LocalDate.of(2026, 6, 1)) }
+        assertEquals(
+            mapOf<Category?, Long>(Category.Groceries to 13_333, Category.Leisure to 1_666),
+            usualSpending(money(*txns, statements = longer), YearMonth.of(2026, 12))
+        )
+        // Nor does a month with a purchase that has no rate, as there was more to it.
+        val abroad = spent(6, october.plusMonths(1), 8_000, Category.Groceries)
+            .let { it.copy(txn = it.txn.copy(currency = "USD")) }
+        val without = money(*txns, abroad, statements = covered, rates = RateTable.EMPTY)
+        assertEquals(
+            mapOf<Category?, Long>(Category.Groceries to 30_000),
+            usualSpending(without, YearMonth.of(2026, 12))
         )
         // Statements that don't cover the months would make it look like less.
         assertTrue(usualSpending(money(*txns), YearMonth.of(2026, 12)).isEmpty())
@@ -184,7 +254,8 @@ class PlansTest {
             forecast(10_000_000, 888_488, rate = 12_000)
         )
         assertEquals(LoanForecast.Never, forecast(10_000_000, 100_000, rate = 12_000))
-        // A penny over the interest is paid for longer than anyone lends.
+        // Hardly anything over the interest, or a tiny payment, would take over a century.
+        assertEquals(LoanForecast.Never, forecast(10_000_000, 41_700, rate = 5_000))
         assertEquals(LoanForecast.Never, forecast(1_000_000_000, 10_000, rate = 0))
         assertEquals(LoanForecast.Ends(YearMonth.of(2026, 12), 0), forecast(0, 10_000, 0))
     }
@@ -262,6 +333,11 @@ class PlansTest {
         assertTrue(
             worthTrend(dollars, TODAY, money(rates = RateTable.EMPTY)::convert).isEmpty()
         )
+        // Each month by its own rate.
+        assertEquals(
+            listOf(22_000.0, 22_000.0, 33_900.0),
+            worthTrend(dollars, TODAY, money(rates = CHANGED_RATES)::convert).map { it.total }
+        )
         val old = parts.map { part ->
             part.copy(points = part.points.map { it.copy(day = it.day.minusYears(3)) })
         }
@@ -294,6 +370,42 @@ class PlansTest {
     }
 
     @Test
+    fun `a loan needs both its payment and its interest, or neither`() {
+        fun needs(payment: String, rate: String) =
+            TermsInput(payment, rate).let { it.needsPayment to it.needsRate }
+        assertEquals(false to true, needs("950", ""))
+        assertEquals(true to false, needs("", "4.25"))
+        assertEquals(true to false, needs("0", "4.25"))
+        assertEquals(false to false, needs("950", "0"))
+        assertEquals(false to false, needs("", ""))
+        assertEquals(LoanTerms(0, 95_000, 4_250), TermsInput("950", "4.25").terms)
+        val none = TermsInput("", "")
+        assertTrue(none.isValid && none.terms == null)
+        assertFalse(TermsInput("950", "").isValid || TermsInput("", "0").isValid)
+    }
+
+    @Test
+    fun `rates are needed only for the days something is converted on`() {
+        fun since(vararg days: LocalDate, budgets: List<Budget> = emptyList()): LocalDate? {
+            val holdings = days.indices.map { holding(it + 1L, HoldingKind.Savings, "USD") }
+            val balances = days.mapIndexed { index, day -> BalancePoint(index + 1L, day, 100) }
+            val worth = worthOf(emptyList(), emptyList(), holdings, balances)
+            return Plans(budgets = budgets, worth = worth).ratesFrom(TODAY)
+        }
+        val budgets = listOf(Budget("Bills", 100, "EUR"))
+        assertNull(since())
+        assertEquals(LocalDate.of(2026, 1, 1), since(LocalDate.of(1900, 1, 1), TODAY))
+        assertEquals(LocalDate.of(2026, 5, 7), since(TODAY, LocalDate.of(2026, 5, 7)))
+        assertEquals(TODAY, since(TODAY.plusDays(20)))
+        assertEquals(LocalDate.of(2026, 12, 1), since(TODAY, budgets = budgets))
+        assertEquals(LocalDate.of(2026, 12, 1), since(budgets = budgets))
+        val inBank = worthOf(listOf(BANK), listOf(statement(1, TODAY, 5)), emptyList(), emptyList())
+        val goals = listOf(Goal(1, "Goal", 100, currency = "GBP"))
+        assertEquals(setOf("EUR", "ILS"), Plans(budgets, goals, inBank).currencies)
+        assertNull(Plans(goals = goals).ratesFrom(TODAY))
+    }
+
+    @Test
     fun `what's typed in is worth a backup too, and grows old`() {
         assertFalse(shouldSuggestBackup(emptyList(), TODAY, null, TODAY))
         assertTrue(shouldSuggestBackup(emptyList(), TODAY, null, TODAY, hasPlans = true))
@@ -306,5 +418,13 @@ class PlansTest {
             worthOf(listOf(BANK), listOf(statement(1, TODAY, 5)), emptyList(), emptyList())
         assertFalse(Plans(worth = inBank).hasAny)
         assertTrue(Plans(budgets = listOf(Budget("Bills", 1, "ILS"))).hasAny)
+        assertTrue(Plans(goals = listOf(Goal(1, "Goal", 100, currency = "ILS"))).hasAny)
+        val typed = worthOf(
+            emptyList(),
+            emptyList(),
+            listOf(holding(1, HoldingKind.Savings)),
+            listOf(BalancePoint(1, TODAY, 0))
+        )
+        assertTrue(Plans(worth = typed).hasAny)
     }
 }

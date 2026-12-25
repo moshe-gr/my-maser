@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.finance.data.Account
@@ -43,6 +44,7 @@ import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.domain.Money
+import com.example.mymaser.finance.domain.NetWorth
 import com.example.mymaser.finance.domain.Worth
 import com.example.mymaser.finance.domain.WorthPoint
 import com.example.mymaser.finance.domain.isOldBalance
@@ -129,9 +131,8 @@ internal fun NetWorthScreen(
                 }
             }
         }
-        WorthNotes(money, worth, now.unconverted)
-        // Below zero there are no bars to draw.
-        if (trend.any { it.total > 0 }) {
+        WorthNotes(money, worth, now)
+        if (trend.any { it.total != 0.0 }) {
             Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
                 MonthlyBarChart(
                     months = trend,
@@ -175,7 +176,7 @@ private fun signed(amount: Double, currency: String) = if (amount < 0) {
 
 /** Why the sums may not be all there is. */
 @Composable
-private fun WorthNotes(money: Money, worth: List<Worth>, unconverted: Int) {
+private fun WorthNotes(money: Money, worth: List<Worth>, now: NetWorth) {
     val known = worth.mapNotNull { it.account?.id }.toSet()
     val [banks, cards] = money.accounts.partition { it.kind == StatementKind.Bank }
     val without = banks.filter { it.id !in known }
@@ -188,10 +189,12 @@ private fun WorthNotes(money: Money, worth: List<Worth>, unconverted: Int) {
         )
     }
     if (cards.isNotEmpty()) Note(stringResource(R.string.finance_worth_cards))
-    if (unconverted > 0) {
-        Note(pluralStringResource(R.plurals.finance_worth_unconverted, unconverted, unconverted))
-    }
+    unconvertedText(now)?.let { Note(it) }
 }
+
+@Composable
+internal fun unconvertedText(worth: NetWorth): String? = worth.unconverted.takeIf { it > 0 }
+    ?.let { pluralStringResource(R.plurals.finance_worth_unconverted, it, it) }
 
 @Composable
 private fun WorthList(
@@ -252,7 +255,8 @@ private fun WorthItem(part: Worth, today: LocalDate, index: Int, count: Int, onC
         Text(
             isolated(holding?.name ?: part.account?.name.orEmpty()),
             style = MaterialTheme.typography.titleMedium,
-            maxLines = 2
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

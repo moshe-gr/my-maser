@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -49,6 +50,7 @@ import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.TargetBar
 import com.example.mymaser.gui.components.monthYearLabel
+import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.gui.components.surfaceCardColors
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
@@ -65,7 +67,7 @@ internal fun MonthSection(money: Money, onOpenPart: (MonthPart) -> Unit) {
     val months = money.months ?: return
     // Kept as text, and only once the user chose one, so a new statement brings its own month.
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    val month = money.shownMonth(chosen)
+    val month = money.shownMonth(chosen, rememberToday())
     val overview = remember(money, month) { money.month(month) }
     MonthSwitcher(month, months) { chosen = it.toString() }
     MonthTotals(overview)
@@ -180,41 +182,50 @@ private fun Spending(overview: MonthOverview, onOpen: (Category?) -> Unit) {
     }
 }
 
+/** A row to tap. Texts in it are read with it, so a `LabelValueRow` has to be `inButton`. */
 @Composable
-private fun CategoryRow(
-    total: CategoryTotal,
-    currency: String,
-    fraction: Double,
-    onClick: () -> Unit
+internal fun CategoryLine(
+    category: Category?,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 56.dp)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Icon(
-            total.category.icon(),
+            category.icon(),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            LabelValueRow(
-                total.category.label(),
-                formatMinor(total.total, currency),
-                MaterialTheme.typography.titleMedium.tabular
-            )
-            // The amount says it already.
-            TargetBar(
-                fraction,
-                Modifier.clearAndSetSemantics {},
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
     }
+}
+
+@Composable
+private fun CategoryRow(
+    total: CategoryTotal,
+    currency: String,
+    fraction: Double,
+    onClick: () -> Unit
+) = CategoryLine(total.category, onClick) {
+    LabelValueRow(
+        total.category.label(),
+        formatMinor(total.total, currency),
+        MaterialTheme.typography.titleMedium.tabular,
+        inButton = true
+    )
+    // The amount says it already.
+    TargetBar(
+        fraction,
+        Modifier.clearAndSetSemantics {},
+        color = MaterialTheme.colorScheme.primary
+    )
 }
 
 internal val sampleMoney = Money(

@@ -197,24 +197,27 @@ private fun BackupCard(onBackUp: () -> Unit) {
 @Composable
 private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
     val today = rememberToday()
-    val month = money.shownMonth(null)
-    val over = remember(money, plans, month) {
-        monthBudgets(plans.budgets, money.month(month), money::convert).over
+    val month = money.shownMonth(null, today)
+    val used = remember(money, plans.budgets, month) {
+        plans.budgets.takeIf { it.isNotEmpty() }
+            ?.let { monthBudgets(it, money.month(month), money::convert) }
     }
-    val worth = remember(money, plans, today) { netWorthNow(plans.worth, today, money::convert) }
+    val worth = remember(money, plans.worth, today) {
+        netWorthNow(plans.worth, today, money::convert)
+    }
     SectionHeader(stringResource(R.string.finance_planning))
     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         PlanItem(
             index = 0,
             icon = Icons.Outlined.PieChart,
             title = stringResource(R.string.finance_budgets),
-            text = if (plans.budgets.isEmpty()) {
+            text = if (used == null) {
                 stringResource(R.string.finance_budgets_hint)
             } else {
                 stringResource(
                     R.string.finance_budgets_in_month,
                     month.monthYearLabel(),
-                    budgetsText(over)
+                    budgetsText(used)
                 )
             },
             onClick = links.onOpenBudgets
@@ -238,7 +241,10 @@ private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
             text = if (plans.worth.isEmpty()) {
                 stringResource(R.string.finance_net_worth_hint)
             } else {
-                formatMinor(worth.total, money.currency)
+                listOfNotNull(
+                    formatMinor(worth.total, money.currency),
+                    unconvertedText(worth)
+                ).joinToString(" · ")
             },
             onClick = links.onOpenNetWorth
         )

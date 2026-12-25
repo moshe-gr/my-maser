@@ -167,6 +167,9 @@ class FinanceStoreTest {
         assertEquals(listOf(80L, 70L), dao.balances().map { it.amount })
         dao.deleteBalance(loan.id, DAY)
         assertEquals(listOf(70L), dao.balances().map { it.amount })
+        // The last one stays, or the loan would be on no page.
+        dao.deleteBalance(loan.id, DAY.plusDays(1))
+        assertEquals(listOf(70L), dao.balances().map { it.amount })
         dao.changeHolding(loan.id, "Other", LoanTerms(loan.id, 5, 0))
         assertEquals(
             "Other" to 5L,
@@ -345,6 +348,21 @@ class FinanceStoreTest {
         assertTrue(store.restore(read.snapshot))
         assertEquals(before, dao.snapshot())
         assertFalse(File(directory, "restore.db").exists())
+    }
+
+    @Test
+    fun aRestoreRemovesWhatWasAddedSince() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        dao.saveBudgets(listOf(Budget("Bills", 50_000, "ILS")))
+        dao.saveGoals(listOf(Goal(name = "Later", target = 9_000, currency = "ILS")))
+        dao.addHolding(
+            Holding(kind = HoldingKind.Loan, name = "Later", currency = "ILS"),
+            BalancePoint(holdingId = 0, day = DAY, amount = 7_000),
+            LoanTerms(holdingId = 0, payment = 500, yearlyRate = 0)
+        )
+        assertTrue(store.restore(before))
+        assertEquals(before, dao.snapshot())
     }
 
     @Test

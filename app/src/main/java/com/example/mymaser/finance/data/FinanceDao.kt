@@ -166,7 +166,11 @@ interface FinanceDao {
     @Upsert
     suspend fun saveBalances(balances: List<BalancePoint>)
 
-    @Query("DELETE FROM BalancePoint WHERE holdingId = :holdingId AND day = :day")
+    /** The last one stays, as a holding without any would be on no page. */
+    @Query(
+        "DELETE FROM BalancePoint WHERE holdingId = :holdingId AND day = :day " +
+            "AND (SELECT COUNT(*) FROM BalancePoint WHERE holdingId = :holdingId) > 1"
+    )
     suspend fun deleteBalance(holdingId: Long, day: LocalDate)
 
     @Upsert

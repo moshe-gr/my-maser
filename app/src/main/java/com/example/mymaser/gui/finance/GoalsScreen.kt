@@ -58,6 +58,7 @@ private const val NONE = -1L
 internal fun GoalsScreen(goals: List<Goal>, currency: String, actions: GoalActions) {
     var editing by rememberSaveable { mutableLongStateOf(NONE) }
     var adding by rememberSaveable { mutableLongStateOf(NONE) }
+    var deleting by rememberSaveable { mutableLongStateOf(NONE) }
     val today = rememberToday()
     ScreenColumn {
         if (goals.isEmpty()) {
@@ -86,8 +87,8 @@ internal fun GoalsScreen(goals: List<Goal>, currency: String, actions: GoalActio
                 actions.onSave(it)
             },
             onDelete = {
+                deleting = editing
                 editing = NONE
-                edited?.let(actions.onDelete)
             },
             onDismiss = { editing = NONE }
         )
@@ -100,6 +101,18 @@ internal fun GoalsScreen(goals: List<Goal>, currency: String, actions: GoalActio
                 actions.onAdd(goal, it)
             },
             onDismiss = { adding = NONE }
+        )
+    }
+    goals.firstOrNull { it.id == deleting }?.let { goal ->
+        MessageDialog(
+            title = stringResource(R.string.finance_delete_account_title, isolated(goal.name)),
+            text = stringResource(R.string.finance_goal_delete_text),
+            confirm = stringResource(R.string.delete),
+            onConfirm = {
+                deleting = NONE
+                actions.onDelete(goal)
+            },
+            onDismiss = { deleting = NONE }
         )
     }
 }

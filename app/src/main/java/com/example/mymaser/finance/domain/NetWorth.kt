@@ -90,6 +90,9 @@ private fun LocalDate?.orLater(day: LocalDate) = if (this == null || this < day)
 
 private const val TREND_MONTHS = 12L
 
+internal fun firstTrendMonth(today: LocalDate): YearMonth =
+    YearMonth.from(today).minusMonths(TREND_MONTHS - 1)
+
 /**
  * The net worth at the end of each of the last months, and today for this one. Empty while a single
  * month is known, or when an amount can't be converted, as its rate coming later isn't a gain.
@@ -101,7 +104,7 @@ fun worthTrend(
 ): List<MonthTotal> {
     val firstDay = parts.minOfOrNull { it.points.first().day } ?: return emptyList()
     val last = YearMonth.from(today)
-    val first = maxOf(YearMonth.from(firstDay), last.minusMonths(TREND_MONTHS - 1))
+    val first = maxOf(YearMonth.from(firstDay), firstTrendMonth(today))
     val worths = generateSequence(first) { it.plusMonths(1) }.takeWhile { it <= last }
         .map { month ->
             month to if (month == last) {

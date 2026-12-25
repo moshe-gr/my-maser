@@ -61,7 +61,11 @@ fun ForecastSheet(
                 ForecastPath(forecast)
                 if (forecast.months.any { it.balance > 0 }) {
                     MonthlyBarChart(
-                        months = forecast.months.map { MonthTotal(it.month, it.balance) },
+                        months = forecast.months.map { month ->
+                            // What's called clear mustn't be drawn as paid ahead.
+                            val isClear = month.balance in -CLEAR_TOLERANCE..0.0
+                            MonthTotal(month.month, if (isClear) 0.0 else month.balance)
+                        },
                         color = MaterialTheme.colorScheme.primary,
                         title = stringResource(R.string.forecast_chart_title),
                         valueText = { balanceText(it) }

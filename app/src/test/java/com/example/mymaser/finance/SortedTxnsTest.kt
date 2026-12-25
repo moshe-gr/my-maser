@@ -759,7 +759,8 @@ class SortedTxnsTest {
             txn(CARD, day(11, 1), -200, "ב").copy(currency = "USD"),
             txn(CARD, day(11, 1), -300, "ג")
         )
-        assertEquals("ILS", mainCurrency(sorted))
+        assertEquals("ILS", mainCurrency(sorted, chosen = "USD"))
+        assertEquals("USD", mainCurrency(emptyList(), chosen = "USD"))
         val without = sorted.of(11)
         assertEquals(400, without.moneyOut)
         assertEquals(1, without.unconverted)

@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -31,8 +32,8 @@ import com.example.mymaser.gui.components.DayPicker
 import java.time.LocalDate
 
 /**
- * An amount, with how it's read under it, as a digit too many is hard to see in a long one. The
- * currency can be changed only with [onCurrency].
+ * An amount, with how it's read under it, as a digit too many is hard to see in a long one, or the
+ * [problem] with it. The currency can be changed only with [onCurrency].
  */
 @Composable
 internal fun MoneyField(
@@ -40,9 +41,11 @@ internal fun MoneyField(
     onChange: (String) -> Unit,
     label: String,
     currency: String,
-    onCurrency: ((String) -> Unit)? = null
+    onCurrency: ((String) -> Unit)? = null,
+    problem: String? = null
 ) {
     val amount = typedToMinor(text)
+    val isUnclear = amount == null && text.isNotEmpty()
     OutlinedTextField(
         value = text,
         onValueChange = { if (isAmountTyping(it)) onChange(it) },
@@ -56,13 +59,14 @@ internal fun MoneyField(
         supportingText = {
             Text(
                 when {
+                    isUnclear -> stringResource(R.string.finance_amount_unclear)
+                    problem != null -> problem
                     amount != null -> formatMinor(amount, currency)
-                    text.isEmpty() -> ""
-                    else -> stringResource(R.string.finance_amount_unclear)
+                    else -> ""
                 }
             )
         },
-        isError = amount == null && text.isNotEmpty(),
+        isError = isUnclear || problem != null,
         singleLine = true,
         shape = MaterialTheme.shapes.small,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -113,7 +117,10 @@ internal fun DayRow(
     }
 }
 
-/** A few fields with Save under them, and [onDelete] for what's there already. */
+/**
+ * A few fields with Save under them, and [onDelete] for what's there already. [onSave] has to close
+ * it, and runs only once: a second tap may come before it's gone, and would add the same again.
+ */
 @Composable
 internal fun FieldsDialog(
     title: String,
@@ -122,22 +129,35 @@ internal fun FieldsDialog(
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
     fields: @Composable ColumnScope.() -> Unit
-) = AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text(title) },
-    text = {
-        Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            fields()
-            onDelete?.let { TextButton(onClick = it) { Text(stringResource(R.string.delete)) } }
+) {
+    var isSaved by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                fields()
+                onDelete?.let {
+                    TextButton(onClick = it) { Text(stringResource(R.string.delete)) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (!isSaved) {
+                        isSaved = true
+                        onSave()
+                    }
+                },
+                enabled = canSave
+            ) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
-    },
-    confirmButton = {
-        TextButton(onClick = onSave, enabled = canSave) { Text(stringResource(R.string.save)) }
-    },
-    dismissButton = {
-        TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-    }
-)
+    )
+}

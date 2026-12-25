@@ -1,16 +1,12 @@
 package com.example.mymaser.gui.finance
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material3.Card
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -31,6 +26,7 @@ import com.example.mymaser.finance.domain.BUDGET_CATEGORIES
 import com.example.mymaser.finance.domain.BudgetUse
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.Money
+import com.example.mymaser.finance.domain.MonthBudgets
 import com.example.mymaser.finance.domain.minorToTyped
 import com.example.mymaser.finance.domain.monthBudgets
 import com.example.mymaser.finance.domain.typedToMinor
@@ -41,11 +37,11 @@ import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.ScreenColumn
 import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.TargetBar
+import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.gui.components.surfaceCardColors
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.gui.theme.tabular
-import java.time.YearMonth
 
 internal class BudgetActions(
     val onSet: (Category, amount: Long, currency: String) -> Unit,
@@ -58,7 +54,7 @@ internal fun BudgetsScreen(money: Money, budgets: List<Budget>, actions: BudgetA
     var editing by rememberSaveable { mutableStateOf<Category?>(null) }
     val months = money.months
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    val month = money.shownMonth(chosen)
+    val month = money.shownMonth(chosen, rememberToday())
     val overview = remember(money, month) { money.month(month) }
     val used = remember(money, budgets, overview) {
         monthBudgets(budgets, overview, money::convert)
@@ -75,7 +71,11 @@ internal fun BudgetsScreen(money: Money, budgets: List<Budget>, actions: BudgetA
             months?.let { MonthSwitcher(month, it) { to -> chosen = to.toString() } }
             Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
                 used.uses.forEach { BudgetRow(it, money.currency) { editing = it.category } }
+                used.unconverted.forEach { budget ->
+                    UnconvertedRow(budget) { editing = Category.fromName(budget.category) }
+                }
             }
+            used.unconvertedText()?.let { Note(it) }
             if (used.uses.size > 1) {
                 Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -96,7 +96,6 @@ internal fun BudgetsScreen(money: Money, budgets: List<Budget>, actions: BudgetA
                     }
                 }
             }
-            if (used.unconverted > 0) Note(stringResource(R.string.finance_budgets_unconverted))
             MonthNotes(overview)
         }
         val set = budgets.map { it.category }.toSet()
@@ -130,32 +129,6 @@ internal fun BudgetsScreen(money: Money, budgets: List<Budget>, actions: BudgetA
     }
 }
 
-/** The month the user [chose], as long as there's anything in it, or the latest. */
-internal fun Money.shownMonth(chosen: String?): YearMonth {
-    val all = months ?: return YearMonth.now()
-    return (chosen?.let(YearMonth::parse) ?: latest ?: all.endInclusive).coerceIn(all)
-}
-
-@Composable
-private fun CategoryLine(category: Category, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Icon(
-            category.icon(),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
-    }
-}
-
 @Composable
 private fun BudgetRow(use: BudgetUse, currency: String, onClick: () -> Unit) {
     val color =
@@ -168,7 +141,8 @@ private fun BudgetRow(use: BudgetUse, currency: String, onClick: () -> Unit) {
                 formatMinor(if (use.isOver) -use.left else use.left, currency)
             ),
             MaterialTheme.typography.titleMedium.tabular,
-            valueColor = if (use.isOver) color else MaterialTheme.colorScheme.onSurface
+            valueColor = if (use.isOver) color else MaterialTheme.colorScheme.onSurface,
+            inButton = true
         )
         // The amounts say it already.
         TargetBar(use.fraction, Modifier.clearAndSetSemantics {}, color = color)
@@ -178,6 +152,20 @@ private fun BudgetRow(use: BudgetUse, currency: String, onClick: () -> Unit) {
                 formatMinor(use.spent, currency),
                 formatMinor(use.limit, currency)
             )
+        )
+    }
+}
+
+/** In its own currency, as it can't be compared with what was spent. */
+@Composable
+private fun UnconvertedRow(budget: Budget, onClick: () -> Unit) {
+    val category = Category.fromName(budget.category)
+    CategoryLine(category, onClick) {
+        LabelValueRow(
+            category.label(),
+            formatMinor(budget.amount, budget.currency),
+            MaterialTheme.typography.titleMedium.tabular,
+            inButton = true
         )
     }
 }
@@ -216,11 +204,16 @@ private fun BudgetDialog(
 
 /** How a month's budgets went, in a few words. */
 @Composable
-internal fun budgetsText(over: Int): String = if (over == 0) {
-    stringResource(R.string.finance_budgets_within)
-} else {
-    pluralStringResource(R.plurals.finance_budgets_over, over, over)
-}
+internal fun budgetsText(used: MonthBudgets): String = listOfNotNull(
+    if (used.isWithin) stringResource(R.string.finance_budgets_within) else null,
+    used.over.takeIf { it > 0 }
+        ?.let { pluralStringResource(R.plurals.finance_budgets_over, it, it) },
+    used.unconvertedText()
+).joinToString(" · ")
+
+@Composable
+private fun MonthBudgets.unconvertedText(): String? = unconverted.size.takeIf { it > 0 }
+    ?.let { pluralStringResource(R.plurals.finance_budgets_unconverted, it, it) }
 
 @ScreenPreviews
 @Composable
@@ -228,7 +221,11 @@ private fun BudgetsPreview() {
     MaserPreview {
         BudgetsScreen(
             sampleMoney,
-            listOf(Budget("Groceries", 30_000, "ILS"), Budget("Donations", 10_000, "ILS")),
+            listOf(
+                Budget("Groceries", 30_000, "ILS"),
+                Budget("Donations", 10_000, "ILS"),
+                Budget("Bills", 10_000, "USD")
+            ),
             BudgetActions({ _, _, _ -> }, {})
         )
     }

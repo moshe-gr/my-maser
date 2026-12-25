@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +29,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -56,13 +60,37 @@ private const val MIN_BAR_FRACTION = 0.02f
 private val MaxBarWidth = 24.dp
 private val PlotHeight = 120.dp
 private val BarShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)
+private val BarShapeBelow = RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp)
+
+/** How [amounts] share the height of a chart, so that those above and below zero all fit in it. */
+internal class BarScale(amounts: List<Double>) {
+    val highest = amounts.max().coerceAtLeast(0.0)
+    val lowest = amounts.min().coerceAtMost(0.0)
+
+    /** The part of the height over the zero line. Both sides have room for at least a short bar. */
+    val above: Float = when {
+        lowest == 0.0 -> 1f
+
+        highest == 0.0 -> 0f
+
+        else -> (highest / (highest - lowest)).toFloat()
+            .coerceIn(MIN_BAR_FRACTION, 1 - MIN_BAR_FRACTION)
+    }
+
+    /** How much of its own side of the zero line a bar fills. */
+    fun share(amount: Double): Float = when {
+        amount > 0 -> amount / highest
+        amount < 0 -> amount / lowest
+        else -> 0.0
+    }.toFloat()
+}
 
 private fun YearMonth.shortLabel() = format(DateTimeFormatter.ofPattern("LLL", Locale.getDefault()))
 
 /**
  * One bar per month in a single hue. Tapping a column selects it and shows its exact total
  * above the chart; each column is also announced as "month: amount" for screen readers.
- * Months at or below zero get no bar.
+ * Months below zero go down from a zero line, and one of exactly zero gets no bar.
  */
 @Composable
 fun MonthlyBarChart(
@@ -74,17 +102,18 @@ fun MonthlyBarChart(
     valueText: @Composable (Double) -> String = { formatCurrency(it) }
 ) {
     if (months.isEmpty()) return
-    val max = months.maxOf { it.total }
+    val scale = BarScale(months.map { it.total })
     BarChartFrame(
         title = title,
         months = months.map { it.month },
         initialSelection = initialSelection,
         valueTexts = months.map { valueText(it.total) },
-        maxText = maxText(max, valueText),
+        scale = scale,
+        scaleText = valueText,
         modifier = modifier,
         headline = { StatValue(valueText(months[it].total)) }
     ) { index, selected ->
-        Bar(months[index].total.shareOf(max), color, selected)
+        Bar(months[index].total, scale, color, selected)
     }
 }
 
@@ -98,7 +127,7 @@ fun DualBarChart(
     modifier: Modifier = Modifier
 ) {
     if (months.isEmpty()) return
-    val max = months.maxOf { maxOf(it.income, it.donations) }
+    val scale = BarScale(months.flatMap { listOf(it.income, it.donations) })
     val incomeLabel = stringResource(R.string.income)
     val donationLabel = stringResource(R.string.donations)
     BarChartFrame(
@@ -110,7 +139,8 @@ fun DualBarChart(
                 it.donations
             )}"
         },
-        maxText = maxText(max) { formatCurrency(it, trimWholeDecimals = true) },
+        scale = scale,
+        scaleText = { formatCurrency(it, trimWholeDecimals = true) },
         modifier = modifier,
         headline = { index ->
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -124,17 +154,10 @@ fun DualBarChart(
             }
         }
     ) { index, selected ->
-        Bar(months[index].income.shareOf(max), incomeColor, selected)
-        Bar(months[index].donations.shareOf(max), donationColor, selected)
+        Bar(months[index].income, scale, incomeColor, selected)
+        Bar(months[index].donations, scale, donationColor, selected)
     }
 }
-
-private fun Double.shareOf(max: Double) = if (max > 0) this / max else 0.0
-
-/** What the line at the top of the chart stands for; no line when there's nothing to draw. */
-@Composable
-private fun maxText(max: Double, format: @Composable (Double) -> String): String? =
-    if (max > 0) format(max) else null
 
 @Composable
 private fun LegendValue(label: String, value: Double, color: Color, modifier: Modifier = Modifier) {
@@ -155,24 +178,47 @@ private fun LegendValue(label: String, value: Double, color: Color, modifier: Mo
 }
 
 @Composable
-private fun RowScope.Bar(fraction: Double, color: Color, selected: Boolean) {
+private fun RowScope.Bar(amount: Double, scale: BarScale, color: Color, selected: Boolean) {
     val animated by animateFloatAsState(
-        targetValue = fraction.toFloat().coerceIn(0f, 1f),
+        targetValue = scale.share(amount),
         animationSpec = MaserMotion.progress,
         label = "bar_height"
     )
-    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
-        if (fraction > 0) {
+    val isBelow = amount < 0
+    val side = if (isBelow) 1 - scale.above else scale.above
+    Box(
+        Modifier.weight(1f).fillMaxHeight(),
+        contentAlignment = if (isBelow) Alignment.BottomCenter else Alignment.TopCenter
+    ) {
+        if (amount == 0.0) return@Box
+        Box(
+            Modifier.fillMaxWidth().fillMaxHeight(side),
+            contentAlignment = if (isBelow) Alignment.TopCenter else Alignment.BottomCenter
+        ) {
             Box(
                 Modifier
                     .widthIn(max = MaxBarWidth)
                     .fillMaxWidth()
-                    .fillMaxHeight(animated.coerceAtLeast(MIN_BAR_FRACTION))
-                    .background(if (selected) color else color.copy(alpha = DIMMED_ALPHA), BarShape)
+                    .fillMaxHeight(animated.coerceAtLeast(MIN_BAR_FRACTION / side).coerceAtMost(1f))
+                    .background(
+                        if (selected) color else color.copy(alpha = DIMMED_ALPHA),
+                        if (isBelow) BarShapeBelow else BarShape
+                    )
             )
         }
     }
 }
+
+/** What a line of the chart stands for. Not read out, as every month says its own amount. */
+@Composable
+private fun ColumnScope.ScaleText(text: String) = Text(
+    text = text,
+    style = MaterialTheme.typography.labelSmall.tabular,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier
+        .align(Alignment.End)
+        .clearAndSetSemantics {}
+)
 
 @Composable
 private fun BarChartFrame(
@@ -180,7 +226,8 @@ private fun BarChartFrame(
     months: List<YearMonth>,
     initialSelection: Int,
     valueTexts: List<String>,
-    maxText: String?,
+    scale: BarScale,
+    scaleText: @Composable (Double) -> String,
     headline: @Composable (index: Int) -> Unit,
     modifier: Modifier = Modifier,
     bars: @Composable RowScope.(index: Int, selected: Boolean) -> Unit
@@ -206,22 +253,27 @@ private fun BarChartFrame(
             headline(current)
         }
         Column {
-            if (maxText != null) {
-                // Not read out, as every month already says its own amount.
-                Text(
-                    text = maxText,
-                    style = MaterialTheme.typography.labelSmall.tabular,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .clearAndSetSemantics {}
-                )
+            // No line when there's nothing to draw up to it.
+            if (scale.highest > 0) {
+                ScaleText(scaleText(scale.highest))
                 HorizontalDivider(color = lineColor)
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(PlotHeight),
+                    .height(PlotHeight)
+                    .drawBehind {
+                        // With nothing below zero, the line under the chart is that of zero.
+                        if (scale.lowest < 0) {
+                            val zero = size.height * scale.above
+                            drawLine(
+                                lineColor,
+                                Offset(0f, zero),
+                                Offset(size.width, zero),
+                                DividerDefaults.Thickness.toPx()
+                            )
+                        }
+                    },
                 verticalAlignment = Alignment.Bottom
             ) {
                 months.forEachIndexed { index, month ->
@@ -249,6 +301,7 @@ private fun BarChartFrame(
                 }
             }
             HorizontalDivider(color = lineColor)
+            if (scale.lowest < 0) ScaleText(scaleText(scale.lowest))
         }
         Row(Modifier.fillMaxWidth()) {
             val labelled = setOf(0, months.size / 2, months.lastIndex)
@@ -286,6 +339,10 @@ private fun MonthlyBarChartPreview() {
             MonthlyBarChart(
                 months.zip(totals, ::MonthTotal),
                 color = MaterialTheme.maserColors.donationMark
+            )
+            MonthlyBarChart(
+                months.zip(totals) { month, total -> MonthTotal(month, total - 400) },
+                color = MaterialTheme.colorScheme.primary
             )
             DualBarChart(
                 months = months.zip(totals) { month, total -> MonthPair(month, 1500.0, total) },

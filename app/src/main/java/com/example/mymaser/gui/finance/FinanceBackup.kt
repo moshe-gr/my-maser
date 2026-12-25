@@ -155,22 +155,26 @@ private fun BackupResult(
         val snapshot = work.backup.snapshot
         MessageDialog(
             title = stringResource(R.string.finance_replace_title),
-            text = listOfNotNull(
-                stringResource(
-                    R.string.finance_replace_text,
-                    pluralStringResource(
-                        R.plurals.finance_accounts_count,
-                        snapshot.accounts.size,
-                        snapshot.accounts.size
+            text = if (snapshot.accounts.isEmpty() && snapshot.hasPlans) {
+                stringResource(R.string.finance_replace_only_plans)
+            } else {
+                listOfNotNull(
+                    stringResource(
+                        R.string.finance_replace_text,
+                        pluralStringResource(
+                            R.plurals.finance_accounts_count,
+                            snapshot.accounts.size,
+                            snapshot.accounts.size
+                        ),
+                        pluralStringResource(
+                            R.plurals.finance_txns_count,
+                            snapshot.txns.size,
+                            snapshot.txns.size
+                        )
                     ),
-                    pluralStringResource(
-                        R.plurals.finance_txns_count,
-                        snapshot.txns.size,
-                        snapshot.txns.size
-                    )
-                ),
-                stringResource(R.string.finance_replace_plans).takeIf { snapshot.hasPlans }
-            ).joinToString(" "),
+                    stringResource(R.string.finance_replace_plans).takeIf { snapshot.hasPlans }
+                ).joinToString(" ")
+            },
             confirm = stringResource(R.string.finance_replace),
             onConfirm = { onRestore(work.backup) },
             onDismiss = onDone

@@ -15,7 +15,7 @@ import com.example.mymaser.gui.theme.maserColors
 import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.YearPace
 
-private const val CLEAR_TOLERANCE = 0.5
+internal const val CLEAR_TOLERANCE = 0.5
 private const val PACE_DIGITS = 1
 
 @Composable

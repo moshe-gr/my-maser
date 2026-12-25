@@ -724,7 +724,6 @@
     <string name="finance_budgets_add">Add a budget</string>
     <string name="finance_budgets_total">Budgeted in all</string>
     <string name="finance_budgets_spent">Spent of it</string>
-    <string name="finance_budgets_unconverted">A budget in another currency isn\'t shown, as there\'s no exchange rate for it.</string>
     <string name="finance_budget_limit">At most in a month</string>
     <string name="finance_budget_left">%1$s left</string>
     <string name="finance_budget_over">%1$s over</string>
@@ -740,6 +739,7 @@
     <string name="finance_goal_saved">Saved so far</string>
     <string name="finance_goal_by">Until when</string>
     <string name="finance_goal_no_day">No date</string>
+    <string name="finance_goal_delete_text">The goal is deleted from this phone. This can\'t be undone.</string>
     <string name="finance_goal_add">Add savings</string>
     <string name="finance_goal_added">How much you put aside</string>
     <string name="finance_saved_of">%1$s of %2$s</string>
@@ -778,11 +778,14 @@
     <string name="finance_loan_edit">Edit name, payment and interest</string>
     <string name="finance_loan_payment">Monthly payment</string>
     <string name="finance_loan_rate">Yearly interest</string>
+    <string name="finance_loan_payment_missing">Type how much you pay each month</string>
+    <string name="finance_loan_rate_missing">Type the interest, or 0 if there is none</string>
     <string name="finance_loan_terms_hint">Optional, to estimate when it ends. If a mortgage has several tracks, add each one by itself.</string>
     <string name="finance_loan_ends">Ends around</string>
     <string name="finance_loan_interest">Interest until then, about</string>
     <string name="finance_loan_estimate">An estimate, as if the payment and interest never change. A loan linked to an index or to the prime rate will end up different.</string>
-    <string name="finance_loan_never">This payment hardly covers the interest, so there\'s no end to estimate. Check the payment and the interest.</string>
+    <string name="finance_loan_never">With this payment there\'s no end to estimate. Check the payment and the interest.</string>
+    <string name="finance_replace_only_plans">The backup has no accounts, only budgets, goals or things you added to your net worth. They\'ll replace everything in Finances now. Your maser records aren\'t affected.</string>
     <string name="finance_replace_plans">The backup also has budgets, goals or things you added to your net worth.</string>
     <string name="statement_found_title">A bank or card statement?</string>
     <string name="statement_open_in_finances">Open in Finances</string>
@@ -869,6 +872,10 @@
     <plurals name="finance_budgets_over">
         <item quantity="one">%d is over budget</item>
         <item quantity="other">%d are over budget</item>
+    </plurals>
+    <plurals name="finance_budgets_unconverted">
+        <item quantity="one">%d budget in another currency isn\'t counted, as there\'s no exchange rate for it.</item>
+        <item quantity="other">%d budgets in other currencies aren\'t counted, as there\'s no exchange rate for them.</item>
     </plurals>
     <plurals name="finance_goals_count">
         <item quantity="one">%d goal</item>

@@ -740,13 +740,12 @@
     <string name="finance_edit">עריכה</string>
     <string name="finance_amount_unclear">הקלד סכום, למשל 1,250.50</string>
     <string name="finance_budgets">תקציב</string>
-    <string name="finance_budgets_hint">קבע כמה להוציא בחודש על כל תחום</string>
+    <string name="finance_budgets_hint">קבע כמה להוציא בחודש על כל קטגוריה</string>
     <string name="finance_budgets_within">הכול במסגרת התקציב</string>
-    <string name="finance_budgets_empty">בחר תחום וקבע כמה לכל היותר תרצה להוציא עליו בחודש. האפליקציה תראה כמה נשאר.</string>
+    <string name="finance_budgets_empty">בחר קטגוריה וקבע כמה לכל היותר תרצה להוציא עליה בחודש. האפליקציה תראה כמה נשאר.</string>
     <string name="finance_budgets_add">הוספת תקציב</string>
     <string name="finance_budgets_total">סך כל התקציב</string>
     <string name="finance_budgets_spent">הוצאת מתוכו</string>
-    <string name="finance_budgets_unconverted">יש תקציב במטבע אחר שלא מוצג, כי אין שער חליפין עבורו.</string>
     <string name="finance_budget_limit">לכל היותר בחודש</string>
     <string name="finance_budget_left">נשארו %1$s</string>
     <string name="finance_budget_over">חריגה של %1$s</string>
@@ -762,6 +761,7 @@
     <string name="finance_goal_saved">כמה כבר חסכת</string>
     <string name="finance_goal_by">עד מתי</string>
     <string name="finance_goal_no_day">בלי תאריך</string>
+    <string name="finance_goal_delete_text">היעד יימחק מהטלפון הזה. אי אפשר לבטל את זה.</string>
     <string name="finance_goal_add">הוסף חיסכון</string>
     <string name="finance_goal_added">כמה שמת בצד</string>
     <string name="finance_saved_of">%1$s מתוך %2$s</string>
@@ -775,7 +775,7 @@
     <string name="finance_owed">מה שאתה חייב</string>
     <string name="finance_worth_trend">בסוף כל חודש</string>
     <string name="finance_worth_trend_note">מה שהוספת מאוחר יותר נספר גם בחודשים שלפני כן, לפי היתרה הראשונה שלו, כדי שההוספה לא תיראה כמו רווח.</string>
-    <string name="finance_worth_hint">יתרות הבנק מגיעות מדפי החשבון. את השאר אתה מקליד, והכול נשאר בטלפון הזה.</string>
+    <string name="finance_worth_hint">יתרות הבנק מגיעות מדפי החשבון. את השאר אתה מקליד, ומה שהקלדת נשאר בטלפון הזה.</string>
     <string name="finance_worth_no_balance">לא נכלל, כי אין יתרה בדפי החשבון: %1$s</string>
     <string name="finance_worth_cards">קניות בכרטיס שעוד לא חויבו לא ירדו מהסכום.</string>
     <string name="finance_holding_add">הוסף חיסכון, פנסיה או הלוואה</string>
@@ -800,11 +800,14 @@
     <string name="finance_loan_edit">ערוך שם, תשלום וריבית</string>
     <string name="finance_loan_payment">תשלום חודשי</string>
     <string name="finance_loan_rate">ריבית שנתית</string>
+    <string name="finance_loan_payment_missing">הקלד כמה אתה משלם בכל חודש</string>
+    <string name="finance_loan_rate_missing">הקלד את הריבית, או 0 אם אין</string>
     <string name="finance_loan_terms_hint">לא חובה. לפי זה האפליקציה תעריך מתי ההלוואה תסתיים. אם למשכנתה יש כמה מסלולים, הוסף כל אחד בנפרד.</string>
     <string name="finance_loan_ends">סיום משוער</string>
     <string name="finance_loan_interest">ריבית עד אז, בערך</string>
     <string name="finance_loan_estimate">זו הערכה, כאילו התשלום והריבית לא ישתנו לעולם. הלוואה צמודה למדד או לריבית הפריים תסתיים אחרת.</string>
-    <string name="finance_loan_never">התשלום הזה בקושי מכסה את הריבית, ולכן אי אפשר להעריך מתי ההלוואה תסתיים. בדוק את התשלום ואת הריבית.</string>
+    <string name="finance_loan_never">בתשלום הזה אי אפשר להעריך מתי ההלוואה תסתיים. בדוק את התשלום ואת הריבית.</string>
+    <string name="finance_replace_only_plans">בגיבוי אין חשבונות, רק תקציב, יעדים או דברים שהוספת לשווי הנקי. הם יחליפו את כל מה שבכספים עכשיו. רשומות המעשר שלך לא ישתנו.</string>
     <string name="finance_replace_plans">בגיבוי יש גם תקציב, יעדים או דברים שהוספת לשווי הנקי.</string>
     <string name="statement_found_title">דף חשבון או פירוט אשראי?</string>
     <string name="statement_open_in_finances">פתח בכספים</string>
@@ -887,9 +890,9 @@
         <item quantity="other">הטלפון לא הצליח לבדוק עד הסוף %d קובצי PDF, ולכן ייתכן שיש בהם דפי חשבון או פירוטי אשראי. עוד לא נשלח כלום. אם תשלח אותם, הם יישלחו במלואם ל־Google Gemini כמו שהם, כולל פרטים אישיים שיש בהם.</item>
     </plurals>
     <plurals name="finance_unconverted">
-        <item quantity="one">תנועה אחת במטבע אחר לא נספרה, כי אין לה שער המרה.</item>
-        <item quantity="two">%d תנועות במטבעות אחרים לא נספרו, כי אין להן שער המרה.</item>
-        <item quantity="other">%d תנועות במטבעות אחרים לא נספרו, כי אין להן שער המרה.</item>
+        <item quantity="one">תנועה אחת במטבע אחר לא נספרה, כי אין לה שער חליפין.</item>
+        <item quantity="two">%d תנועות במטבעות אחרים לא נספרו, כי אין להן שער חליפין.</item>
+        <item quantity="other">%d תנועות במטבעות אחרים לא נספרו, כי אין להן שער חליפין.</item>
     </plurals>
     <plurals name="finance_gap_incomes">
         <item quantity="one">הכנסה אחת</item>
@@ -907,9 +910,14 @@
         <item quantity="other">%d משכורות בלי תלוש</item>
     </plurals>
     <plurals name="finance_budgets_over">
-        <item quantity="one">חריגה בתחום אחד</item>
-        <item quantity="two">חריגה ב־%d תחומים</item>
-        <item quantity="other">חריגה ב־%d תחומים</item>
+        <item quantity="one">חריגה בקטגוריה אחת</item>
+        <item quantity="two">חריגה ב־%d קטגוריות</item>
+        <item quantity="other">חריגה ב־%d קטגוריות</item>
+    </plurals>
+    <plurals name="finance_budgets_unconverted">
+        <item quantity="one">תקציב אחד במטבע אחר לא נספר, כי אין שער חליפין עבורו.</item>
+        <item quantity="two">%d תקציבים במטבע אחר לא נספרו, כי אין שער חליפין עבורם.</item>
+        <item quantity="other">%d תקציבים במטבע אחר לא נספרו, כי אין שער חליפין עבורם.</item>
     </plurals>
     <plurals name="finance_goals_count">
         <item quantity="one">יעד אחד</item>

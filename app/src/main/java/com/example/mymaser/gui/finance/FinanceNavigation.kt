@@ -29,6 +29,7 @@ import com.example.mymaser.finance.domain.MonthPart
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.EntriesReviewSheet
+import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.settings.MaserBasis
@@ -59,9 +60,10 @@ internal fun financePageTitle(route: String?): Int? = when (route) {
 }
 
 /** Opens the tab at the statement being imported. */
-internal fun NavHostController.openStatementImport() {
-    navigate(IMPORT) { launchSingleTop = true }
-}
+internal fun NavHostController.openStatementImport() = openOnce(IMPORT)
+
+/** A second tap before the page is there doesn't open it twice. */
+private fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
 
 private fun MonthPart.route() =
     "finance/transactions?$MONTH=$month&$CATEGORY=${category?.name.orEmpty()}"
@@ -120,9 +122,9 @@ internal fun NavGraphBuilder.financeGraph(
                     onBackUp = backup.onExport
                 ),
                 planLinks = PlanLinks(
-                    onOpenBudgets = { navController.navigate(BUDGETS) },
-                    onOpenGoals = { navController.navigate(GOALS) },
-                    onOpenNetWorth = { navController.navigate(NET_WORTH) }
+                    onOpenBudgets = { navController.openOnce(BUDGETS) },
+                    onOpenGoals = { navController.openOnce(GOALS) },
+                    onOpenNetWorth = { navController.openOnce(NET_WORTH) }
                 ),
                 onRestore = backup.onRestore,
                 onDeleteAll = viewModel::deleteAll
@@ -236,7 +238,7 @@ private fun NavGraphBuilder.planPages(
                 money,
                 plans.worth,
                 onOpenAccount = { navController.navigate("finance/transactions?$ACCOUNT=$it") },
-                onOpenHolding = { navController.navigate("$NET_WORTH/$it") },
+                onOpenHolding = { navController.openOnce("$NET_WORTH/$it") },
                 onAdd = planner::addHolding
             )
         }
@@ -247,8 +249,13 @@ private fun NavGraphBuilder.planPages(
     ) { entry ->
         val id = entry.arguments?.getLong(ACCOUNT)
         Planned(viewModel) { _, plans ->
-            val worth = plans.worth.firstOrNull { it.holding?.id == id } ?: return@Planned
-            val holding = worth.holding ?: return@Planned
+            val worth = plans.worth.firstOrNull { it.holding?.id == id }
+            val holding = worth?.holding
+            if (holding == null) {
+                // Deleted since, as with all the data, or on the same page opened twice.
+                LaunchedEffect(Unit) { navController.popBackStack(HOLDING, inclusive = true) }
+                return@Planned
+            }
             HoldingScreen(
                 holding,
                 worth,
@@ -281,7 +288,8 @@ private fun Planned(viewModel: FinanceViewModel, content: @Composable (Money, Pl
 private fun LoadRates(viewModel: FinanceViewModel, money: Money?, plans: Plans?) {
     val used = money?.currencies.orEmpty() + plans?.currencies.orEmpty() +
         setOfNotNull(money?.currency)
-    val since = listOfNotNull(money?.firstDay, plans?.firstDay).minOrNull()
+    val today = rememberToday()
+    val since = listOfNotNull(money?.firstDay, plans?.ratesFrom(today)).minOrNull()
     LaunchedEffect(used, since) { viewModel.loadRates(used, since ?: return@LaunchedEffect) }
 }
 
