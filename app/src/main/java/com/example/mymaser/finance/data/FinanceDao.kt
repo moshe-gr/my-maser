@@ -6,6 +6,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 
 /** Everything in the database, for a backup. A new table must be added here too. */
@@ -14,8 +16,16 @@ data class FinanceSnapshot(
     val statements: List<Statement>,
     val txns: List<Txn>,
     val layouts: List<StatementLayout>,
-    val rules: List<ShopRule>
-)
+    val rules: List<ShopRule>,
+    val budgets: List<Budget>,
+    val goals: List<Goal>,
+    val holdings: List<Holding>,
+    val balances: List<BalancePoint>,
+    val loanTerms: List<LoanTerms>
+) {
+    /** Whether it has anything the user typed in, rather than imported. */
+    val hasPlans get() = budgets.isNotEmpty() || goals.isNotEmpty() || holdings.isNotEmpty()
+}
 
 /** What an import added, to undo it while the data is still of [dataVersion]. */
 data class SavedStatement(
@@ -43,6 +53,36 @@ interface FinanceDao {
 
     @Query("SELECT * FROM ShopRule")
     fun observeRules(): Flow<List<ShopRule>>
+
+    @Query("SELECT * FROM Budget")
+    fun observeBudgets(): Flow<List<Budget>>
+
+    @Query("SELECT * FROM Goal ORDER BY id")
+    fun observeGoals(): Flow<List<Goal>>
+
+    @Query("SELECT * FROM Holding ORDER BY id")
+    fun observeHoldings(): Flow<List<Holding>>
+
+    @Query("SELECT * FROM BalancePoint ORDER BY day")
+    fun observeBalances(): Flow<List<BalancePoint>>
+
+    @Query("SELECT * FROM LoanTerms")
+    fun observeLoanTerms(): Flow<List<LoanTerms>>
+
+    @Query("SELECT * FROM Budget")
+    suspend fun budgets(): List<Budget>
+
+    @Query("SELECT * FROM Goal ORDER BY id")
+    suspend fun goals(): List<Goal>
+
+    @Query("SELECT * FROM Holding ORDER BY id")
+    suspend fun holdings(): List<Holding>
+
+    @Query("SELECT * FROM BalancePoint ORDER BY holdingId, day")
+    suspend fun balances(): List<BalancePoint>
+
+    @Query("SELECT * FROM LoanTerms")
+    suspend fun loanTerms(): List<LoanTerms>
 
     @Query("SELECT * FROM Account ORDER BY id")
     suspend fun accounts(): List<Account>
@@ -97,6 +137,62 @@ interface FinanceDao {
 
     @Update
     suspend fun updateAccount(account: Account)
+
+    @Upsert
+    suspend fun saveBudgets(budgets: List<Budget>)
+
+    @Query("DELETE FROM Budget WHERE category = :category")
+    suspend fun deleteBudget(category: String)
+
+    @Upsert
+    suspend fun saveGoals(goals: List<Goal>)
+
+    @Query("UPDATE Goal SET saved = saved + :amount WHERE id = :id")
+    suspend fun addToGoal(id: Long, amount: Long)
+
+    @Query("DELETE FROM Goal WHERE id = :id")
+    suspend fun deleteGoal(id: Long)
+
+    @Insert
+    suspend fun insertHolding(holding: Holding): Long
+
+    @Insert
+    suspend fun insertHoldings(holdings: List<Holding>)
+
+    @Query("UPDATE Holding SET name = :name WHERE id = :id")
+    suspend fun renameHolding(id: Long, name: String)
+
+    /** One of the same day is corrected. */
+    @Upsert
+    suspend fun saveBalances(balances: List<BalancePoint>)
+
+    @Query("DELETE FROM BalancePoint WHERE holdingId = :holdingId AND day = :day")
+    suspend fun deleteBalance(holdingId: Long, day: LocalDate)
+
+    @Upsert
+    suspend fun saveLoanTerms(terms: List<LoanTerms>)
+
+    @Query("DELETE FROM LoanTerms WHERE holdingId = :holdingId")
+    suspend fun deleteLoanTerms(holdingId: Long)
+
+    /** Its balances and terms go with it. */
+    @Query("DELETE FROM Holding WHERE id = :id")
+    suspend fun deleteHolding(id: Long)
+
+    /** Fills in the new id where [balance] and [terms] refer to [holding]. */
+    @Transaction
+    suspend fun addHolding(holding: Holding, balance: BalancePoint, terms: LoanTerms?) {
+        val id = insertHolding(holding)
+        saveBalances(listOf(balance.copy(holdingId = id)))
+        saveLoanTerms(listOfNotNull(terms?.copy(holdingId = id)))
+    }
+
+    /** Without [terms], those it had are forgotten. */
+    @Transaction
+    suspend fun changeHolding(id: Long, name: String, terms: LoanTerms?) {
+        renameHolding(id, name)
+        if (terms == null) deleteLoanTerms(id) else saveLoanTerms(listOf(terms))
+    }
 
     @Query("UPDATE Txn SET note = :note WHERE id = :id")
     suspend fun setNote(id: Long, note: String)
@@ -182,6 +278,15 @@ interface FinanceDao {
     @Query("DELETE FROM ShopRule")
     suspend fun deleteRules()
 
+    @Query("DELETE FROM Budget")
+    suspend fun deleteBudgets()
+
+    @Query("DELETE FROM Goal")
+    suspend fun deleteGoals()
+
+    @Query("DELETE FROM Holding")
+    suspend fun deleteHoldings()
+
     /**
      * Saves a statement with its [txns] to [account], which is new when it has no id yet, all or
      * nothing. The ids the rows refer to each other by are filled in here.
@@ -234,8 +339,18 @@ interface FinanceDao {
     }
 
     @Transaction
-    suspend fun snapshot(): FinanceSnapshot =
-        FinanceSnapshot(accounts(), statements(), txns(), layouts(), rules())
+    suspend fun snapshot(): FinanceSnapshot = FinanceSnapshot(
+        accounts = accounts(),
+        statements = statements(),
+        txns = txns(),
+        layouts = layouts(),
+        rules = rules(),
+        budgets = budgets(),
+        goals = goals(),
+        holdings = holdings(),
+        balances = balances(),
+        loanTerms = loanTerms()
+    )
 
     /** Puts [snapshot] in place of everything here, or changes nothing if it doesn't fit. */
     @Transaction
@@ -243,10 +358,18 @@ interface FinanceDao {
         deleteAccounts()
         deleteLayouts()
         deleteRules()
+        deleteBudgets()
+        deleteGoals()
+        deleteHoldings()
         insertAccounts(snapshot.accounts)
         insertStatements(snapshot.statements)
         insertTxns(snapshot.txns)
         saveLayouts(snapshot.layouts)
         saveRules(snapshot.rules)
+        saveBudgets(snapshot.budgets)
+        saveGoals(snapshot.goals)
+        insertHoldings(snapshot.holdings)
+        saveBalances(snapshot.balances)
+        saveLoanTerms(snapshot.loanTerms)
     }
 }

@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.VolunteerActivism
 import androidx.compose.material3.Button
@@ -43,6 +46,9 @@ import com.example.mymaser.finance.domain.AccountSummary
 import com.example.mymaser.finance.domain.MaserGaps
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthPart
+import com.example.mymaser.finance.domain.Plans
+import com.example.mymaser.finance.domain.monthBudgets
+import com.example.mymaser.finance.domain.netWorthNow
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.minorToAmount
 import com.example.mymaser.gui.components.ActionCard
@@ -55,6 +61,8 @@ import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.SheetTitle
 import com.example.mymaser.gui.components.isLargeText
 import com.example.mymaser.gui.components.isolated
+import com.example.mymaser.gui.components.monthYearLabel
+import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.formatSignedCurrency
 import com.example.mymaser.gui.theme.MaserPreview
@@ -70,11 +78,19 @@ internal class OverviewCards(
     val onBackUp: () -> Unit
 )
 
+/** The pages for planning ahead. */
+internal class PlanLinks(
+    val onOpenBudgets: () -> Unit,
+    val onOpenGoals: () -> Unit,
+    val onOpenNetWorth: () -> Unit
+)
+
 /** A month's money, and the accounts as their last statements left them. Null isn't read yet. */
 @Composable
 internal fun FinanceOverview(
     accounts: List<AccountSummary>?,
     money: Money?,
+    plans: Plans?,
     gaps: MaserGaps?,
     suggestBackup: Boolean,
     isImporting: Boolean,
@@ -85,10 +101,12 @@ internal fun FinanceOverview(
     onOpenAll: () -> Unit,
     onOpenPart: (MonthPart) -> Unit,
     cards: OverviewCards,
+    planLinks: PlanLinks,
     onRestore: () -> Unit,
     onDeleteAll: () -> Unit
 ) {
-    if (accounts == null) return
+    // What the user typed in may be all there is.
+    if (accounts == null || (accounts.isEmpty() && plans == null)) return
     ScreenColumn {
         if (isImporting) {
             ActionCard(
@@ -100,15 +118,18 @@ internal fun FinanceOverview(
                 }
             }
         }
-        if (accounts.isEmpty()) {
-            Introduction(onImport, onScan, onRestore)
+        if (accounts.isEmpty() && plans?.hasAny != true) {
+            Introduction(onImport, onScan, planLinks.onOpenNetWorth, onRestore)
             return@ScreenColumn
         }
         ToReview(gaps ?: MaserGaps(), suggestBackup, cards)
         money?.let { MonthSection(it, onOpenPart) }
-        SectionHeader(stringResource(R.string.finance_accounts)) {
-            TextButton(onClick = onOpenAll) {
-                Text(stringResource(R.string.finance_all_transactions))
+        if (money != null && plans != null) Planning(money, plans, planLinks)
+        if (accounts.isNotEmpty()) {
+            SectionHeader(stringResource(R.string.finance_accounts)) {
+                TextButton(onClick = onOpenAll) {
+                    Text(stringResource(R.string.finance_all_transactions))
+                }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -174,6 +195,75 @@ private fun BackupCard(onBackUp: () -> Unit) {
 }
 
 @Composable
+private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
+    val today = rememberToday()
+    val month = money.shownMonth(null)
+    val over = remember(money, plans, month) {
+        monthBudgets(plans.budgets, money.month(month), money::convert).over
+    }
+    val worth = remember(money, plans, today) { netWorthNow(plans.worth, today, money::convert) }
+    SectionHeader(stringResource(R.string.finance_planning))
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        PlanItem(
+            index = 0,
+            icon = Icons.Outlined.PieChart,
+            title = stringResource(R.string.finance_budgets),
+            text = if (plans.budgets.isEmpty()) {
+                stringResource(R.string.finance_budgets_hint)
+            } else {
+                stringResource(
+                    R.string.finance_budgets_in_month,
+                    month.monthYearLabel(),
+                    budgetsText(over)
+                )
+            },
+            onClick = links.onOpenBudgets
+        )
+        val goals = plans.goals.size
+        PlanItem(
+            index = 1,
+            icon = Icons.Outlined.Flag,
+            title = stringResource(R.string.finance_goals),
+            text = if (goals == 0) {
+                stringResource(R.string.finance_goals_hint)
+            } else {
+                pluralStringResource(R.plurals.finance_goals_count, goals, goals)
+            },
+            onClick = links.onOpenGoals
+        )
+        PlanItem(
+            index = 2,
+            icon = Icons.Outlined.AccountBalanceWallet,
+            title = stringResource(R.string.finance_net_worth),
+            text = if (plans.worth.isEmpty()) {
+                stringResource(R.string.finance_net_worth_hint)
+            } else {
+                formatMinor(worth.total, money.currency)
+            },
+            onClick = links.onOpenNetWorth
+        )
+    }
+}
+
+private const val PLAN_ITEMS = 3
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PlanItem(
+    index: Int,
+    icon: ImageVector,
+    title: String,
+    text: String,
+    onClick: () -> Unit
+) = SegmentedListItem(
+    onClick = onClick,
+    shapes = ListItemDefaults.segmentedShapes(index, PLAN_ITEMS),
+    colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
+    leadingContent = { Icon(icon, contentDescription = null) },
+    supportingContent = { Text(text) }
+) { Text(title, style = MaterialTheme.typography.titleMedium) }
+
+@Composable
 private fun ImportStatementButton(onImport: (List<Uri>) -> Unit, onScan: (Uri) -> Unit) {
     var isOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -199,6 +289,7 @@ private fun ImportStatementButton(onImport: (List<Uri>) -> Unit, onScan: (Uri) -
 private fun Introduction(
     onImport: (List<Uri>) -> Unit,
     onScan: (Uri) -> Unit,
+    onOpenNetWorth: () -> Unit,
     onRestore: () -> Unit
 ) {
     SheetTitle(stringResource(R.string.finance_intro_title))
@@ -206,6 +297,9 @@ private fun Introduction(
     IntroductionLine(Icons.Outlined.Lock, stringResource(R.string.finance_intro_locked))
     IntroductionLine(Icons.Outlined.Save, stringResource(R.string.finance_intro_backup))
     ImportStatementButton(onImport, onScan)
+    TextButton(onClick = onOpenNetWorth, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.finance_holding_add))
+    }
     TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.finance_restore))
     }
@@ -321,11 +415,12 @@ private fun FinanceOverviewPreview() {
                     31
                 )
             ),
-            money = null,
+            money = sampleMoney,
+            plans = Plans(worth = sampleWorth),
             gaps = MaserGaps(missing = listOf(sampleSorted, sampleSorted)),
             suggestBackup = true,
             isImporting = false,
-            {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), {}, {}
+            {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}), {}, {}
         )
     }
 }
@@ -335,8 +430,8 @@ private fun FinanceOverviewPreview() {
 private fun FinanceIntroductionPreview() {
     MaserPreview {
         FinanceOverview(
-            emptyList(), null, null, false, false,
-            {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), {}, {}
+            emptyList(), null, Plans(), null, false, false,
+            {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}), {}, {}
         )
     }
 }

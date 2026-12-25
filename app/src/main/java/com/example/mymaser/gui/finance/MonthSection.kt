@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.currency.RateTable
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.CategoryTotal
@@ -64,8 +65,7 @@ internal fun MonthSection(money: Money, onOpenPart: (MonthPart) -> Unit) {
     val months = money.months ?: return
     // Kept as text, and only once the user chose one, so a new statement brings its own month.
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    val month = (chosen?.let(YearMonth::parse) ?: money.latest ?: months.endInclusive)
-        .coerceIn(months)
+    val month = money.shownMonth(chosen)
     val overview = remember(money, month) { money.month(month) }
     MonthSwitcher(month, months) { chosen = it.toString() }
     MonthTotals(overview)
@@ -74,7 +74,7 @@ internal fun MonthSection(money: Money, onOpenPart: (MonthPart) -> Unit) {
 }
 
 @Composable
-private fun MonthSwitcher(
+internal fun MonthSwitcher(
     month: YearMonth,
     months: ClosedRange<YearMonth>,
     onChange: (YearMonth) -> Unit
@@ -140,7 +140,7 @@ private fun MonthTotals(overview: MonthOverview) {
 
 /** Why the totals may not be all there is. */
 @Composable
-private fun MonthNotes(overview: MonthOverview) {
+internal fun MonthNotes(overview: MonthOverview) {
     if (overview.incomplete.isNotEmpty()) {
         val names = overview.incomplete.map { it.label() }.joinToString()
         Note(stringResource(R.string.finance_month_incomplete, names))
@@ -216,6 +216,14 @@ private fun CategoryRow(
         }
     }
 }
+
+internal val sampleMoney = Money(
+    listOf(sampleSorted),
+    emptyList(),
+    emptyList(),
+    "ILS",
+    RateTable.EMPTY
+)
 
 @ScreenPreviews
 @Composable

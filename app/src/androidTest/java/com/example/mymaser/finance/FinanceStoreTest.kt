@@ -16,12 +16,18 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mymaser.ai.readFiles
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
+import com.example.mymaser.finance.data.BalancePoint
+import com.example.mymaser.finance.data.Budget
 import com.example.mymaser.finance.data.DecidedTxns
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceDb
 import com.example.mymaser.finance.data.FinanceKey
 import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.finance.data.Goal
+import com.example.mymaser.finance.data.Holding
+import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
@@ -95,6 +101,13 @@ class FinanceStoreTest {
         dao.chooseCategory(id, "Bills", ruleKey = null)
         dao.chooseCategory(dao.txns().last().id, "Groceries", "-invented grocer")
         dao.decideMaser(mapOf(id to 7), setOf(dao.txns().last().id), mapOf("+work" to "Work"))
+        dao.saveBudgets(listOf(Budget("Groceries", 200_000, "ILS")))
+        dao.saveGoals(listOf(Goal(name = "Goal", target = 5_000, currency = "USD", byDay = DAY)))
+        dao.addHolding(
+            Holding(kind = HoldingKind.Mortgage, name = "Track", currency = "ILS"),
+            BalancePoint(holdingId = 0, day = DAY, amount = 90_000_000),
+            LoanTerms(holdingId = 0, payment = 450_000, yearlyRate = 4_250)
+        )
     }
 
     private suspend fun read(bytes: ByteArray, password: String = PASSWORD) =
@@ -134,6 +147,41 @@ class FinanceStoreTest {
         }
         reopen()
         assertEquals(before, dao.snapshot())
+    }
+
+    @Test
+    fun whatIsTypedInIsCorrectedAndDeletedWithWhatBelongsToIt() = runBlocking {
+        fill()
+        val goal = dao.goals().single()
+        dao.addToGoal(goal.id, 700)
+        dao.saveGoals(listOf(goal.copy(name = "Renamed", saved = 900)))
+        dao.addToGoal(goal.id, 100)
+        assertEquals(listOf(goal.copy(name = "Renamed", saved = 1_000)), dao.goals())
+        dao.saveBudgets(listOf(Budget("Groceries", 100_000, "ILS")))
+        assertEquals(100_000L, dao.budgets().single().amount)
+
+        val loan = dao.holdings().single()
+        dao.saveBalances(
+            listOf(BalancePoint(loan.id, DAY, 80), BalancePoint(loan.id, DAY.plusDays(1), 70))
+        )
+        assertEquals(listOf(80L, 70L), dao.balances().map { it.amount })
+        dao.deleteBalance(loan.id, DAY)
+        assertEquals(listOf(70L), dao.balances().map { it.amount })
+        dao.changeHolding(loan.id, "Other", LoanTerms(loan.id, 5, 0))
+        assertEquals(
+            "Other" to 5L,
+            dao.holdings().single().name to dao.loanTerms().single().payment
+        )
+        dao.changeHolding(loan.id, "Other", terms = null)
+        assertTrue(dao.loanTerms().isEmpty())
+        dao.changeHolding(loan.id, "Other", LoanTerms(loan.id, 5, 0))
+        dao.deleteHolding(loan.id)
+        assertTrue(dao.balances().isEmpty() && dao.loanTerms().isEmpty())
+        // One deleted meanwhile isn't brought back by its balance.
+        assertThrows(SQLiteException::class.java) {
+            runBlocking { dao.saveBalances(listOf(BalancePoint(loan.id, DAY, 80))) }
+        }
+        assertEquals(3, dao.txns().size)
     }
 
     @Test
@@ -297,6 +345,16 @@ class FinanceStoreTest {
         assertTrue(store.restore(read.snapshot))
         assertEquals(before, dao.snapshot())
         assertFalse(File(directory, "restore.db").exists())
+    }
+
+    @Test
+    fun aBackupIsTestedWithSomethingInEveryTable() = runBlocking {
+        fill()
+        val full = dao.snapshot()
+        listOf(
+            full.accounts, full.statements, full.txns, full.layouts, full.rules, full.budgets,
+            full.goals, full.holdings, full.balances, full.loanTerms
+        ).forEach { assertTrue(it.isNotEmpty()) }
     }
 
     @Test

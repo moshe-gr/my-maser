@@ -50,17 +50,19 @@ private const val BACKUP_EVERY_DAYS = 30
 
 /**
  * Whether to suggest a backup: there's something no backup has, and the last one is a month old.
- * It's the only copy, as Android never backs this data up. [changedOn] is the last day a note or a
- * name was changed or something was deleted.
+ * It's the only copy, as Android never backs this data up. [changedOn] is the last day the user
+ * changed something, and [hasPlans] is whether there's anything they typed in.
  */
 fun shouldSuggestBackup(
     statements: List<Statement>,
     changedOn: LocalDate?,
     backedUpOn: LocalDate?,
-    today: LocalDate
+    today: LocalDate,
+    hasPlans: Boolean = false
 ): Boolean {
-    val lastImport = statements.maxOfOrNull { it.importedOn } ?: return false
+    if (statements.isEmpty() && !hasPlans) return false
     if (backedUpOn == null) return true
-    return !maxOf(lastImport, changedOn ?: lastImport).isBefore(backedUpOn) &&
+    val last = (statements.map { it.importedOn } + listOfNotNull(changedOn)).maxOrNull()
+    return last != null && !last.isBefore(backedUpOn) &&
         ChronoUnit.DAYS.between(backedUpOn, today) >= BACKUP_EVERY_DAYS
 }

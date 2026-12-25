@@ -30,6 +30,7 @@ import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.DonationNames
 import com.example.mymaser.finance.domain.MaserGaps
 import com.example.mymaser.finance.domain.Money
+import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.findMaserGaps
@@ -189,13 +190,25 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             }
         }.flowOn(Dispatchers.Default).whileShown()
 
+    val planner = PlanKeeper(store, money, ::change)
+
+    /** Null until read. */
+    val plans: StateFlow<Plans?> = planner.plans.flowOn(Dispatchers.Default).whileShown()
+
     val suggestBackup: StateFlow<Boolean> = combine(
         statements,
+        plans,
         app.dataStore.data.map {
             it.day(SettingsKeys.FINANCE_CHANGED_DAY) to it.day(SettingsKeys.FINANCE_BACKED_UP_DAY)
         }.distinctUntilChanged()
-    ) { statements, [changedOn, backedUpOn] ->
-        shouldSuggestBackup(statements.orEmpty(), changedOn, backedUpOn, LocalDate.now())
+    ) { statements, plans, [changedOn, backedUpOn] ->
+        shouldSuggestBackup(
+            statements.orEmpty(),
+            changedOn,
+            backedUpOn,
+            LocalDate.now(),
+            hasPlans = plans?.hasAny == true
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
     /** Whether photos and scans may be sent to be read; null until known. */

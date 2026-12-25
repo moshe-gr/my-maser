@@ -113,6 +113,82 @@ data class StatementLayout(
     val columns: String
 )
 
+/** The most the user means to spend on a category in a month. */
+@Entity
+data class Budget(
+    /** The name of the `Category`. */
+    @PrimaryKey val category: String,
+    val amount: Long,
+    val currency: String
+)
+
+/** Something the user saves for. The money itself is in an account, so it's no part of a total. */
+@Entity
+data class Goal(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val target: Long,
+    val saved: Long = 0,
+    val currency: String,
+    val byDay: LocalDate? = null
+)
+
+/** What a [Holding] is. Stored by name, so a rename needs a migration. */
+enum class HoldingKind(val isOwed: Boolean = false) {
+    Savings,
+    StudyFund,
+    Pension,
+    Investment,
+    Property,
+    Cash,
+    OtherOwned,
+    Mortgage(isOwed = true),
+    Loan(isOwed = true),
+    OtherOwed(isOwed = true)
+}
+
+/** Something owned or owed that no statement here tells of, so the user types what it comes to. */
+@Entity
+data class Holding(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: HoldingKind,
+    val name: String,
+    val currency: String
+)
+
+/** What a [Holding] came to on a day, never negative: its kind says whether it's owed. */
+@Entity(
+    primaryKeys = ["holdingId", "day"],
+    foreignKeys = [
+        ForeignKey(
+            entity = Holding::class,
+            parentColumns = ["id"],
+            childColumns = ["holdingId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class BalancePoint(val holdingId: Long, val day: LocalDate, val amount: Long)
+
+/** How a loan is paid back, to estimate when it ends. */
+@Entity(
+    foreignKeys = [
+        ForeignKey(
+            entity = Holding::class,
+            parentColumns = ["id"],
+            childColumns = ["holdingId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class LoanTerms(
+    @PrimaryKey val holdingId: Long,
+    /** Each month. */
+    val payment: Long,
+    /** In thousandths of a percent, so 4.25% is 4250. */
+    val yearlyRate: Int
+)
+
 class FinanceConverters {
     @TypeConverter
     fun toDay(epochDay: Long?): LocalDate? = epochDay?.let(LocalDate::ofEpochDay)

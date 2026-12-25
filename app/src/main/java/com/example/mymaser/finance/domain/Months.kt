@@ -33,7 +33,7 @@ data class MonthOverview(
 class Money(
     val sorted: List<SortedTxn>,
     val accounts: List<Account>,
-    private val statements: List<Statement>,
+    val statements: List<Statement>,
     val currency: String,
     private val rates: RateTable
 ) {
@@ -45,11 +45,16 @@ class Money(
     val firstDay: LocalDate? = sorted.minOfOrNull { it.countedOn }
 
     fun month(month: YearMonth): MonthOverview =
-        monthOverview(sorted, month, currency, accounts, statements) { amount, from, day ->
-            rates.convert(minorToAmount(amount), from, currency, day.toEpochDay())
-                // A refund is rounded as its purchase was, so that they cancel out.
-                ?.let { (abs(it) * MINOR_PER_UNIT).roundToLong() * if (it < 0) -1 else 1 }
-        }
+        monthOverview(sorted, month, currency, accounts, statements, ::convert)
+
+    /** An [amount] of a currency on a [day] in [currency], or null without a rate. */
+    fun convert(amount: Long, from: String, day: LocalDate): Long? = if (from == currency) {
+        amount
+    } else {
+        rates.convert(minorToAmount(amount), from, currency, day.toEpochDay())
+            // A refund is rounded as its purchase was, so that they cancel out.
+            ?.let { (abs(it) * MINOR_PER_UNIT).roundToLong() * if (it < 0) -1 else 1 }
+    }
 }
 
 internal const val MINOR_PER_UNIT = 100

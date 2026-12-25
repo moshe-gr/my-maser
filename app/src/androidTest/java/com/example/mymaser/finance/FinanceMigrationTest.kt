@@ -51,4 +51,39 @@ class FinanceMigrationTest {
             db.query("SELECT * FROM ShopRule").use { assertEquals(0, it.count) }
         }
     }
+
+    @Test
+    fun whatIsHereStaysWhenPlansAreAdded() {
+        helper.createDatabase(DB, 2).use { db ->
+            db.execSQL(
+                "INSERT INTO Account(id, kind, name, currency) VALUES (1, 'Bank', 'Bank', 'ILS')"
+            )
+            db.execSQL(
+                "INSERT INTO Statement(id, accountId, firstDay, lastDay, closingBalance, " +
+                    "documentHash, importedOn) VALUES (1, 1, 20000, 20030, 500, 'hash', 20031)"
+            )
+            db.execSQL(
+                "INSERT INTO Txn(id, accountId, statementId, day, amount, currency, " +
+                    "description, details, reference, note, category, maserEntry) VALUES " +
+                    "(1, 1, 1, 20001, -1050, 'ILS', 'Grocer', '', '', 'A note', 'Bills', 7)"
+            )
+            db.execSQL("INSERT INTO ShopRule(`key`, category) VALUES ('-grocer', 'Groceries')")
+        }
+        helper.runMigrationsAndValidate(DB, 3, true).use { db ->
+            db.query("SELECT amount, note, category, maserEntry FROM Txn").use { cursor ->
+                assertEquals(1, cursor.count)
+                cursor.moveToFirst()
+                assertEquals(-1_050, cursor.getLong(0))
+                assertEquals("A note", cursor.getString(1))
+                assertEquals("Bills", cursor.getString(2))
+                assertEquals(7, cursor.getInt(3))
+            }
+            listOf("Statement", "ShopRule").forEach { table ->
+                db.query("SELECT * FROM $table").use { assertEquals(1, it.count) }
+            }
+            listOf("Budget", "Goal", "Holding", "BalancePoint", "LoanTerms").forEach { table ->
+                db.query("SELECT * FROM $table").use { assertEquals(0, it.count) }
+            }
+        }
+    }
 }

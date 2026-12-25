@@ -14,7 +14,7 @@ Mission: protect the user's stored records — entity/schema changes, migrations
 - `PendingImport` status strings are interpolated into `@Query` SQL via `const val`s; one unused column (`subject`) was kept to avoid a version bump.
 - `MultiCurrencyMigration` is a one-time **data** migration driven by a DataStore flag, not a Room migration.
 
-- `FinanceDb` (`finance/data/FinanceDb.kt`), file `finance.db`, **version 2**, opened with SQLCipher's `SupportOpenHelperFactory`; entities `Account`, `Statement`, `Txn`, `StatementLayout`, `ShopRule`. Same rules: exported schema, `AutoMigration`, never destructive. A backup file is this same database under the user's password, so an old backup goes through the same migrations.
+- `FinanceDb` (`finance/data/FinanceDb.kt`), file `finance.db`, **version 3**, opened with SQLCipher's `SupportOpenHelperFactory`; entities `Account`, `Statement`, `Txn`, `StatementLayout`, `ShopRule`, `Budget`, `Goal`, `Holding`, `BalancePoint`, `LoanTerms`. Same rules: exported schema, `AutoMigration`, never destructive. A backup file is this same database under the user's password, so an old backup goes through the same migrations.
 
 ## Checklist
 
