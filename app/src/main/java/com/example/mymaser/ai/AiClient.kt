@@ -27,7 +27,9 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Something to read: free text, or a file such as a photo or a PDF. */
 sealed interface AiInput {
@@ -171,57 +173,87 @@ private val FALL_BACK_ON = setOf(AiError.Busy, AiError.QuotaExceeded)
 /** Runs [block] on each of [models] in turn while Gemini reports it's busy or out of quota. */
 internal suspend fun <T> geminiWithFallback(
     models: List<GenerativeModel>,
+    isAllowed: suspend () -> Boolean = { true },
     block: suspend (GenerativeModel) -> AiResult<T>
 ): AiResult<T> = withFallback(
     models,
     beforeNext = { index ->
         Log.i(AI_LOG_TAG, "Gemini model $index of ${models.size} unavailable, trying the next one")
         delay(BUSY_RETRY_DELAY_MS.milliseconds)
-    }
+    },
+    isAllowed = isAllowed
 ) { model -> geminiCall { block(model) } }
 
-/** Calls each of [models] in turn while the result is busy or out of quota; [beforeNext] runs before each fallback. */
+/**
+ * Calls each of [models] in turn while the result is busy or out of quota; [beforeNext] runs before
+ * each fallback. None is called once [isAllowed] says no.
+ */
 internal suspend fun <M, T> withFallback(
     models: List<M>,
     beforeNext: suspend (index: Int) -> Unit,
+    isAllowed: suspend () -> Boolean = { true },
     call: suspend (M) -> AiResult<T>
 ): AiResult<T> {
     var result: AiResult<T> = AiResult.Error(AiError.Busy)
     models.forEachIndexed { index, model ->
         if (index > 0) beforeNext(index)
+        if (!isAllowed()) return AiResult.Error(AiError.Disabled)
         result = call(model)
         if ((result as? AiResult.Error)?.reason !in FALL_BACK_ON) return result
     }
     return result
 }
 
-class GeminiAiClient private constructor(context: Context) : AiClient {
-
-    private val appContext: Context = context.applicationContext
-
-    private val models by lazy {
-        val ai = geminiOrNull(appContext) ?: return@lazy emptyList()
-        DOCUMENT_MODELS.map { name ->
-            ai.generativeModel(
-                modelName = name,
-                generationConfig = generationConfig {
-                    responseMimeType = "application/json"
-                    responseSchema = extractionSchema
-                },
-                systemInstruction = content { text(EXTRACTION_PROMPT) },
-                requestOptions = requestOptions(name, DOCUMENT_MODELS)
-            )
-        }
+/**
+ * The models that read documents by [prompt] and answer as [schema] says, or none when Firebase
+ * never started. [timeout] is that of a model by its name.
+ */
+internal fun documentModels(
+    context: Context,
+    prompt: String,
+    schema: Schema,
+    timeout: (String) -> RequestOptions = { requestOptions(it, DOCUMENT_MODELS) }
+): List<GenerativeModel> {
+    val ai = geminiOrNull(context) ?: return emptyList()
+    return DOCUMENT_MODELS.map { name ->
+        ai.generativeModel(
+            modelName = name,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = schema
+            },
+            systemInstruction = content { text(prompt) },
+            requestOptions = timeout(name)
+        )
     }
+}
 
-    override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
-        if (models.isEmpty()) return AiResult.Error(AiError.NotConfigured)
+/**
+ * The raw JSON reply of the first of these models that isn't busy or out of quota. Off the main
+ * thread, as Firebase turns all of the files into text on the one it's called from.
+ */
+internal suspend fun List<GenerativeModel>.askForJson(
+    inputs: List<AiInput>,
+    isAllowed: suspend () -> Boolean = { true }
+): AiResult<String> {
+    if (isEmpty()) return AiResult.Error(AiError.NotConfigured)
+    return withContext(Dispatchers.Default) {
         val request = content { addInputs(inputs) }
-        return geminiWithFallback(models) { model ->
+        geminiWithFallback(this@askForJson, isAllowed) { model ->
             val reply = model.generateContent(request).text
             if (reply.isNullOrBlank()) AiResult.Error(AiError.Failed) else AiResult.Success(reply)
         }
     }
+}
+
+class GeminiAiClient private constructor(context: Context) : AiClient {
+
+    private val appContext: Context = context.applicationContext
+
+    private val models by lazy { documentModels(appContext, EXTRACTION_PROMPT, extractionSchema) }
+
+    override suspend fun extract(inputs: List<AiInput>): AiResult<String> =
+        models.askForJson(inputs)
 
     companion object {
         private val extractionSchema: Schema = with(ExtractionFields) {

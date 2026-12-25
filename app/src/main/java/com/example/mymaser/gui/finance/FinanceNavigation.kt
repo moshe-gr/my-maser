@@ -1,9 +1,6 @@
 package com.example.mymaser.gui.finance
 
-import android.net.Uri
 import android.os.Bundle
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,7 +74,8 @@ internal fun NavGraphBuilder.financeGraph(
     navController: NavHostController,
     viewModel: FinanceViewModel,
     maser: MaserLinks,
-    onSaved: (ImportSaved) -> Unit
+    onSaved: (ImportSaved) -> Unit,
+    onOpenSettings: () -> Unit
 ) = navigation(startDestination = OVERVIEW, route = ScreenTypes.Finances.route) {
     composable(OVERVIEW) {
         Gated(viewModel) { backup ->
@@ -86,7 +84,6 @@ internal fun NavGraphBuilder.financeGraph(
             val gaps by viewModel.maserGaps.collectAsStateWithLifecycle()
             val suggestBackup by viewModel.suggestBackup.collectAsStateWithLifecycle()
             val import by viewModel.importer.state.collectAsStateWithLifecycle()
-            val picker = rememberStatementPicker(viewModel::importUris)
             LaunchedEffect(money?.currencies, money?.firstDay) {
                 money?.let { viewModel.loadRates(it.currencies, it.firstDay ?: return@let) }
             }
@@ -98,7 +95,8 @@ internal fun NavGraphBuilder.financeGraph(
                 suggestBackup = suggestBackup,
                 isImporting = import != StatementImport.Idle,
                 onContinueImport = navController::openStatementImport,
-                onImport = picker,
+                onImport = viewModel::importUris,
+                onScan = viewModel::importScan,
                 onOpenAccount = { navController.navigate("finance/transactions?$ACCOUNT=$it") },
                 onOpenAll = { navController.navigate("finance/transactions") },
                 onOpenPart = { navController.navigate(it.route()) },
@@ -120,13 +118,21 @@ internal fun NavGraphBuilder.financeGraph(
     composable(IMPORT) {
         val importer = viewModel.importer
         val state by importer.state.collectAsStateWithLifecycle()
+        val isAiOn by viewModel.isAiOn.collectAsStateWithLifecycle()
         LaunchedEffect(state == StatementImport.Idle) {
             if (state == StatementImport.Idle) navController.popBackStack(IMPORT, inclusive = true)
         }
         Gated(viewModel) {
             StatementImportScreen(
                 state = state,
+                isAiOn = isAiOn,
                 onSkip = importer::skip,
+                cover = CoverActions(
+                    onCover = importer::cover,
+                    onUncover = importer::uncover,
+                    onSend = importer::sendPages,
+                    onOpenSettings = onOpenSettings
+                ),
                 onChooseColumns = importer::chooseColumns,
                 onUseColumns = importer::useColumns,
                 onFixColumns = importer::fixColumns,
@@ -196,16 +202,6 @@ private fun MaserReview(viewModel: FinanceViewModel, maser: MaserLinks) {
         onConfirm = maser.onAdd,
         onDismiss = viewModel::closeMaserReview
     )
-}
-
-@Composable
-private fun rememberStatementPicker(onPicked: (List<Uri>) -> Unit): () -> Unit {
-    val launcher =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
-            onPicked(it)
-        }
-    // Any kind, as many apps give a bank's file no proper type. What it is goes by its content.
-    return { launcher.launch(arrayOf("*/*")) }
 }
 
 /** The ways into the backup dialogs. */

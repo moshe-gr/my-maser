@@ -48,6 +48,7 @@ import com.example.mymaser.history.HistoryRepository
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.settings.MaserBasis
 import com.example.mymaser.settings.SettingsKeys
+import com.example.mymaser.settings.aiEnabledFlow
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.nameAliasesFlow
 import java.time.LocalDate
@@ -197,6 +198,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         shouldSuggestBackup(statements.orEmpty(), changedOn, backedUpOn, LocalDate.now())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
+    /** Whether photos and scans may be sent to be read; null until known. */
+    val isAiOn: StateFlow<Boolean?> = app.aiEnabledFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
     /** The statements being imported. */
     val importer = StatementImporter(application, store, viewModelScope, ::runChange)
 
@@ -223,7 +228,17 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun importUris(uris: List<Uri>) = importer.add(uris.map { { readStatement(app, it) } })
+    fun importUris(uris: List<Uri>) {
+        viewModelScope.launch { importer.add(pickedStatements(app, uris)) }
+    }
+
+    /** Takes what the document scanner made, at once, so it's deleted without waiting its turn. */
+    fun importScan(uri: Uri) {
+        viewModelScope.launch {
+            val scan = readScan(app, uri)
+            importer.add(listOf { scan })
+        }
+    }
 
     fun importFiles(files: List<StatementFile>) = importer.add(files.map { { it } })
 

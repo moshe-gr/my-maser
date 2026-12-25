@@ -495,7 +495,8 @@ fun MainScreen(
                         offerUndo(notSuggested) { financeViewModel.undoMaser(ids) }
                     }
                 ),
-                onSaved = ::statementSaved
+                onSaved = ::statementSaved,
+                onOpenSettings = ::openSettings
             )
             composable(ScreenTypes.Ask.route) {
                 val messages by chatViewModel.messages.collectAsStateWithLifecycle()

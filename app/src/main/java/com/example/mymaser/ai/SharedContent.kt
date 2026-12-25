@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.IntentCompat
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -98,6 +99,19 @@ suspend fun readFiles(
  */
 internal fun scannedMimeType(scheme: String?): String? =
     MIME_PDF.takeIf { scheme == ContentResolver.SCHEME_FILE }
+
+/** Where Google's scanner puts what it scanned, in this app's cache. It never deletes it itself. */
+private const val SCANS_FOLDER = "mlkit_docscan_ui_client"
+
+/** Any scan is read well before this, unless the app was closed first. */
+private const val SCAN_READ_WITHIN_MS = 10 * 60_000L
+
+/** Deletes scans of before; one that just came may still be read. */
+fun deleteOldScans(context: Context, now: Long = System.currentTimeMillis()) {
+    File(context.cacheDir, SCANS_FOLDER).walkBottomUp()
+        .filter { it.isFile && now - it.lastModified() !in 0 until SCAN_READ_WITHIN_MS }
+        .forEach { it.delete() }
+}
 
 /**
  * Opens or copies a file of another app with [use]. Its provider may throw anything, which is made

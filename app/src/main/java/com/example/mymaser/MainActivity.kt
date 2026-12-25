@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.example.mymaser.ai.ImportViewModel
+import com.example.mymaser.ai.deleteOldScans
 import com.example.mymaser.ai.isDocumentShare
 import com.example.mymaser.finance.FinanceLock
 import com.example.mymaser.finance.FinanceViewModel
@@ -20,6 +21,7 @@ import com.example.mymaser.gui.theme.MaserAppTheme
 import com.example.mymaser.reminders.ReminderScheduler
 import com.example.mymaser.reminders.createNotificationChannels
 import com.example.mymaser.reminders.toDeepLink
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -37,6 +39,8 @@ class MainActivity : AppCompatActivity() {
             ReminderScheduler.sync(applicationContext)
             GmailScheduler.sync(applicationContext)
         }
+        // One whose result never came, as when the app was closed meanwhile, would stay for good.
+        lifecycleScope.launch(Dispatchers.IO) { deleteOldScans(applicationContext) }
         if (savedInstanceState == null) handleLink(intent)
         setContent {
             MaserAppTheme(onLoaded = { appearanceLoaded = true }) {

@@ -1,6 +1,8 @@
 package com.example.mymaser.gui.finance
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +47,7 @@ import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.minorToAmount
 import com.example.mymaser.gui.components.ActionCard
 import com.example.mymaser.gui.components.ControlRow
+import com.example.mymaser.gui.components.DocumentMenu
 import com.example.mymaser.gui.components.IconBadge
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.ScreenColumn
@@ -75,7 +79,8 @@ internal fun FinanceOverview(
     suggestBackup: Boolean,
     isImporting: Boolean,
     onContinueImport: () -> Unit,
-    onImport: () -> Unit,
+    onImport: (List<Uri>) -> Unit,
+    onScan: (Uri) -> Unit,
     onOpenAccount: (Long) -> Unit,
     onOpenAll: () -> Unit,
     onOpenPart: (MonthPart) -> Unit,
@@ -96,7 +101,7 @@ internal fun FinanceOverview(
             }
         }
         if (accounts.isEmpty()) {
-            Introduction(onImport, onRestore)
+            Introduction(onImport, onScan, onRestore)
             return@ScreenColumn
         }
         ToReview(gaps ?: MaserGaps(), suggestBackup, cards)
@@ -111,7 +116,7 @@ internal fun FinanceOverview(
                 AccountItem(summary, index, accounts.size) { onOpenAccount(summary.account.id) }
             }
         }
-        ImportStatementButton(onImport)
+        ImportStatementButton(onImport, onScan)
         SectionHeader(stringResource(R.string.finance_your_data))
         YourData(cards.onBackUp, onRestore, onDeleteAll)
     }
@@ -169,22 +174,38 @@ private fun BackupCard(onBackUp: () -> Unit) {
 }
 
 @Composable
-private fun ImportStatementButton(onImport: () -> Unit) {
+private fun ImportStatementButton(onImport: (List<Uri>) -> Unit, onScan: (Uri) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.finance_import))
+        Box {
+            Button(onClick = { isOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.finance_import))
+            }
+            DocumentMenu(
+                expanded = isOpen,
+                onDismiss = { isOpen = false },
+                onDocuments = onImport,
+                onScan = onScan,
+                // As many apps give a bank's file no proper type. What it is goes by its content.
+                types = listOf("*/*"),
+                chooseLabel = R.string.finance_choose_file
+            )
         }
         Note(stringResource(R.string.finance_import_hint))
     }
 }
 
 @Composable
-private fun Introduction(onImport: () -> Unit, onRestore: () -> Unit) {
+private fun Introduction(
+    onImport: (List<Uri>) -> Unit,
+    onScan: (Uri) -> Unit,
+    onRestore: () -> Unit
+) {
     SheetTitle(stringResource(R.string.finance_intro_title))
     IntroductionLine(Icons.Outlined.PhoneAndroid, stringResource(R.string.finance_intro_phone))
     IntroductionLine(Icons.Outlined.Lock, stringResource(R.string.finance_intro_locked))
     IntroductionLine(Icons.Outlined.Save, stringResource(R.string.finance_intro_backup))
-    ImportStatementButton(onImport)
+    ImportStatementButton(onImport, onScan)
     TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.finance_restore))
     }
@@ -304,7 +325,7 @@ private fun FinanceOverviewPreview() {
             gaps = MaserGaps(missing = listOf(sampleSorted, sampleSorted)),
             suggestBackup = true,
             isImporting = false,
-            {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), {}, {}
+            {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), {}, {}
         )
     }
 }
@@ -315,7 +336,7 @@ private fun FinanceIntroductionPreview() {
     MaserPreview {
         FinanceOverview(
             emptyList(), null, null, false, false,
-            {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), {}, {}
+            {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), {}, {}
         )
     }
 }

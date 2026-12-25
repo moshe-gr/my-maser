@@ -1,5 +1,6 @@
 package com.example.mymaser.finance.statement
 
+import com.example.mymaser.ai.UNREADABLE_CELL
 import com.example.mymaser.history.nameKey
 import java.time.LocalDate
 
@@ -57,7 +58,10 @@ private enum class Likeness {
     /** Another kind of file may cut a description short, or write it otherwise. */
     Reference,
 
-    /** The same as far as is kept of a number they name, which may be two accounts' or people's. */
+    /**
+     * The same as far as is kept of a number they name, which may be two accounts' or people's, or as
+     * could be read of a picture.
+     */
     Masked,
     Neither;
 
@@ -71,7 +75,9 @@ private class Traits(
     val installment: Int?
 ) {
     val name = nameKey(description)
-    val isNameMasked = MASK in description
+
+    /** Also when it's missing, such as one the user covered: two of those may be two purchases. */
+    val isNameMasked = MASK in description || name.isEmpty() || name == UNREADABLE_CELL
     val reference = referenceKey(reference)
 
     /** The same if a slash inside it is part of the number, as in the account `12/345/67890`. */

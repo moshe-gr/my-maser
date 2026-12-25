@@ -14,7 +14,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-/** Each may take all of `MAX_FILE_BYTES`, so this bounds what waiting files take together. */
+/**
+ * Each may take all of `MAX_FILE_BYTES`, or be a statement's photos, so this bounds what waiting
+ * files take together. A scan may take more, and is already read when it comes, as it's deleted then.
+ */
 internal const val MAX_FILES_HELD = 4
 
 /**
@@ -26,7 +29,7 @@ internal class StatementQueue(
     private val scope: CoroutineScope,
     private val read: suspend (StatementFile) -> StatementImport
 ) {
-    /** [file] is null when it couldn't be read; it's in memory until [holding] is cancelled. */
+    /** [file] is null when it couldn't be read; [holding] keeps its place until it's cancelled. */
     private class Waiting(val file: CompletableDeferred<StatementFile?>, val holding: Job)
 
     private val _state = MutableStateFlow<StatementImport>(StatementImport.Idle)
@@ -34,8 +37,12 @@ internal class StatementQueue(
 
     private val waiting = ArrayDeque<Waiting>()
     private val room = Semaphore(MAX_FILES_HELD)
-    private var current: Waiting? = null
+
+    /** The place of the file on screen, whose [Waiting] would keep the whole file in memory. */
+    private var current: Job? = null
     private var job: Job? = null
+
+    /** What's going on, which may hold a file or its pages, so it's let go of once it's done. */
     private var work: (suspend () -> StatementImport)? = null
 
     /** The first few are loaded at once, as another app's access to them may not last. */
@@ -59,9 +66,9 @@ internal class StatementQueue(
     /** Leaves what's on screen, whatever stage it's at, for the next file if there is one. */
     fun next() {
         job?.cancel()
-        current?.holding?.cancel()
+        current?.cancel()
         val turn = waiting.removeFirstOrNull()
-        current = turn
+        current = turn?.holding
         if (turn == null) {
             work = null
             _state.value = StatementImport.Idle
@@ -86,7 +93,27 @@ internal class StatementQueue(
         job = scope.launch {
             val shown = work()
             ensureActive()
+            this@StatementQueue.work = null
             _state.value = shown
+        }
+    }
+
+    /**
+     * The same for something that mustn't be done twice, such as sending pages the user agreed to
+     * send once: [startOver] leaves [ask] alone, and repeats only what [then] makes of its answer.
+     */
+    fun <T> runOnce(
+        meanwhile: StatementImport,
+        ask: suspend () -> T,
+        then: suspend (T) -> StatementImport
+    ) {
+        job?.cancel()
+        work = null
+        _state.value = meanwhile
+        job = scope.launch {
+            val answer = ask()
+            ensureActive()
+            run(meanwhile) { then(answer) }
         }
     }
 

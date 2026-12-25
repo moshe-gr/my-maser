@@ -1,6 +1,7 @@
 package com.example.mymaser.finance
 
 import com.example.mymaser.finance.statement.StatementRead
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +81,41 @@ class StatementQueueTest {
     }
 
     @Test
+    fun `what may be done once isn't started over, but what comes of it is`() {
+        val sent = CompletableDeferred<String>()
+        var asked = 0
+        val compared = mutableListOf<CompletableDeferred<Unit>>()
+        queue.runOnce(
+            StatementImport.ReadingPictures,
+            ask = {
+                asked++
+                sent.await()
+            },
+            then = {
+                CompletableDeferred<Unit>().also(compared::add).await()
+                shown(it)
+            }
+        )
+        assertFalse(queue.startOver())
+        sent.complete("a")
+        assertEquals(1, compared.size)
+        assertTrue(queue.startOver())
+        assertEquals(listOf(1, 2), listOf(asked, compared.size))
+        assertEquals(StatementImport.ReadingPictures, queue.state.value)
+        compared.last().complete(Unit)
+        assertEquals(shown("a"), queue.state.value)
+    }
+
+    @Test
+    fun `an answer that comes after it was given up is dropped`() {
+        val sent = CompletableDeferred<String>()
+        queue.runOnce(StatementImport.ReadingPictures, { sent.await() }) { shown(it) }
+        queue.next()
+        sent.complete("a")
+        assertEquals(StatementImport.Idle, queue.state.value)
+    }
+
+    @Test
     fun `clearing drops what loads and what waits`() {
         val stuck = CompletableDeferred<StatementFile?>()
         queue.add(listOf(ready("a"), slow(stuck), ready("c")))
@@ -131,6 +167,34 @@ class StatementQueueTest {
         assertEquals(shown("comparing"), queue.state.value)
         answers.forEachIndexed { index, answer -> answer.complete(shown("answer $index")) }
         assertEquals(shown("answer 2, moved"), queue.state.value)
+    }
+
+    @Test
+    fun `a file and the pages made of it are let go of once they're read`() {
+        lateinit var read: WeakReference<StatementFile>
+
+        fun load(): StatementFile = file("a").also { read = WeakReference(it) }
+        queue.add(listOf(suspend { load() }, ready("b")))
+        assertEquals(shown("a"), queue.state.value)
+        assertTrue(isGone(read))
+        lateinit var pages: WeakReference<ByteArray>
+
+        fun send() = ByteArray(9).let { asked ->
+            pages = WeakReference(asked)
+            queue.runOnce(StatementImport.ReadingPictures, { asked.size }) { shown("$it") }
+        }
+        send()
+        assertEquals(shown("9"), queue.state.value)
+        assertTrue(isGone(pages))
+        assertFalse(queue.startOver())
+        queue.next()
+        assertEquals(shown("b"), queue.state.value)
+    }
+
+    private fun isGone(held: WeakReference<*>): Boolean = (1..50).any {
+        System.gc()
+        Thread.sleep(10)
+        held.get() == null
     }
 
     @Test

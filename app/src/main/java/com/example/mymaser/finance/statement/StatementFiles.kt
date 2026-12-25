@@ -15,7 +15,7 @@ fun readStatementFile(
 ): StatementRead = when {
     bytes.startsWith(0x50, 0x4B, 0x03, 0x04) -> readSpreadsheet(bytes)
 
-    bytes.startsWith(0x25, 0x50, 0x44, 0x46) -> readPdf(bytes, unlocker, passwords)
+    isPdf(bytes) -> readPdf(bytes, unlocker, passwords)
 
     bytes.startsWith(0xD0, 0xCF, 0x11, 0xE0) ->
         StatementRead.Failed(StatementRead.Reason.OldExcel)
@@ -24,6 +24,8 @@ fun readStatementFile(
 
     else -> readText(bytes)
 }
+
+internal fun isPdf(bytes: ByteArray): Boolean = bytes.startsWith(0x25, 0x50, 0x44, 0x46)
 
 private fun isPicture(bytes: ByteArray): Boolean = bytes.startsWith(0xFF, 0xD8, 0xFF) ||
     bytes.startsWith(0x89, 0x50, 0x4E, 0x47) || bytes.startsWith(0x47, 0x49, 0x46) ||
@@ -36,7 +38,7 @@ private fun isPicture(bytes: ByteArray): Boolean = bytes.startsWith(0xFF, 0xD8, 
 /** Readers stop just past [MAX_ROWS]; leaving the rest out must not look like a whole file. */
 private fun StatementTable.orUnknown(): StatementRead = when {
     rows.size > MAX_ROWS -> StatementRead.Failed(StatementRead.Reason.TooLarge)
-    rows.any { row -> row.count { it.isNotBlank() } > 1 } -> StatementRead.Table(this)
+    hasCells -> StatementRead.Table(this)
     else -> StatementRead.Failed(StatementRead.Reason.Unknown)
 }
 
@@ -53,7 +55,8 @@ private fun readPdf(
     unlocker: PdfUnlocker,
     passwords: List<String>
 ): StatementRead {
-    val content = when (val opened = unlocker.open(bytes, passwords)) {
+    val opened = unlocker.open(bytes, passwords)
+    val content = when (opened) {
         PdfOpen.Locked -> return StatementRead.Failed(StatementRead.Reason.Locked)
         is PdfOpen.NotLocked -> unlocker.read(bytes)
         PdfOpen.NoText -> null
@@ -63,7 +66,15 @@ private fun readPdf(
     if (content?.isCut == true) return StatementRead.Failed(StatementRead.Reason.TooLarge)
     val cells = content?.takeUnless { it.isPartial }?.let { cellsOf(it.glyphs) }.orEmpty()
     // With hardly any text, the pages are pictures.
-    if (cells.size < MIN_PDF_CELLS) return StatementRead.Failed(StatementRead.Reason.Picture)
+    if (cells.size < MIN_PDF_CELLS) {
+        return StatementRead.Failed(
+            if (opened is PdfOpen.NotLocked) {
+                StatementRead.Reason.Picture
+            } else {
+                StatementRead.Reason.LockedPicture
+            }
+        )
+    }
     return pdfTable(cells).orUnknown()
 }
 

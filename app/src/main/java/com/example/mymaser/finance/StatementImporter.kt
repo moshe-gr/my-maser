@@ -2,6 +2,9 @@ package com.example.mymaser.finance
 
 import android.app.Application
 import android.util.Log
+import com.example.mymaser.ai.AiError
+import com.example.mymaser.ai.AiResult
+import com.example.mymaser.ai.GeminiTableReader
 import com.example.mymaser.ai.PdfBoxUnlocker
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.FinanceStore
@@ -9,6 +12,12 @@ import com.example.mymaser.finance.data.SavedStatement
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
 import com.example.mymaser.finance.domain.accountFor
+import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
+import com.example.mymaser.finance.scan.PageCover
+import com.example.mymaser.finance.scan.ScanPage
+import com.example.mymaser.finance.scan.ScannedPages
+import com.example.mymaser.finance.scan.covered
+import com.example.mymaser.finance.scan.scanPages
 import com.example.mymaser.finance.statement.ColumnMap
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementRead
@@ -22,6 +31,7 @@ import com.example.mymaser.finance.statement.layoutKey
 import com.example.mymaser.finance.statement.parseStatement
 import com.example.mymaser.finance.statement.readStatementFile
 import com.example.mymaser.finance.statement.titles
+import com.example.mymaser.settings.aiEnabledFlow
 import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.pdfPasswords
 import java.security.MessageDigest
@@ -60,6 +70,7 @@ class StatementImporter internal constructor(
     private val runChange: (suspend () -> Unit) -> Unit
 ) {
     private val unlocker by lazy { PdfBoxUnlocker(app) }
+    private val pictureReader by lazy { GeminiTableReader(app) }
     private val queue = StatementQueue(scope, ::read)
 
     val state: StateFlow<StatementImport> = queue.state
@@ -95,14 +106,77 @@ class StatementImporter internal constructor(
     private suspend fun read(file: StatementFile): StatementImport {
         val passwords = app.pdfPasswords()
         val [read, hash] = withContext(Dispatchers.Default) {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.parts.forEach(digest::update)
             readStatementFile(file.bytes, unlocker, passwords) to
-                MessageDigest.getInstance("SHA-256").digest(file.bytes)
-                    .joinToString("") { "%02x".format(it) }
+                digest.digest().joinToString("") { "%02x".format(it) }
         }
-        val table = when (read) {
-            is StatementRead.Failed -> return StatementImport.Failed(read.reason)
-            is StatementRead.Table -> read.table
+        return when (read) {
+            is StatementRead.Table -> understand(read.table, hash)
+
+            is StatementRead.Failed -> if (read.reason == StatementRead.Reason.Picture) {
+                askToCover(file, hash)
+            } else {
+                StatementImport.Failed(read.reason)
+            }
         }
+    }
+
+    private suspend fun askToCover(file: StatementFile, documentHash: String): StatementImport {
+        val scanned = if (file.photos > MAX_SCAN_PAGES) {
+            ScannedPages.TooMany
+        } else {
+            withContext(Dispatchers.Default) {
+                scanPages(file.parts, areShrunk = file.photos > 0) { ensureActive() }
+            }
+        }
+        return when (scanned) {
+            is ScannedPages.Pages -> StatementImport.Covering(scanned.pages, documentHash)
+            ScannedPages.TooMany -> StatementImport.Failed(StatementRead.Reason.TooManyPages)
+            ScannedPages.Unreadable -> StatementImport.Failed(StatementRead.Reason.Picture)
+        }
+    }
+
+    fun cover(page: Int, cover: PageCover) = queue.update {
+        if (it is StatementImport.Covering) it.covering(page, cover) else it
+    }
+
+    fun uncover(page: Int) = queue.update {
+        if (it is StatementImport.Covering) it.uncovering(page) else it
+    }
+
+    /**
+     * Sends the covered pages to Gemini, once, after the user said so. Nothing else in Finances is
+     * ever sent.
+     */
+    fun sendPages() {
+        val asked = state.value as? StatementImport.Covering ?: return
+        queue.runOnce(
+            meanwhile = StatementImport.ReadingPictures,
+            ask = { askGemini(asked) },
+            then = { reply ->
+                when (reply) {
+                    is AiResult.Error -> asked.copy(problem = reply.reason)
+
+                    // Back to the pages when nothing was read, rather than covering them all again.
+                    is AiResult.Success -> understand(reply.value, asked.documentHash)
+                        .takeIf { it !is StatementImport.Failed }
+                        ?: asked.copy(problem = AiError.Failed)
+                }
+            }
+        )
+    }
+
+    private suspend fun askGemini(asked: StatementImport.Covering): AiResult<StatementTable> =
+        readCovered(asked, ::isAiOn, ScanPage::covered) { pictures ->
+            Log.i(TAG, "Sending ${pictures.size} covered pages")
+            pictureReader.read(pictures, ::isAiOn)
+        }
+
+    private suspend fun isAiOn(): Boolean = app.aiEnabledFlow().first()
+
+    /** Goes on with a statement that was read into [table]. */
+    private suspend fun understand(table: StatementTable, hash: String): StatementImport {
         // Finding them goes over the whole table.
         val key = withContext(Dispatchers.Default) { table.titles()?.let(::layoutKey) }
         val known = key?.let { store.ask { dao -> dao.layout(it) } }

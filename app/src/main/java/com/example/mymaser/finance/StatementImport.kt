@@ -1,10 +1,13 @@
 package com.example.mymaser.finance
 
+import com.example.mymaser.ai.AiError
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.accountFor
+import com.example.mymaser.finance.scan.PageCover
+import com.example.mymaser.finance.scan.ScanPage
 import com.example.mymaser.finance.statement.ColumnMap
 import com.example.mymaser.finance.statement.KnownRow
 import com.example.mymaser.finance.statement.MergedRow
@@ -26,6 +29,27 @@ sealed interface StatementImport {
     /** [layout] describes a table no transactions were found in, without what it says. */
     data class Failed(val reason: StatementRead.Reason, val layout: String? = null) :
         StatementImport
+
+    /** A photo or a scan, whose private parts the user covers before any of it may be sent. */
+    data class Covering(
+        val pages: List<ScanPage>,
+        val documentHash: String,
+        /** What's covered on each of [pages]. */
+        val covers: List<List<PageCover>> = pages.map { emptyList() },
+        /** Why Gemini didn't read it the last time it was sent. */
+        val problem: AiError? = null
+    ) : StatementImport {
+        fun covering(page: Int, cover: PageCover) = changing(page) { it + cover }
+
+        /** Without the last thing covered on that page. */
+        fun uncovering(page: Int) = changing(page) { it.dropLast(1) }
+
+        private fun changing(page: Int, change: (List<PageCover>) -> List<PageCover>) =
+            copy(covers = covers.mapIndexed { i, on -> if (i == page) change(on) else on })
+    }
+
+    /** Gemini has the covered pages, and hasn't answered yet. */
+    data object ReadingPictures : StatementImport
 
     /** The columns aren't known, so the user says which is which. */
     data class Columns(
