@@ -9,6 +9,7 @@ Mission: make sure the user's financial and personal data only leaves the phone 
 |---|---|---|
 | frankfurter.dev | currency codes and date ranges only | always |
 | Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; **redacted text** of shared text, matching Gmail messages and every PDF that has text (scans and photos as files); chat questions and requests, and the forms of earlier ones; for questions that don't fit the form, chat tool results from `ChatTools` (totals and the entries a question is about, at most `MAX_ROWS` entries or `MAX_GROUPS` totals in a list); files the user attaches to a chat question | `AI_ENABLED` on (and Gmail connected for email) |
+| Gemini, from Finances | pictures of a statement's pages, with what the user covered painted over, and no metadata | `AI_ENABLED` on, and the user agrees in a dialog each time |
 | Gmail API | read-only search/read with the user's token | user connected Gmail |
 | A backup file of Finances | everything in `finance.db`, encrypted with the user's password | the user picks the password and the place |
 | Google backup | DB, DataStore, locale file, theme mirror (no Firebase/Google ids) | Android backup |
@@ -25,6 +26,7 @@ Never: anything from `finance.db` to Gemini, Google backup, notifications or log
 - Learned layouts or patterns keeping a document's words, or an amount, date or number. Patterns hold the question's words with names, years and limits taken out, except `wording`, which must never be sent; `NotePattern` holds a quick-add note without its amount. "Forget" (`LEARNED`) clears all of them.
 - Locked PDFs: anything other than `redactPdfText(...)` output sent; redaction weakened (patterns removed, `MIN_PASSWORD_LENGTH_TO_REDACT` raised, `MAX_PDF_TEXT_CHARS` for imports or `MAX_CHAT_PDF_TEXT_CHARS` for the chat removed, garbled check skipped); new identifier formats not covered (Israeli ID 9 digits, bank `12-345-678901`, IBAN `IL…`, phone `05x-xxxxxxx`, email addresses).
 - Gmail: scope widened beyond `gmail.readonly`; subjects/bodies persisted (`PendingImport.subject` must stay empty); search window/keywords sending unrelated mail; attachments other than PDFs sent.
+- Finances: a page sent by any way but `StatementImporter.sendPages` with `ScanPage.covered`, sent again without asking (a retry, `startOver`), covers drawn onto the decoded bitmap itself (its gain map would be saved too), or placed differently from what the screen showed; a scan or photo written to storage, or left in the cache.
 - New third-party endpoints, analytics, crash reporting or SDKs that receive user data.
 - The privacy explanation strings (Settings AI/Gmail sections) no longer matching what is actually sent.
 

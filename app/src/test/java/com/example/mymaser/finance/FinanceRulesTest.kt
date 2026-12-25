@@ -184,6 +184,22 @@ class FinanceRulesTest {
     }
 
     @Test
+    fun `only the covered pages can go from Finances to Gemini`() {
+        val root = File("src/main/java/com/example/mymaser")
+        val inside = listOf("finance", "gui/finance")
+            .flatMap { File(root, it).walk().filter { file -> file.extension == "kt" } }
+        assertTrue(inside.size > 20)
+        val senders = Regex("Gemini\\w+\\(|\\w+Client\\b|DocumentImporter|com\\.google\\.firebase")
+        val sending = inside.filter { senders.containsMatchIn(it.readText()) }
+        assertEquals(listOf("StatementImporter.kt"), sending.map { it.name })
+        val used = Regex("pictureReader\\.\\w+\\(.*").findAll(sending.single().readText())
+        assertEquals(
+            listOf("pictureReader.read(pictures.filterNotNull())"),
+            used.map { it.value }.toList()
+        )
+    }
+
+    @Test
     fun `nothing that talks to Gemini, Gmail or notifications can reach finance data`() {
         val root = File("src/main/java/com/example/mymaser")
         val outside = listOf("ai", "gmail", "reminders", "history", "settings")

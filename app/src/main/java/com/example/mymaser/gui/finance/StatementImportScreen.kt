@@ -52,11 +52,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.minusForOutIf
+import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
 import com.example.mymaser.finance.statement.ColumnMap
 import com.example.mymaser.finance.statement.KnownRow
 import com.example.mymaser.finance.statement.MergedRow
@@ -68,8 +70,8 @@ import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.StatementRow
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.SumCheck
-import com.example.mymaser.finance.statement.isMostlyUnread
 import com.example.mymaser.finance.statement.isEnough
+import com.example.mymaser.finance.statement.isMostlyUnread
 import com.example.mymaser.gui.components.ChipRow
 import com.example.mymaser.gui.components.ContentMaxWidth
 import com.example.mymaser.gui.components.Note
@@ -89,7 +91,9 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun StatementImportScreen(
     state: StatementImport,
+    isAiOn: Boolean?,
     onSkip: () -> Unit,
+    cover: CoverActions,
     onChooseColumns: (ColumnMap, StatementKind) -> Unit,
     onUseColumns: () -> Unit,
     onFixColumns: () -> Unit,
@@ -113,15 +117,12 @@ internal fun StatementImportScreen(
     when (state) {
         StatementImport.Idle -> Unit
 
-        StatementImport.Reading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                CircularProgressIndicator()
-                Text(stringResource(R.string.finance_reading))
-            }
-        }
+        StatementImport.Reading -> Working(stringResource(R.string.finance_reading))
+
+        StatementImport.ReadingPictures ->
+            Working(stringResource(R.string.finance_scan_reading))
+
+        is StatementImport.Covering -> CoverScreen(state, isAiOn, cover)
 
         is StatementImport.Failed -> Failure(state, onSkip)
 
@@ -151,11 +152,24 @@ internal fun StatementImportScreen(
     }
 }
 
+@Composable
+private fun Working(text: String) = Box(Modifier.fillMaxSize(), Alignment.Center) {
+    Column(
+        modifier = Modifier.padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        CircularProgressIndicator()
+        Text(text, textAlign = TextAlign.Center)
+    }
+}
+
 @StringRes
 private fun StatementRead.Reason.text(): Int = when (this) {
     StatementRead.Reason.Locked -> R.string.finance_failed_locked
     StatementRead.Reason.OldExcel -> R.string.finance_failed_old_excel
     StatementRead.Reason.Picture -> R.string.finance_failed_picture
+    StatementRead.Reason.TooManyPages -> R.string.finance_failed_too_many_pages
     StatementRead.Reason.TooLarge -> R.string.finance_failed_too_large
     StatementRead.Reason.Unknown -> R.string.finance_failed_unknown
 }
@@ -189,7 +203,11 @@ private fun LayoutReport(layout: String) {
 private fun Failure(state: StatementImport.Failed, onClose: () -> Unit) {
     ScreenColumn {
         SheetTitle(stringResource(R.string.finance_failed_title))
-        Text(stringResource(state.reason.text()), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            // Only one of them says how many pages.
+            stringResource(state.reason.text(), MAX_SCAN_PAGES),
+            style = MaterialTheme.typography.bodyLarge
+        )
         state.layout?.takeIf { it.isNotEmpty() }?.let { LayoutReport(it) }
         Button(onClick = onClose, modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.close))
@@ -497,6 +515,9 @@ private fun Findings(
                 isProblem = true
             )
         }
+        if (state.table.isFromPictures) {
+            Finding(Icons.Outlined.Info, stringResource(R.string.finance_from_pictures))
+        }
         val off = parsed.sums as? SumCheck.Off
         when (parsed.sums) {
             SumCheck.AddsUp -> Finding(
@@ -568,7 +589,7 @@ private fun SignChoice(
 }
 
 @Composable
-private fun Finding(icon: ImageVector, text: String, isProblem: Boolean = false) {
+internal fun Finding(icon: ImageVector, text: String, isProblem: Boolean = false) {
     val color = with(MaterialTheme.colorScheme) { if (isProblem) error else onSurfaceVariant }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(icon, contentDescription = null, tint = color)
@@ -632,7 +653,7 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
     MaserPreview {
         StatementImportScreen(
             StatementImport.Review(
-                table = StatementTable(emptyList()),
+                table = StatementTable(emptyList(), isFromPictures = layout != null),
                 documentHash = "",
                 parsed = ParsedStatement(
                     StatementKind.Bank,
@@ -650,7 +671,9 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
                 importedBefore = null,
                 layout = layout
             ),
+            true,
             {},
+            CoverActions({ _, _ -> }, {}, {}, {}),
             { _, _ -> },
             {},
             {},

@@ -1,7 +1,11 @@
 package com.example.mymaser.finance.statement
 
 /** A statement as rows of text, whatever kind of file it came from. */
-data class StatementTable(val rows: List<List<String>>) {
+data class StatementTable(
+    val rows: List<List<String>>,
+    /** Copied out of pictures by Gemini, which may misread a digit. */
+    val isFromPictures: Boolean = false
+) {
     val width: Int get() = rows.maxOfOrNull { it.size } ?: 0
 }
 
@@ -20,6 +24,9 @@ sealed interface StatementRead {
 
         /** A photo or a scan, which the phone can't read by itself. */
         Picture,
+
+        /** More pages in pictures than can be read together. */
+        TooManyPages,
         TooLarge,
 
         /** Damaged, or a kind of file no statement comes in. */

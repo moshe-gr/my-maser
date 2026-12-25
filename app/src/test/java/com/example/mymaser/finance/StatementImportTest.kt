@@ -1,5 +1,6 @@
 package com.example.mymaser.finance
 
+import com.example.mymaser.ai.parseTableReply
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.statement.Installment
@@ -50,6 +51,31 @@ class StatementImportTest {
 
     private fun stored(rows: List<StatementRow>) = mergeStatement(rows, emptyList())
         .mapIndexed { index, row -> row.toTxn().copy(id = index + 1L, accountId = account.id) }
+
+    @Test
+    fun `what Gemini copied out of a picture is checked like any statement`() {
+        fun read(lastBalance: String) = parseStatement(
+            StatementTable(
+                parseTableReply(
+                    """{"rows":[["Example Bank"],
+                    ["Date","Description","Debit","Credit","Balance"],
+                    ["01/12/2026","Shop","40.00","","960.00"],
+                    ["02/12/2026","Salary","","500.00","1,460.00"],
+                    ["03/12/2026","Unclear","?","","?"],
+                    ["04/12/2026","Shop","60.00","","$lastBalance"]]}"""
+                ).orEmpty(),
+                isFromPictures = true
+            ),
+            DAY.plusDays(20),
+            "ILS"
+        )!!
+
+        // The unclear line took 100, and the last balance shows it.
+        val parsed = read("1,300.00")
+        assertEquals(listOf(-4_000L, 50_000L, -6_000L), parsed.rows.map { it.amount })
+        assertEquals(1, parsed.unread.size)
+        assertEquals(10_000L, (parsed.sums as SumCheck.Off).by)
+    }
 
     @Test
     fun `everything saved is known when it comes again`() {

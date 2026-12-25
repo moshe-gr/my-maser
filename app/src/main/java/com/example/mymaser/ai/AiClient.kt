@@ -195,33 +195,48 @@ internal suspend fun <M, T> withFallback(
     return result
 }
 
+/**
+ * The models that read documents by [prompt] and answer as [schema] says, or none when Firebase
+ * never started. [timeout] is that of a model by its name.
+ */
+internal fun documentModels(
+    context: Context,
+    prompt: String,
+    schema: Schema,
+    timeout: (String) -> RequestOptions = { requestOptions(it, DOCUMENT_MODELS) }
+): List<GenerativeModel> {
+    val ai = geminiOrNull(context) ?: return emptyList()
+    return DOCUMENT_MODELS.map { name ->
+        ai.generativeModel(
+            modelName = name,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = schema
+            },
+            systemInstruction = content { text(prompt) },
+            requestOptions = timeout(name)
+        )
+    }
+}
+
+/** The raw JSON reply of the first of these models that isn't busy or out of quota. */
+internal suspend fun List<GenerativeModel>.askForJson(inputs: List<AiInput>): AiResult<String> {
+    if (isEmpty()) return AiResult.Error(AiError.NotConfigured)
+    val request = content { addInputs(inputs) }
+    return geminiWithFallback(this) { model ->
+        val reply = model.generateContent(request).text
+        if (reply.isNullOrBlank()) AiResult.Error(AiError.Failed) else AiResult.Success(reply)
+    }
+}
+
 class GeminiAiClient private constructor(context: Context) : AiClient {
 
     private val appContext: Context = context.applicationContext
 
-    private val models by lazy {
-        val ai = geminiOrNull(appContext) ?: return@lazy emptyList()
-        DOCUMENT_MODELS.map { name ->
-            ai.generativeModel(
-                modelName = name,
-                generationConfig = generationConfig {
-                    responseMimeType = "application/json"
-                    responseSchema = extractionSchema
-                },
-                systemInstruction = content { text(EXTRACTION_PROMPT) },
-                requestOptions = requestOptions(name, DOCUMENT_MODELS)
-            )
-        }
-    }
+    private val models by lazy { documentModels(appContext, EXTRACTION_PROMPT, extractionSchema) }
 
-    override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
-        if (models.isEmpty()) return AiResult.Error(AiError.NotConfigured)
-        val request = content { addInputs(inputs) }
-        return geminiWithFallback(models) { model ->
-            val reply = model.generateContent(request).text
-            if (reply.isNullOrBlank()) AiResult.Error(AiError.Failed) else AiResult.Success(reply)
-        }
-    }
+    override suspend fun extract(inputs: List<AiInput>): AiResult<String> =
+        models.askForJson(inputs)
 
     companion object {
         private val extractionSchema: Schema = with(ExtractionFields) {

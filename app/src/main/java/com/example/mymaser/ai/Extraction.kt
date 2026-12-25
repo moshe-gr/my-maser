@@ -194,7 +194,7 @@ fun parseExtraction(
         .toExtracted(basis, fallbackCurrency, today, sentOn)
 }
 
-private fun String.withoutCodeFence(): String {
+internal fun String.withoutCodeFence(): String {
     val text = trim()
     if (!text.startsWith("```")) return text
     return text.removePrefix("```").removePrefix("json").removeSuffix("```").trim()

@@ -80,6 +80,41 @@ class StatementQueueTest {
     }
 
     @Test
+    fun `what may be done once isn't started over, but what comes of it is`() {
+        val sent = CompletableDeferred<String>()
+        var asked = 0
+        val compared = mutableListOf<CompletableDeferred<Unit>>()
+        queue.runOnce(
+            StatementImport.ReadingPictures,
+            ask = {
+                asked++
+                sent.await()
+            },
+            then = {
+                CompletableDeferred<Unit>().also(compared::add).await()
+                shown(it)
+            }
+        )
+        assertFalse(queue.startOver())
+        sent.complete("a")
+        assertEquals(1, compared.size)
+        assertTrue(queue.startOver())
+        assertEquals(listOf(1, 2), listOf(asked, compared.size))
+        assertEquals(StatementImport.ReadingPictures, queue.state.value)
+        compared.last().complete(Unit)
+        assertEquals(shown("a"), queue.state.value)
+    }
+
+    @Test
+    fun `an answer that comes after it was given up is dropped`() {
+        val sent = CompletableDeferred<String>()
+        queue.runOnce(StatementImport.ReadingPictures, { sent.await() }) { shown(it) }
+        queue.next()
+        sent.complete("a")
+        assertEquals(StatementImport.Idle, queue.state.value)
+    }
+
+    @Test
     fun `clearing drops what loads and what waits`() {
         val stuck = CompletableDeferred<StatementFile?>()
         queue.add(listOf(ready("a"), slow(stuck), ready("c")))

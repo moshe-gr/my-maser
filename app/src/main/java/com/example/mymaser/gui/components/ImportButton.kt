@@ -6,6 +6,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,11 +32,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.ai.MIME_PDF
+import com.example.mymaser.ai.deleteScans
 import com.example.mymaser.awaitOrNull
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val scannerOptions = GmsDocumentScannerOptions.Builder()
     .setGalleryImportAllowed(true)
@@ -66,9 +70,21 @@ fun ImportButton(onDocuments: (List<Uri>) -> Unit, modifier: Modifier = Modifier
     }
 }
 
-/** The ways to choose a document: scanning paper, or picking photos or PDFs. */
+private val PHOTOS_AND_PDFS = listOf("image/*", MIME_PDF)
+
+/**
+ * The ways to choose a document: scanning paper, or picking files of [types]. A scan is a PDF in this
+ * app's own cache.
+ */
 @Composable
-fun DocumentMenu(expanded: Boolean, onDismiss: () -> Unit, onDocuments: (List<Uri>) -> Unit) {
+fun DocumentMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onDocuments: (List<Uri>) -> Unit,
+    onScan: (Uri) -> Unit = { onDocuments(listOf(it)) },
+    types: List<String> = PHOTOS_AND_PDFS,
+    @StringRes chooseLabel: Int = R.string.import_choose_file
+) {
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
 
@@ -77,7 +93,7 @@ fun DocumentMenu(expanded: Boolean, onDismiss: () -> Unit, onDocuments: (List<Ur
     ) { result ->
         if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         GmsDocumentScanningResult.fromActivityResultIntent(result.data)?.pdf?.uri
-            ?.let { onDocuments(listOf(it)) }
+            ?.let(onScan)
     }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -93,24 +109,26 @@ fun DocumentMenu(expanded: Boolean, onDismiss: () -> Unit, onDocuments: (List<Ur
                 onClick = {
                     onDismiss()
                     scope.launch {
+                        // Those of before were read as soon as they came.
+                        withContext(Dispatchers.IO) { deleteScans(activity) }
                         val sender = GmsDocumentScanning.getClient(scannerOptions)
                             .getStartScanIntent(activity)
                             .awaitOrNull()
                         if (sender != null) {
                             scanner.launch(IntentSenderRequest.Builder(sender).build())
                         } else {
-                            picker.launch(arrayOf("image/*", MIME_PDF))
+                            picker.launch(types.toTypedArray())
                         }
                     }
                 }
             )
         }
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.import_choose_file)) },
+            text = { Text(stringResource(chooseLabel)) },
             leadingIcon = { Icon(Icons.Outlined.AttachFile, contentDescription = null) },
             onClick = {
                 onDismiss()
-                picker.launch(arrayOf("image/*", MIME_PDF))
+                picker.launch(types.toTypedArray())
             }
         )
     }

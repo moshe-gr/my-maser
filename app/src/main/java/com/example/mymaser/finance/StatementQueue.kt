@@ -91,6 +91,25 @@ internal class StatementQueue(
     }
 
     /**
+     * The same for something that mustn't be done twice, such as sending pages the user agreed to
+     * send once: [startOver] leaves [ask] alone, and repeats only what [then] makes of its answer.
+     */
+    fun <T> runOnce(
+        meanwhile: StatementImport,
+        ask: suspend () -> T,
+        then: suspend (T) -> StatementImport
+    ) {
+        job?.cancel()
+        work = null
+        _state.value = meanwhile
+        job = scope.launch {
+            val answer = ask()
+            ensureActive()
+            run(meanwhile) { then(answer) }
+        }
+    }
+
+    /**
      * Does the work still going on from its beginning, as what it goes by has changed, and [then]
      * goes on with what it gave. Returns whether there was any.
      */

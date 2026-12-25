@@ -1,0 +1,370 @@
+package com.example.mymaser.gui.finance
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.ReportProblem
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
+import com.example.mymaser.R
+import com.example.mymaser.ai.AiError
+import com.example.mymaser.finance.StatementImport
+import com.example.mymaser.finance.scan.PageCover
+import com.example.mymaser.finance.scan.PagePlace
+import com.example.mymaser.finance.scan.PagePoint
+import com.example.mymaser.finance.scan.PageSize
+import com.example.mymaser.finance.scan.PageZoom
+import com.example.mymaser.finance.scan.ScanPage
+import com.example.mymaser.finance.scan.changed
+import com.example.mymaser.finance.scan.placeOf
+import com.example.mymaser.finance.scan.toBitmap
+import com.example.mymaser.gui.components.Note
+import com.example.mymaser.gui.components.SheetTitle
+import com.example.mymaser.gui.components.messageRes
+import com.example.mymaser.gui.theme.MaserPreview
+import com.example.mymaser.gui.theme.ScreenPreviews
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** What the user does with a photo or scan before it may be sent. */
+internal class CoverActions(
+    val onCover: (page: Int, PageCover) -> Unit,
+    val onUncover: (page: Int) -> Unit,
+    val onSend: () -> Unit,
+    val onOpenSettings: () -> Unit
+)
+
+/** About a line of a statement that fills the screen's width. */
+private val COVER_WIDTH = 14.dp
+
+/**
+ * The user goes over every page and covers what's private with a finger, before being asked whether
+ * to send them. [isAiOn] is null until it's known.
+ */
+@Composable
+internal fun CoverScreen(state: StatementImport.Covering, isAiOn: Boolean?, actions: CoverActions) {
+    var shown by rememberSaveable(state.documentHash) { mutableIntStateOf(0) }
+    var isAsking by rememberSaveable { mutableStateOf(false) }
+    val page = state.pages[shown]
+    val pagePart: @Composable (Modifier) -> Unit = { modifier ->
+        CoveredPage(
+            page = page,
+            covers = state.covers[shown],
+            description = pageName(shown, state),
+            onCover = { actions.onCover(shown, it) },
+            modifier = modifier
+        )
+    }
+    val controls: @Composable (Modifier) -> Unit = { modifier ->
+        CoverControls(
+            state = state,
+            shown = shown,
+            isAiOn = isAiOn,
+            onShow = { shown = it },
+            onUncover = { actions.onUncover(shown) },
+            onSend = { isAsking = true },
+            onOpenSettings = actions.onOpenSettings,
+            modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp)
+        )
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth > maxHeight) {
+            Row(Modifier.fillMaxSize()) {
+                pagePart(Modifier.weight(1f).fillMaxHeight())
+                controls(Modifier.weight(1f).fillMaxHeight())
+            }
+        } else {
+            val half = maxHeight / 2
+            Column(Modifier.fillMaxSize()) {
+                pagePart(Modifier.weight(1f).fillMaxWidth())
+                controls(Modifier.fillMaxWidth().heightIn(max = half))
+            }
+        }
+    }
+    if (isAsking) {
+        SendDialog(
+            uncovered = state.covers.count { it.isEmpty() },
+            onSend = {
+                isAsking = false
+                actions.onSend()
+            },
+            onDismiss = { isAsking = false }
+        )
+    }
+}
+
+@Composable
+private fun pageName(shown: Int, state: StatementImport.Covering): String {
+    val covers = state.covers[shown].size
+    return listOf(
+        stringResource(R.string.finance_scan_page, shown + 1, state.pages.size),
+        pluralStringResource(R.plurals.finance_scan_covers, covers, covers)
+    ).joinToString(" · ")
+}
+
+@Composable
+private fun CoverControls(
+    state: StatementImport.Covering,
+    shown: Int,
+    isAiOn: Boolean?,
+    onShow: (Int) -> Unit,
+    onUncover: () -> Unit,
+    onSend: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier
+) = Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val isLast = shown == state.pages.lastIndex
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Note(pageName(shown, state), Modifier.weight(1f))
+        TextButton(onClick = onUncover, enabled = state.covers[shown].isNotEmpty()) {
+            Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null)
+            Text(stringResource(R.string.undo), Modifier.padding(start = 8.dp))
+        }
+    }
+    val isOff = isAiOn == false
+    val problem = if (isOff) AiError.Disabled else state.problem?.takeIf { it != AiError.Disabled }
+    problem?.let {
+        Finding(
+            Icons.Outlined.ReportProblem,
+            stringResource(it.messageRes(R.string.finance_scan_failed)),
+            isProblem = true
+        )
+    }
+    SheetTitle(stringResource(R.string.finance_scan_title))
+    Text(stringResource(R.string.finance_scan_text))
+    Note(stringResource(R.string.finance_scan_not_sent))
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+    ) {
+        if (shown > 0) {
+            OutlinedButton(onClick = { onShow(shown - 1) }) {
+                Text(stringResource(R.string.finance_scan_previous))
+            }
+        }
+        when {
+            !isLast -> Button(onClick = { onShow(shown + 1) }) {
+                Text(stringResource(R.string.finance_scan_next))
+            }
+
+            isOff -> Button(onClick = onOpenSettings) {
+                Text(stringResource(R.string.open_settings))
+            }
+
+            else -> Button(onClick = onSend, enabled = isAiOn == true) {
+                Text(stringResource(R.string.finance_continue))
+            }
+        }
+    }
+}
+
+/** Asked each time, as each statement is another decision. */
+@Composable
+private fun SendDialog(uncovered: Int, onSend: () -> Unit, onDismiss: () -> Unit) = MessageDialog(
+    title = stringResource(R.string.finance_scan_send_title),
+    text = listOfNotNull(
+        stringResource(R.string.finance_scan_send_text),
+        pluralStringResource(R.plurals.finance_scan_uncovered, uncovered, uncovered)
+            .takeIf { uncovered > 0 }
+    ).joinToString("\n\n"),
+    confirm = stringResource(R.string.finance_scan_send_confirm),
+    onConfirm = onSend,
+    onDismiss = onDismiss
+)
+
+/** One finger covers, and two zoom and move the page. */
+@Composable
+private fun CoveredPage(
+    page: ScanPage,
+    covers: List<PageCover>,
+    description: String,
+    onCover: (PageCover) -> Unit,
+    modifier: Modifier
+) {
+    // What was shown for the page before isn't this one's.
+    val picture by produceState<Pair<ScanPage, ImageBitmap?>?>(null, page) {
+        value = page to withContext(Dispatchers.Default) { page.toBitmap()?.asImageBitmap() }
+    }
+    val image = picture?.takeIf { it.first === page }?.second
+    if (image == null) {
+        Box(modifier, Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
+    var zoom by remember(page) { mutableStateOf(PageZoom()) }
+    var drawing by remember(page) { mutableStateOf<PageCover?>(null) }
+    val onDrawn by rememberUpdatedState(onCover)
+    val paper = PageSize(image.width.toFloat(), image.height.toFloat())
+    Canvas(
+        modifier
+            .clipToBounds()
+            // Text at the edge is covered too, rather than going back.
+            .systemGestureExclusion()
+            .semantics { contentDescription = description }
+            .pointerInput(page, image) {
+                awaitEachGesture {
+                    val view = PageSize(size.width.toFloat(), size.height.toFloat())
+                    val start = awaitFirstDown().position
+                    var isZooming = false
+                    var points = listOf(start)
+                    do {
+                        val event = awaitPointerEvent()
+                        val fingers = event.changes.filter { it.pressed }
+                        if (fingers.size > 1) isZooming = true
+                        if (isZooming) {
+                            drawing = null
+                            val at = event.calculateCentroid(useCurrent = false)
+                            if (at != Offset.Unspecified) {
+                                val moved = event.calculatePan()
+                                zoom = zoom.changed(
+                                    event.calculateZoom(),
+                                    at.x,
+                                    at.y,
+                                    moved.x,
+                                    moved.y,
+                                    paper,
+                                    view
+                                )
+                            }
+                        } else if (fingers.isNotEmpty()) {
+                            val to = fingers.first().position
+                            // A tap covers nothing, as it's easily one by mistake.
+                            val isDrawn = drawing != null ||
+                                (to - start).getDistance() > viewConfiguration.touchSlop
+                            if (isDrawn) {
+                                points = points + to
+                                drawing = points.toCover(
+                                    placeOf(paper, view, zoom),
+                                    COVER_WIDTH.toPx()
+                                )
+                            }
+                        }
+                        event.changes.forEach { it.consume() }
+                    } while (fingers.isNotEmpty())
+                    drawing?.let(onDrawn)
+                    drawing = null
+                }
+            }
+    ) {
+        val place = placeOf(paper, PageSize(size.width, size.height), zoom)
+        val scale = place.width / paper.width
+        drawImage(
+            image,
+            dstOffset = IntOffset(place.left.roundToInt(), place.top.roundToInt()),
+            dstSize = IntSize(place.width.roundToInt(), (paper.height * scale).roundToInt())
+        )
+        covers.forEach { drawCover(it, place) }
+        drawing?.let { drawCover(it, place) }
+    }
+}
+
+private fun List<Offset>.toCover(place: PagePlace, width: Float) =
+    PageCover(map { place.toPage(it.x, it.y) }, width / place.width)
+
+private fun DrawScope.drawCover(cover: PageCover, place: PagePlace) {
+    val path = Path()
+    cover.points.forEachIndexed { index, point ->
+        val x = place.left + point.x * place.width
+        val y = place.top + point.y * place.width
+        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    drawPath(
+        path,
+        Color.Black,
+        style = Stroke(cover.width * place.width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+}
+
+/** Stands for a page of a statement. */
+private val samplePage = ScanPage(
+    createBitmap(400, 560).let { bitmap ->
+        bitmap.eraseColor(android.graphics.Color.LTGRAY)
+        java.io.ByteArrayOutputStream()
+            .also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+)
+
+@Composable
+private fun CoverSample(isAiOn: Boolean, problem: AiError?) = MaserPreview {
+    CoverScreen(
+        StatementImport.Covering(
+            pages = listOf(samplePage),
+            documentHash = "",
+            covers = listOf(
+                listOf(PageCover(listOf(PagePoint(0.2f, 0.1f), PagePoint(0.8f, 0.1f)), 0.05f))
+            ),
+            problem = problem
+        ),
+        isAiOn,
+        CoverActions({ _, _ -> }, {}, {}, {})
+    )
+}
+
+@ScreenPreviews
+@Composable
+private fun CoverPreview() = CoverSample(isAiOn = true, problem = null)
+
+@ScreenPreviews
+@Composable
+private fun CoverWithAiOffPreview() = CoverSample(isAiOn = false, problem = null)
+
+@ScreenPreviews
+@Composable
+private fun SendDialogPreview() {
+    MaserPreview { SendDialog(uncovered = 1, {}, {}) }
+}
