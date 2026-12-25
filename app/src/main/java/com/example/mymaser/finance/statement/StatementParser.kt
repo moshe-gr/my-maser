@@ -138,6 +138,19 @@ private fun isLikeTransaction(row: List<String>): Boolean {
 }
 
 /**
+ * Whether a line over the titles, such as `Charged on 02/12/2026: 40.00`, tells of the statement and
+ * not of a page. A transaction may be called so too, but after its day, or with its balance right
+ * after its amount.
+ */
+private fun isSummary(row: List<String>): Boolean {
+    val label = row.first().visible().takeWhile { !it.isDigit() && it !in UNREADABLE_CELL }
+    if (listOf(TOTAL, SUMMARY).none { it.containsMatchIn(label) }) return false
+    val areAmounts = row.map { it.visible() }.filter { it.isNotEmpty() }
+        .map { isPrintedBalance(it) || isUnreadable(it) }
+    return areAmounts.zipWithNext().none { [one, next] -> one && next }
+}
+
+/**
  * Reads [table] into transactions, or returns null when it has no title row the app knows and no
  * [columns] the user pointed out. Nothing is guessed: a line that has an amount but can't be fully
  * read is listed as unread, and [SumCheck] tells whether the rest agrees with the statement itself.
@@ -358,10 +371,7 @@ private class StatementReader(
         if (isLikely && columns.isEmpty()) {
             above.clear()
             unread += text
-            // One such as `Charged on 02/12/2026: 40.00` says nothing of a page. It begins with that,
-            // while a transaction may be called so too, after its day.
-            val label = row.first().visible()
-            if (listOf(TOTAL, SUMMARY).none { it.containsMatchIn(label) }) hasPageBefore = true
+            if (!isSummary(row)) hasPageBefore = true
             return
         }
         val cells = columns.entries.associate { [index, column] ->

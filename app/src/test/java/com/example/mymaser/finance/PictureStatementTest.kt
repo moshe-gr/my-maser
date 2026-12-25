@@ -286,8 +286,14 @@ class PictureStatementTest {
         assertEquals(SumCheck.AddsUp, balance.sums)
         // It isn't hidden either, as it may be a transaction after all.
         assertEquals(1, balance.unread.size)
-        val charge = "מועד חיוב|02/12/2026|סכום לחיוב|40.00"
-        assertFalse(read(charge, CARD, "01/12/2026|Shop|40.00|40.00|Food").hasPageBefore)
+        listOf(
+            "מועד חיוב|02/12/2026|סכום לחיוב|40.00",
+            "Charged on 02/12/2026: 40.00|Balance due|40.00",
+            "Total|40.00|Balance due|40.00"
+        ).forEach {
+            val card = read(it, CARD, "01/12/2026|Shop|40.00|40.00|Food")
+            assertFalse(it, card.hasPageBefore)
+        }
     }
 
     @Test
@@ -295,7 +301,11 @@ class PictureStatementTest {
         listOf(
             "05/12/2026|חיוב כרטיס אשראי|50.00||9,700.00",
             "|חיוב כרטיס אשראי|50.00||9,700.00",
-            "?|Total Shop|50.00||9,700.00"
+            "?|Total Shop|50.00||9,700.00",
+            // The day and the name in one cell, or the other way around.
+            "05/12/2026 חיוב כרטיס אשראי|50.00||9,700.00",
+            "?5/12/2026 Total Shop|50.00||9,700.00",
+            "חיוב כרטיס אשראי|05/12/2026|50.00||9,700.00"
         ).forEach {
             val parsed = read(it, *firstPage)
             assertTrue(it, parsed.hasPageBefore)
