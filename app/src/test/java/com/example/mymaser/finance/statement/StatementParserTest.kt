@@ -1,6 +1,7 @@
 package com.example.mymaser.finance.statement
 
 import com.example.mymaser.ai.Page
+import com.example.mymaser.ai.PdfCell
 import com.example.mymaser.ai.cellsOf
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -771,6 +772,29 @@ class StatementParserTest {
     }
 
     @Test
+    fun aPdfsNameUnderTwoTitlesGoesToTheCloserOne() {
+        fun cell(y: Float, left: Float, right: Float, text: String) =
+            PdfCell(page = 1, y = y, left = left, right = right, text = text)
+
+        val read = parse(
+            pdfTable(
+                listOf(
+                    cell(80f, 20f, 50f, "חובה"),
+                    cell(80f, 85f, 100f, "Ref"),
+                    cell(80f, 215f, 240f, "תיאור"),
+                    cell(80f, 300f, 340f, "תאריך"),
+                    cell(95f, 20f, 50f, "100.00"),
+                    // It starts with one title and ends with the other.
+                    cell(95f, 85f, 240f, "העברה לחשבון של חברת הדוגמה"),
+                    cell(95f, 290f, 340f, "01/12/2026")
+                )
+            )
+        )
+        assertEquals("העברה לחשבון של חברת הדוגמה", read.rows.single().description)
+        assertEquals("", read.rows.single().reference)
+    }
+
+    @Test
     fun aPdfsTitlesMayTakeTwoLines() {
         val columns = listOf(100f, 200f, 300f, 450f, 560f)
         val page = Page().apply {
@@ -820,6 +844,17 @@ class StatementParserTest {
                 line(100f, columns, "900.00", "100.00", "הוראת קבע", "01/12/2026")
                 right(1, 110f, 420f, "לחברת")
                 right(1, 110f, 380f, "הדוגמה")
+                line(125f, columns, "850.00", "50.00", "מים", "02/12/2026")
+            }
+        )
+        // The same when it's the transaction's own line that is parted.
+        assertEquals(
+            listOf("הוראת קבע לגז", "מים"),
+            names {
+                line(100f, columns, "900.00", "100.00", "", "01/12/2026")
+                right(1, 100f, 420f, "הוראת")
+                right(1, 100f, 380f, "קבע")
+                line(110f, columns, "", "", "לגז")
                 line(125f, columns, "850.00", "50.00", "מים", "02/12/2026")
             }
         )
@@ -1019,6 +1054,26 @@ class StatementParserTest {
     }
 
     @Test
+    fun theStatementsOwnDateGoesByTheOrderOfItsDays() {
+        fun days(preface: String, vararg days: String) = parse(
+            table(
+                preface,
+                "Date | Description | Amount | Balance",
+                *days.mapIndexed { index, day -> "$day | Gas | -10.00 | ${90 - index * 10}.00" }
+                    .toTypedArray()
+            )
+        ).rows.map { it.day }
+
+        // The first of May, as the days under it print the month first.
+        val april = listOf(LocalDate.of(2026, 4, 25), LocalDate.of(2026, 4, 26))
+        assertEquals(april, days("Statement date 05/01/2026", "04/25", "04/26"))
+        // One that can only be day first tells of those beside it.
+        assertEquals(april, days("01/04/2026 - 30/04/2026", "04/25", "04/26"))
+        // Nothing tells which of the two it is.
+        assertTrue(days("Statement date 05/01/2026", "04/25", "26/04").isEmpty())
+    }
+
+    @Test
     fun aTotalWithoutADayIsNoTransactionOfTheOneAbove() {
         val read = parse(
             table(
@@ -1039,6 +1094,19 @@ class StatementParserTest {
         val read = parse(table(title, first, " | מים | 50.00 | 850.00"))
         assertEquals(listOf(1, 1), read.rows.map { it.day.dayOfMonth })
         val unsure = parse(table(title, first, " | מים | 50.00 | 800.00"))
+        assertEquals("חשמל", unsure.rows.single().description)
+        assertEquals(1, unsure.unread.size)
+    }
+
+    @Test
+    fun aLineWithoutADayIsOfTheLastDayPrintedEvenIfNothingMovedThen() {
+        val title = "תאריך | תיאור | חובה | יתרה"
+        val first = "01/12/2026 | חשמל | 100.00 | 900.00"
+        val last = " | מים | 50.00 | 850.00"
+        val read = parse(table(title, first, "02/12/2026 | הודעה | 0.00 | 900.00", last))
+        assertEquals(listOf(1, 2), read.rows.map { it.day.dayOfMonth })
+        // A day that can't be read isn't the one before it either.
+        val unsure = parse(table(title, first, "32/12/2026 | הודעה | 0.00 | 900.00", last))
         assertEquals("חשמל", unsure.rows.single().description)
         assertEquals(1, unsure.unread.size)
     }

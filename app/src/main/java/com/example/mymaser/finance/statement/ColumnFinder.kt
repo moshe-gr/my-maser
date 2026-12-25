@@ -173,9 +173,16 @@ private class ColumnFinder(
                 { -it.found.size }
             )
         ) ?: return null
-        val isSure = proven.all { it.read < best.read || it.moves == best.moves }
+        val isSure = proven.all { it.moves == best.moves || it.isPartOf(best) }
         return ColumnChoice(withNamed(base + best.found), best.kind).takeIf { isSure }
     }
+
+    /**
+     * An account's deposits alone follow its balances too, when all else is before or after them. A
+     * card's fewer amounts are another column's, such as when nothing was charged for a purchase.
+     */
+    private fun Proven.isPartOf(whole: Proven): Boolean =
+        kind == StatementKind.Bank && read < whole.read && whole.moves.containsAll(moves)
 
     private fun ParsedStatement.isProven(): Boolean {
         val compared = if (kind == StatementKind.Bank) {

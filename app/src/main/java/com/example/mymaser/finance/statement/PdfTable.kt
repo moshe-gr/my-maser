@@ -296,24 +296,23 @@ private fun List<PdfCell>.withPartOfName(
     isAbove: Boolean
 ): List<PdfCell>? {
     val columns = headerIn(titles.texts())
-    val cells = part.groupBy { it.titleAmong(titles) }.map { [index, beside] ->
-        index to beside.reduce { left, right ->
-            left.joinedWith(right).copy(text = inReadingOrder(left.text, right.text))
-        }
-    }
+    val cells = part.groupBy { it.titleAmong(titles) }
+        .map { [index, beside] -> index to beside.inOneCell() }
     return cells.fold(this) { row, [index, cell] ->
         val column = columns?.get(index)
         val beside = row.filter { it.titleAmong(titles) == index }
         val isName = column in NAME_COLUMNS ||
             (column == null && beside.isNotEmpty() && beside.none(PdfCell::isValue))
         if (!isName) return null
-        val near = beside.minByOrNull { it.distanceTo(cell) }
-        when {
-            near == null -> row + cell
-            isAbove -> row - near + cell.joinedWith(near)
-            else -> row - near + near.joinedWith(cell)
-        }
+        if (beside.isEmpty()) return@fold row + cell
+        val own = beside.inOneCell()
+        row - beside.toSet() + if (isAbove) cell.joinedWith(own) else own.joinedWith(cell)
     }.sortedBy { it.left }
+}
+
+/** Cells of one line, from left to right, under the same title. */
+private fun List<PdfCell>.inOneCell(): PdfCell = reduce { left, right ->
+    left.joinedWith(right).copy(text = inReadingOrder(left.text, right.text))
 }
 
 /** The text of a cell that starts with a day may go on with a name. */
@@ -351,7 +350,11 @@ private fun inReadingOrder(left: String, right: String): String {
 
 /** Which of [titles] this is printed under. */
 private fun PdfCell.titleAmong(titles: List<PdfCell>): Int = titles.indices.minWith(
-    compareBy({ titles[it].distanceTo(this) }, { titles[it].misalignmentWith(this) })
+    compareBy(
+        { titles[it].distanceTo(this) },
+        { titles[it].misalignmentWith(this) },
+        { abs(titles[it].center - center) }
+    )
 )
 
 /** A long name reaches under the next title too, but starts, ends or is centered with its own. */

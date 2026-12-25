@@ -222,6 +222,43 @@ class StatementVariationsTest {
         assertTrue(choice.isAsking)
     }
 
+    @Test
+    fun aCardsTotalsProveNeitherAlsoWhenNothingWasChargedForOne() {
+        val choice = chooseColumns(
+            table(
+                "מתי | איפה | מחיר | ירד",
+                "01/12/2026 | מכולת | 10.00 | 10.00",
+                "02/12/2026 | רהיטים | 20.00 | 0.00",
+                "03/12/2026 | קפה | 30.00 | 30.00",
+                "04/12/2026 | דלק | 40.00 | 40.00",
+                "05/12/2026 | ספרים | 50.00 | 50.00",
+                "סה\"כ | | 150.00 | 130.00"
+            ),
+            TODAY,
+            "ILS"
+        )
+        assertTrue(choice.isAsking)
+    }
+
+    @Test
+    fun anAccountsOnlyDepositMayBeItsLast() {
+        val choice = chooseColumns(
+            table(
+                "מתי | מה | יצא | נכנס | נשאר",
+                "01/12/2026 | חשמל | 100.00 | 0.00 | 900.00",
+                "02/12/2026 | מים | 30.00 | 0.00 | 870.00",
+                "03/12/2026 | גז | 70.00 | 0.00 | 800.00",
+                "04/12/2026 | ביטוח | 50.00 | 0.00 | 750.00",
+                "05/12/2026 | משכורת | 0.00 | 500.00 | 1,250.00"
+            ),
+            TODAY,
+            "ILS"
+        )
+        assertFalse(choice.isAsking)
+        assertEquals(StatementColumn.Debit, choice.columns?.get(2))
+        assertEquals(StatementColumn.Credit, choice.columns?.get(3))
+    }
+
     /** [account] with another day in front of each, [later] by so many. */
     private fun twoDays(title: String, later: Int) = table(
         "$title | מתי | מה | יצא | נכנס | נשאר",

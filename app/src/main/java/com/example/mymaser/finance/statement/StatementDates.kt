@@ -108,13 +108,22 @@ internal fun dayWithin(text: String, from: LocalDate, to: LocalDate, order: Date
 /**
  * The days a statement is of, going by the dates over its table, for transactions without a year.
  * Null when there are none, or they're so far apart that the year could be another. Its last day
- * may be still to come, but years ahead is something else, such as when a card expires.
+ * may be still to come, but years ahead is something else, such as when a card expires. When they
+ * don't tell their own order, it's [order], that of the transactions; null if that's unclear too.
  */
-internal fun statementDays(preface: List<String>, today: LocalDate): StatementDays? {
-    val days = preface.flatMap { DATE_IN_TEXT.findAll(it.visible()) }
-        .mapNotNull { anyDate(it.value) }
-        .filter { it.year in STATEMENT_YEARS && !it.isAfter(today.plusYears(1)) }
-    if (days.isEmpty()) return null
+internal fun statementDays(
+    preface: List<String>,
+    today: LocalDate,
+    order: DateOrder
+): StatementDays? {
+    val dates = preface.flatMap { DATE_IN_TEXT.findAll(it.visible()) }.map { it.value }
+        .filter { date ->
+            anyDate(date)?.let { it.year in STATEMENT_YEARS && !it.isAfter(today.plusYears(1)) }
+                ?: false
+        }
+    if (dates.isEmpty()) return null
+    val own = dateOrder(dates, otherwise = order)
+    val days = dates.map { readDate(it, own) ?: return null }
     return StatementDays(days.min(), days.max())
         .takeIf { it.first.isAfter(it.last.minusYears(1)) }
 }

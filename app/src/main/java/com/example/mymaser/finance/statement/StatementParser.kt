@@ -162,7 +162,7 @@ internal fun TableFacts.parse(
         dates,
         dateOrder(cells(StatementColumn.ChargeDate), otherwise = dates),
         isOutMinus,
-        statementDays(preface, today)
+        statementDays(preface, today, dates)
     )
     table.rows.forEachIndexed { index, row ->
         val isTitles = headers[index] != null || (columns != null && index == titlesAt)
@@ -246,6 +246,9 @@ private class StatementReader(
     private var sectionStart = 0
     private var isPending = false
 
+    /** The last one printed, whatever its line was; null when that one can't be read. */
+    private var dayPrinted: LocalDate? = null
+
     /** The short lines just over this one, which name a section if a title row comes next. */
     private val above = mutableListOf<List<String>>()
     private var totalsSeen = 0
@@ -290,9 +293,11 @@ private class StatementReader(
             readDay(date) ?: dayAbove(date, cells).takeUnless { TOTAL.containsMatchIn(text) }
         }
         if (day == null) {
+            if (cells[StatementColumn.Date].orEmpty().mayBeDay()) dayPrinted = null
             readOther(cells, filled, text, isPlaced = row.size > 1)
             return
         }
+        dayPrinted = day
         above.clear()
         if (isPending || PENDING.containsMatchIn(text) || day.isAfter(today)) {
             pending++
@@ -321,8 +326,11 @@ private class StatementReader(
         val after = cells[StatementColumn.Balance]?.let(::parseBalance)?.minor ?: return null
         val amount = amountOf(cells)?.money?.minor ?: return null
         val isNext = before + amount == after || after + above.amount == before
-        return above.day.takeIf { isNext }
+        return dayPrinted.takeIf { isNext }
     }
+
+    /** Whether it's there for a day, even one that can't be read. */
+    private fun String.mayBeDay(): Boolean = NUMBERS.matches(this) || looksLikeDate(this)
 
     /** With [isPlaced], the line's cells are in columns, so a whole number in one is an amount. */
     private fun readOther(
@@ -337,8 +345,7 @@ private class StatementReader(
             }
         // A shop may be called that too, and its line has a day even when it can't be read.
         val day = cells[StatementColumn.Date].orEmpty()
-        val hasDay = NUMBERS.matches(day) || looksLikeDate(day)
-        if (!hasDay && TOTAL.containsMatchIn(text)) {
+        if (!day.mayBeDay() && TOTAL.containsMatchIn(text)) {
             above.clear()
             if (isPending) return
             // Something else where the day should be: a total only if it adds up.
