@@ -232,8 +232,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { importer.add(pickedStatements(app, uris)) }
     }
 
-    /** Takes what the document scanner made. */
-    fun importScan(uri: Uri) = importer.add(listOf { readScan(app, uri) })
+    /** Takes what the document scanner made, at once, as the next scan deletes it. */
+    fun importScan(uri: Uri) {
+        viewModelScope.launch {
+            val scan = readScan(app, uri)
+            importer.add(listOf { scan })
+        }
+    }
 
     fun importFiles(files: List<StatementFile>) = importer.add(files.map { { it } })
 

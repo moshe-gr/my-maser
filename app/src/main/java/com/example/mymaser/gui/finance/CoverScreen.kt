@@ -101,23 +101,29 @@ private val COVER_WIDTH = 14.dp
 internal fun CoverScreen(state: StatementImport.Covering, isAiOn: Boolean?, actions: CoverActions) {
     var shown by rememberSaveable(state.documentHash) { mutableIntStateOf(0) }
     var isAsking by rememberSaveable { mutableStateOf(false) }
-    val page = state.pages[shown]
+    // As it's now, so a finger that lifts just as the page is turned covers the page it was on.
+    val index = shown.coerceAtMost(state.pages.lastIndex)
+    // A cover counts once the finger lifts, so until then the page can't be turned or sent.
+    var isDrawing by remember { mutableStateOf(false) }
+    val page = state.pages[index]
     val pagePart: @Composable (Modifier) -> Unit = { modifier ->
         CoveredPage(
             page = page,
-            covers = state.covers[shown],
-            description = pageName(shown, state),
-            onCover = { actions.onCover(shown, it) },
+            covers = state.covers[index],
+            description = pageName(index, state),
+            onCover = { actions.onCover(index, it) },
+            onDrawing = { isDrawing = it },
             modifier = modifier
         )
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
         CoverControls(
             state = state,
-            shown = shown,
+            shown = index,
             isAiOn = isAiOn,
+            isBusy = isDrawing,
             onShow = { shown = it },
-            onUncover = { actions.onUncover(shown) },
+            onUncover = { actions.onUncover(index) },
             onSend = { isAsking = true },
             onOpenSettings = actions.onOpenSettings,
             modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp)
@@ -163,6 +169,7 @@ private fun CoverControls(
     state: StatementImport.Covering,
     shown: Int,
     isAiOn: Boolean?,
+    isBusy: Boolean,
     onShow: (Int) -> Unit,
     onUncover: () -> Unit,
     onSend: () -> Unit,
@@ -172,7 +179,7 @@ private fun CoverControls(
     val isLast = shown == state.pages.lastIndex
     Row(verticalAlignment = Alignment.CenterVertically) {
         Note(pageName(shown, state), Modifier.weight(1f))
-        TextButton(onClick = onUncover, enabled = state.covers[shown].isNotEmpty()) {
+        TextButton(onClick = onUncover, enabled = !isBusy && state.covers[shown].isNotEmpty()) {
             Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null)
             Text(stringResource(R.string.undo), Modifier.padding(start = 8.dp))
         }
@@ -194,12 +201,12 @@ private fun CoverControls(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
     ) {
         if (shown > 0) {
-            OutlinedButton(onClick = { onShow(shown - 1) }) {
+            OutlinedButton(onClick = { onShow(shown - 1) }, enabled = !isBusy) {
                 Text(stringResource(R.string.finance_scan_previous))
             }
         }
         when {
-            !isLast -> Button(onClick = { onShow(shown + 1) }) {
+            !isLast -> Button(onClick = { onShow(shown + 1) }, enabled = !isBusy) {
                 Text(stringResource(R.string.finance_scan_next))
             }
 
@@ -207,7 +214,7 @@ private fun CoverControls(
                 Text(stringResource(R.string.open_settings))
             }
 
-            else -> Button(onClick = onSend, enabled = isAiOn == true) {
+            else -> Button(onClick = onSend, enabled = isAiOn == true && !isBusy) {
                 Text(stringResource(R.string.finance_continue))
             }
         }
@@ -235,6 +242,7 @@ private fun CoveredPage(
     covers: List<PageCover>,
     description: String,
     onCover: (PageCover) -> Unit,
+    onDrawing: (Boolean) -> Unit,
     modifier: Modifier
 ) {
     // What was shown for the page before isn't this one's.
@@ -249,6 +257,7 @@ private fun CoveredPage(
     var zoom by remember(page) { mutableStateOf(PageZoom()) }
     var drawing by remember(page) { mutableStateOf<PageCover?>(null) }
     val onDrawn by rememberUpdatedState(onCover)
+    val onDrawingNow by rememberUpdatedState(onDrawing)
     val paper = PageSize(image.width.toFloat(), image.height.toFloat())
     Canvas(
         modifier
@@ -262,42 +271,48 @@ private fun CoveredPage(
                     val start = awaitFirstDown().position
                     var isZooming = false
                     var points = listOf(start)
-                    do {
-                        val event = awaitPointerEvent()
-                        val fingers = event.changes.filter { it.pressed }
-                        if (fingers.size > 1) isZooming = true
-                        if (isZooming) {
-                            drawing = null
-                            val at = event.calculateCentroid(useCurrent = false)
-                            if (at != Offset.Unspecified) {
-                                val moved = event.calculatePan()
-                                zoom = zoom.changed(
-                                    event.calculateZoom(),
-                                    at.x,
-                                    at.y,
-                                    moved.x,
-                                    moved.y,
-                                    paper,
-                                    view
-                                )
+                    try {
+                        do {
+                            val event = awaitPointerEvent()
+                            val fingers = event.changes.filter { it.pressed }
+                            if (fingers.size > 1) isZooming = true
+                            if (isZooming) {
+                                drawing = null
+                                val at = event.calculateCentroid(useCurrent = false)
+                                if (at != Offset.Unspecified) {
+                                    val moved = event.calculatePan()
+                                    zoom = zoom.changed(
+                                        event.calculateZoom(),
+                                        at.x,
+                                        at.y,
+                                        moved.x,
+                                        moved.y,
+                                        paper,
+                                        view
+                                    )
+                                }
+                            } else if (fingers.isNotEmpty()) {
+                                val to = fingers.first().position
+                                // A tap covers nothing, as it's easily one by mistake.
+                                val isDrawn = drawing != null ||
+                                    (to - start).getDistance() > viewConfiguration.touchSlop
+                                if (isDrawn) {
+                                    points = points + to
+                                    drawing = points.toCover(
+                                        placeOf(paper, view, zoom),
+                                        COVER_WIDTH.toPx()
+                                    )
+                                }
                             }
-                        } else if (fingers.isNotEmpty()) {
-                            val to = fingers.first().position
-                            // A tap covers nothing, as it's easily one by mistake.
-                            val isDrawn = drawing != null ||
-                                (to - start).getDistance() > viewConfiguration.touchSlop
-                            if (isDrawn) {
-                                points = points + to
-                                drawing = points.toCover(
-                                    placeOf(paper, view, zoom),
-                                    COVER_WIDTH.toPx()
-                                )
-                            }
-                        }
-                        event.changes.forEach { it.consume() }
-                    } while (fingers.isNotEmpty())
-                    drawing?.let(onDrawn)
-                    drawing = null
+                            onDrawingNow(drawing != null)
+                            event.changes.forEach { it.consume() }
+                        } while (fingers.isNotEmpty())
+                    } finally {
+                        // Also when it's cut short: what was seen covered has to be.
+                        drawing?.let(onDrawn)
+                        drawing = null
+                        onDrawingNow(false)
+                    }
                 }
             }
     ) {
@@ -331,13 +346,15 @@ private fun DrawScope.drawCover(cover: PageCover, place: PagePlace) {
 }
 
 /** Stands for a page of a statement. */
-private val samplePage = ScanPage(
-    createBitmap(400, 560).let { bitmap ->
-        bitmap.eraseColor(android.graphics.Color.LTGRAY)
-        java.io.ByteArrayOutputStream()
-            .also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-    }
-)
+private val samplePage by lazy {
+    ScanPage(
+        createBitmap(400, 560).let { bitmap ->
+            bitmap.eraseColor(android.graphics.Color.LTGRAY)
+            java.io.ByteArrayOutputStream()
+                .also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        }
+    )
+}
 
 @Composable
 private fun CoverSample(isAiOn: Boolean, problem: AiError?) = MaserPreview {

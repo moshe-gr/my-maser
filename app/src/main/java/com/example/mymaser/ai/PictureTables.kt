@@ -16,6 +16,9 @@ private const val MAX_TABLE_CELLS = 60
 private const val MAX_TABLE_CELL_CHARS = 500
 private const val ROWS = "rows"
 
+/** What the model writes for a cell it can't read for certain. */
+const val UNREADABLE_CELL = "?"
+
 /** Instructions sent with pictures of a statement's pages; the reply has the table's rows. */
 internal const val TABLE_PROMPT = """
 You copy the table of a bank account or credit card statement out of pictures of its pages, for a
@@ -27,7 +30,7 @@ program that checks the sums afterwards. The pages are often in Hebrew. Return i
   (חובה, זכות) are different columns.
 - Copy each cell exactly as printed, in its own language: dates, amounts with their decimals, minus
   signs and currency signs. Never translate, correct, round, reorder, add up or fill in anything.
-- Never guess. If a cell, or even one digit of it, can't be read for certain, the cell is "?".
+- Never guess. If a cell, or even one digit of it, can't be read for certain, the cell is "$UNREADABLE_CELL".
 - A description printed over two lines is one cell.
 - Also copy lines that say which bank or card company it is, the name of a section, an opening or
   closing balance, or a total (יתרת פתיחה, יתרת סגירה, סה"כ), each as a row of its own in its

@@ -78,6 +78,26 @@ class StatementImportTest {
     }
 
     @Test
+    fun `a line of which Gemini could read neither day nor amount is said to be missing`() {
+        val rows = listOf(
+            listOf("Date", "Merchant", "Details", "Charge amount"),
+            listOf("01/12/2026", "Shop", "Food", "40.00"),
+            listOf("?", "Market", "Food", "?"),
+            listOf("", "Purchases abroad", "", "")
+        )
+        val parsed = parseStatement(StatementTable(rows, true), DAY, "ILS")!!
+        assertEquals(listOf(-4_000L), parsed.rows.map { it.amount })
+        assertEquals(listOf("? Market Food ?"), parsed.unread)
+    }
+
+    @Test
+    fun `a reply without a table isn't one to ask about`() {
+        assertFalse(StatementTable(emptyList()).hasCells)
+        assertFalse(StatementTable(listOf(listOf("Receipt", ""), listOf("Thanks"))).hasCells)
+        assertTrue(StatementTable(listOf(listOf("01/12/2026", "4.00"))).hasCells)
+    }
+
+    @Test
     fun `everything saved is known when it comes again`() {
         val rows = listOf(
             row("Shop").copy(reference = "0012", chargeDay = DAY.plusDays(9)),

@@ -155,10 +155,14 @@ class StatementImporter internal constructor(
                 when (reply) {
                     is AiResult.Error -> asked.copy(problem = reply.reason)
 
-                    is AiResult.Success -> understand(
-                        StatementTable(reply.value, isFromPictures = true),
-                        asked.documentHash
-                    )
+                    is AiResult.Success -> {
+                        val table = StatementTable(reply.value, isFromPictures = true)
+                        if (table.hasCells) {
+                            understand(table, asked.documentHash)
+                        } else {
+                            asked.copy(problem = AiError.Failed)
+                        }
+                    }
                 }
             }
         )

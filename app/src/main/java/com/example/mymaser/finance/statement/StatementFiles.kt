@@ -38,7 +38,7 @@ private fun isPicture(bytes: ByteArray): Boolean = bytes.startsWith(0xFF, 0xD8, 
 /** Readers stop just past [MAX_ROWS]; leaving the rest out must not look like a whole file. */
 private fun StatementTable.orUnknown(): StatementRead = when {
     rows.size > MAX_ROWS -> StatementRead.Failed(StatementRead.Reason.TooLarge)
-    rows.any { row -> row.count { it.isNotBlank() } > 1 } -> StatementRead.Table(this)
+    hasCells -> StatementRead.Table(this)
     else -> StatementRead.Failed(StatementRead.Reason.Unknown)
 }
 

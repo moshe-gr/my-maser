@@ -7,6 +7,9 @@ data class StatementTable(
     val isFromPictures: Boolean = false
 ) {
     val width: Int get() = rows.maxOfOrNull { it.size } ?: 0
+
+    /** Whether anything in it is beside something else; without that it's only text. */
+    val hasCells: Boolean get() = rows.any { row -> row.count { it.isNotBlank() } > 1 }
 }
 
 /** What reading a file gave. */

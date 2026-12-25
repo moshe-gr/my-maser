@@ -1,5 +1,6 @@
 package com.example.mymaser.finance.statement
 
+import com.example.mymaser.ai.UNREADABLE_CELL
 import com.example.mymaser.ai.normalizeCurrency
 import java.time.LocalDate
 import kotlin.math.abs
@@ -340,7 +341,9 @@ private class StatementReader(
     ) {
         val hasMoved = (isPlaced || isPrintedAmount(text)) &&
             moneyColumns.any { column ->
-                cells[column]?.let(::parseMoney)?.let { it.minor != 0L } == true
+                val cell = cells[column]
+                // An amount is there, though it couldn't be read off the picture.
+                cell == UNREADABLE_CELL || cell?.let(::parseMoney)?.let { it.minor != 0L } == true
             }
         // A shop may be called that too, and its line has a day even when it can't be read.
         val day = cells[StatementColumn.Date].orEmpty()
