@@ -239,32 +239,43 @@ private fun withJoinedNames(lines: List<PdfLine>): List<PdfLine> {
             line.cells.none { it.isValue() || isSectionText(it.text) }
     }
 
-    /** The line that the one [at] goes on from or leads to: the closer of the two beside it. */
-    fun nextTo(at: Int): Int? {
-        fun pitch(other: Int) = lines.getOrNull(other)
-            ?.takeIf { it.cells.isNear(lines[at].cells, NAME_PITCH) }
-            ?.takeIf { isTransaction[other] || isPartOfName[other] }
-            ?.let { abs(it.cells.first().y - lines[at].cells.first().y) }
-
-        val above = pitch(at - 1)
-        val below = pitch(at + 1)
-        return when {
-            above == null -> if (below == null) null else at + 1
-            below == null || above <= below + SAME_PITCH -> at - 1
-            else -> at + 1
-        }
+    /** How far the next line is; null when the two can't be of the same transaction. */
+    fun gapAfter(at: Int): Float? {
+        val both = listOf(at, at + 1)
+        if (both.any { it !in lines.indices }) return null
+        if (both.any { !isTransaction[it] && !isPartOfName[it] }) return null
+        val [line, next] = both.map { lines[it].cells }
+        return abs(line.first().y - next.first().y).takeIf { line.isNear(next, NAME_PITCH) }
     }
 
-    fun transactionOf(line: Int): Int? {
-        var at = line
-        repeat(MAX_NAME_LINES) {
-            at = nextTo(at) ?: return null
-            if (isTransaction[at]) return at
-        }
-        return null
+    val parts = mutableMapOf<Int, List<Int>>()
+
+    /** A transaction's name takes a few lines, so more than that are something else. */
+    fun addParts(transaction: Int, own: List<Int>) {
+        if (own.size <= MAX_NAME_LINES) parts[transaction] = parts[transaction].orEmpty() + own
     }
 
-    val parts = lines.indices.filter { isPartOfName[it] }.groupBy(::transactionOf)
+    // Lines one after another between two transactions are parted where the space is widest.
+    var start = 0
+    while (start < lines.size) {
+        var end = start + 1
+        if (isPartOfName[start]) {
+            while (end < lines.size && isPartOfName[end] && gapAfter(end - 1) != null) end++
+            val run = (start until end).toList()
+            val gaps = (start - 1 until end).map(::gapAfter)
+            val widest = gaps.maxOf { it ?: 0f }
+            val isUnderOne = gaps.first() != null
+            val isOverOne = gaps.last() != null
+            val above = when {
+                !isUnderOne -> 0
+                !isOverOne -> run.size
+                else -> gaps.indexOfLast { it != null && it >= widest - SAME_PITCH }
+            }
+            if (isUnderOne) addParts(start - 1, run.take(above))
+            if (isOverOne) addParts(end, run.drop(above))
+        }
+        start = end
+    }
     val joined = mutableSetOf<Int>()
     val whole = lines.mapIndexed { index, line ->
         val shown = under[index]

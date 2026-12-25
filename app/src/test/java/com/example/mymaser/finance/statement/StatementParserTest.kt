@@ -896,6 +896,40 @@ class StatementParserTest {
     }
 
     @Test
+    fun aPdfsNameMayTakeTwoLinesOverItsDay() {
+        val columns = listOf(100f, 250f, 420f, 560f)
+
+        fun names(print: Page.() -> Unit) = parse(
+            Page().apply {
+                line(80f, columns, "יתרה", "חובה", "תיאור", "תאריך")
+                print()
+            }
+        ).rows.map { it.description }
+
+        // As far from each other as from the day.
+        assertEquals(
+            listOf("הוראת קבע לחברת הדוגמה", "מים"),
+            names {
+                line(100f, columns, "", "", "הוראת")
+                line(110f, columns, "", "", "קבע")
+                line(120f, columns, "900.00", "100.00", "לחברת הדוגמה", "01/12/2026")
+                line(135f, columns, "850.00", "50.00", "מים", "02/12/2026")
+            }
+        )
+        // Between two transactions, the widest space tells where one name ends.
+        assertEquals(
+            listOf("הוראת קבע לחברת הדוגמה", "העברה לחשבון אחר"),
+            names {
+                line(100f, columns, "900.00", "100.00", "הוראת קבע", "01/12/2026")
+                line(110f, columns, "", "", "לחברת הדוגמה")
+                line(122f, columns, "", "", "העברה")
+                line(131f, columns, "", "", "לחשבון")
+                line(141f, columns, "850.00", "50.00", "אחר", "02/12/2026")
+            }
+        )
+    }
+
+    @Test
     fun aNameGoesOnWithItsOwnTransactionWhenItsDayIsLeftOut() {
         val columns = listOf(100f, 250f, 420f, 560f)
         val page = Page().apply {
@@ -1188,6 +1222,26 @@ class StatementParserTest {
         ).sums
         assertEquals(SumCheck.AddsUp, sums("עסקות בארץ - המשך"))
         assertEquals(SumCheck.Off(5000, null), sums("עסקות אחרות"))
+    }
+
+    @Test
+    fun aTableWithOtherTitlesGoesOnFromNoOther() {
+        val read = parse(
+            table(
+                "עסקות בחו\"ל",
+                "תאריך | בית עסק | סכום חיוב",
+                "01/12/2026 | מלון | 10.00",
+                "סה\"כ | | 10.00",
+                "עסקות בארץ",
+                "תאריך | בית עסק | סכום חיוב",
+                "02/12/2026 | מכולת | 50.00",
+                "עסקות אחרות - המשך",
+                "תאריך | בית עסק | סכום חיוב | הערות",
+                "03/12/2026 | קפה | 15.00 |",
+                "סה\"כ | | 65.00 |"
+            )
+        )
+        assertEquals(SumCheck.Off(5000, null), read.sums)
     }
 
     @Test

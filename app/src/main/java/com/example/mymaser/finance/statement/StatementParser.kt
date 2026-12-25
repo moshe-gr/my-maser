@@ -261,9 +261,9 @@ private class StatementReader(
         val shown = row.map { it.visible() }
         val near = above.takeLast(SECTION_LINES)
         val names = near.mapNotNull { it.singleOrNull() }.filterNot(PAGE_NUMBER::matches)
-        // The same titles with no name over them are those of a table that goes on over the page.
+        // The same titles are those of a table that goes on over the page, unless it's named anew.
         val isContinued = rows.size > sectionStart && names.any(CONTINUED::containsMatchIn)
-        if (!isContinued && (names.isNotEmpty() || shown != titles)) {
+        if (shown != titles || (names.isNotEmpty() && !isContinued)) {
             isPending = names.any(PENDING::containsMatchIn)
             sectionStart = rows.size
         }
