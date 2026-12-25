@@ -192,11 +192,15 @@ class FinanceRulesTest {
         val senders = Regex("Gemini\\w+\\(|\\w+Client\\b|DocumentImporter|com\\.google\\.firebase")
         val sending = inside.filter { senders.containsMatchIn(it.readText()) }
         assertEquals(listOf("StatementImporter.kt"), sending.map { it.name })
-        val used = Regex("pictureReader\\.\\w+\\(.*").findAll(sending.single().readText())
+        val source = sending.single().readText()
+        val used = Regex("pictureReader\\.\\w+\\(.*").findAll(source)
         assertEquals(
             listOf("pictureReader.read(pictures.filterNotNull())"),
             used.map { it.value }.toList()
         )
+        // Those pictures are the covered ones, and the page itself is never taken.
+        assertTrue(Regex("val pictures = [^=]*page\\.covered\\(covers").containsMatchIn(source))
+        assertFalse(source.contains("\\.picture\\b".toRegex()))
     }
 
     @Test
