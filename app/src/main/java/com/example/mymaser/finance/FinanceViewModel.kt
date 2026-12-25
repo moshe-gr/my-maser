@@ -3,6 +3,7 @@ package com.example.mymaser.finance
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -52,6 +53,7 @@ import com.example.mymaser.settings.aiEnabledFlow
 import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.nameAliasesFlow
+import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -72,6 +74,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val TAG = "MyMaserFinance"
 private const val STOP_TIMEOUT_MS = 5_000L
 
 /** A backup read whole and waiting for the user to say it may replace what's here. */
@@ -190,6 +193,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 summarize(accounts, statements, txns)
             }
         }.flowOn(Dispatchers.Default).whileShown()
+
+    private val keeper = ChangeKeeper(::runChange, store::save, store::dataVersion)
+
+    /** The last change that couldn't be saved, until the user saw it. */
+    val unsaved: StateFlow<UnsavedChange?> = keeper.unsaved
 
     val planner = PlanKeeper(store, money, ::changePlans)
 
@@ -350,32 +358,40 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun setNote(txn: Txn, note: String) = change { it.setNote(txn.id, note.trim()) }
 
-    /** For all but an import, whose statement has its own day. */
     private fun change(change: suspend (FinanceDao) -> Unit) = changeIf {
         change(it)
         true
     }
 
     /** The same for a [change] that says whether there was anything to change. */
-    private fun changeIf(change: suspend (FinanceDao) -> Boolean) = runChange {
-        if (save(change)) importer.refresh()
+    private fun changeIf(change: suspend (FinanceDao) -> Boolean) = keeper.keep(change) {
+        noteChanged()
+        importer.refresh()
     }
 
     /** No import goes by the plans, so one that's being read isn't started over. */
-    private fun changePlans(change: suspend (FinanceDao) -> Unit) = runChange {
-        save {
+    private fun changePlans(change: suspend (FinanceDao) -> Unit) = keeper.keep(
+        change = {
             change(it)
             true
+        },
+        onSaved = ::noteChanged
+    )
+
+    /** For all but an import, whose statement has its own day. */
+    private suspend fun noteChanged() {
+        try {
+            app.dataStore.edit {
+                it[SettingsKeys.FINANCE_CHANGED_DAY] = LocalDate.now().toEpochDay()
+            }
+        } catch (e: IOException) {
+            // The change itself was saved; only a reminder to back up may come late.
+            Log.w(TAG, "Couldn't note the change: ${e.javaClass.simpleName}")
         }
     }
 
-    private suspend fun save(change: suspend (FinanceDao) -> Boolean): Boolean {
-        if (store.save(change) != true) return false
-        app.dataStore.edit {
-            it[SettingsKeys.FINANCE_CHANGED_DAY] = LocalDate.now().toEpochDay()
-        }
-        return true
-    }
+    /** The user saw that it wasn't saved. */
+    fun unsavedSeen(change: UnsavedChange) = keeper.seen(change)
 
     // Backup and deletion.
 

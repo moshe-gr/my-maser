@@ -76,6 +76,7 @@ import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.rememberAmountInput
 import com.example.mymaser.gui.finance.MaserLinks
 import com.example.mymaser.gui.finance.SecureWindow
+import com.example.mymaser.gui.finance.UnsavedNotice
 import com.example.mymaser.gui.finance.financeGraph
 import com.example.mymaser.gui.finance.financePageTitle
 import com.example.mymaser.gui.finance.openStatementImport
@@ -329,6 +330,9 @@ fun MainScreen(
             onDismiss = chatViewModel::closeReview
         )
     }
+
+    val unsaved by financeViewModel.unsaved.collectAsStateWithLifecycle()
+    UnsavedNotice(unsaved, snackbarHostState, onSeen = financeViewModel::unsavedSeen)
 
     if (remindersOff) {
         RemindersOffDialog(

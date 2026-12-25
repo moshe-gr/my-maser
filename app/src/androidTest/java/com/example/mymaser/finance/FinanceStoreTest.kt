@@ -67,7 +67,8 @@ class FinanceStoreTest {
     private val directory = File(context.noBackupFilesDir, "test")
     private var store = FinanceStore(context, directory, KEY_ALIAS)
 
-    private val dao: FinanceDao get() = (store.access.value as FinanceAccess.Ready).db.dao()
+    private val db: FinanceDb get() = (store.access.value as FinanceAccess.Ready).db
+    private val dao: FinanceDao get() = db.dao()
 
     private val statement = Statement(
         accountId = 0,
@@ -185,6 +186,27 @@ class FinanceStoreTest {
             runBlocking { dao.saveBalances(listOf(BalancePoint(loan.id, DAY, 80))) }
         }
         assertEquals(3, dao.txns().size)
+    }
+
+    /** Told apart from nothing to change, or the user wouldn't hear that it's not saved. */
+    @Test
+    fun aChangeWithNoRoomLeftIsRefusedAndMayBeSavedLater() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        val long = Goal(name = "Long".repeat(100_000), target = 5_000, currency = "ILS")
+        limitPages(1)
+        assertNull(store.save { it.saveGoals(listOf(long)) })
+        assertEquals(before, dao.snapshot())
+        limitPages(1_000_000)
+        assertEquals(Unit, store.save { it.saveGoals(listOf(long)) })
+        assertEquals(before.goals.size + 1, dao.goals().size)
+    }
+
+    /** As a full phone does; never less than what's there already. */
+    private fun limitPages(count: Int) = db.runInTransaction {
+        db.openHelper.writableDatabase.query("PRAGMA max_page_count = $count").use {
+            assertTrue(it.moveToFirst())
+        }
     }
 
     @Test

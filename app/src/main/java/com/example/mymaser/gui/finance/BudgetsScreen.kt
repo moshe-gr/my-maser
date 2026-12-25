@@ -208,7 +208,8 @@ internal fun budgetsText(used: MonthBudgets): String = listOfNotNull(
     if (used.isWithin) stringResource(R.string.finance_budgets_within) else null,
     used.over.takeIf { it > 0 }
         ?.let { pluralStringResource(R.plurals.finance_budgets_over, it, it) },
-    used.unconvertedText()
+    used.unconvertedText(),
+    unconvertedTxnsText(used.unconvertedTxns)
 ).joinToString(" · ")
 
 @Composable

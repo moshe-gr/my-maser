@@ -149,6 +149,19 @@ class PlansTest {
     }
 
     @Test
+    fun `all isn't within budget while something spent has no rate`() {
+        val txn = spent(1, TODAY, 1_000, Category.Groceries)
+        val inDollars = txn.copy(txn = txn.txn.copy(currency = "USD"))
+        val budgets = listOf(Budget("Groceries", 90_000, "ILS"))
+        val used = listOf(RATES, RateTable.EMPTY).map { rates ->
+            val money = money(inDollars, rates = rates)
+            monthBudgets(budgets, money.month(YearMonth.of(2026, 12)), money::convert)
+        }
+        assertEquals(listOf(true, false), used.map { it.isWithin })
+        assertEquals(listOf(0, 1), used.map { it.unconvertedTxns })
+    }
+
+    @Test
     fun `a budget worth next to nothing in the other currency is still there`() {
         val money = Money(emptyList(), emptyList(), emptyList(), "USD", RATES)
         val budgets = listOf(Budget("Bills", 1, "JPY"))

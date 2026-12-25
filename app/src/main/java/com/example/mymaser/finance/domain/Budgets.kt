@@ -15,14 +15,19 @@ data class BudgetUse(val category: Category, val limit: Long, val spent: Long) {
     val fraction: Double get() = spent.toDouble() / limit
 }
 
-/** [unconverted] are budgets in a currency there's no exchange rate for. */
-data class MonthBudgets(val uses: List<BudgetUse>, val unconverted: List<Budget>) {
+/** What there's no exchange rate for can't be compared. */
+data class MonthBudgets(
+    val uses: List<BudgetUse>,
+    val unconverted: List<Budget>,
+    /** Transactions of the month, any of which may have been spent from a budget. */
+    val unconvertedTxns: Int
+) {
     val limit: Long get() = uses.sumOf { it.limit }
     val spent: Long get() = uses.sumOf { it.spent }
     val over: Int get() = uses.count { it.isOver }
 
     /** Whether all are known to be kept to. */
-    val isWithin: Boolean get() = over == 0 && unconverted.isEmpty()
+    val isWithin: Boolean get() = over == 0 && unconverted.isEmpty() && unconvertedTxns == 0
 }
 
 /** Those nearest to their limit, or furthest over it, first. */
@@ -41,7 +46,11 @@ fun monthBudgets(
         // One of a few cents may come to nothing in another currency.
         limit?.let { BudgetUse(category, it.coerceAtLeast(1), spent[category] ?: 0) }
     }
-    return MonthBudgets(uses.sortedByDescending { it.fraction }, unconverted)
+    return MonthBudgets(
+        uses.sortedByDescending { it.fraction },
+        unconverted,
+        overview.unconverted
+    )
 }
 
 /** How many months back tell what's usual. */

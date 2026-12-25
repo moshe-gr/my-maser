@@ -147,16 +147,12 @@ internal fun MonthNotes(overview: MonthOverview) {
         val names = overview.incomplete.map { it.label() }.joinToString()
         Note(stringResource(R.string.finance_month_incomplete, names))
     }
-    if (overview.unconverted > 0) {
-        Note(
-            pluralStringResource(
-                R.plurals.finance_unconverted,
-                overview.unconverted,
-                overview.unconverted
-            )
-        )
-    }
+    unconvertedTxnsText(overview.unconverted)?.let { Note(it) }
 }
+
+@Composable
+internal fun unconvertedTxnsText(count: Int): String? = count.takeIf { it > 0 }
+    ?.let { pluralStringResource(R.plurals.finance_unconverted, it, it) }
 
 @Composable
 private fun Spending(overview: MonthOverview, onOpen: (Category?) -> Unit) {
