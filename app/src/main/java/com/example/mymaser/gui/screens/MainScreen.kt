@@ -9,6 +9,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -331,9 +332,6 @@ fun MainScreen(
         )
     }
 
-    val unsaved by financeViewModel.unsaved.collectAsStateWithLifecycle()
-    UnsavedNotice(unsaved, snackbarHostState, onSeen = financeViewModel::unsavedSeen)
-
     if (remindersOff) {
         RemindersOffDialog(
             onEnable = viewModel::enableReminders,
@@ -391,7 +389,17 @@ fun MainScreen(
                 onClick = { openForm(isDonation = true) }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = {
+            val unsaved by financeViewModel.unsaved.collectAsStateWithLifecycle()
+            Column {
+                UnsavedNotice(
+                    unsaved,
+                    onRetry = financeViewModel::retryUnsaved,
+                    onGiveUp = financeViewModel::giveUpUnsaved
+                )
+                SnackbarHost(snackbarHostState)
+            }
+        }
     ) { padding ->
         NavHost(
             navController = navController,

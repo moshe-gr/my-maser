@@ -196,8 +196,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     private val keeper = ChangeKeeper(::runChange, store::save, store::dataVersion)
 
-    /** The last change that couldn't be saved, until the user saw it. */
-    val unsaved: StateFlow<UnsavedChange?> = keeper.unsaved
+    /** What couldn't be saved, until the user tries it again or gives it up. */
+    val unsaved: StateFlow<List<UnsavedChange>> = keeper.unsaved
 
     val planner = PlanKeeper(store, money, ::changePlans)
 
@@ -390,8 +390,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /** The user saw that it wasn't saved. */
-    fun unsavedSeen(change: UnsavedChange) = keeper.seen(change)
+    fun retryUnsaved(changes: List<UnsavedChange>) = keeper.retry(changes)
+
+    fun giveUpUnsaved(changes: List<UnsavedChange>) = keeper.giveUp(changes)
 
     // Backup and deletion.
 
