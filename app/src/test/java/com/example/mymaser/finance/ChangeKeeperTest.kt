@@ -20,6 +20,7 @@ class ChangeKeeperTest {
     /** What there's no room for now. */
     private val refused = mutableSetOf<Change>()
     private var isAnythingChanged = true
+    private var whileSaving = {}
     private var version = 0
     private var saved = 0
 
@@ -27,6 +28,7 @@ class ChangeKeeperTest {
         run = { runBlocking { it() } },
         save = { version, change ->
             tried += version to change
+            whileSaving()
             if (change in refused) null else isAnythingChanged
         },
         dataVersion = { version }
@@ -96,6 +98,38 @@ class ChangeKeeperTest {
         keeper.giveUp(unsaved)
         keep(second)
         assertEquals(1, saved)
+        assertTrue(unsaved.isEmpty())
+    }
+
+    @Test
+    fun `one given up while it's being saved doesn't come back`() {
+        refused += listOf(first, second)
+        keep(first)
+        whileSaving = { keeper.giveUp(unsaved) }
+        keep(second)
+        assertEquals(listOf(second), unsaved.map { it.change })
+        assertEquals(listOf(first, first, second), tried.map { it.second })
+    }
+
+    @Test
+    fun `one given up while another is being saved isn't saved`() {
+        refused += listOf(first, second)
+        keep(first, second)
+        refused.clear()
+        whileSaving = { keeper.giveUp(unsaved) }
+        keeper.retry()
+        assertEquals(1, saved)
+        assertTrue(tried.none { it.second == second })
+        assertTrue(unsaved.isEmpty())
+    }
+
+    @Test
+    fun `giving up what was told before gives up the same change told again`() {
+        refused += first
+        keep(first)
+        val told = unsaved
+        keeper.retry()
+        keeper.giveUp(told)
         assertTrue(unsaved.isEmpty())
     }
 

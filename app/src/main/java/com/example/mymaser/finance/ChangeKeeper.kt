@@ -13,8 +13,13 @@ class UnsavedChange internal constructor(
     internal val change: suspend (FinanceDao) -> Boolean,
     internal val onSaved: suspend () -> Unit,
     /** Of the data it was made in, as in any other the same ids are others'. */
-    internal val dataVersion: Int
-)
+    internal val dataVersion: Int,
+    /** The same however often it's told. */
+    internal val key: Any = Any()
+) {
+    /** A new one, or failing again at once would look as if nothing happened. */
+    internal fun toldAgain() = UnsavedChange(change, onSaved, dataVersion, key)
+}
 
 /**
  * Saves what the user changes, and keeps what couldn't be until it's tried again or given up, as
@@ -41,21 +46,31 @@ internal class ChangeKeeper(
 
     fun retry() = run { saveInOrder() }
 
-    fun giveUp(changes: List<UnsavedChange>) = _unsaved.update { it - changes.toSet() }
+    fun giveUp(changes: List<UnsavedChange>) {
+        val keys = changes.map { it.key }.toSet()
+        _unsaved.update { waiting -> waiting.filterNot { it.key in keys } }
+    }
 
     /** What waits and then [made], up to the first that can't be saved. */
     private suspend fun saveInOrder(made: UnsavedChange? = null) = mutex.withLock {
-        val all = _unsaved.value + listOfNotNull(made)
-        all.forEachIndexed { index, next ->
+        // Any of them may be given up while another is being saved.
+        for (next in _unsaved.value) {
+            if (next !in _unsaved.value) continue
             val isSaved = save(next.dataVersion, next.change)
-            if (isSaved == null) {
-                // New ones, or failing again at once would look as if nothing happened.
-                _unsaved.value = all.drop(index)
-                    .map { UnsavedChange(it.change, it.onSaved, it.dataVersion) }
+            if (isSaved == null && next in _unsaved.value) {
+                _unsaved.update { waiting ->
+                    (waiting + listOfNotNull(made)).map { it.toldAgain() }
+                }
                 return@withLock
             }
-            _unsaved.update { it - next }
-            if (isSaved) next.onSaved()
+            giveUp(listOf(next))
+            if (isSaved == true) next.onSaved()
+        }
+        if (made == null) return@withLock
+        when (save(made.dataVersion, made.change)) {
+            true -> made.onSaved()
+            false -> Unit
+            null -> _unsaved.update { it + made }
         }
     }
 }
