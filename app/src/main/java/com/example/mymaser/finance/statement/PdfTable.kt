@@ -306,14 +306,17 @@ private fun List<PdfCell>.withPartOfName(
         if (!isName) return null
         if (beside.isEmpty()) return@fold row + cell
         val own = beside.inOneCell()
-        row - beside.toSet() + if (isAbove) cell.joinedWith(own) else own.joinedWith(cell)
+        val lines = if (isAbove) listOf(cell, own) else listOf(own, cell)
+        row - beside.toSet() + own.copy(text = lines.texts().joinToString(" "))
     }.sortedBy { it.left }
 }
 
-/** Cells of one line, from left to right, under the same title. */
-private fun List<PdfCell>.inOneCell(): PdfCell = reduce { left, right ->
-    left.joinedWith(right).copy(text = inReadingOrder(left.text, right.text))
-}
+/**
+ * Cells of one line, from left to right, under the same title. It takes the place of one of them, as
+ * a wider one may be closer to another title.
+ */
+private fun List<PdfCell>.inOneCell(): PdfCell =
+    first().copy(text = texts().reduce(::inReadingOrder))
 
 /** The text of a cell that starts with a day may go on with a name. */
 private fun PdfCell.isDay(): Boolean = isDay(text)

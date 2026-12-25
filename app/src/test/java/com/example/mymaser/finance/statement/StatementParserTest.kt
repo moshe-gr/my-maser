@@ -795,6 +795,31 @@ class StatementParserTest {
     }
 
     @Test
+    fun aPdfsNameInPartsStaysUnderItsTitle() {
+        fun cell(y: Float, left: Float, right: Float, text: String) =
+            PdfCell(page = 1, y = y, left = left, right = right, text = text)
+
+        val read = parse(
+            pdfTable(
+                listOf(
+                    cell(80f, 20f, 50f, "חובה"),
+                    cell(80f, 85f, 100f, "Ref"),
+                    cell(80f, 215f, 240f, "תיאור"),
+                    cell(80f, 400f, 450f, "תאריך"),
+                    cell(95f, 20f, 50f, "100.00"),
+                    // Together they start closer to the other title than they end to their own.
+                    cell(95f, 95f, 240f, "קבע לחברת הדוגמה"),
+                    cell(95f, 250f, 290f, "הוראת"),
+                    cell(95f, 400f, 450f, "01/12/2026"),
+                    cell(105f, 215f, 240f, "לגז")
+                )
+            )
+        )
+        assertEquals("הוראת קבע לחברת הדוגמה לגז", read.rows.single().description)
+        assertEquals("", read.rows.single().reference)
+    }
+
+    @Test
     fun aPdfsTitlesMayTakeTwoLines() {
         val columns = listOf(100f, 200f, 300f, 450f, 560f)
         val page = Page().apply {
@@ -1111,9 +1136,11 @@ class StatementParserTest {
             assertEquals(day, "חשמל", unsure.rows.single().description)
             assertEquals(day, 1, unsure.unread.size)
         }
-        // Words alone are no day, such as those of a balance brought over the page.
-        val nextPage = parse(table(title, first, "יתרה מועברת | | | 900.00", last))
-        assertEquals(listOf(1, 1), nextPage.rows.map { it.day.dayOfMonth })
+        // A page's number is no day, nor are words alone, such as a balance brought over from it.
+        listOf("יתרה מועברת | | | 900.00", "עמוד 2", "Page 2 | | |").forEach { between ->
+            val nextPage = parse(table(title, first, between, last))
+            assertEquals(between, listOf(1, 1), nextPage.rows.map { it.day.dayOfMonth })
+        }
     }
 
     @Test

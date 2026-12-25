@@ -294,7 +294,8 @@ private class StatementReader(
         }
         if (day == null) {
             // Words alone, such as those of a balance brought over the page, aren't a day.
-            if (cells[StatementColumn.Date].orEmpty().any(Char::isDigit)) dayPrinted = null
+            val date = cells[StatementColumn.Date].orEmpty()
+            if (date.any(Char::isDigit) && !PAGE_NUMBER.matches(date)) dayPrinted = null
             readOther(cells, filled, text, isPlaced = row.size > 1)
             return
         }
