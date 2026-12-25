@@ -1,7 +1,6 @@
 package com.example.mymaser.gui.finance
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -13,13 +12,18 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
@@ -43,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -99,7 +104,10 @@ private val COVER_WIDTH = 14.dp
  */
 @Composable
 internal fun CoverScreen(state: StatementImport.Covering, isAiOn: Boolean?, actions: CoverActions) {
-    var shown by rememberSaveable(state.documentHash) { mutableIntStateOf(0) }
+    // Sending again after a problem is on the last page.
+    var shown by rememberSaveable(state.documentHash) {
+        mutableIntStateOf(if (state.problem == null) 0 else state.pages.lastIndex)
+    }
     var isAsking by rememberSaveable { mutableStateOf(false) }
     // As it's now, so a finger that lifts just as the page is turned covers the page it was on.
     val index = shown.coerceAtMost(state.pages.lastIndex)
@@ -147,8 +155,11 @@ internal fun CoverScreen(state: StatementImport.Covering, isAiOn: Boolean?, acti
         SendDialog(
             uncovered = state.covers.count { it.isEmpty() },
             onSend = {
-                isAsking = false
-                actions.onSend()
+                // A finger may have been on the page since before the dialog opened.
+                if (!isDrawing) {
+                    isAsking = false
+                    actions.onSend()
+                }
             },
             onDismiss = { isAsking = false }
         )
@@ -195,6 +206,7 @@ private fun CoverControls(
     }
     SheetTitle(stringResource(R.string.finance_scan_title))
     Text(stringResource(R.string.finance_scan_text))
+    if (state.pages.size > 1) Note(stringResource(R.string.finance_scan_order))
     Note(stringResource(R.string.finance_scan_asked))
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
@@ -259,18 +271,18 @@ private fun CoveredPage(
     val onDrawn by rememberUpdatedState(onCover)
     val onDrawingNow by rememberUpdatedState(onDrawing)
     val paper = PageSize(image.width.toFloat(), image.height.toFloat())
-    Canvas(
+    Spacer(
         modifier
+            // Where a finger goes back instead, text at the page's edge couldn't be covered.
+            .windowInsetsPadding(WindowInsets.systemGestures.only(WindowInsetsSides.Horizontal))
             .clipToBounds()
-            // Text at the edge is covered too, rather than going back.
-            .systemGestureExclusion()
             .semantics { contentDescription = description }
             .pointerInput(page, image) {
                 awaitEachGesture {
                     val view = PageSize(size.width.toFloat(), size.height.toFloat())
                     val start = awaitFirstDown().position
                     var isZooming = false
-                    var points = listOf(start)
+                    var place: PagePlace? = null
                     try {
                         do {
                             val event = awaitPointerEvent()
@@ -297,11 +309,14 @@ private fun CoveredPage(
                                 val isDrawn = drawing != null ||
                                     (to - start).getDistance() > viewConfiguration.touchSlop
                                 if (isDrawn) {
-                                    points = points + to
-                                    drawing = points.toCover(
-                                        placeOf(paper, view, zoom),
-                                        COVER_WIDTH.toPx()
+                                    // The page doesn't move while it's drawn on.
+                                    val on = place ?: placeOf(paper, view, zoom).also { place = it }
+                                    val line = drawing ?: PageCover(
+                                        listOf(on.toPage(start.x, start.y)),
+                                        COVER_WIDTH.toPx() / on.width
                                     )
+                                    drawing =
+                                        line.copy(points = line.points + on.toPage(to.x, to.y))
                                 }
                             }
                             onDrawingNow(drawing != null)
@@ -315,34 +330,40 @@ private fun CoveredPage(
                     }
                 }
             }
-    ) {
-        val place = placeOf(paper, PageSize(size.width, size.height), zoom)
-        val scale = place.width / paper.width
-        drawImage(
-            image,
-            dstOffset = IntOffset(place.left.roundToInt(), place.top.roundToInt()),
-            dstSize = IntSize(place.width.roundToInt(), (paper.height * scale).roundToInt())
-        )
-        covers.forEach { drawCover(it, place) }
-        drawing?.let { drawCover(it, place) }
-    }
+            .drawWithCache {
+                // Made again when the page is zoomed or covered, but not as the finger draws.
+                val place = placeOf(paper, PageSize(size.width, size.height), zoom)
+                val scale = place.width / paper.width
+                val drawn = covers.map { DrawnCover(it, place) }
+                onDrawBehind {
+                    drawImage(
+                        image,
+                        dstOffset = IntOffset(place.left.roundToInt(), place.top.roundToInt()),
+                        dstSize = IntSize(
+                            place.width.roundToInt(),
+                            (paper.height * scale).roundToInt()
+                        )
+                    )
+                    drawn.forEach { it.drawIn(this) }
+                    drawing?.let { DrawnCover(it, place).drawIn(this) }
+                }
+            }
+    )
 }
 
-private fun List<Offset>.toCover(place: PagePlace, width: Float) =
-    PageCover(map { place.toPage(it.x, it.y) }, width / place.width)
-
-private fun DrawScope.drawCover(cover: PageCover, place: PagePlace) {
-    val path = Path()
-    cover.points.forEachIndexed { index, point ->
-        val x = place.left + point.x * place.width
-        val y = place.top + point.y * place.width
-        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+/** A cover as a line on the screen. */
+private class DrawnCover(cover: PageCover, place: PagePlace) {
+    private val path = Path().apply {
+        cover.points.forEachIndexed { index, point ->
+            val x = place.left + point.x * place.width
+            val y = place.top + point.y * place.width
+            if (index == 0) moveTo(x, y) else lineTo(x, y)
+        }
     }
-    drawPath(
-        path,
-        Color.Black,
-        style = Stroke(cover.width * place.width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    )
+    private val line =
+        Stroke(cover.width * place.width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+    fun drawIn(scope: DrawScope) = scope.drawPath(path, Color.Black, style = line)
 }
 
 /** Stands for a page of a statement. */

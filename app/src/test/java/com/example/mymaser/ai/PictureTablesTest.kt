@@ -1,7 +1,9 @@
 package com.example.mymaser.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PictureTablesTest {
@@ -39,5 +41,20 @@ class PictureTablesTest {
         val row = List(100) { "\"${"x".repeat(900)}\"" }.joinToString(",", "[", "]")
         val cells = parseTableReply("{\"rows\":[$row]}")!!.single()
         assertEquals(60 to 500, cells.size to cells.first().length)
+        val rows = List(5_001) { "[\"a\",\"$it\"]" }.joinToString(",")
+        val read = parseTableReply("{\"rows\":[$rows]}")!!
+        assertEquals(5_000 to "4999", read.size to read.last().last())
+    }
+
+    @Test
+    fun `Gemini is told what the parser goes by`() {
+        // Without the statement's own days, those printed without a year can't be read.
+        listOf("לתקופה", "תאריך הדף", "מועד חיוב").forEach { assertTrue(it, it in TABLE_PROMPT) }
+        // A covered cell left out would move the ones after it, and an empty day means the last one.
+        val covered = TABLE_PROMPT.replace(Regex("\\s+"), " ")
+        assertTrue("A covered cell is still a cell of its row" in covered)
+        assertTrue("that is covered, even partly, is \"$UNREADABLE_CELL\"" in covered)
+        assertTrue("Pictures may overlap" in covered)
+        assertFalse("Leave out what they cover" in covered)
     }
 }

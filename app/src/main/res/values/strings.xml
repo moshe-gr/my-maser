@@ -527,7 +527,7 @@
     <string name="finance_import_hint">Best is an Excel, CSV or PDF file from your bank or card company, which your phone reads by itself. Paper and photos can be read too, but only by Google Gemini, after you cover what\'s private.</string>
     <string name="finance_transactions">Transactions</string>
     <string name="finance_intro_title">Your accounts, on your phone</string>
-    <string name="finance_intro_phone">Statements are read on this phone, and nothing here is sent anywhere. The one exception is a photo or scan, and only if you say so each time.</string>
+    <string name="finance_intro_phone">Statements are read on this phone, and your transactions aren\'t sent anywhere. The one exception is a photo or scan, and only if you say so each time.</string>
     <string name="finance_intro_locked">It\'s stored encrypted, and opens only with your phone\'s lock.</string>
     <string name="finance_intro_backup">It isn\'t in Google\'s backup. To keep a copy, save a backup file with a password of your own.</string>
     <string name="finance_import_waiting">A statement is waiting to be saved</string>
@@ -596,12 +596,14 @@
     <string name="finance_failed_locked">This PDF is locked. Save its password in Settings, under Smart import, and try again.</string>
     <string name="finance_failed_old_excel">This is an old Excel file, or one with a password. Open it on a computer and save it as .xlsx without a password, or download it as a PDF.</string>
     <string name="finance_failed_picture">This photo or scan couldn\'t be opened. It wasn\'t sent anywhere. Try another photo, or download the statement from your bank as Excel, CSV or PDF.</string>
+    <string name="finance_failed_locked_picture">This PDF has a password, and its pages are pictures or couldn\'t be read as text. Such a file can\'t be opened here. It wasn\'t sent anywhere. Save a copy of it without a password, or download the statement from your bank as Excel, CSV or PDF.</string>
     <string name="finance_failed_too_many_pages">That\'s too many pages: the most that can be read from pictures at a time is %1$d. Nothing was sent. Import a part of them each time.</string>
     <string name="finance_failed_too_large">This file is too large to be a statement. Try a shorter period.</string>
     <string name="finance_failed_unknown">No transactions were found in it, or the file couldn\'t be opened.</string>
     <string name="finance_choose_file">Choose files</string>
     <string name="finance_scan_title">Cover what\'s private</string>
     <string name="finance_scan_text">Drag a finger over names, addresses and ID, account and card numbers. Zoom in and move the page with two fingers. Leave the dates, descriptions, amounts and column titles, which are needed to read it.</string>
+    <string name="finance_scan_order">The pages must be in the statement\'s own order. If they aren\'t, go back and scan them in order.</string>
     <string name="finance_scan_asked">Nothing is sent without asking you first.</string>
     <string name="finance_scan_page">Page %1$d of %2$d</string>
     <string name="finance_scan_previous">Previous page</string>
@@ -649,6 +651,7 @@
     <string name="finance_signs_first">Answer the question above to save</string>
     <string name="finance_mostly_unread">Most of this statement couldn\'t be read, as the app doesn\'t know this layout yet. It\'s not something you did. It\'s best not to save it.</string>
     <string name="finance_mostly_unread_columns">Most of this statement couldn\'t be read by these columns. You can fix them below. It\'s best not to save it like this.</string>
+    <string name="finance_page_before">Some lines came before the column titles and couldn\'t be read, so a page may be out of order. It\'s best not to save it. Import it again with the pages in order, for example by scanning them.</string>
     <string name="finance_unread_title">Lines that couldn\'t be read</string>
     <string name="finance_unsure_title">Already here?</string>
     <string name="finance_unsure_text">The same day and amount as a transaction you have, described differently. Tick the ones to add.</string>
@@ -720,6 +723,10 @@
     <string name="pdf_unchecked_skip">Skip</string>
     <string name="statement_leave_out">Leave it out</string>
     <string name="statement_attach_anyway">Attach anyway</string>
+    <plurals name="finance_lines_twice">
+        <item quantity="one">%d line comes twice in a row. That\'s fine if you paid twice. If two pictures show the same line, it\'s counted twice: then don\'t save it, and import pictures that don\'t overlap.</item>
+        <item quantity="other">%d lines come twice in a row. That\'s fine if you paid twice. If two pictures show the same lines, they\'re counted twice: then don\'t save it, and import pictures that don\'t overlap.</item>
+    </plurals>
     <plurals name="finance_scan_covers">
         <item quantity="one">%d area covered</item>
         <item quantity="other">%d areas covered</item>

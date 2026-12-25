@@ -29,6 +29,25 @@ class GeminiFallbackTest {
     }
 
     @Test
+    fun `no other model is asked once it isn't allowed any more`() {
+        listOf(0, 1).forEach { allowed ->
+            val called = mutableListOf<Int>()
+            val result = runBlocking {
+                withFallback(
+                    listOf(0, 1),
+                    beforeNext = {},
+                    isAllowed = { called.size < allowed }
+                ) { model ->
+                    called += model
+                    AiResult.Error(AiError.Busy)
+                }
+            }
+            assertEquals(AiResult.Error(AiError.Disabled), result)
+            assertEquals(allowed, called.size)
+        }
+    }
+
+    @Test
     fun `other failures don't fall back`() {
         listOf(AiError.Failed, AiError.Network, AiError.Unavailable).forEach { error ->
             val [result, called] = fallback(AiResult.Error(error), AiResult.Success("ok"))

@@ -144,14 +144,16 @@ class StatementFilesTest {
         val stamp = PdfOpen.Text("text", Page().apply { left(1, 80f, 100f, "1") }.glyphs)
         // One with a page missing would look like the whole statement.
         val partly = opening(PdfOpen.NotLocked(), whole.copy(isPartial = true))
+        listOf(opening(PdfOpen.NotLocked()), partly).forEach {
+            assertEquals(StatementRead.Reason.Picture, reason(it))
+        }
+        // Android can't draw one with a password, which the user has to be told.
         listOf(
             opening(PdfOpen.NoText),
-            opening(PdfOpen.NotLocked()),
             opening(stamp),
-            partly,
             opening(whole.copy(isPartial = true))
         ).forEach {
-            assertEquals(StatementRead.Reason.Picture, reason(it))
+            assertEquals(StatementRead.Reason.LockedPicture, reason(it))
         }
         // Nor may one with more pages than are read, whether it was locked or not.
         val cut = whole.copy(isCut = true)

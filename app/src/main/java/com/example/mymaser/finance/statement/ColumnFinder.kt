@@ -55,8 +55,14 @@ fun chooseColumns(
     val tried = if (isLong) TableFacts(table.copy(rows = table.rows.take(TRIED_ROWS))) else facts
     val finder = ColumnFinder(tried, today, currency, knownKind, checkActive)
     val before = if (isLong) tried.parse(today, currency, knownKind, known) else usual
-    return finder.proven(before)
-        ?: if (usual != null) ColumnChoice(known, knownKind) else finder.likely()
+    // A column without a title may have been left out of the copied ones, which the user can see.
+    val isTitleMissing = table.isFromPictures && usual?.rows?.isEmpty() == true &&
+        facts.width > facts.titles.size
+    return finder.proven(before) ?: if (usual != null && !isTitleMissing) {
+        ColumnChoice(known, knownKind)
+    } else {
+        finder.likely()
+    }
 }
 
 private class ColumnFinder(

@@ -552,7 +552,7 @@
     <string name="finance_import_hint">הכי טוב קובץ Excel,‏ CSV או PDF מהבנק או מחברת האשראי, שהטלפון קורא בעצמו. אפשר גם נייר ותמונות, אבל אותם קורא רק Google Gemini, אחרי שתכסה את מה שפרטי.</string>
     <string name="finance_transactions">תנועות</string>
     <string name="finance_intro_title">החשבונות שלך, בטלפון שלך</string>
-    <string name="finance_intro_phone">דפי החשבון נקראים בטלפון הזה, ושום דבר מכאן לא נשלח. היוצא מן הכלל היחיד הוא תמונה או סריקה, ורק אם תאשר בכל פעם.</string>
+    <string name="finance_intro_phone">דפי החשבון נקראים בטלפון הזה, והתנועות שלך לא נשלחות לשום מקום. היוצא מן הכלל היחיד הוא תמונה או סריקה, ורק אם תאשר בכל פעם.</string>
     <string name="finance_intro_locked">הכול נשמר מוצפן, ונפתח רק עם נעילת הטלפון.</string>
     <string name="finance_intro_backup">הנתונים לא נכללים בגיבוי של Google. כדי לשמור עותק, שמור קובץ גיבוי עם סיסמה משלך.</string>
     <string name="finance_import_waiting">דף חשבון מחכה לשמירה</string>
@@ -620,12 +620,14 @@
     <string name="finance_failed_locked">קובץ ה־PDF נעול. שמור את הסיסמה שלו בהגדרות, בייבוא חכם, ונסה שוב.</string>
     <string name="finance_failed_old_excel">זה קובץ Excel ישן, או קובץ עם סיסמה. פתח אותו במחשב ושמור אותו כ־‎.xlsx בלי סיסמה, או הורד אותו כ־PDF.</string>
     <string name="finance_failed_picture">לא ניתן היה לפתוח את התמונה או הסריקה. היא לא נשלחה לשום מקום. נסה תמונה אחרת, או הורד את דף החשבון מהבנק כ־Excel,‏ CSV או PDF.</string>
+    <string name="finance_failed_locked_picture">לקובץ ה־PDF הזה יש סיסמה, והעמודים שלו הם תמונות או שלא ניתן היה לקרוא בהם טקסט. קובץ כזה לא ניתן לפתוח כאן. הוא לא נשלח לשום מקום. שמור עותק שלו בלי סיסמה, או הורד את דף החשבון מהבנק כ־Excel,‏ CSV או PDF.</string>
     <string name="finance_failed_too_many_pages">יש כאן יותר מדי עמודים: המספר הגדול ביותר שאפשר לקרוא מתמונות בכל פעם הוא %1$d. שום דבר לא נשלח. ייבא בכל פעם חלק מהם.</string>
     <string name="finance_failed_too_large">הקובץ גדול מדי בשביל דף חשבון. נסה תקופה קצרה יותר.</string>
     <string name="finance_failed_unknown">לא נמצאו בו תנועות, או שהקובץ לא נפתח.</string>
     <string name="finance_choose_file">בחירת קבצים</string>
     <string name="finance_scan_title">כסה את מה שפרטי</string>
     <string name="finance_scan_text">העבר אצבע על שמות, כתובות ומספרי זהות, חשבון וכרטיס. בשתי אצבעות אפשר להגדיל ולהזיז את העמוד. השאר את התאריכים, התיאורים, הסכומים וכותרות העמודות, שנחוצים לקריאה.</string>
+    <string name="finance_scan_order">העמודים צריכים להיות לפי הסדר שבדף החשבון. אם הם לא, חזור וסרוק אותם לפי הסדר.</string>
     <string name="finance_scan_asked">שום דבר לא נשלח בלי לשאול אותך קודם.</string>
     <string name="finance_scan_page">עמוד %1$d מתוך %2$d</string>
     <string name="finance_scan_previous">העמוד הקודם</string>
@@ -673,6 +675,7 @@
     <string name="finance_signs_first">ענה על השאלה שלמעלה כדי לשמור</string>
     <string name="finance_mostly_unread">רוב דף החשבון לא נקרא, כי האפליקציה עוד לא מכירה את המבנה שלו. זו לא טעות שלך. עדיף לא לשמור אותו.</string>
     <string name="finance_mostly_unread_columns">רוב דף החשבון לא נקרא לפי העמודות האלה. אפשר לתקן אותן למטה. עדיף לא לשמור אותו כך.</string>
+    <string name="finance_page_before">יש שורות שבאו לפני כותרות העמודות ולא נקראו, וייתכן שהעמודים לא לפי הסדר. עדיף לא לשמור כך. ייבא שוב כשהעמודים לפי הסדר, למשל בסריקה.</string>
     <string name="finance_unread_title">שורות שלא נקראו</string>
     <string name="finance_unsure_title">כבר כאן?</string>
     <string name="finance_unsure_text">אותו יום ואותו סכום כמו תנועה שכבר יש לך, בתיאור אחר. סמן את אלה שיש להוסיף.</string>
@@ -743,6 +746,11 @@
     <string name="pdf_unchecked_skip">דלג</string>
     <string name="statement_leave_out">השאר בחוץ</string>
     <string name="statement_attach_anyway">צרף בכל זאת</string>
+    <plurals name="finance_lines_twice">
+        <item quantity="one">שורה אחת מופיעה פעמיים ברצף. אם שילמת פעמיים, הכול בסדר. אם שתי תמונות מראות את אותה שורה, היא תיספר פעמיים: אל תשמור, וייבא תמונות שלא חופפות.</item>
+        <item quantity="two">%d שורות מופיעות פעמיים ברצף. אם שילמת פעמיים, הכול בסדר. אם שתי תמונות מראות את אותן שורות, הן ייספרו פעמיים: אל תשמור, וייבא תמונות שלא חופפות.</item>
+        <item quantity="other">%d שורות מופיעות פעמיים ברצף. אם שילמת פעמיים, הכול בסדר. אם שתי תמונות מראות את אותן שורות, הן ייספרו פעמיים: אל תשמור, וייבא תמונות שלא חופפות.</item>
+    </plurals>
     <plurals name="finance_scan_covers">
         <item quantity="one">אזור אחד מכוסה</item>
         <item quantity="two">%d אזורים מכוסים</item>

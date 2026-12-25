@@ -45,6 +45,10 @@ data class ParsedStatement(
     val unread: List<String> = emptyList(),
     /** Transactions not final yet, left for a later statement. */
     val pending: Int = 0,
+    /** Whether transactions came before any titles, as when a photo of a page is out of its place. */
+    val hasPageBefore: Boolean = false,
+    /** Of a table from several pictures, see [linesTwiceInTurn]; 0 when the sums show they aren't too many. */
+    val linesTwice: Int = 0,
     val opening: Long? = null,
     val closing: Long? = null,
     /** Of [opening] and [closing]. */
@@ -64,6 +68,9 @@ data class ParsedStatement(
 )
 
 private val TOTAL = Regex("סה[\"״'׳]{0,2}כ|סך הכו?ל|\\btotal\\b", RegexOption.IGNORE_CASE)
+
+/** What a line over the table tells of the whole statement, often beside a day. */
+private val SUMMARY = Regex("יתר[הת]|חיוב|\\b(?:balance|charged?|due)\\b", RegexOption.IGNORE_CASE)
 private val PENDING = Regex(
     "טרם נקלט|שטרם נקלט|בקליטה|טרם אושר|ממתי[נן]|בהמתנה|עסקא?ות עתידיות|" +
         "\\bpending\\b|not yet posted",
@@ -109,6 +116,25 @@ internal class TableFacts(val table: StatementTable) {
     val account by lazy { accountIn(preface) }
     val institution by lazy { institutionIn(preface) }
     val layout by lazy { titles.takeIf { it.isNotEmpty() }?.let(::layoutKey) }
+
+    /**
+     * How many cells a line has when the user says what they are. A title may have been left out, but
+     * lines of fewer cells than there are titles lost some of theirs.
+     */
+    val width by lazy {
+        val sizes = table.rows.drop(titlesAt + 1).filter { it.any(::isDay) }.map { it.size }
+        if (titles.size in sizes) titles.size else maxOf(titles.size, sizes.maxOrNull() ?: 0)
+    }
+}
+
+/** Whether [text] is an amount or a day of which Gemini couldn't read all, such as `1?0.00`. */
+private fun isUnreadable(text: String): Boolean =
+    UNREADABLE_CELL in text && text.none(Char::isLetter)
+
+/** Whether a line has what a transaction does, wherever its titles are. */
+private fun isLikeTransaction(row: List<String>): Boolean {
+    val amounts = row.count { isPrintedBalance(it) || isUnreadable(it) }
+    return amounts > 1 || (amounts == 1 && row.any(::isDay))
 }
 
 /**
@@ -163,7 +189,9 @@ internal fun TableFacts.parse(
         dates,
         dateOrder(cells(StatementColumn.ChargeDate), otherwise = dates),
         isOutMinus,
-        statementDays(preface, today, dates)
+        statementDays(preface, today, dates),
+        table.isFromPictures,
+        if (table.isFromPictures && columns != null) width else null
     )
     table.rows.forEachIndexed { index, row ->
         val isTitles = headers[index] != null || (columns != null && index == titlesAt)
@@ -172,14 +200,20 @@ internal fun TableFacts.parse(
     }
     val rows = reader.rows
     val balances = checkBalances(rows)
+    val sums = balances?.check?.takeIf { it != SumCheck.None } ?: reader.totals()
+    // Without a whole page, that the others add up says nothing, and the last balance may be on it.
+    val isWhole = !reader.hasPageBefore
+    val isUnproven = table.mayOverlap && sums != SumCheck.AddsUp
     return ParsedStatement(
         kind = shownKind,
         rows = rows,
-        sums = balances?.check?.takeIf { it != SumCheck.None } ?: reader.totals(),
+        sums = sums.takeIf { isWhole || it != SumCheck.AddsUp } ?: SumCheck.None,
         unread = reader.unread,
         pending = reader.pending,
-        opening = balances?.opening,
-        closing = balances?.closing,
+        hasPageBefore = reader.hasPageBefore,
+        linesTwice = if (isUnproven) linesTwiceInTurn(rows) else 0,
+        opening = balances?.opening.takeIf { isWhole },
+        closing = balances?.closing.takeIf { isWhole },
         balanceCurrency = balances?.currency,
         lastDigits = if (shownKind == StatementKind.Card) {
             reader.cards.ifEmpty { cards + reader.sectionCards }.singleOrNull()
@@ -191,6 +225,27 @@ internal fun TableFacts.parse(
         hasMinusForOut = isOutMinus,
         signExample = reader.signExample.takeIf { shownKind == StatementKind.Card }
     )
+}
+
+/** More lines than two photos of one page would both show. */
+private const val MAX_OVERLAP = 60
+
+/**
+ * How many lines come once more right after themselves, all of them in the same order, as where two
+ * photos overlap. They may as well be equal purchases, so this only tells what to ask about.
+ */
+internal fun linesTwiceInTurn(rows: List<StatementRow>): Int {
+    var found = 0
+    var from = 0
+    while (from < rows.size) {
+        val longest = minOf(MAX_OVERLAP, (rows.size - from) / 2)
+        val twice = (longest downTo 1).firstOrNull { count ->
+            (0 until count).all { rows[from + it] == rows[from + count + it] }
+        } ?: 0
+        found += twice
+        from += maxOf(twice * 2, 1)
+    }
+    return found
 }
 
 internal fun kindOf(columns: ColumnMap, titles: List<String>): StatementKind {
@@ -217,7 +272,10 @@ private class StatementReader(
     private val chargeDates: DateOrder,
     private val hasMinusForOut: Boolean,
     /** For days printed without a year; null when it isn't known. */
-    private val statementDays: StatementDays?
+    private val statementDays: StatementDays?,
+    private val isFromPictures: Boolean,
+    /** Of the lines, or null when each table's titles tell. */
+    private val givenWidth: Int?
 ) {
     val rows = mutableListOf<StatementRow>()
     val unread = mutableListOf<String>()
@@ -228,6 +286,8 @@ private class StatementReader(
     /** From the names of sections, each a card's own. */
     val sectionCards = mutableSetOf<String>()
     var pending = 0
+        private set
+    var hasPageBefore = false
         private set
 
     /** Those whose column doesn't say which way they went. */
@@ -240,6 +300,7 @@ private class StatementReader(
 
     private var titles = emptyList<String>()
     private var columns: ColumnMap = emptyMap()
+    private var width = 0
 
     /** Where the title of a column says what its amounts are in. */
     private var currencies = emptyMap<StatementColumn, String>()
@@ -276,6 +337,7 @@ private class StatementReader(
     fun useColumns(shown: List<String>, map: ColumnMap = given.orEmpty()) {
         titles = shown
         columns = map
+        width = givenWidth ?: shown.size
         currencies = map.entries.mapNotNull { [index, column] ->
             shown.getOrNull(index)?.let(::currencyIn)?.let { column to it }
         }.toMap()
@@ -287,8 +349,16 @@ private class StatementReader(
         val filled = row.map { it.visible() }.filter { it.isNotEmpty() }
         if (filled.isEmpty()) return
         val text = filled.joinToString(" ")
+        val isLikely = isFromPictures && isLikeTransaction(row)
+        if (isLikely && columns.isEmpty()) {
+            above.clear()
+            unread += text
+            // One such as `Charged on 02/12/2026: 40.00` says nothing of a page.
+            if (listOf(TOTAL, SUMMARY).none { it.containsMatchIn(text) }) hasPageBefore = true
+            return
+        }
         val cells = columns.entries.associate { [index, column] ->
-            column to row.getOrNull(index).orEmpty().visible()
+            column to known(column, row.getOrNull(index).orEmpty().visible())
         }
         val day = cells[StatementColumn.Date]?.let { date ->
             readDay(date) ?: dayAbove(date, cells).takeUnless { TOTAL.containsMatchIn(text) }
@@ -296,8 +366,15 @@ private class StatementReader(
         if (day == null) {
             // Words alone, such as those of a balance brought over the page, aren't a day.
             val date = cells[StatementColumn.Date].orEmpty()
-            if (date.any(Char::isDigit) && !PAGE_NUMBER.matches(date)) dayPrinted = null
-            readOther(cells, filled, text, isPlaced = row.size > 1)
+            val isDay = date.any(Char::isDigit) || UNREADABLE_CELL in date
+            if (isDay && !PAGE_NUMBER.matches(date)) dayPrinted = null
+            readOther(cells, filled, text, isPlaced = row.size > 1, isLikely)
+            return
+        }
+        if (!isInPlace(row)) {
+            dayPrinted = null
+            above.clear()
+            unread += text
             return
         }
         dayPrinted = day
@@ -307,6 +384,33 @@ private class StatementReader(
         } else {
             readTransaction(row, cells, day, text)
         }
+    }
+
+    /**
+     * What only tells one transaction from another is left empty when Gemini couldn't read all of it,
+     * as it would make the same transaction look like another one.
+     */
+    private fun known(column: StatementColumn, cell: String): String {
+        val isUnknown = isFromPictures && when (column) {
+            StatementColumn.Reference, StatementColumn.Card, StatementColumn.ChargeDate ->
+                UNREADABLE_CELL in cell
+
+            StatementColumn.Details -> cell == UNREADABLE_CELL
+
+            else -> false
+        }
+        return if (isUnknown) "" else cell
+    }
+
+    /**
+     * Whether each cell is surely under its own title: Gemini may leave out an empty one, which moves
+     * those after it. Only at the end may some be missing, after an amount that is in a column of
+     * amounts when none of the missing ones is.
+     */
+    private fun isInPlace(row: List<String>): Boolean {
+        if (!isFromPictures || row.size == width) return true
+        return row.size < width && columns[row.lastIndex] in AMOUNTS &&
+            isPrintedBalance(row.last()) && (row.size until width).all { columns[it] in TEXTS }
     }
 
     private fun readDay(text: String): LocalDate? =
@@ -332,19 +436,24 @@ private class StatementReader(
         return dayPrinted.takeIf { isNext }
     }
 
-    /** With [isPlaced], the line's cells are in columns, so a whole number in one is an amount. */
+    /**
+     * With [isPlaced], the line's cells are in columns, so a whole number in one is an amount. With
+     * [isLikely] it's of pictures and looks like a transaction, whatever column its amount is in.
+     */
     private fun readOther(
         cells: Map<StatementColumn, String>,
         filled: List<String>,
         text: String,
-        isPlaced: Boolean
+        isPlaced: Boolean,
+        isLikely: Boolean
     ) {
-        val hasMoved = (isPlaced || isPrintedAmount(text)) &&
+        val hasMoney = (isPlaced || isPrintedAmount(text)) &&
             moneyColumns.any { column ->
-                val cell = cells[column]
+                val cell = cells[column].orEmpty()
                 // An amount is there, though it couldn't be read off the picture.
-                cell == UNREADABLE_CELL || cell?.let(::parseMoney)?.let { it.minor != 0L } == true
+                UNREADABLE_CELL in cell || parseMoney(cell)?.let { it.minor != 0L } == true
             }
+        val hasMoved = isLikely || hasMoney
         // A shop may be called that too, and its line has a day even when it can't be read.
         val day = cells[StatementColumn.Date].orEmpty()
         val hasDay = NUMBERS.matches(day) || looksLikeDate(day)
@@ -404,7 +513,12 @@ private class StatementReader(
         val amount = moved.money.minor
         if (amount == 0L) return
         val currency = ownCurrency ?: currencies[moved.column] ?: currency
-        val original = money(StatementColumn.Original).takeUnless { isPrice }
+        val original = money(StatementColumn.Original).takeUnless { price ->
+            // Without its currency a price says nothing.
+            val isUnclear = price?.currency == null &&
+                UNREADABLE_CELL in cells[StatementColumn.OriginalCurrency].orEmpty()
+            isPrice || isUnclear
+        }
         val originalCurrency = original?.currency
             ?: cells[StatementColumn.OriginalCurrency]?.takeIf { it.isNotEmpty() }
                 ?.let { normalizeCurrency(it) ?: it }
@@ -443,7 +557,7 @@ private class StatementReader(
         val [debit, credit] = listOf(StatementColumn.Debit, StatementColumn.Credit).map { column ->
             val text = cells[column].orEmpty()
             val money = parseMoney(text)
-            val isUnclear = text == UNREADABLE_CELL || text.any(Char::isDigit)
+            val isUnclear = UNREADABLE_CELL in text || text.any(Char::isDigit)
             if (isUnclear && money == null) return null
             money?.takeIf { it.minor != 0L }
         }
@@ -510,6 +624,17 @@ private class StatementReader(
             StatementColumn.Amount,
             StatementColumn.Debit,
             StatementColumn.Credit
+        )
+
+        val AMOUNTS = MOVED + StatementColumn.Original + StatementColumn.Balance
+
+        /** Columns that never hold an amount. */
+        val TEXTS = setOf(
+            StatementColumn.Description,
+            StatementColumn.Details,
+            StatementColumn.Reference,
+            StatementColumn.ChargeDate,
+            StatementColumn.Card
         )
 
         /** Where an installment may be told of; null is a column whose title isn't known. */

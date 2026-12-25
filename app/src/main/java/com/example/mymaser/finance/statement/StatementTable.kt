@@ -4,7 +4,9 @@ package com.example.mymaser.finance.statement
 data class StatementTable(
     val rows: List<List<String>>,
     /** Copied out of pictures by Gemini, which may misread a digit. */
-    val isFromPictures: Boolean = false
+    val isFromPictures: Boolean = false,
+    /** Whether there were several, so that two may show the same lines. */
+    val mayOverlap: Boolean = isFromPictures
 ) {
     val width: Int get() = rows.maxOfOrNull { it.size } ?: 0
 
@@ -27,6 +29,9 @@ sealed interface StatementRead {
 
         /** A photo or a scan, which the phone can't read by itself. */
         Picture,
+
+        /** A scan in a PDF with a password, which Android can't draw. */
+        LockedPicture,
 
         /** More pages in pictures than can be read together. */
         TooManyPages,

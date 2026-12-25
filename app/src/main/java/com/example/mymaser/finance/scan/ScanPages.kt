@@ -17,6 +17,7 @@ import java.io.FileDescriptor
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 
 /** A page of a statement as a picture, held in memory only. */
@@ -31,39 +32,72 @@ private const val QUALITY = 90
 private const val LOWEST_QUALITY = 40
 private const val QUALITY_STEP = 10
 
-/** The pages of a PDF without text, or of photos of one page each; null when any can't be opened. */
-internal fun scanPages(parts: List<ByteArray>): List<ScanPage>? = if (isPdf(parts.first())) {
-    pdfPages(parts.first())
-} else {
-    parts.map { ScanPage(it).shrunk() ?: return null }
+/** What became of a scan or photos. */
+internal sealed interface ScannedPages {
+    class Pages(val pages: List<ScanPage>) : ScannedPages
+
+    /** Over [MAX_SCAN_PAGES]. */
+    data object TooMany : ScannedPages
+
+    /** At least one of them can't be opened. */
+    data object Unreadable : ScannedPages
 }
 
-/** The pages of [pdf] as pictures, or null when it's locked or damaged. */
-private fun pdfPages(pdf: ByteArray): List<ScanPage>? = try {
+/**
+ * The pages of a PDF without text, or of photos of one page each, which may be shrunk already.
+ * [checkActive] is called before each, to throw when they aren't needed any more.
+ */
+internal fun scanPages(
+    parts: List<ByteArray>,
+    areShrunk: Boolean = false,
+    checkActive: () -> Unit = {}
+): ScannedPages {
+    if (isPdf(parts.first())) return pdfPages(parts.first(), checkActive)
+    if (areShrunk) return ScannedPages.Pages(parts.map(::ScanPage))
+    return ScannedPages.Pages(
+        parts.map {
+            checkActive()
+            ScanPage(it).shrunk() ?: return ScannedPages.Unreadable
+        }
+    )
+}
+
+private fun pdfPages(pdf: ByteArray, checkActive: () -> Unit): ScannedPages = try {
     inMemoryFile(pdf) { file ->
         PdfRenderer(file).use { renderer ->
-            // One more than may be read is enough to tell there are too many.
-            List(minOf(renderer.pageCount, MAX_SCAN_PAGES + 1)) { index ->
-                renderer.openPage(index).use { ScanPage(it.toBitmap().toJpeg()) }
+            when (renderer.pageCount) {
+                0 -> ScannedPages.Unreadable
+
+                in 1..MAX_SCAN_PAGES -> ScannedPages.Pages(
+                    List(renderer.pageCount) { index ->
+                        checkActive()
+                        renderer.openPage(index).use { ScanPage(it.toBitmap().toJpeg()) }
+                    }
+                )
+
+                else -> ScannedPages.TooMany
             }
         }
     }
+} catch (e: CancellationException) {
+    throw e
 } catch (_: IOException) {
-    null
+    ScannedPages.Unreadable
 } catch (_: ErrnoException) {
-    null
+    ScannedPages.Unreadable
 } catch (_: RuntimeException) {
     // Damaged files make it throw several of these, and locked ones a SecurityException.
-    null
+    ScannedPages.Unreadable
 }
 
 /** Android draws PDFs only out of a file, and this one is never on the phone's storage. */
-private fun <T> inMemoryFile(bytes: ByteArray, use: (ParcelFileDescriptor) -> T): T {
+private fun <T> inMemoryFile(bytes: ByteArray, read: (ParcelFileDescriptor) -> T): T {
     val memory: FileDescriptor = Os.memfd_create("statement", 0)
     return try {
         // Not closed, as that would close the memory itself before it's read.
         FileOutputStream(memory).write(bytes)
-        use(ParcelFileDescriptor.dup(memory))
+        // Closed here too, as what can't be opened as a PDF isn't closed by its reader.
+        ParcelFileDescriptor.dup(memory).use(read)
     } finally {
         Os.close(memory)
     }

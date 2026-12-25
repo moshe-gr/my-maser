@@ -3,10 +3,8 @@ package com.example.mymaser.finance
 import android.app.Application
 import android.util.Log
 import com.example.mymaser.ai.AiError
-import com.example.mymaser.ai.AiInput
 import com.example.mymaser.ai.AiResult
 import com.example.mymaser.ai.GeminiTableReader
-import com.example.mymaser.ai.MAX_FILE_BYTES
 import com.example.mymaser.ai.PdfBoxUnlocker
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.FinanceStore
@@ -16,6 +14,8 @@ import com.example.mymaser.finance.data.StatementLayout
 import com.example.mymaser.finance.domain.accountFor
 import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
 import com.example.mymaser.finance.scan.PageCover
+import com.example.mymaser.finance.scan.ScanPage
+import com.example.mymaser.finance.scan.ScannedPages
 import com.example.mymaser.finance.scan.covered
 import com.example.mymaser.finance.scan.scanPages
 import com.example.mymaser.finance.statement.ColumnMap
@@ -123,14 +123,17 @@ class StatementImporter internal constructor(
     }
 
     private suspend fun askToCover(file: StatementFile, documentHash: String): StatementImport {
-        val pages = withContext(Dispatchers.Default) { scanPages(file.parts) }
-        return when {
-            pages.isNullOrEmpty() -> StatementImport.Failed(StatementRead.Reason.Picture)
-
-            pages.size > MAX_SCAN_PAGES ->
-                StatementImport.Failed(StatementRead.Reason.TooManyPages)
-
-            else -> StatementImport.Covering(pages, documentHash)
+        val scanned = if (file.photos > MAX_SCAN_PAGES) {
+            ScannedPages.TooMany
+        } else {
+            withContext(Dispatchers.Default) {
+                scanPages(file.parts, areShrunk = file.photos > 0) { ensureActive() }
+            }
+        }
+        return when (scanned) {
+            is ScannedPages.Pages -> StatementImport.Covering(scanned.pages, documentHash)
+            ScannedPages.TooMany -> StatementImport.Failed(StatementRead.Reason.TooManyPages)
+            ScannedPages.Unreadable -> StatementImport.Failed(StatementRead.Reason.Picture)
         }
     }
 
@@ -155,34 +158,22 @@ class StatementImporter internal constructor(
                 when (reply) {
                     is AiResult.Error -> asked.copy(problem = reply.reason)
 
-                    is AiResult.Success -> {
-                        val table = StatementTable(reply.value, isFromPictures = true)
-                        if (table.hasCells) {
-                            understand(table, asked.documentHash)
-                        } else {
-                            asked.copy(problem = AiError.Failed)
-                        }
-                    }
+                    // Back to the pages when nothing was read, rather than covering them all again.
+                    is AiResult.Success -> understand(reply.value, asked.documentHash)
+                        .takeIf { it !is StatementImport.Failed }
+                        ?: asked.copy(problem = AiError.Failed)
                 }
             }
         )
     }
 
-    private suspend fun askGemini(asked: StatementImport.Covering): AiResult<List<List<String>>> {
-        // It may have been turned off since.
-        if (!app.aiEnabledFlow().first()) return AiResult.Error(AiError.Disabled)
-        val pictures = withContext(Dispatchers.Default) {
-            asked.pages.zip(asked.covers) { page, covers ->
-                ensureActive()
-                page.covered(covers, limit = MAX_FILE_BYTES / asked.pages.size)
-                    ?.let { AiInput.File(it, "image/jpeg") }
-            }
+    private suspend fun askGemini(asked: StatementImport.Covering): AiResult<StatementTable> =
+        readCovered(asked, ::isAiOn, ScanPage::covered) { pictures ->
+            Log.i(TAG, "Sending ${pictures.size} covered pages")
+            pictureReader.read(pictures, ::isAiOn)
         }
-        // Without one of the pages the rest wouldn't add up.
-        if (null in pictures) return AiResult.Error(AiError.Failed)
-        Log.i(TAG, "Sending ${pictures.size} covered pages")
-        return pictureReader.read(pictures.filterNotNull())
-    }
+
+    private suspend fun isAiOn(): Boolean = app.aiEnabledFlow().first()
 
     /** Goes on with a statement that was read into [table]. */
     private suspend fun understand(table: StatementTable, hash: String): StatementImport {

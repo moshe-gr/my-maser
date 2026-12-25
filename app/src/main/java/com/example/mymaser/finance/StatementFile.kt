@@ -21,7 +21,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** A file to import, held in memory only; or photos chosen together, one for each page. */
-class StatementFile(val parts: List<ByteArray>, val name: String?) {
+class StatementFile(
+    val parts: List<ByteArray>,
+    val name: String?,
+    /**
+     * How many photos were chosen together, which are already made smaller; 0 for any other file.
+     * [parts] has only the first when they're too many to be read.
+     */
+    val photos: Int = 0
+) {
     constructor(bytes: ByteArray, name: String?) : this(listOf(bytes), name)
 
     val bytes: ByteArray get() = parts.first()
@@ -86,7 +94,8 @@ internal fun sharedStatements(
 
 /**
  * How to read each file the user picked. Photos picked together are taken for the pages of one
- * statement.
+ * statement, in the order of their names: a picker may give them in any order, and a camera names
+ * them by when they were taken.
  */
 internal suspend fun pickedStatements(
     context: Context,
@@ -96,7 +105,34 @@ internal suspend fun pickedStatements(
         uris.partition { typeOf(context, it)?.startsWith("image/") == true }
     }
     val files = others.map<Uri, suspend () -> StatementFile?> { { readStatement(context, it) } }
-    return if (photos.isEmpty()) files else files + suspend { readPhotos(context, photos) }
+    if (photos.isEmpty()) return files
+    return files + suspend {
+        val inOrder = inOrderOfNames(photos.map { it to displayName(context, it) })
+        photosAsPages(inOrder) { readPhoto(context, it) }
+    }
+}
+
+private val NAME_PARTS = Regex("\\d+|\\D+")
+
+/** As people order names: `page 2` comes before `page 10`. */
+private val BY_NAME = Comparator<String> { one, other ->
+    val [parts, others] = listOf(one, other).map { name ->
+        NAME_PARTS.findAll(name.substringBeforeLast('.').lowercase()).map { it.value }.toList()
+    }
+    parts.zip(others).map { [mine, theirs] ->
+        if (mine.first().isDigit() && theirs.first().isDigit()) {
+            mine.toBigInteger().compareTo(theirs.toBigInteger())
+        } else {
+            mine.compareTo(theirs)
+        }
+    }.firstOrNull { it != 0 } ?: parts.size.compareTo(others.size)
+}
+
+/** Each of [files] comes with its name. They stay in the order given when one has none. */
+internal fun <T> inOrderOfNames(files: List<Pair<T, String?>>): List<T> {
+    val named = files.mapNotNull { [file, name] -> name?.let { file to it } }
+    if (named.size < files.size) return files.map { it.first }
+    return named.sortedWith(compareBy(BY_NAME) { it.second }).map { it.first }
 }
 
 /** Null when it can't be read or is far too large. */
@@ -107,14 +143,20 @@ suspend fun readStatement(context: Context, uri: Uri): StatementFile? {
 }
 
 /** Null when any of them can't be read, as the statement would miss a page. */
-private suspend fun readPhotos(context: Context, uris: List<Uri>): StatementFile? {
-    // One more than may be read is enough to tell there are too many.
-    val pages = uris.take(MAX_SCAN_PAGES + 1).map { uri ->
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
-        val bytes = readBytes(context, uri, MAX_PICTURE_BYTES) ?: return null
-        withContext(Dispatchers.Default) { ScanPage(bytes).shrunk() }?.picture ?: return null
-    }
-    return StatementFile(pages, name = null)
+internal suspend fun <T> photosAsPages(
+    photos: List<T>,
+    read: suspend (T) -> ByteArray?
+): StatementFile? {
+    // When there are too many, one is enough to tell what they are.
+    val needed = if (photos.size > MAX_SCAN_PAGES) photos.take(1) else photos
+    val pages = needed.map { read(it) ?: return null }
+    return StatementFile(pages, name = null, photos = photos.size)
+}
+
+private suspend fun readPhoto(context: Context, uri: Uri): ByteArray? {
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
+    val bytes = readBytes(context, uri, MAX_PICTURE_BYTES) ?: return null
+    return withContext(Dispatchers.Default) { ScanPage(bytes).shrunk() }?.picture
 }
 
 private suspend fun readBytes(context: Context, uri: Uri, limit: Int): ByteArray? =

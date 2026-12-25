@@ -55,7 +55,8 @@ private fun readPdf(
     unlocker: PdfUnlocker,
     passwords: List<String>
 ): StatementRead {
-    val content = when (val opened = unlocker.open(bytes, passwords)) {
+    val opened = unlocker.open(bytes, passwords)
+    val content = when (opened) {
         PdfOpen.Locked -> return StatementRead.Failed(StatementRead.Reason.Locked)
         is PdfOpen.NotLocked -> unlocker.read(bytes)
         PdfOpen.NoText -> null
@@ -65,7 +66,15 @@ private fun readPdf(
     if (content?.isCut == true) return StatementRead.Failed(StatementRead.Reason.TooLarge)
     val cells = content?.takeUnless { it.isPartial }?.let { cellsOf(it.glyphs) }.orEmpty()
     // With hardly any text, the pages are pictures.
-    if (cells.size < MIN_PDF_CELLS) return StatementRead.Failed(StatementRead.Reason.Picture)
+    if (cells.size < MIN_PDF_CELLS) {
+        return StatementRead.Failed(
+            if (opened is PdfOpen.NotLocked) {
+                StatementRead.Reason.Picture
+            } else {
+                StatementRead.Reason.LockedPicture
+            }
+        )
+    }
     return pdfTable(cells).orUnknown()
 }
 

@@ -169,6 +169,7 @@ private fun StatementRead.Reason.text(): Int = when (this) {
     StatementRead.Reason.Locked -> R.string.finance_failed_locked
     StatementRead.Reason.OldExcel -> R.string.finance_failed_old_excel
     StatementRead.Reason.Picture -> R.string.finance_failed_picture
+    StatementRead.Reason.LockedPicture -> R.string.finance_failed_locked_picture
     StatementRead.Reason.TooManyPages -> R.string.finance_failed_too_many_pages
     StatementRead.Reason.TooLarge -> R.string.finance_failed_too_large
     StatementRead.Reason.Unknown -> R.string.finance_failed_unknown
@@ -502,7 +503,13 @@ private fun Findings(
                 pluralStringResource(label, count, count)
             }.joinToString(" · ")
         )
-        if (parsed.isMostlyUnread) {
+        if (parsed.hasPageBefore) {
+            Finding(
+                Icons.Outlined.ReportProblem,
+                stringResource(R.string.finance_page_before),
+                isProblem = true
+            )
+        } else if (parsed.isMostlyUnread) {
             Finding(
                 Icons.Outlined.ReportProblem,
                 stringResource(
@@ -525,10 +532,10 @@ private fun Findings(
                 stringResource(R.string.finance_adds_up)
             )
 
-            SumCheck.None -> Finding(
-                Icons.Outlined.Info,
-                stringResource(R.string.finance_cannot_check)
-            )
+            // There may be one, but it isn't for the lines that were read alone.
+            SumCheck.None -> if (!parsed.hasPageBefore) {
+                Finding(Icons.Outlined.Info, stringResource(R.string.finance_cannot_check))
+            }
 
             is SumCheck.Off -> Unit
         }
@@ -539,6 +546,17 @@ private fun Findings(
                 off.around?.let {
                     stringResource(R.string.finance_off_around, by, it.shortLabel())
                 } ?: stringResource(R.string.finance_off, by),
+                isProblem = true
+            )
+        }
+        if (parsed.linesTwice > 0) {
+            Finding(
+                Icons.Outlined.ReportProblem,
+                pluralStringResource(
+                    R.plurals.finance_lines_twice,
+                    parsed.linesTwice,
+                    parsed.linesTwice
+                ),
                 isProblem = true
             )
         }

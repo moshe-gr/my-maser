@@ -192,15 +192,42 @@ class FinanceRulesTest {
         val senders = Regex("Gemini\\w+\\(|\\w+Client\\b|DocumentImporter|com\\.google\\.firebase")
         val sending = inside.filter { senders.containsMatchIn(it.readText()) }
         assertEquals(listOf("StatementImporter.kt"), sending.map { it.name })
-        val source = sending.single().readText()
-        val used = Regex("pictureReader\\.\\w+\\(.*").findAll(source)
+        val importer = sending.single().readText()
+
+        fun String.lines(of: String) =
+            lines().map { it.trim() }.filter { Regex(of).containsMatchIn(it) }
         assertEquals(
-            listOf("pictureReader.read(pictures.filterNotNull())"),
-            used.map { it.value }.toList()
+            listOf(
+                "private val pictureReader by lazy { GeminiTableReader(app) }",
+                "pictureReader.read(pictures, ::isAiOn)"
+            ),
+            importer.lines(of = "\\bpictureReader\\b|GeminiTableReader\\(")
         )
-        // Those pictures are the covered ones, and the page itself is never taken.
-        assertTrue(Regex("val pictures = [^=]*page\\.covered\\(covers").containsMatchIn(source))
-        assertFalse(source.contains("\\.picture\\b".toRegex()))
+        // Those pictures are made of the covered pages, while AI is on.
+        assertTrue(
+            Regex(
+                "readCovered\\(asked, ::isAiOn, ScanPage::covered\\) \\{ pictures ->\\s+" +
+                    "Log\\.i\\(.*\\)\\s+pictureReader\\.read\\(pictures, ::isAiOn\\)\\s+\\}"
+            ).containsMatchIn(importer)
+        )
+        assertEquals(1, importer.lines(of = "\\bpictures ->|val pictures\\b").size)
+        assertEquals(
+            listOf("private suspend fun isAiOn(): Boolean = app.aiEnabledFlow().first()"),
+            importer.lines(of = "fun isAiOn")
+        )
+        // What's sent is made in one place, out of what covering gave, and never of the page itself.
+        val making = inside.filter { "AiInput" in it.readText() }
+        assertEquals(listOf("SendPages.kt"), making.map { it.name })
+        val source = making.single().readText()
+        assertEquals(1, source.lines(of = "\\bcover\\(page, covers, ").size)
+        assertEquals(
+            listOf("send(pictures.filterNotNull().map { AiInput.File(it, \"image/jpeg\") })"),
+            Regex("\\bsend\\(.*\\}\\)").findAll(source).map { it.value }.toList()
+        )
+        assertEquals(1, Regex("AiInput\\.File\\(").findAll(source).count())
+        listOf(importer, source).forEach {
+            assertFalse(it.contains("\\.picture\\b".toRegex()))
+        }
     }
 
     @Test
