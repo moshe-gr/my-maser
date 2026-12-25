@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.example.mymaser.ai.MAX_FILE_BYTES
-import com.example.mymaser.ai.deleteScans
+import com.example.mymaser.ai.deleteOldScans
 import com.example.mymaser.ai.displayName
 import com.example.mymaser.ai.fromOtherApp
 import com.example.mymaser.ai.isDocumentShare
@@ -144,7 +144,7 @@ internal suspend fun readScan(context: Context, uri: Uri): StatementFile? =
                     ?.let { StatementFile(it, name = null) }
             } finally {
                 scan.delete()
-                deleteScans(context)
+                deleteOldScans(context)
             }
         } catch (_: IOException) {
             null

@@ -443,7 +443,8 @@ private class StatementReader(
         val [debit, credit] = listOf(StatementColumn.Debit, StatementColumn.Credit).map { column ->
             val text = cells[column].orEmpty()
             val money = parseMoney(text)
-            if (text.any(Char::isDigit) && money == null) return null
+            val isUnclear = text == UNREADABLE_CELL || text.any(Char::isDigit)
+            if (isUnclear && money == null) return null
             money?.takeIf { it.minor != 0L }
         }
         if (debit != null && credit != null) return null

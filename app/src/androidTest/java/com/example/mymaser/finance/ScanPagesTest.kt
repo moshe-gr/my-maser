@@ -155,10 +155,16 @@ class ScanPagesTest {
     fun aScanIsDeletedOnceItIsRead() = runBlocking {
         val folder = File(context.cacheDir, "mlkit_docscan_ui_client").apply { mkdirs() }
         val scan = File(folder, "1.pdf").apply { writeText("scan") }
-        val older = File(folder, "0.pdf").apply { writeText("older") }
+        val older = File(folder, "0.pdf").apply {
+            writeText("older")
+            setLastModified(System.currentTimeMillis() - 3_600_000)
+        }
+        // Another scan that came just now, and is still to be read.
+        val next = File(folder, "2.pdf").apply { writeText("next") }
         val read = checkNotNull(readScan(context, Uri.fromFile(scan)))
         assertArrayEquals("scan".toByteArray(), read.bytes)
         assertFalse(scan.exists() || older.exists())
+        assertTrue(next.delete())
     }
 
     @Test

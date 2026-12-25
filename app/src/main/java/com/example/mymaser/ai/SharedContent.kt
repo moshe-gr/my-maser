@@ -103,9 +103,14 @@ internal fun scannedMimeType(scheme: String?): String? =
 /** Where Google's scanner puts what it scanned, in this app's cache. It never deletes it itself. */
 private const val SCANS_FOLDER = "mlkit_docscan_ui_client"
 
-/** For when none of them is still to be read. */
-fun deleteScans(context: Context) {
-    File(context.cacheDir, SCANS_FOLDER).deleteRecursively()
+/** Any scan is read well before this, unless the app was closed first. */
+private const val SCAN_READ_WITHIN_MS = 10 * 60_000L
+
+/** Deletes scans of before; one that just came may still be read. */
+fun deleteOldScans(context: Context, now: Long = System.currentTimeMillis()) {
+    File(context.cacheDir, SCANS_FOLDER).walkBottomUp()
+        .filter { it.isFile && now - it.lastModified() !in 0 until SCAN_READ_WITHIN_MS }
+        .forEach { it.delete() }
 }
 
 /**

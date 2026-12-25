@@ -195,7 +195,7 @@ private fun CoverControls(
     }
     SheetTitle(stringResource(R.string.finance_scan_title))
     Text(stringResource(R.string.finance_scan_text))
-    Note(stringResource(R.string.finance_scan_not_sent))
+    Note(stringResource(R.string.finance_scan_asked))
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)

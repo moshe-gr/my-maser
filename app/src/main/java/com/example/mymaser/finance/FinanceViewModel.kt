@@ -232,7 +232,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { importer.add(pickedStatements(app, uris)) }
     }
 
-    /** Takes what the document scanner made, at once, as the next scan deletes it. */
+    /** Takes what the document scanner made, at once, so it's deleted without waiting its turn. */
     fun importScan(uri: Uri) {
         viewModelScope.launch {
             val scan = readScan(app, uri)

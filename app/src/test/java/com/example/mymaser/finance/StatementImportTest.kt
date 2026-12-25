@@ -91,6 +91,19 @@ class StatementImportTest {
     }
 
     @Test
+    fun `a line isn't taken for money in when what went out couldn't be read, nor the reverse`() {
+        val rows = listOf(
+            listOf("Date", "Description", "Debit", "Credit", "Balance"),
+            listOf("01/12/2026", "Shop", "?", "50.00", ""),
+            listOf("01/12/2026", "Salary", "50.00", "?", ""),
+            listOf("01/12/2026", "Market", "40.00", "", "")
+        )
+        val parsed = parseStatement(StatementTable(rows, true), DAY, "ILS")!!
+        assertEquals(listOf("Market"), parsed.rows.map { it.description })
+        assertEquals(2, parsed.unread.size)
+    }
+
+    @Test
     fun `a reply without a table isn't one to ask about`() {
         assertFalse(StatementTable(emptyList()).hasCells)
         assertFalse(StatementTable(listOf(listOf("Receipt", ""), listOf("Thanks"))).hasCells)

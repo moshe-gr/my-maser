@@ -32,7 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.ai.MIME_PDF
-import com.example.mymaser.ai.deleteScans
+import com.example.mymaser.ai.deleteOldScans
 import com.example.mymaser.awaitOrNull
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
@@ -109,8 +109,7 @@ fun DocumentMenu(
                 onClick = {
                     onDismiss()
                     scope.launch {
-                        // Those of before were read as soon as they came.
-                        withContext(Dispatchers.IO) { deleteScans(activity) }
+                        withContext(Dispatchers.IO) { deleteOldScans(activity) }
                         val sender = GmsDocumentScanning.getClient(scannerOptions)
                             .getStartScanIntent(activity)
                             .awaitOrNull()

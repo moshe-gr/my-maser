@@ -626,7 +626,7 @@
     <string name="finance_choose_file">בחירת קבצים</string>
     <string name="finance_scan_title">כסה את מה שפרטי</string>
     <string name="finance_scan_text">העבר אצבע על שמות, כתובות ומספרי זהות, חשבון וכרטיס. בשתי אצבעות אפשר להגדיל ולהזיז את העמוד. השאר את התאריכים, התיאורים, הסכומים וכותרות העמודות, שנחוצים לקריאה.</string>
-    <string name="finance_scan_not_sent">שום דבר עוד לא נשלח. תישאל לפני כן.</string>
+    <string name="finance_scan_asked">שום דבר לא נשלח בלי לשאול אותך קודם.</string>
     <string name="finance_scan_page">עמוד %1$d מתוך %2$d</string>
     <string name="finance_scan_previous">העמוד הקודם</string>
     <string name="finance_scan_next">העמוד הבא</string>

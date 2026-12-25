@@ -602,7 +602,7 @@
     <string name="finance_choose_file">Choose files</string>
     <string name="finance_scan_title">Cover what\'s private</string>
     <string name="finance_scan_text">Drag a finger over names, addresses and ID, account and card numbers. Zoom in and move the page with two fingers. Leave the dates, descriptions, amounts and column titles, which are needed to read it.</string>
-    <string name="finance_scan_not_sent">Nothing was sent yet. You\'ll be asked first.</string>
+    <string name="finance_scan_asked">Nothing is sent without asking you first.</string>
     <string name="finance_scan_page">Page %1$d of %2$d</string>
     <string name="finance_scan_previous">Previous page</string>
     <string name="finance_scan_next">Next page</string>
