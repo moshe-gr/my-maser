@@ -108,10 +108,18 @@ class PictureStatementTest {
     }
 
     @Test
-    fun `two names that couldn't be read aren't taken for one`() {
-        val shown = read(BANK, "01/12/2026|?|40.00||960.00").rows
-        val stored = mergeStatement(shown, emptyList()).map { it.toTxn().copy(id = 1).toKnown() }
-        assertEquals(RowState.Unsure, mergeStatement(shown, stored).single().state)
+    fun `two names that couldn't be read or were covered aren't taken for one`() {
+        fun state(vararg rows: String): RowState {
+            val shown = read(*rows).rows
+            val stored =
+                mergeStatement(shown, emptyList()).map { it.toTxn().copy(id = 1).toKnown() }
+            return mergeStatement(shown, stored).single().state
+        }
+        assertEquals(RowState.Unsure, state(BANK, "01/12/2026|?|40.00||960.00"))
+        assertEquals(RowState.Unsure, state(BANK, "01/12/2026||40.00||960.00"))
+        // Its number still tells.
+        val title = "Date|Description|Reference|Debit|Credit|Balance"
+        assertEquals(RowState.Known, state(title, "01/12/2026||12345|40.00||960.00"))
     }
 
     @Test
@@ -283,6 +291,28 @@ class PictureStatementTest {
     }
 
     @Test
+    fun `a page before the titles is told of whatever its transactions are called`() {
+        listOf(
+            "05/12/2026|חיוב כרטיס אשראי|50.00||9,700.00",
+            "|חיוב כרטיס אשראי|50.00||9,700.00",
+            "?|Total Shop|50.00||9,700.00"
+        ).forEach {
+            val parsed = read(it, *firstPage)
+            assertTrue(it, parsed.hasPageBefore)
+            assertEquals(SumCheck.None to null, parsed.sums to parsed.closing)
+        }
+    }
+
+    @Test
+    fun `a shop called a total isn't one when its day couldn't be read`() {
+        val shop = "01/12/2026|Shop||40.00|"
+        val parsed = read(CARD, shop, "?|Total Shop||40.00|")
+        assertEquals(listOf("? Total Shop 40.00"), parsed.unread)
+        assertEquals(SumCheck.None, parsed.sums)
+        assertEquals(SumCheck.AddsUp, read(CARD, shop, "Total?|||40.00|").sums)
+    }
+
+    @Test
     fun `two equal purchases in one picture are nothing to ask about`() {
         val rows = listOf(CARD, "01/12/2026|Bus|5.90|5.90|", "01/12/2026|Bus|5.90|5.90|")
             .map { it.split("|") }
@@ -306,6 +336,13 @@ class PictureStatementTest {
             1 to StatementColumn.Description,
             3 to StatementColumn.Charged
         )
-        assertEquals(listOf(-590L, -4_000L), read(*rows, columns = told).rows.map { it.amount })
+        val parsed = read(*rows, columns = told)
+        assertEquals(listOf(-590L, -4_000L), parsed.rows.map { it.amount })
+        // Another statement with these titles may have them all in their places.
+        assertNull(parsed.layout)
+        // One line that lost a cell doesn't make the others wrong.
+        val lost = read(*rows.dropLast(1).toTypedArray(), "02/12/2026|Shop|40.00", columns = told)
+        assertEquals(listOf(-590L), lost.rows.map { it.amount })
+        assertEquals(listOf("02/12/2026 Shop 40.00"), lost.unread)
     }
 }

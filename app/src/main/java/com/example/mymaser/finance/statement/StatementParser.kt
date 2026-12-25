@@ -56,7 +56,7 @@ data class ParsedStatement(
     /** The last digits of the account or card, when the statement names just one. */
     val lastDigits: String? = null,
     val institution: String? = null,
-    /** See [layoutKey]; null when there's no title row to know the next one by. */
+    /** See [layoutKey]; null when there are no titles to know the next one by, or one is missing. */
     val layout: String? = null,
     /** Whether money out was read as printed with a minus, rather than money back. */
     val hasMinusForOut: Boolean = kind == StatementKind.Bank,
@@ -191,7 +191,9 @@ internal fun TableFacts.parse(
         isOutMinus,
         statementDays(preface, today, dates),
         table.isFromPictures,
-        if (table.isFromPictures && columns != null) width else null
+        columns?.takeIf { table.isFromPictures }?.let { given ->
+            maxOf(width, (given.keys.maxOrNull() ?: 0) + 1)
+        }
     )
     table.rows.forEachIndexed { index, row ->
         val isTitles = headers[index] != null || (columns != null && index == titlesAt)
@@ -221,7 +223,10 @@ internal fun TableFacts.parse(
             reader.cards.ifEmpty { setOfNotNull(account) }.singleOrNull()
         },
         institution = institution,
-        layout = layout,
+        // Columns past the titles are of a title Gemini left out, so they'd be wrong another time.
+        layout = layout.takeUnless {
+            table.isFromPictures && columns.orEmpty().keys.any { it >= titles.size }
+        },
         hasMinusForOut = isOutMinus,
         signExample = reader.signExample.takeIf { shownKind == StatementKind.Card }
     )
@@ -353,8 +358,10 @@ private class StatementReader(
         if (isLikely && columns.isEmpty()) {
             above.clear()
             unread += text
-            // One such as `Charged on 02/12/2026: 40.00` says nothing of a page.
-            if (listOf(TOTAL, SUMMARY).none { it.containsMatchIn(text) }) hasPageBefore = true
+            // One such as `Charged on 02/12/2026: 40.00` says nothing of a page. It begins with that,
+            // while a transaction may be called so too, after its day.
+            val label = row.first().visible()
+            if (listOf(TOTAL, SUMMARY).none { it.containsMatchIn(label) }) hasPageBefore = true
             return
         }
         val cells = columns.entries.associate { [index, column] ->
@@ -456,7 +463,7 @@ private class StatementReader(
         val hasMoved = isLikely || hasMoney
         // A shop may be called that too, and its line has a day even when it can't be read.
         val day = cells[StatementColumn.Date].orEmpty()
-        val hasDay = NUMBERS.matches(day) || looksLikeDate(day)
+        val hasDay = NUMBERS.matches(day) || looksLikeDate(day) || isUnreadable(day)
         if (!hasDay && TOTAL.containsMatchIn(text)) {
             above.clear()
             if (isPending) return

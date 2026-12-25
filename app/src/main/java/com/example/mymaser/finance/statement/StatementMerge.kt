@@ -75,7 +75,9 @@ private class Traits(
     val installment: Int?
 ) {
     val name = nameKey(description)
-    val isNameMasked = MASK in description || name == UNREADABLE_CELL
+
+    /** Also when it's missing, such as one the user covered: two of those may be two purchases. */
+    val isNameMasked = MASK in description || name.isEmpty() || name == UNREADABLE_CELL
     val reference = referenceKey(reference)
 
     /** The same if a slash inside it is part of the number, as in the account `12/345/67890`. */
