@@ -3,6 +3,7 @@ package com.example.mymaser.finance
 import com.example.mymaser.finance.data.FinanceDao
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,6 +58,15 @@ class ChangeKeeperTest {
         assertEquals(listOf(first, second), tried.takeLast(2))
         assertEquals(2, saved)
         assertTrue(unsaved.isEmpty())
+    }
+
+    @Test
+    fun `one that fails again at once isn't the same as before, so it's told again`() {
+        keep()
+        val told = unsaved
+        keeper.retry(told)
+        assertEquals(1, unsaved.size)
+        assertNotEquals(told, unsaved)
     }
 
     @Test

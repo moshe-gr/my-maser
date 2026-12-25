@@ -47,8 +47,13 @@ internal class ChangeKeeper(
         if (dataVersion() != made.dataVersion) return
         when (save(made.change)) {
             true -> made.onSaved()
+
             false -> Unit
-            null -> _unsaved.update { it + made }
+
+            // A new one each time, or a retry that fails at once would look as if nothing happened.
+            null -> _unsaved.update {
+                it + UnsavedChange(made.change, made.onSaved, made.dataVersion)
+            }
         }
     }
 }
