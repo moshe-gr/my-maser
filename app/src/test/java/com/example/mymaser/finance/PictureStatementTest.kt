@@ -212,6 +212,47 @@ class PictureStatementTest {
     }
 
     @Test
+    fun `only a total or balances of the lines themselves show that none is there twice`() {
+        val shop = "01/12/2026|Shop||40.00|"
+        val market = "02/12/2026|Market||60.00|"
+        val after = read(CARD, shop, "Total||||40.00", market, market)
+        assertEquals(SumCheck.AddsUp to 1, after.sums to after.linesTwice)
+        val before = read(CARD, market, market, "Total||||120.00", shop)
+        assertEquals(0, before.linesTwice)
+        // One of them is in the total, and the other isn't.
+        assertEquals(1, read(CARD, shop, market, "Total||||100.00", market).linesTwice)
+        // The rest may be on the page that's missing.
+        val partly = read("05/12/2026|Books||5.00|", CARD, market, market, "Total||||120.00")
+        assertEquals(SumCheck.None to 1, partly.sums to partly.linesTwice)
+        // A purchase and its refund agree with any total.
+        val back = "02/12/2026|Market||-60.00|"
+        val refunded = read(CARD, shop, market, back, market, back, "Total||||40.00")
+        assertEquals(SumCheck.AddsUp to 2, refunded.sums to refunded.linesTwice)
+    }
+
+    @Test
+    fun `balances show it only of the lines between them`() {
+        val coffee = "02/12/2026|Coffee|10.00||"
+        val between = read(
+            BANK,
+            "01/12/2026|Shop|10.00||90.00",
+            coffee,
+            coffee,
+            "03/12/2026|Market|10.00||60.00"
+        )
+        assertEquals(SumCheck.AddsUp to 0, between.sums to between.linesTwice)
+        val rows = listOf(
+            "03/12/2026|Shop|10.00||70.00",
+            "04/12/2026|Market|10.00||60.00"
+        )
+        val first = read(BANK, coffee, coffee, *rows.toTypedArray())
+        assertEquals(SumCheck.AddsUp to 1, first.sums to first.linesTwice)
+        // Newest first, the ones before any balance are the last.
+        val newest = read(BANK, *rows.reversed().toTypedArray(), coffee, coffee)
+        assertEquals(SumCheck.AddsUp to 1, newest.sums to newest.linesTwice)
+    }
+
+    @Test
     fun `a line without the empty cells at its end is read when nothing else can be missing`() {
         val parsed = read(
             CARD,

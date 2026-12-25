@@ -47,7 +47,7 @@ data class ParsedStatement(
     val pending: Int = 0,
     /** Whether transactions came before any titles, as when a photo of a page is out of its place. */
     val hasPageBefore: Boolean = false,
-    /** Of a table from several pictures, see [linesTwiceInTurn]; 0 when the sums show they aren't too many. */
+    /** Of a table from several pictures, see [linesTwiceInTurn]. */
     val linesTwice: Int = 0,
     val opening: Long? = null,
     val closing: Long? = null,
@@ -218,7 +218,7 @@ internal fun TableFacts.parse(
     val sums = balances?.check?.takeIf { it != SumCheck.None } ?: reader.totals()
     // Without a whole page, that the others add up says nothing, and the last balance may be on it.
     val isWhole = !reader.hasPageBefore
-    val isUnproven = table.mayOverlap && sums != SumCheck.AddsUp
+    val proven = if (isWhole) reader.proven + balances?.proven.orEmpty() else emptySet()
     return ParsedStatement(
         kind = shownKind,
         rows = rows,
@@ -226,7 +226,7 @@ internal fun TableFacts.parse(
         unread = reader.unread,
         pending = reader.pending,
         hasPageBefore = reader.hasPageBefore,
-        linesTwice = if (isUnproven) linesTwiceInTurn(rows) else 0,
+        linesTwice = if (table.mayOverlap) linesTwiceInTurn(rows, proven) else 0,
         opening = balances?.opening.takeIf { isWhole },
         closing = balances?.closing.takeIf { isWhole },
         balanceCurrency = balances?.currency,
@@ -250,9 +250,15 @@ private const val MAX_OVERLAP = 60
 
 /**
  * How many lines come once more right after themselves, all of them in the same order, as where two
- * photos overlap. They may as well be equal purchases, so this only tells what to ask about.
+ * photos overlap. They may as well be equal purchases, so this only tells what to ask about: not
+ * about those at places a total or balances have [proven], as it wouldn't agree with too many.
  */
-internal fun linesTwiceInTurn(rows: List<StatementRow>): Int {
+internal fun linesTwiceInTurn(rows: List<StatementRow>, proven: Set<Int> = emptySet()): Int {
+    // Lines that come to nothing together agree with any total, however many times they're there.
+    fun areProven(from: Int, count: Int) = (from until from + 2 * count).all { it in proven } &&
+        rows.subList(from, from + count).groupBy { it.currency }.values
+            .none { part -> part.sumOf { it.amount } == 0L }
+
     var found = 0
     var from = 0
     while (from < rows.size) {
@@ -260,7 +266,7 @@ internal fun linesTwiceInTurn(rows: List<StatementRow>): Int {
         val twice = (longest downTo 1).firstOrNull { count ->
             (0 until count).all { rows[from + it] == rows[from + count + it] }
         } ?: 0
-        found += twice
+        if (!areProven(from, twice)) found += twice
         from += maxOf(twice * 2, 1)
     }
     return found
@@ -332,6 +338,9 @@ private class StatementReader(
     /** The short lines just over this one, which name a section if a title row comes next. */
     private val above = mutableListOf<List<String>>()
     private var totalsSeen = 0
+
+    /** The places of the rows that a total agrees with. */
+    val proven = mutableSetOf<Int>()
     private var firstOff: SumCheck.Off? = null
 
     fun totals(): SumCheck = firstOff ?: if (totalsSeen > 0) SumCheck.AddsUp else SumCheck.None
@@ -615,17 +624,19 @@ private class StatementReader(
             ?: currencies[column]
             ?: rows.drop(sectionStart).map { it.currency }.distinct().singleOrNull()
             ?: currency
-        val section = rows.drop(sectionStart).filter { it.currency == unit }
+        val all = rows.indices.filter { rows[it].currency == unit }
+        val section = all.filter { it >= sectionStart }
         if (section.isEmpty()) return false
         // One of purchases with a minus may have it too, or say what's owed without.
         val totals = listOf(printed.minor, -printed.minor).take(if (hasMinusForOut) 2 else 1)
-        val sums = listOf(section, rows.filter { it.currency == unit })
-            .map { part -> -part.sumOf { it.amount } }
-        val isTotal = totals.any { it in sums }
+        val sums = listOf(section, all).map { part -> part to -part.sumOf { rows[it].amount } }
+        val agreeing = sums.filter { [_, sum] -> sum in totals }
+        val isTotal = agreeing.isNotEmpty()
         if (isTotal) {
             totalsSeen++
+            agreeing.forEach { [part, _] -> proven += part }
         } else if (isSure && firstOff == null) {
-            firstOff = SumCheck.Off(totals.minOf { abs(it - sums.first()) }, around = null)
+            firstOff = SumCheck.Off(totals.minOf { abs(it - sums.first().second) }, around = null)
         }
         return isTotal
     }
