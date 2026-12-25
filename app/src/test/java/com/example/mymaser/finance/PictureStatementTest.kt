@@ -221,6 +221,8 @@ class PictureStatementTest {
         assertEquals(0, before.linesTwice)
         // One of them is in the total, and the other isn't.
         assertEquals(1, read(CARD, shop, market, "Total||||100.00", market).linesTwice)
+        // Nor is the third one in it.
+        assertEquals(1, read(CARD, market, market, "Total||||120.00", market).linesTwice)
         // The rest may be on the page that's missing.
         val partly = read("05/12/2026|Books||5.00|", CARD, market, market, "Total||||120.00")
         assertEquals(SumCheck.None to 1, partly.sums to partly.linesTwice)
@@ -228,6 +230,9 @@ class PictureStatementTest {
         val back = "02/12/2026|Market||-60.00|"
         val refunded = read(CARD, shop, market, back, market, back, "Total||||40.00")
         assertEquals(SumCheck.AddsUp to 2, refunded.sums to refunded.linesTwice)
+        // Also inside of more lines that a total shows to be right.
+        val more = arrayOf(shop, market, back, market, back)
+        assertEquals(4, read(CARD, *more, *more, "Total||||80.00").linesTwice)
     }
 
     @Test

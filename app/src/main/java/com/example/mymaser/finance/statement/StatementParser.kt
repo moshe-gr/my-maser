@@ -264,9 +264,10 @@ internal fun linesTwiceInTurn(rows: List<StatementRow>, proven: Set<Int> = empty
     while (from < rows.size) {
         val longest = minOf(MAX_OVERLAP, (rows.size - from) / 2)
         val twice = (longest downTo 1).firstOrNull { count ->
-            (0 until count).all { rows[from + it] == rows[from + count + it] }
+            (0 until count).all { rows[from + it] == rows[from + count + it] } &&
+                !areProven(from, count)
         } ?: 0
-        if (!areProven(from, twice)) found += twice
+        found += twice
         from += maxOf(twice * 2, 1)
     }
     return found
