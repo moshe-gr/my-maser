@@ -7,93 +7,103 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private typealias Change = suspend (FinanceDao) -> Boolean
+
 class ChangeKeeperTest {
 
-    private val tried = mutableListOf<suspend (FinanceDao) -> Boolean>()
-    private var result: Boolean? = null
+    private val first: Change = { true }
+    private val second: Change = { true }
+    private val third: Change = { true }
+
+    private val tried = mutableListOf<Pair<Int, Change>>()
+
+    /** What there's no room for now. */
+    private val refused = mutableSetOf<Change>()
+    private var isAnythingChanged = true
     private var version = 0
     private var saved = 0
 
     private val keeper = ChangeKeeper(
         run = { runBlocking { it() } },
-        save = {
-            tried += it
-            result
+        save = { version, change ->
+            tried += version to change
+            if (change in refused) null else isAnythingChanged
         },
         dataVersion = { version }
     )
 
-    private val first: suspend (FinanceDao) -> Boolean = { true }
-    private val second: suspend (FinanceDao) -> Boolean = { true }
-
     private val unsaved get() = keeper.unsaved.value
 
-    private fun keep(change: suspend (FinanceDao) -> Boolean = first) =
-        keeper.keep(change) { saved++ }
+    private fun keep(vararg changes: Change) = changes.forEach { keeper.keep(it) { saved++ } }
 
     @Test
     fun `a change that couldn't be saved is told and can be tried again as it was`() {
-        keep()
+        refused += first
+        keep(first)
         assertEquals(listOf(first), unsaved.map { it.change })
         assertEquals(0, saved)
 
-        result = true
-        keeper.retry(unsaved)
-        assertEquals(listOf(first, first), tried)
+        refused.clear()
+        version++
+        keeper.retry()
+        // Of the data it was made in, whatever there is now.
+        assertEquals(listOf(0 to first, 0 to first), tried)
         assertEquals(1, saved)
         assertTrue(unsaved.isEmpty())
     }
 
     @Test
-    fun `another that fails doesn't take its place, and both are tried again in order`() {
-        keep(first)
-        keep(second)
+    fun `a later change never goes ahead of one that waits`() {
+        refused += first
+        keep(first, second)
         assertEquals(listOf(first, second), unsaved.map { it.change })
-
-        keeper.retry(unsaved)
+        keeper.retry()
         assertEquals(listOf(first, second), unsaved.map { it.change })
+        assertTrue(tried.none { it.second == second })
 
-        result = true
-        keeper.retry(unsaved)
-        assertEquals(listOf(first, second), tried.takeLast(2))
-        assertEquals(2, saved)
+        refused.clear()
+        tried.clear()
+        keep(third)
+        assertEquals(listOf(first, second, third), tried.map { it.second })
+        assertEquals(3, saved)
         assertTrue(unsaved.isEmpty())
     }
 
     @Test
+    fun `only what's left after one that fails waits`() {
+        refused += listOf(first, second)
+        keep(first, second, third)
+        refused -= first
+        keeper.retry()
+        assertEquals(listOf(second, third), unsaved.map { it.change })
+        assertEquals(1, saved)
+    }
+
+    @Test
     fun `one that fails again at once isn't the same as before, so it's told again`() {
-        keep()
+        refused += first
+        keep(first)
         val told = unsaved
-        keeper.retry(told)
+        keeper.retry()
         assertEquals(1, unsaved.size)
         assertNotEquals(told, unsaved)
     }
 
     @Test
-    fun `giving up what was told leaves one that failed since`() {
+    fun `giving up what was told leaves the way free for the next`() {
+        refused += first
         keep(first)
-        val told = unsaved
+        keeper.giveUp(unsaved)
         keep(second)
-        keeper.giveUp(told)
-        assertEquals(listOf(second), unsaved.map { it.change })
+        assertEquals(1, saved)
+        assertTrue(unsaved.isEmpty())
     }
 
     @Test
     fun `nothing to change isn't a failure`() {
-        result = false
-        keep()
+        isAnythingChanged = false
+        keep(first)
         assertTrue(unsaved.isEmpty())
         assertEquals(0, saved)
-    }
-
-    @Test
-    fun `it isn't tried again on data that replaced what it was for`() {
-        keep()
-        version++
-        result = true
-        keeper.retry(unsaved)
-        assertEquals(1, tried.size)
-        assertEquals(0, saved)
-        assertTrue(unsaved.isEmpty())
     }
 }

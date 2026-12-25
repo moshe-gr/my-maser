@@ -194,7 +194,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             }
         }.flowOn(Dispatchers.Default).whileShown()
 
-    private val keeper = ChangeKeeper(::runChange, store::save, store::dataVersion)
+    private val keeper = ChangeKeeper(::runChange, store::saveChange, store::dataVersion)
 
     /** What couldn't be saved, until the user tries it again or gives it up. */
     val unsaved: StateFlow<List<UnsavedChange>> = keeper.unsaved
@@ -390,7 +390,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun retryUnsaved(changes: List<UnsavedChange>) = keeper.retry(changes)
+    fun retryUnsaved() = keeper.retry()
 
     fun giveUpUnsaved(changes: List<UnsavedChange>) = keeper.giveUp(changes)
 

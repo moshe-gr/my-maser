@@ -196,10 +196,42 @@ class FinanceStoreTest {
         val long = Goal(name = "Long".repeat(100_000), target = 5_000, currency = "ILS")
         limitPages(1)
         assertNull(store.save { it.saveGoals(listOf(long)) })
+        val refused = store.saveChange(store.dataVersion) {
+            it.saveGoals(listOf(long))
+            true
+        }
+        assertNull(refused)
         assertEquals(before, dao.snapshot())
         limitPages(1_000_000)
         assertEquals(Unit, store.save { it.saveGoals(listOf(long)) })
         assertEquals(before.goals.size + 1, dao.goals().size)
+    }
+
+    @Test
+    fun aChangeIsNotMadeToOtherDataOrToWhatIsGone() = runBlocking {
+        fill()
+        val txn = dao.txns().first()
+        val version = store.dataVersion
+        assertEquals(true, store.saveChange(version) { it.note(txn.id, "Before") })
+        // The backup has another transaction of the same id.
+        val backup = dao.snapshot()
+        assertTrue(store.restore(backup))
+        assertEquals(false, store.saveChange(version) { it.note(txn.id, "After") })
+        assertEquals(backup, dao.snapshot())
+
+        val gone = BalancePoint(holdingId = 999, day = DAY, amount = 80)
+        val refused = store.saveChange(store.dataVersion) {
+            it.note(txn.id, "Half")
+            it.saveBalances(listOf(gone))
+            true
+        }
+        assertEquals(false, refused)
+        assertEquals(backup, dao.snapshot())
+    }
+
+    private suspend fun FinanceDao.note(id: Long, note: String): Boolean {
+        setNote(id, note)
+        return true
     }
 
     /** As a full phone does; never less than what's there already. */

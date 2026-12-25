@@ -198,6 +198,13 @@ interface FinanceDao {
         if (terms == null) deleteLoanTerms(id) else saveLoanTerms(listOf(terms))
     }
 
+    /** Asks [isCurrent] in the same transaction, so nothing can replace the data in between. */
+    @Transaction
+    suspend fun changeIf(
+        isCurrent: () -> Boolean,
+        change: suspend (FinanceDao) -> Boolean
+    ): Boolean = isCurrent() && change(this)
+
     @Query("UPDATE Txn SET note = :note WHERE id = :id")
     suspend fun setNote(id: Long, note: String)
 

@@ -18,7 +18,7 @@ import com.example.mymaser.finance.UnsavedChange
 @Composable
 internal fun UnsavedNotice(
     changes: List<UnsavedChange>,
-    onRetry: (List<UnsavedChange>) -> Unit,
+    onRetry: () -> Unit,
     onGiveUp: (List<UnsavedChange>) -> Unit
 ) {
     val host = remember { SnackbarHostState() }
@@ -32,7 +32,7 @@ internal fun UnsavedNotice(
             withDismissAction = true,
             duration = SnackbarDuration.Indefinite
         )
-        if (result == SnackbarResult.ActionPerformed) onRetry(changes) else onGiveUp(changes)
+        if (result == SnackbarResult.ActionPerformed) onRetry() else onGiveUp(changes)
     }
     SnackbarHost(host)
 }

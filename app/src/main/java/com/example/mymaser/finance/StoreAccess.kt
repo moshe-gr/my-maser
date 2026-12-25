@@ -1,5 +1,6 @@
 package com.example.mymaser.finance
 
+import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteException
 import android.util.Log
 import com.example.mymaser.finance.data.FinanceAccess
@@ -57,4 +58,24 @@ internal suspend fun <T : Any> FinanceStore.save(save: suspend (FinanceDao) -> T
         if (e is CancellationException || isOpen(db)) throw e
         null
     }
+}
+
+/**
+ * The same for a [change] of the user's, made when the data was of [version]. False when there's
+ * nothing to change, as all of it was replaced or what it's for is gone.
+ */
+internal suspend fun FinanceStore.saveChange(
+    version: Int,
+    change: suspend (FinanceDao) -> Boolean
+): Boolean? {
+    val isSaved = save { dao ->
+        try {
+            dao.changeIf({ dataVersion == version }, change)
+        } catch (e: SQLiteConstraintException) {
+            // It would be refused each time, and hold up all that was changed after it.
+            Log.w(TAG, "Couldn't change: ${e.javaClass.simpleName}")
+            false
+        }
+    }
+    return if (dataVersion == version) isSaved else false
 }

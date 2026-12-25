@@ -5,24 +5,29 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** A change that couldn't be saved, with all that was typed for it. */
 class UnsavedChange internal constructor(
     internal val change: suspend (FinanceDao) -> Boolean,
     internal val onSaved: suspend () -> Unit,
+    /** Of the data it was made in, as in any other the same ids are others'. */
     internal val dataVersion: Int
 )
 
 /**
- * Saves what the user changes, and keeps each change that couldn't be until they try it again or
- * give it up, as the dialog it was typed in is closed by then.
+ * Saves what the user changes, and keeps what couldn't be until it's tried again or given up, as
+ * the dialog it was typed in is closed by then. A change never goes ahead of one that waits, which
+ * would later put an older value in place of its own.
  */
 internal class ChangeKeeper(
     private val run: (suspend () -> Unit) -> Unit,
-    /** Null when it couldn't be saved. */
-    private val save: suspend (suspend (FinanceDao) -> Boolean) -> Boolean?,
+    /** Saves if the data is still of that version. Null when it couldn't be saved. */
+    private val save: suspend (version: Int, suspend (FinanceDao) -> Boolean) -> Boolean?,
     private val dataVersion: () -> Int
 ) {
+    private val mutex = Mutex()
     private val _unsaved = MutableStateFlow<List<UnsavedChange>>(emptyList())
 
     /** In the order they were made. */
@@ -31,29 +36,26 @@ internal class ChangeKeeper(
     /** A [change] says whether there was anything to change, and [onSaved] runs only if so. */
     fun keep(change: suspend (FinanceDao) -> Boolean, onSaved: suspend () -> Unit) {
         val made = UnsavedChange(change, onSaved, dataVersion())
-        run { save(made) }
+        run { saveInOrder(made) }
     }
 
-    /** One after the other, so that of two changes to the same thing the later one stays. */
-    fun retry(changes: List<UnsavedChange>) {
-        giveUp(changes)
-        run { changes.forEach { save(it) } }
-    }
+    fun retry() = run { saveInOrder() }
 
     fun giveUp(changes: List<UnsavedChange>) = _unsaved.update { it - changes.toSet() }
 
-    private suspend fun save(made: UnsavedChange) {
-        // Once all the data was replaced, the same ids are others'.
-        if (dataVersion() != made.dataVersion) return
-        when (save(made.change)) {
-            true -> made.onSaved()
-
-            false -> Unit
-
-            // A new one each time, or a retry that fails at once would look as if nothing happened.
-            null -> _unsaved.update {
-                it + UnsavedChange(made.change, made.onSaved, made.dataVersion)
+    /** What waits and then [made], up to the first that can't be saved. */
+    private suspend fun saveInOrder(made: UnsavedChange? = null) = mutex.withLock {
+        val all = _unsaved.value + listOfNotNull(made)
+        all.forEachIndexed { index, next ->
+            val isSaved = save(next.dataVersion, next.change)
+            if (isSaved == null) {
+                // New ones, or failing again at once would look as if nothing happened.
+                _unsaved.value = all.drop(index)
+                    .map { UnsavedChange(it.change, it.onSaved, it.dataVersion) }
+                return@withLock
             }
+            _unsaved.update { it - next }
+            if (isSaved) next.onSaved()
         }
     }
 }
