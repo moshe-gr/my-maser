@@ -1106,9 +1106,14 @@ class StatementParserTest {
         val read = parse(table(title, first, "02/12/2026 | הודעה | 0.00 | 900.00", last))
         assertEquals(listOf(1, 2), read.rows.map { it.day.dayOfMonth })
         // A day that can't be read isn't the one before it either.
-        val unsure = parse(table(title, first, "32/12/2026 | הודעה | 0.00 | 900.00", last))
-        assertEquals("חשמל", unsure.rows.single().description)
-        assertEquals(1, unsure.unread.size)
+        listOf("32/12/2026", "??/12/2026", "יום 2").forEach { day ->
+            val unsure = parse(table(title, first, "$day | הודעה | 0.00 | 900.00", last))
+            assertEquals(day, "חשמל", unsure.rows.single().description)
+            assertEquals(day, 1, unsure.unread.size)
+        }
+        // Words alone are no day, such as those of a balance brought over the page.
+        val nextPage = parse(table(title, first, "יתרה מועברת | | | 900.00", last))
+        assertEquals(listOf(1, 1), nextPage.rows.map { it.day.dayOfMonth })
     }
 
     @Test

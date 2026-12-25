@@ -293,7 +293,8 @@ private class StatementReader(
             readDay(date) ?: dayAbove(date, cells).takeUnless { TOTAL.containsMatchIn(text) }
         }
         if (day == null) {
-            if (cells[StatementColumn.Date].orEmpty().mayBeDay()) dayPrinted = null
+            // Words alone, such as those of a balance brought over the page, aren't a day.
+            if (cells[StatementColumn.Date].orEmpty().any(Char::isDigit)) dayPrinted = null
             readOther(cells, filled, text, isPlaced = row.size > 1)
             return
         }
@@ -329,9 +330,6 @@ private class StatementReader(
         return dayPrinted.takeIf { isNext }
     }
 
-    /** Whether it's there for a day, even one that can't be read. */
-    private fun String.mayBeDay(): Boolean = NUMBERS.matches(this) || looksLikeDate(this)
-
     /** With [isPlaced], the line's cells are in columns, so a whole number in one is an amount. */
     private fun readOther(
         cells: Map<StatementColumn, String>,
@@ -345,7 +343,8 @@ private class StatementReader(
             }
         // A shop may be called that too, and its line has a day even when it can't be read.
         val day = cells[StatementColumn.Date].orEmpty()
-        if (!day.mayBeDay() && TOTAL.containsMatchIn(text)) {
+        val hasDay = NUMBERS.matches(day) || looksLikeDate(day)
+        if (!hasDay && TOTAL.containsMatchIn(text)) {
             above.clear()
             if (isPending) return
             // Something else where the day should be: a total only if it adds up.
