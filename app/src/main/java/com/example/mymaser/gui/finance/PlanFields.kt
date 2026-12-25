@@ -99,7 +99,7 @@ internal fun DayRow(
     ControlRow(title = title, subtitle = day?.shortLabel()) {
         TextButton(onClick = { isPicking = true }) {
             Text(
-                stringResource(if (day == null) R.string.finance_choose else R.string.change)
+                stringResource(if (day == null) R.string.finance_choose else R.string.finance_edit)
             )
         }
     }

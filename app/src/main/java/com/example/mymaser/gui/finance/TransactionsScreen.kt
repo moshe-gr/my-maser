@@ -214,10 +214,11 @@ private val MASKED = Regex("$MASK\\d*")
 internal fun statementText(text: String): String =
     isolated(text.replace(MASKED) { "\u2066${it.value}\u2069" })
 
+/** Only the name is isolated: Android misplaces digits isolated with it at the end of a line. */
 @Composable
-internal fun Account.label(): String = isolated(
+internal fun Account.label(): String = isolated(name).let { name ->
     lastDigits?.let { stringResource(R.string.finance_account_label, name, it) } ?: name
-)
+}
 
 @Composable
 private fun AccountHeader(account: Account, onRename: (String) -> Unit, onDelete: () -> Unit) {
