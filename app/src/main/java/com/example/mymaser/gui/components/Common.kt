@@ -261,19 +261,34 @@ fun ChipRow(
     )
 }
 
-/** [wraps] is for a value of any length, such as a name; an amount stays in one line. */
+/**
+ * [wraps] is for a value of any length, such as a name; an amount stays in one line. TalkBack reads
+ * it by itself, unless it's [inButton], which is read with all that's in it.
+ */
 @Composable
 fun LabelValueRow(
     label: String,
     value: String,
     valueStyle: TextStyle,
     valueColor: Color = Color.Unspecified,
-    wraps: Boolean = false
+    wraps: Boolean = false,
+    inButton: Boolean = false
 ) {
+    val modifier = Modifier.fillMaxWidth()
+        .then(if (inButton) Modifier else Modifier.semantics(mergeDescendants = true) {})
+    if (isLargeText()) {
+        Column(modifier) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(text = value, style = valueStyle, color = valueColor)
+        }
+        return
+    }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {},
+        modifier = modifier,
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {

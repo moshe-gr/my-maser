@@ -24,9 +24,12 @@ import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.data.DecidedTxns
 import com.example.mymaser.finance.domain.Category
+import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthPart
+import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.EntriesReviewSheet
+import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.settings.MaserBasis
@@ -40,19 +43,27 @@ private const val CATEGORY = "category"
 private const val TXNS =
     "finance/transactions?$ACCOUNT={$ACCOUNT}&$MONTH={$MONTH}&$CATEGORY={$CATEGORY}"
 private const val ALL_ACCOUNTS = -1L
+private const val BUDGETS = "finance/budgets"
+private const val GOALS = "finance/goals"
+private const val NET_WORTH = "finance/worth"
+private const val HOLDING = "$NET_WORTH/{$ACCOUNT}"
 
 /** The title of a page opened over the Finances tab, or null for any other screen. */
 @StringRes
 internal fun financePageTitle(route: String?): Int? = when (route) {
     IMPORT -> R.string.finance_import_title
     TXNS -> R.string.finance_transactions
+    BUDGETS -> R.string.finance_budgets
+    GOALS -> R.string.finance_goals
+    NET_WORTH, HOLDING -> R.string.finance_net_worth
     else -> null
 }
 
 /** Opens the tab at the statement being imported. */
-internal fun NavHostController.openStatementImport() {
-    navigate(IMPORT) { launchSingleTop = true }
-}
+internal fun NavHostController.openStatementImport() = openOnce(IMPORT)
+
+/** A second tap before the page is there doesn't open it twice. */
+private fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
 
 private fun MonthPart.route() =
     "finance/transactions?$MONTH=$month&$CATEGORY=${category?.name.orEmpty()}"
@@ -81,25 +92,25 @@ internal fun NavGraphBuilder.financeGraph(
         Gated(viewModel) { backup ->
             val accounts by viewModel.accounts.collectAsStateWithLifecycle()
             val money by viewModel.money.collectAsStateWithLifecycle()
+            val plans by viewModel.plans.collectAsStateWithLifecycle()
             val gaps by viewModel.maserGaps.collectAsStateWithLifecycle()
             val suggestBackup by viewModel.suggestBackup.collectAsStateWithLifecycle()
             val import by viewModel.importer.state.collectAsStateWithLifecycle()
-            LaunchedEffect(money?.currencies, money?.firstDay) {
-                money?.let { viewModel.loadRates(it.currencies, it.firstDay ?: return@let) }
-            }
+            LoadRates(viewModel, money, plans)
             MaserReview(viewModel, maser)
             FinanceOverview(
                 accounts = accounts,
                 money = money,
+                plans = plans,
                 gaps = gaps,
                 suggestBackup = suggestBackup,
                 isImporting = import != StatementImport.Idle,
                 onContinueImport = navController::openStatementImport,
                 onImport = viewModel::importUris,
                 onScan = viewModel::importScan,
-                onOpenAccount = { navController.navigate("finance/transactions?$ACCOUNT=$it") },
-                onOpenAll = { navController.navigate("finance/transactions") },
-                onOpenPart = { navController.navigate(it.route()) },
+                onOpenAccount = { navController.openOnce("finance/transactions?$ACCOUNT=$it") },
+                onOpenAll = { navController.openOnce("finance/transactions") },
+                onOpenPart = { navController.openOnce(it.route()) },
                 cards = OverviewCards(
                     onReviewMissing = { viewModel.reviewForMaser(gaps?.missing.orEmpty()) },
                     onIgnoreMissing = {
@@ -109,6 +120,11 @@ internal fun NavGraphBuilder.financeGraph(
                         maser.onIgnored(viewModel.ignoreForMaser(gaps?.salaries.orEmpty()))
                     },
                     onBackUp = backup.onExport
+                ),
+                planLinks = PlanLinks(
+                    onOpenBudgets = { navController.openOnce(BUDGETS) },
+                    onOpenGoals = { navController.openOnce(GOALS) },
+                    onOpenNetWorth = { navController.openOnce(NET_WORTH) }
                 ),
                 onRestore = backup.onRestore,
                 onDeleteAll = viewModel::deleteAll
@@ -185,6 +201,96 @@ internal fun NavGraphBuilder.financeGraph(
             )
         }
     }
+    planPages(navController, viewModel)
+}
+
+/** The pages for planning ahead, each reached from the overview. */
+private fun NavGraphBuilder.planPages(
+    navController: NavHostController,
+    viewModel: FinanceViewModel
+) {
+    val planner = viewModel.planner
+    composable(BUDGETS) {
+        Planned(viewModel) { money, plans ->
+            BudgetsScreen(
+                money,
+                plans.budgets,
+                BudgetActions(onSet = planner::setBudget, onRemove = planner::removeBudget)
+            )
+        }
+    }
+    composable(GOALS) {
+        Planned(viewModel) { money, plans ->
+            GoalsScreen(
+                plans.goals,
+                money.currency,
+                GoalActions(
+                    onSave = planner::saveGoal,
+                    onAdd = planner::addToGoal,
+                    onDelete = planner::deleteGoal
+                )
+            )
+        }
+    }
+    composable(NET_WORTH) {
+        Planned(viewModel) { money, plans ->
+            NetWorthScreen(
+                money,
+                plans.worth,
+                onOpenAccount = { navController.openOnce("finance/transactions?$ACCOUNT=$it") },
+                onOpenHolding = { navController.openOnce("$NET_WORTH/$it") },
+                onAdd = planner::addHolding
+            )
+        }
+    }
+    composable(
+        HOLDING,
+        arguments = listOf(navArgument(ACCOUNT) { type = NavType.LongType })
+    ) { entry ->
+        val id = entry.arguments?.getLong(ACCOUNT)
+        Planned(viewModel) { _, plans ->
+            val worth = plans.worth.firstOrNull { it.holding?.id == id }
+            val holding = worth?.holding
+            if (holding == null) {
+                // Deleted since, as with all the data, or on the same page opened twice.
+                LaunchedEffect(Unit) { navController.popBackStack(HOLDING, inclusive = true) }
+                return@Planned
+            }
+            HoldingScreen(
+                holding,
+                worth,
+                plans.loanTerms.firstOrNull { it.holdingId == id },
+                HoldingActions(
+                    onSetBalance = planner::setBalance,
+                    onDeleteBalance = { planner.deleteBalance(holding, it) },
+                    onChange = { name, terms -> planner.changeHolding(holding, name, terms) },
+                    onDelete = {
+                        navController.popBackStack(HOLDING, inclusive = true)
+                        planner.deleteHolding(holding)
+                    }
+                )
+            )
+        }
+    }
+}
+
+/** Behind the lock, once what's planned was read. */
+@Composable
+private fun Planned(viewModel: FinanceViewModel, content: @Composable (Money, Plans) -> Unit) =
+    Gated(viewModel) {
+        val money by viewModel.money.collectAsStateWithLifecycle()
+        val plans by viewModel.plans.collectAsStateWithLifecycle()
+        LoadRates(viewModel, money, plans)
+        content(money ?: return@Gated, plans ?: return@Gated)
+    }
+
+@Composable
+private fun LoadRates(viewModel: FinanceViewModel, money: Money?, plans: Plans?) {
+    val used = money?.currencies.orEmpty() + plans?.currencies.orEmpty() +
+        setOfNotNull(money?.currency)
+    val today = rememberToday()
+    val since = listOfNotNull(money?.firstDay, plans?.ratesFrom(today)).minOrNull()
+    LaunchedEffect(used, since) { viewModel.loadRates(used, since ?: return@LaunchedEffect) }
 }
 
 /** Behind the lock with the rest, as it shows what the statements say. */

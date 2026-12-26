@@ -275,22 +275,34 @@ fun ReminderDayRow(day: LocalDate?, onChange: (LocalDate?) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReminderDayPicker(
     day: LocalDate?,
     onPick: (LocalDate) -> Unit,
     onDismiss: () -> Unit
 ) {
+    // Today's reminders may have been sent already.
     val tomorrow = rememberToday().plusDays(1)
+    DayPicker(day, from = tomorrow, until = LocalDate.MAX, onPick, onDismiss)
+}
+
+/** Starts at [day], or at the nearest one that can be chosen. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DayPicker(
+    day: LocalDate?,
+    from: LocalDate,
+    until: LocalDate,
+    onPick: (LocalDate) -> Unit,
+    onDismiss: () -> Unit
+) {
     val state = rememberDatePickerState(
-        initialSelectedDateMillis = (day?.takeIf { it >= tomorrow } ?: tomorrow).pickerMillis(),
-        // Today's reminders may have been sent already.
+        initialSelectedDateMillis = (day ?: from).coerceIn(from, until).pickerMillis(),
         selectableDates = object : SelectableDates {
             override fun isSelectableDate(utcTimeMillis: Long) =
-                utcTimeMillis >= tomorrow.pickerMillis()
+                utcTimeMillis.pickedDay() in from..until
 
-            override fun isSelectableYear(year: Int) = year >= tomorrow.year
+            override fun isSelectableYear(year: Int) = year in from.year..until.year
         }
     )
     DatePickerDialog(

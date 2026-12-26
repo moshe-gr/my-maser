@@ -76,6 +76,7 @@ import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.rememberAmountInput
 import com.example.mymaser.gui.finance.MaserLinks
 import com.example.mymaser.gui.finance.SecureWindow
+import com.example.mymaser.gui.finance.UnsavedDialog
 import com.example.mymaser.gui.finance.financeGraph
 import com.example.mymaser.gui.finance.financePageTitle
 import com.example.mymaser.gui.finance.openStatementImport
@@ -581,6 +582,15 @@ fun MainScreen(
                 )
             }
         }
+    }
+
+    // On every screen, as the user may have left Finances by now.
+    val hasUnsaved by financeViewModel.hasUnsaved.collectAsStateWithLifecycle()
+    if (hasUnsaved) {
+        UnsavedDialog(
+            onRetry = financeViewModel::retryUnsaved,
+            onGiveUp = financeViewModel::giveUpUnsaved
+        )
     }
 }
 

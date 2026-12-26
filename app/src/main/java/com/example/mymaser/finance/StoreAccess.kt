@@ -1,10 +1,16 @@
 package com.example.mymaser.finance
 
+import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteException
 import android.util.Log
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceStore
+import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -56,5 +62,34 @@ internal suspend fun <T : Any> FinanceStore.save(save: suspend (FinanceDao) -> T
     } catch (e: IllegalStateException) {
         if (e is CancellationException || isOpen(db)) throw e
         null
+    }
+}
+
+/**
+ * The same for a [change] of the user's, made when the data was of [version]. False when there's
+ * nothing to change, as all of it was replaced or what it's for is gone.
+ */
+internal suspend fun FinanceStore.saveChange(
+    version: Int,
+    change: suspend (FinanceDao) -> Boolean
+): Boolean? {
+    val isSaved = save { dao ->
+        try {
+            dao.changeIf({ dataVersion == version }, change)
+        } catch (e: SQLiteConstraintException) {
+            // It would be refused each time, and hold up all that was changed after it.
+            Log.w(TAG, "Couldn't change: ${e.javaClass.simpleName}")
+            false
+        }
+    }
+    return if (dataVersion == version) isSaved else false
+}
+
+/** For what only tells when to suggest a backup: on a full phone it's left as it was. */
+internal suspend fun DataStore<Preferences>.noteDays(change: (MutablePreferences) -> Unit) {
+    try {
+        edit { change(it) }
+    } catch (e: IOException) {
+        Log.w(TAG, "Couldn't note the day: ${e.javaClass.simpleName}")
     }
 }

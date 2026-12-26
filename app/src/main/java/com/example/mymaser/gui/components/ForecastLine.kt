@@ -12,8 +12,11 @@ import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.formatPercent
 import com.example.mymaser.gui.theme.maserColors
+import com.example.mymaser.history.MonthProjection
+import com.example.mymaser.history.MonthTotal
 import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.YearPace
+import kotlin.math.abs
 
 private const val CLEAR_TOLERANCE = 0.5
 private const val PACE_DIGITS = 1
@@ -53,6 +56,14 @@ fun balanceText(balance: Double): String = when {
         )
 
     else -> stringResource(R.string.forecast_state_clear)
+}
+
+/** For a chart, in which what's called clear is zero. Empty when nothing is owed in any month. */
+internal fun balancesToDraw(months: List<MonthProjection>): List<MonthTotal> {
+    if (months.none { it.balance > CLEAR_TOLERANCE }) return emptyList()
+    return months.map { [month, balance] ->
+        MonthTotal(month, if (abs(balance) <= CLEAR_TOLERANCE) 0.0 else balance)
+    }
 }
 
 @Composable

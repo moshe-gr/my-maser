@@ -216,8 +216,13 @@ class MaserGapsTest {
             listOf(BANK_ACCOUNT),
             listOf(statement),
             listOf(txn),
-            emptyList(),
-            emptyList()
+            layouts = emptyList(),
+            rules = emptyList(),
+            budgets = emptyList(),
+            goals = emptyList(),
+            holdings = emptyList(),
+            balances = emptyList(),
+            loanTerms = emptyList()
         )
 
         fun isKept(txn: Txn, vararg history: History): Boolean {
@@ -333,8 +338,13 @@ class MaserGapsTest {
             listOf(BANK_ACCOUNT, card),
             listOf(statement, statement.copy(id = 2, accountId = 2)),
             listOf(bank, refund),
-            emptyList(),
-            emptyList()
+            layouts = emptyList(),
+            rules = emptyList(),
+            budgets = emptyList(),
+            goals = emptyList(),
+            holdings = emptyList(),
+            balances = emptyList(),
+            loanTerms = emptyList()
         )
 
         fun link(amount: Float) = withoutLostEntries(

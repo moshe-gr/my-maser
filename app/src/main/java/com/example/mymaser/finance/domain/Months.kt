@@ -33,10 +33,11 @@ data class MonthOverview(
 class Money(
     val sorted: List<SortedTxn>,
     val accounts: List<Account>,
-    private val statements: List<Statement>,
+    val statements: List<Statement>,
     val currency: String,
     private val rates: RateTable
 ) {
+    private val byStatement = sorted.byStatement()
     val months: ClosedRange<YearMonth>? = monthsOf(sorted)
     val latest: YearMonth? = latestMonth(sorted)
 
@@ -45,11 +46,22 @@ class Money(
     val firstDay: LocalDate? = sorted.minOfOrNull { it.countedOn }
 
     fun month(month: YearMonth): MonthOverview =
-        monthOverview(sorted, month, currency, accounts, statements) { amount, from, day ->
-            rates.convert(minorToAmount(amount), from, currency, day.toEpochDay())
-                // A refund is rounded as its purchase was, so that they cancel out.
-                ?.let { (abs(it) * MINOR_PER_UNIT).roundToLong() * if (it < 0) -1 else 1 }
-        }
+        monthOverview(sorted, month, currency, accounts, statements, byStatement, ::convert)
+
+    /** The month the user [chose], as long as there's anything in it, or the latest. */
+    fun shownMonth(chosen: String?, today: LocalDate): YearMonth {
+        val all = months ?: return YearMonth.from(today)
+        return (chosen?.let(YearMonth::parse) ?: latest ?: all.endInclusive).coerceIn(all)
+    }
+
+    /** An [amount] of a currency on a [day] in [currency], or null without a rate. */
+    fun convert(amount: Long, from: String, day: LocalDate): Long? = if (from == currency) {
+        amount
+    } else {
+        rates.convert(minorToAmount(amount), from, currency, day.toEpochDay())
+            // A refund is rounded as its purchase was, so that they cancel out.
+            ?.let { (abs(it) * MINOR_PER_UNIT).roundToLong() * if (it < 0) -1 else 1 }
+    }
 }
 
 internal const val MINOR_PER_UNIT = 100
@@ -63,9 +75,11 @@ private const val GAP_DAYS = 28L
 /** From one charge of a card to the next, which a weekend or a holiday may put off. */
 private const val CHARGE_DAYS = 35L
 
-/** The currency most transactions are in; the others are converted to it. */
-fun mainCurrency(sorted: List<SortedTxn>): String? =
-    sorted.groupingBy { it.txn.currency }.eachCount().maxByOrNull { it.value }?.key
+/** The currency most transactions are in, or [chosen] without any; others are converted to it. */
+fun mainCurrency(sorted: List<SortedTxn>, chosen: String): String =
+    sorted.groupingBy { it.txn.currency }.eachCount().maxByOrNull { it.value }?.key ?: chosen
+
+private fun List<SortedTxn>.byStatement() = groupBy { it.txn.statementId }
 
 /** From the first month with a transaction to the last. */
 fun monthsOf(sorted: List<SortedTxn>): ClosedRange<YearMonth>? {
@@ -88,6 +102,8 @@ fun monthOverview(
     currency: String,
     accounts: List<Account>,
     statements: List<Statement>,
+    /** Grouped only once for many months, as there may be thousands. */
+    byStatement: Map<Long, List<SortedTxn>> = sorted.byStatement(),
     convert: (amount: Long, from: String, day: LocalDate) -> Long?
 ): MonthOverview {
     var unconverted = 0
@@ -114,7 +130,7 @@ fun monthOverview(
             .sortedByDescending { it.total },
         unconverted = unconverted,
         incomplete = accounts.filter { account ->
-            periods(statements.filter { it.accountId == account.id }, sorted).none {
+            periods(statements.filter { it.accountId == account.id }, byStatement).none {
                 !it.from.isAfter(month.atDay(1).plusDays(QUIET_DAYS)) &&
                     !it.until.isBefore(month.atEndOfMonth().minusDays(QUIET_DAYS))
             }
@@ -143,8 +159,7 @@ private class Period(
 }
 
 /** What [statements] of one account cover, as one period where they follow each other. */
-private fun periods(statements: List<Statement>, sorted: List<SortedTxn>): List<Period> {
-    val txnsOf = sorted.groupBy { it.txn.statementId }
+private fun periods(statements: List<Statement>, txnsOf: Map<Long, List<SortedTxn>>): List<Period> {
     val each = statements.map { statement ->
         val txns = txnsOf[statement.id].orEmpty()
         val chargedOn = txns.filter { it.kind == StatementKind.Card }

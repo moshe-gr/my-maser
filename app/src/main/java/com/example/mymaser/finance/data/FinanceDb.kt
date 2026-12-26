@@ -19,10 +19,15 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         Statement::class,
         Txn::class,
         StatementLayout::class,
-        ShopRule::class
+        ShopRule::class,
+        Budget::class,
+        Goal::class,
+        Holding::class,
+        BalancePoint::class,
+        LoanTerms::class
     ],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)]
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)]
 )
 @TypeConverters(FinanceConverters::class)
 abstract class FinanceDb : RoomDatabase() {

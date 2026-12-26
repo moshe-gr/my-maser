@@ -7,13 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.ai.names
 import com.example.mymaser.currency.CurrencyRepository
-import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.dataStore
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
@@ -30,6 +28,7 @@ import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.DonationNames
 import com.example.mymaser.finance.domain.MaserGaps
 import com.example.mymaser.finance.domain.Money
+import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.findMaserGaps
@@ -49,6 +48,7 @@ import com.example.mymaser.history.NewEntry
 import com.example.mymaser.settings.MaserBasis
 import com.example.mymaser.settings.SettingsKeys
 import com.example.mymaser.settings.aiEnabledFlow
+import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.maserBasisFlow
 import com.example.mymaser.settings.nameAliasesFlow
 import java.time.LocalDate
@@ -142,12 +142,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             }
         },
         history.map { it.names(isDonation = true) }.distinctUntilChanged().map(::DonationNames),
-        currencies.rates
-    ) { stored, names, rates ->
+        currencies.rates,
+        app.displayCurrencyFlow()
+    ) { stored, names, rates, chosen ->
         if (stored == null) return@combine null
         val [accounts, statements, txns, rules] = stored
         val sorted = sortTxns(accounts, statements, txns, rules, names::isIn)
-        Money(sorted, accounts, statements, mainCurrency(sorted) ?: DEFAULT_CURRENCY, rates)
+        Money(sorted, accounts, statements, mainCurrency(sorted, chosen), rates)
     }.flowOn(Dispatchers.Default).whileShown()
 
     /** Newest first; null until read. */
@@ -189,13 +190,30 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             }
         }.flowOn(Dispatchers.Default).whileShown()
 
+    private val keeper = ChangeKeeper.getInstance(application)
+
+    /** Whether something couldn't be saved, until the user tries it again or gives it up. */
+    val hasUnsaved: StateFlow<Boolean> = keeper.hasUnsaved
+
+    val planner = PlanKeeper(store, money, ::changePlans)
+
+    /** Null until read. */
+    val plans: StateFlow<Plans?> = planner.plans.flowOn(Dispatchers.Default).whileShown()
+
     val suggestBackup: StateFlow<Boolean> = combine(
         statements,
+        plans,
         app.dataStore.data.map {
             it.day(SettingsKeys.FINANCE_CHANGED_DAY) to it.day(SettingsKeys.FINANCE_BACKED_UP_DAY)
         }.distinctUntilChanged()
-    ) { statements, [changedOn, backedUpOn] ->
-        shouldSuggestBackup(statements.orEmpty(), changedOn, backedUpOn, LocalDate.now())
+    ) { statements, plans, [changedOn, backedUpOn] ->
+        shouldSuggestBackup(
+            statements.orEmpty(),
+            changedOn,
+            backedUpOn,
+            LocalDate.now(),
+            hasPlans = plans?.hasAny == true
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
     /** Whether photos and scans may be sent to be read; null until known. */
@@ -204,6 +222,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     /** The statements being imported. */
     val importer = StatementImporter(application, store, viewModelScope, ::runChange)
+
+    init {
+        viewModelScope.launch { keeper.importsAffected.collect { importer.refresh() } }
+    }
 
     private val _backup = MutableStateFlow<BackupWork>(BackupWork.Idle)
     val backup: StateFlow<BackupWork> = _backup.asStateFlow()
@@ -243,7 +265,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun importFiles(files: List<StatementFile>) = importer.add(files.map { { it } })
 
     /** Does nothing once a backup was restored, which may have a statement of the same id. */
-    fun undoImport(saved: SavedStatement) = changeIf { it.undo(saved, store::dataVersion) }
+    fun undoImport(saved: SavedStatement) = changeIf { dao, version -> dao.undo(saved, version) }
 
     // Accounts and transactions.
 
@@ -320,43 +342,54 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             one.txn.ruleKey(one.kind)?.let { it to saved.name }
         }.toMap()
         val ids = entries.mapValues { it.value.id }
-        changeIf { it.decideMaser(reviewed, ids, names, store::dataVersion) }
+        changeIf { dao, version -> dao.decideMaser(reviewed, ids, names, version) }
     }
 
     /** The user says none of [txns] are for the records. */
     fun ignoreForMaser(txns: List<SortedTxn>): DecidedTxns {
         val ids = txns.map { it.txn.id }.toSet()
         val decided = DecidedTxns(ids, store.dataVersion)
-        changeIf { it.decideMaser(decided, emptyMap(), emptyMap(), store::dataVersion) }
+        changeIf { dao, version -> dao.decideMaser(decided, emptyMap(), emptyMap(), version) }
         return decided
     }
 
     /** Does nothing once a backup was restored, whose transactions may have the same ids. */
-    fun undoMaser(decided: DecidedTxns) = changeIf { it.undecideMaser(decided, store::dataVersion) }
+    fun undoMaser(decided: DecidedTxns) =
+        changeIf { dao, version -> dao.undecideMaser(decided, version) }
 
     fun setNote(txn: Txn, note: String) = change { it.setNote(txn.id, note.trim()) }
 
-    /** For all but an import, whose statement has its own day. */
-    private fun change(change: suspend (FinanceDao) -> Unit) = changeIf {
-        change(it)
+    private fun change(change: suspend (FinanceDao) -> Unit) = changeIf { dao, _ ->
+        change(dao)
         true
     }
 
-    /** The same for a [change] that says whether there was anything to change. */
-    private fun changeIf(change: suspend (FinanceDao) -> Boolean) = runChange {
-        if (store.save(change) != true) return@runChange
-        app.dataStore.edit {
-            it[SettingsKeys.FINANCE_CHANGED_DAY] = LocalDate.now().toEpochDay()
-        }
-        importer.refresh()
+    /**
+     * The same for a [change] that says whether there was anything to change. It's given what tells
+     * the version of the data, as it may wait for longer than this ViewModel is there.
+     */
+    private fun changeIf(change: suspend (FinanceDao, dataVersion: () -> Int) -> Boolean) {
+        val version = store::dataVersion
+        keeper.keep(affectsImports = true) { change(it, version) }
     }
+
+    /** No import goes by the plans, so one that's being read isn't started over. */
+    private fun changePlans(change: suspend (FinanceDao) -> Unit) =
+        keeper.keep(affectsImports = false) {
+            change(it)
+            true
+        }
+
+    fun retryUnsaved() = keeper.retry()
+
+    fun giveUpUnsaved() = keeper.giveUp()
 
     // Backup and deletion.
 
     fun export(target: Uri, password: String) = backUp {
         val isDone = store.export(target, password)
         if (isDone) {
-            app.dataStore.edit {
+            app.dataStore.noteDays {
                 it[SettingsKeys.FINANCE_BACKED_UP_DAY] = LocalDate.now().toEpochDay()
             }
         }
@@ -400,7 +433,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         closeMaserReview()
         runChange {
             store.deleteAll()
-            app.dataStore.edit {
+            app.dataStore.noteDays {
                 it.remove(SettingsKeys.FINANCE_BACKED_UP_DAY)
                 it.remove(SettingsKeys.FINANCE_CHANGED_DAY)
             }

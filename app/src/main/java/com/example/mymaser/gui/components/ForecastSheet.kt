@@ -25,7 +25,6 @@ import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.formatSignedCurrency
 import com.example.mymaser.gui.theme.maserColors
 import com.example.mymaser.gui.theme.tabular
-import com.example.mymaser.history.MonthTotal
 import com.example.mymaser.history.SourceProjection
 import com.example.mymaser.history.TaxYearCredit
 import com.example.mymaser.history.YearEndForecast
@@ -59,14 +58,12 @@ fun ForecastSheet(
             if (forecast != null) {
                 Text(forecastText(forecast), style = MaterialTheme.typography.bodyLarge)
                 ForecastPath(forecast)
-                if (forecast.months.any { it.balance > 0 }) {
-                    MonthlyBarChart(
-                        months = forecast.months.map { MonthTotal(it.month, it.balance) },
-                        color = MaterialTheme.colorScheme.primary,
-                        title = stringResource(R.string.forecast_chart_title),
-                        valueText = { balanceText(it) }
-                    )
-                }
+                MonthlyBarChart(
+                    months = balancesToDraw(forecast.months),
+                    color = MaterialTheme.colorScheme.primary,
+                    title = stringResource(R.string.forecast_chart_title),
+                    valueText = { balanceText(it) }
+                )
                 val sources = forecast.sources.filter { it.total != 0.0 }
                 if (sources.isNotEmpty()) {
                     SectionTitle(stringResource(R.string.forecast_sources_title))
