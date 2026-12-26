@@ -108,9 +108,9 @@ internal fun NavGraphBuilder.financeGraph(
                 onContinueImport = navController::openStatementImport,
                 onImport = viewModel::importUris,
                 onScan = viewModel::importScan,
-                onOpenAccount = { navController.navigate("finance/transactions?$ACCOUNT=$it") },
-                onOpenAll = { navController.navigate("finance/transactions") },
-                onOpenPart = { navController.navigate(it.route()) },
+                onOpenAccount = { navController.openOnce("finance/transactions?$ACCOUNT=$it") },
+                onOpenAll = { navController.openOnce("finance/transactions") },
+                onOpenPart = { navController.openOnce(it.route()) },
                 cards = OverviewCards(
                     onReviewMissing = { viewModel.reviewForMaser(gaps?.missing.orEmpty()) },
                     onIgnoreMissing = {
@@ -237,7 +237,7 @@ private fun NavGraphBuilder.planPages(
             NetWorthScreen(
                 money,
                 plans.worth,
-                onOpenAccount = { navController.navigate("finance/transactions?$ACCOUNT=$it") },
+                onOpenAccount = { navController.openOnce("finance/transactions?$ACCOUNT=$it") },
                 onOpenHolding = { navController.openOnce("$NET_WORTH/$it") },
                 onAdd = planner::addHolding
             )

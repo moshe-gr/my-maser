@@ -1,76 +1,129 @@
 package com.example.mymaser.finance
 
+import android.content.Context
+import com.example.mymaser.dataStore
 import com.example.mymaser.finance.data.FinanceDao
+import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.settings.SettingsKeys
+import java.time.LocalDate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** A change that couldn't be saved, with all that was typed for it. */
-class UnsavedChange internal constructor(
-    internal val change: suspend (FinanceDao) -> Boolean,
-    internal val onSaved: suspend () -> Unit,
+/** Or a retry that fails at once would look as if nothing happened. */
+private const val RETRY_DELAY_MS = 300L
+
+private class Change(
+    val make: suspend (FinanceDao) -> Boolean,
+    val affectsImports: Boolean,
     /** Of the data it was made in, as in any other the same ids are others'. */
-    internal val dataVersion: Int,
-    /** The same however often it's told. */
-    internal val key: Any = Any()
-) {
-    /** A new one, or failing again at once would look as if nothing happened. */
-    internal fun toldAgain() = UnsavedChange(change, onSaved, dataVersion, key)
-}
+    val dataVersion: Int
+)
 
 /**
- * Saves what the user changes, and keeps what couldn't be until it's tried again or given up, as
- * the dialog it was typed in is closed by then. A change never goes ahead of one that waits, which
- * would later put an older value in place of its own.
+ * Saves what the user changes. One that can't be saved waits, as the dialog it was typed in is
+ * closed by then, and the user is asked whether to try again or give up. Those made before the
+ * question is there wait behind it: saved first, they would be undone by the older one.
  */
 internal class ChangeKeeper(
-    private val run: (suspend () -> Unit) -> Unit,
+    /** Has to outlive the screens, and to start what's launched in it in that order. */
+    private val scope: CoroutineScope,
     /** Saves if the data is still of that version. Null when it couldn't be saved. */
     private val save: suspend (version: Int, suspend (FinanceDao) -> Boolean) -> Boolean?,
-    private val dataVersion: () -> Int
+    private val dataVersion: () -> Int,
+    private val onSaved: suspend () -> Unit,
+    private val retryDelayMs: Long = RETRY_DELAY_MS
 ) {
     private val mutex = Mutex()
-    private val _unsaved = MutableStateFlow<List<UnsavedChange>>(emptyList())
 
-    /** In the order they were made. */
-    val unsaved: StateFlow<List<UnsavedChange>> = _unsaved.asStateFlow()
+    /** In the order they were made. Only used under [mutex]. */
+    private val waiting = ArrayDeque<Change>()
 
-    /** A [change] says whether there was anything to change, and [onSaved] runs only if so. */
-    fun keep(change: suspend (FinanceDao) -> Boolean, onSaved: suspend () -> Unit) {
-        val made = UnsavedChange(change, onSaved, dataVersion())
-        run { saveInOrder(made) }
-    }
+    private val _hasUnsaved = MutableStateFlow(false)
 
-    fun retry() = run { saveInOrder() }
+    /** Whether the user has to be asked. Not while it's being tried again. */
+    val hasUnsaved: StateFlow<Boolean> = _hasUnsaved.asStateFlow()
 
-    fun giveUp(changes: List<UnsavedChange>) {
-        val keys = changes.map { it.key }.toSet()
-        _unsaved.update { waiting -> waiting.filterNot { it.key in keys } }
-    }
+    private val _importsAffected = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    /** What waits and then [made], up to the first that can't be saved. */
-    private suspend fun saveInOrder(made: UnsavedChange? = null) = mutex.withLock {
-        // Any of them may be given up while another is being saved.
-        for (next in _unsaved.value) {
-            if (next !in _unsaved.value) continue
-            val isSaved = save(next.dataVersion, next.change)
-            if (isSaved == null && next in _unsaved.value) {
-                _unsaved.update { waiting ->
-                    (waiting + listOfNotNull(made)).map { it.toldAgain() }
-                }
-                return@withLock
-            }
-            giveUp(listOf(next))
-            if (isSaved == true) next.onSaved()
+    /** Something an import goes by was changed. */
+    val importsAffected: SharedFlow<Unit> = _importsAffected.asSharedFlow()
+
+    /** [change] says whether there was anything to change. It may be held for long. */
+    fun keep(affectsImports: Boolean, change: suspend (FinanceDao) -> Boolean) {
+        val made = Change(change, affectsImports, dataVersion())
+        inTurn {
+            waiting += made
+            saveWaiting()
         }
-        if (made == null) return@withLock
-        when (save(made.dataVersion, made.change)) {
-            true -> made.onSaved()
-            false -> Unit
-            null -> _unsaved.update { it + made }
+    }
+
+    fun retry() = inTurn {
+        if (waiting.isEmpty()) return@inTurn
+        _hasUnsaved.value = false
+        delay(retryDelayMs)
+        saveWaiting()
+    }
+
+    /** Gives up all that wait. */
+    fun giveUp() = inTurn {
+        waiting.clear()
+        _hasUnsaved.value = false
+    }
+
+    private fun inTurn(work: suspend () -> Unit) {
+        scope.launch { mutex.withLock { work() } }
+    }
+
+    /** Up to the first that can't be saved. */
+    private suspend fun saveWaiting() {
+        _hasUnsaved.value = false
+        while (waiting.isNotEmpty()) {
+            val next = waiting.first()
+            val isSaved = save(next.dataVersion, next.make)
+            if (isSaved == null) {
+                _hasUnsaved.value = true
+                return
+            }
+            waiting.removeFirst()
+            if (!isSaved) continue
+            onSaved()
+            if (next.affectsImports) _importsAffected.tryEmit(Unit)
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var instance: ChangeKeeper? = null
+
+        /** One for all windows, as they change the same data. */
+        fun getInstance(context: Context): ChangeKeeper = instance ?: synchronized(this) {
+            instance ?: create(context.applicationContext).also { instance = it }
+        }
+
+        private fun create(appContext: Context): ChangeKeeper {
+            val store = FinanceStore.getInstance(appContext)
+            return ChangeKeeper(
+                CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+                store::saveChange,
+                store::dataVersion,
+                // For all but an import, whose statement has its own day.
+                onSaved = {
+                    appContext.dataStore.noteDays {
+                        it[SettingsKeys.FINANCE_CHANGED_DAY] = LocalDate.now().toEpochDay()
+                    }
+                }
+            )
         }
     }
 }

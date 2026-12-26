@@ -661,6 +661,9 @@
     <string name="finance_hide">Hide</string>
     <string name="finance_save_none">Save, nothing new to add</string>
     <string name="finance_not_saved">Couldn\'t save. Check that the phone has free storage.</string>
+    <string name="finance_unsaved_title">Not saved yet</string>
+    <string name="finance_unsaved_text">What you changed in Finances couldn\'t be saved, probably because the phone is out of free storage. Free up some space, then come back and tap Retry. Don\'t close the app until it\'s saved, or the change will be lost.</string>
+    <string name="finance_unsaved_give_up">Don\'t save</string>
     <string name="finance_changed_meanwhile">The account changed meanwhile. Check the transactions again and save.</string>
     <string name="import_unsure">It isn\'t clear what this is. Tick it if it belongs here.</string>
     <string name="finance_left">Left</string>
@@ -876,6 +879,10 @@
     <plurals name="finance_budgets_unconverted">
         <item quantity="one">%d budget in another currency isn\'t counted, as there\'s no exchange rate for it.</item>
         <item quantity="other">%d budgets in other currencies aren\'t counted, as there\'s no exchange rate for them.</item>
+    </plurals>
+    <plurals name="finance_without_rate">
+        <item quantity="one">%d without an exchange rate</item>
+        <item quantity="other">%d without an exchange rate</item>
     </plurals>
     <plurals name="finance_goals_count">
         <item quantity="one">%d goal</item>

@@ -313,6 +313,7 @@ class FinanceStore internal constructor(
 
     /** Unreadable data is given up on only once the backup is safely in its place. */
     private suspend fun replaceUnreadable(snapshot: FinanceSnapshot): Boolean {
+        val version = dataVersion
         try {
             old.setAside()
             val db = (openFile() as? FinanceAccess.Ready)?.db
@@ -333,19 +334,27 @@ class FinanceStore internal constructor(
         } catch (e: IOException) {
             Log.w(TAG, "Restore failed: ${e.javaClass.simpleName}")
         }
+        // The old data is put back, whatever was in its place meanwhile.
+        _dataVersion.set(version)
         if (!tidy()) _access.value = FinanceAccess.Unavailable
         return false
     }
 
-    private suspend fun replaceAll(db: FinanceDb, snapshot: FinanceSnapshot): Boolean = try {
-        db.withTransaction {
-            db.dao().replaceAll(snapshot)
-            _dataVersion.incrementAndGet()
+    private suspend fun replaceAll(db: FinanceDb, snapshot: FinanceSnapshot): Boolean {
+        var raised: Int? = null
+        return try {
+            db.withTransaction {
+                db.dao().replaceAll(snapshot)
+                // In here, so that no change comes between the two.
+                raised = _dataVersion.incrementAndGet()
+            }
+            true
+        } catch (e: SQLiteException) {
+            Log.w(TAG, "Restore failed: ${e.javaClass.simpleName}")
+            // A full phone may only show when it's all written, and then nothing was replaced.
+            raised?.let { _dataVersion.compareAndSet(it, it - 1) }
+            false
         }
-        true
-    } catch (e: SQLiteException) {
-        Log.w(TAG, "Restore failed: ${e.javaClass.simpleName}")
-        false
     }
 
     companion object {

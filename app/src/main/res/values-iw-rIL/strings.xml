@@ -685,6 +685,9 @@
     <string name="finance_hide">הסתר</string>
     <string name="finance_save_none">שמור, אין תנועות חדשות</string>
     <string name="finance_not_saved">השמירה נכשלה. בדוק שיש בטלפון מקום פנוי.</string>
+    <string name="finance_unsaved_title">עוד לא נשמר</string>
+    <string name="finance_unsaved_text">השינוי האחרון בכספים לא נשמר, כנראה כי אין בטלפון מקום פנוי. פנה מקום, חזור לכאן והקש על ״נסה שוב״. אל תסגור את האפליקציה עד שזה יישמר, אחרת השינוי יאבד.</string>
+    <string name="finance_unsaved_give_up">לא לשמור</string>
     <string name="finance_changed_meanwhile">החשבון השתנה בינתיים. בדוק שוב את התנועות ושמור.</string>
     <string name="import_unsure">לא ברור מה זה. סמן אם זה שייך לכאן.</string>
     <string name="finance_left">נשאר</string>
@@ -918,6 +921,11 @@
         <item quantity="one">תקציב אחד במטבע אחר לא נספר, כי אין שער חליפין עבורו.</item>
         <item quantity="two">%d תקציבים במטבע אחר לא נספרו, כי אין שער חליפין עבורם.</item>
         <item quantity="other">%d תקציבים במטבע אחר לא נספרו, כי אין שער חליפין עבורם.</item>
+    </plurals>
+    <plurals name="finance_without_rate">
+        <item quantity="one">אחד בלי שער חליפין</item>
+        <item quantity="two">%d בלי שער חליפין</item>
+        <item quantity="other">%d בלי שער חליפין</item>
     </plurals>
     <plurals name="finance_goals_count">
         <item quantity="one">יעד אחד</item>

@@ -1,9 +1,14 @@
 package com.example.mymaser.finance
 
 import com.example.mymaser.finance.data.FinanceDao
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,32 +22,51 @@ class ChangeKeeperTest {
 
     private val tried = mutableListOf<Pair<Int, Change>>()
 
-    /** What there's no room for now. */
+    /** What there's no room for now, and what has nothing left to change. */
     private val refused = mutableSetOf<Change>()
-    private var isAnythingChanged = true
-    private var whileSaving = {}
+    private val pointless = mutableSetOf<Change>()
+
+    /** Holds up what's being saved until it's completed. */
+    private var hold: CompletableDeferred<Unit>? = null
     private var version = 0
     private var saved = 0
 
+    /** Runs at once, up to what's held up. */
+    private val scope = CoroutineScope(Dispatchers.Unconfined)
+
     private val keeper = ChangeKeeper(
-        run = { runBlocking { it() } },
+        scope,
         save = { version, change ->
             tried += version to change
-            whileSaving()
-            if (change in refused) null else isAnythingChanged
+            hold?.await()
+            if (change in refused) null else change !in pointless
         },
-        dataVersion = { version }
+        dataVersion = { version },
+        onSaved = { saved++ },
+        retryDelayMs = 0
     )
 
-    private val unsaved get() = keeper.unsaved.value
+    private val asks get() = keeper.hasUnsaved.value
+    private val triedChanges get() = tried.map { it.second }
 
-    private fun keep(vararg changes: Change) = changes.forEach { keeper.keep(it) { saved++ } }
+    private fun keep(vararg changes: Change) =
+        changes.forEach { keeper.keep(affectsImports = true, it) }
+
+    private fun whileHeldUp(work: () -> Unit) {
+        val held = CompletableDeferred<Unit>().also { hold = it }
+        work()
+        hold = null
+        held.complete(Unit)
+    }
+
+    @After
+    fun tearDown() = scope.cancel()
 
     @Test
-    fun `a change that couldn't be saved is told and can be tried again as it was`() {
+    fun `a change that couldn't be saved is asked about and can be tried again as it was`() {
         refused += first
         keep(first)
-        assertEquals(listOf(first), unsaved.map { it.change })
+        assertTrue(asks)
         assertEquals(0, saved)
 
         refused.clear()
@@ -51,24 +75,23 @@ class ChangeKeeperTest {
         // Of the data it was made in, whatever there is now.
         assertEquals(listOf(0 to first, 0 to first), tried)
         assertEquals(1, saved)
-        assertTrue(unsaved.isEmpty())
+        assertFalse(asks)
     }
 
     @Test
     fun `a later change never goes ahead of one that waits`() {
         refused += first
         keep(first, second)
-        assertEquals(listOf(first, second), unsaved.map { it.change })
         keeper.retry()
-        assertEquals(listOf(first, second), unsaved.map { it.change })
-        assertTrue(tried.none { it.second == second })
+        assertTrue(asks)
+        assertTrue(second !in triedChanges)
 
         refused.clear()
         tried.clear()
         keep(third)
-        assertEquals(listOf(first, second, third), tried.map { it.second })
+        assertEquals(listOf(first, second, third), triedChanges)
         assertEquals(3, saved)
-        assertTrue(unsaved.isEmpty())
+        assertFalse(asks)
     }
 
     @Test
@@ -77,67 +100,91 @@ class ChangeKeeperTest {
         keep(first, second, third)
         refused -= first
         keeper.retry()
-        assertEquals(listOf(second, third), unsaved.map { it.change })
+        assertTrue(asks)
         assertEquals(1, saved)
-    }
 
-    @Test
-    fun `one that fails again at once isn't the same as before, so it's told again`() {
-        refused += first
-        keep(first)
-        val told = unsaved
+        refused.clear()
+        tried.clear()
         keeper.retry()
-        assertEquals(1, unsaved.size)
-        assertNotEquals(told, unsaved)
+        assertEquals(listOf(second, third), triedChanges)
     }
 
     @Test
-    fun `giving up what was told leaves the way free for the next`() {
+    fun `nothing is asked while it's tried again, until it fails`() {
         refused += first
         keep(first)
-        keeper.giveUp(unsaved)
-        keep(second)
-        assertEquals(1, saved)
-        assertTrue(unsaved.isEmpty())
+        whileHeldUp {
+            keeper.retry()
+            assertFalse(asks)
+        }
+        assertTrue(asks)
     }
 
     @Test
-    fun `one given up while it's being saved doesn't come back`() {
-        refused += listOf(first, second)
+    fun `a change is saved once, however often it's tried again at the same time`() {
+        refused += first
         keep(first)
-        whileSaving = { keeper.giveUp(unsaved) }
-        keep(second)
-        assertEquals(listOf(second), unsaved.map { it.change })
-        assertEquals(listOf(first, first, second), tried.map { it.second })
+        refused.clear()
+        tried.clear()
+        whileHeldUp {
+            keeper.retry()
+            keeper.retry()
+            keep(second)
+        }
+        assertEquals(listOf(first, second), triedChanges)
+        assertEquals(2, saved)
+        assertFalse(asks)
     }
 
     @Test
-    fun `one given up while another is being saved isn't saved`() {
-        refused += listOf(first, second)
+    fun `changes made while another is being saved are kept behind it when it fails`() {
+        refused += first
+        whileHeldUp { keep(first, second) }
+        assertTrue(asks)
+        assertTrue(second !in triedChanges)
+        refused.clear()
+        tried.clear()
+        keeper.retry()
+        assertEquals(listOf(first, second), triedChanges)
+    }
+
+    @Test
+    fun `one that waits with nothing left to change makes way for those behind it`() {
+        refused += first
         keep(first, second)
         refused.clear()
-        whileSaving = { keeper.giveUp(unsaved) }
+        pointless += first
+        tried.clear()
         keeper.retry()
+        assertEquals(listOf(first, second), triedChanges)
+        // Only the second one changed anything.
         assertEquals(1, saved)
-        assertTrue(tried.none { it.second == second })
-        assertTrue(unsaved.isEmpty())
+        assertFalse(asks)
     }
 
     @Test
-    fun `giving up what was told before gives up the same change told again`() {
+    fun `giving up gives up all that wait, and the next is saved`() {
+        refused += first
+        keep(first, second)
+        keeper.giveUp()
+        assertFalse(asks)
+        tried.clear()
+        keep(third)
+        assertEquals(listOf(third), triedChanges)
+        assertEquals(1, saved)
+    }
+
+    @Test
+    fun `an import hears only of changes it goes by, once they're saved`() {
+        var heard = 0
+        scope.launch { keeper.importsAffected.collect { heard++ } }
         refused += first
         keep(first)
-        val told = unsaved
+        keeper.keep(affectsImports = false, second)
+        assertEquals(0, heard)
+        refused.clear()
         keeper.retry()
-        keeper.giveUp(told)
-        assertTrue(unsaved.isEmpty())
-    }
-
-    @Test
-    fun `nothing to change isn't a failure`() {
-        isAnythingChanged = false
-        keep(first)
-        assertTrue(unsaved.isEmpty())
-        assertEquals(0, saved)
+        assertEquals(2, saved)
+        assertEquals(1, heard)
     }
 }

@@ -151,7 +151,7 @@ internal fun MonthNotes(overview: MonthOverview) {
 }
 
 @Composable
-internal fun unconvertedTxnsText(count: Int): String? = count.takeIf { it > 0 }
+private fun unconvertedTxnsText(count: Int): String? = count.takeIf { it > 0 }
     ?.let { pluralStringResource(R.plurals.finance_unconverted, it, it) }
 
 @Composable

@@ -9,8 +9,11 @@ import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteFullException
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mymaser.ai.readFiles
@@ -42,6 +45,8 @@ import java.text.Normalizer
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -438,6 +443,45 @@ class FinanceStoreTest {
     }
 
     @Test
+    fun aChangeThatWaitsIsStillSavedAfterARestoreThatFailed() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        val version = store.dataVersion
+        val id = before.txns.first().id
+        assertFalse(store.restore(before.copy(statements = emptyList())))
+        assertEquals(version, store.dataVersion)
+        assertEquals(true, store.saveChange(version) { it.note(id, "First") })
+
+        // Fails only once it's all written, as on a full phone: a goal is missed at the commit.
+        db.openHelper.writableDatabase.apply {
+            execSQL(
+                "CREATE TABLE Late (goal INTEGER REFERENCES Goal(id) DEFERRABLE INITIALLY DEFERRED)"
+            )
+            execSQL("INSERT INTO Late SELECT id FROM Goal")
+        }
+        assertFalse(store.restore(before.copy(goals = emptyList())))
+        assertEquals(version, store.dataVersion)
+        // SQLite leaves the transaction open after this failure, unlike when it's full.
+        store.readFailed(db, SQLiteFullException())
+        store.open()
+        assertEquals("First", dao.txns().first().note)
+        assertEquals(true, store.saveChange(version) { it.note(id, "Second") })
+        assertEquals("Second", dao.txns().first().note)
+    }
+
+    @Test
+    fun aDayThatCannotBeNotedIsNoCrash() = runBlocking {
+        val full = object : DataStore<Preferences> {
+            override val data: Flow<Preferences> = emptyFlow()
+
+            override suspend fun updateData(
+                transform: suspend (Preferences) -> Preferences
+            ): Preferences = throw IOException("full")
+        }
+        full.noteDays { it.clear() }
+    }
+
+    @Test
     fun aBackupReplacesDataWhoseKeyIsLost() = runBlocking {
         fill()
         val before = dao.snapshot()
@@ -459,7 +503,9 @@ class FinanceStoreTest {
         key.writeBytes(ByteArray(saved.size))
         val file = File(directory, "finance.db").readBytes()
         reopen()
+        val version = store.dataVersion
         assertFalse(store.restore(before.copy(statements = emptyList())))
+        assertEquals(version, store.dataVersion)
         assertEquals(FinanceAccess.Unreadable, store.access.value)
         assertTrue(file.contentEquals(File(directory, "finance.db").readBytes()))
 

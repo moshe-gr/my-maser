@@ -193,7 +193,7 @@ private fun WorthNotes(money: Money, worth: List<Worth>, now: NetWorth) {
 }
 
 @Composable
-internal fun unconvertedText(worth: NetWorth): String? = worth.unconverted.takeIf { it > 0 }
+private fun unconvertedText(worth: NetWorth): String? = worth.unconverted.takeIf { it > 0 }
     ?.let { pluralStringResource(R.plurals.finance_worth_unconverted, it, it) }
 
 @Composable

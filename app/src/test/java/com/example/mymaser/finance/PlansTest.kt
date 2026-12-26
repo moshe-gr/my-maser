@@ -184,6 +184,15 @@ class PlansTest {
     }
 
     @Test
+    fun `the bank's latest month is shown first, though a card has purchases of a later one`() {
+        val inNovember = spent(1, LocalDate.of(2026, 11, 20), 100, null)
+        val onCard = spent(2, LocalDate.of(2026, 12, 2), 100, null)
+            .let { it.copy(txn = it.txn.copy(accountId = 2), kind = StatementKind.Card) }
+        assertEquals(YearMonth.of(2026, 11), money(inNovember, onCard).shownMonth(null, TODAY))
+        assertEquals(YearMonth.of(2026, 12), money(onCard).shownMonth(null, TODAY))
+    }
+
+    @Test
     fun `a card's bill can't be budgeted for, as it hides what it was spent on`() {
         assertFalse(Category.CardPayment in BUDGET_CATEGORIES)
         assertFalse(Category.Salary in BUDGET_CATEGORIES)

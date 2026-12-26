@@ -87,7 +87,8 @@ internal fun GoalsScreen(goals: List<Goal>, currency: String, actions: GoalActio
                 actions.onSave(it)
             },
             onDelete = {
-                deleting = editing
+                // A second tap comes when there's nothing being edited.
+                edited?.let { deleting = it.id }
                 editing = NONE
             },
             onDismiss = { editing = NONE }

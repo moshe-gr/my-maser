@@ -9,7 +9,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -77,7 +76,7 @@ import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.rememberAmountInput
 import com.example.mymaser.gui.finance.MaserLinks
 import com.example.mymaser.gui.finance.SecureWindow
-import com.example.mymaser.gui.finance.UnsavedNotice
+import com.example.mymaser.gui.finance.UnsavedDialog
 import com.example.mymaser.gui.finance.financeGraph
 import com.example.mymaser.gui.finance.financePageTitle
 import com.example.mymaser.gui.finance.openStatementImport
@@ -389,17 +388,7 @@ fun MainScreen(
                 onClick = { openForm(isDonation = true) }
             )
         },
-        snackbarHost = {
-            val unsaved by financeViewModel.unsaved.collectAsStateWithLifecycle()
-            Column {
-                UnsavedNotice(
-                    unsaved,
-                    onRetry = financeViewModel::retryUnsaved,
-                    onGiveUp = financeViewModel::giveUpUnsaved
-                )
-                SnackbarHost(snackbarHostState)
-            }
-        }
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         NavHost(
             navController = navController,
@@ -593,6 +582,15 @@ fun MainScreen(
                 )
             }
         }
+    }
+
+    // On every screen, as the user may have left Finances by now.
+    val hasUnsaved by financeViewModel.hasUnsaved.collectAsStateWithLifecycle()
+    if (hasUnsaved) {
+        UnsavedDialog(
+            onRetry = financeViewModel::retryUnsaved,
+            onGiveUp = financeViewModel::giveUpUnsaved
+        )
     }
 }
 

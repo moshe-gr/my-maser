@@ -243,13 +243,18 @@ private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
             } else {
                 listOfNotNull(
                     formatMinor(worth.total, money.currency),
-                    unconvertedText(worth)
+                    withoutRateText(worth.unconverted)
                 ).joinToString(" · ")
             },
             onClick = links.onOpenNetWorth
         )
     }
 }
+
+/** A few words of why a total isn't all there is; the page it leads to says more. */
+@Composable
+internal fun withoutRateText(count: Int): String? = count.takeIf { it > 0 }
+    ?.let { pluralStringResource(R.plurals.finance_without_rate, it, it) }
 
 private const val PLAN_ITEMS = 3
 
