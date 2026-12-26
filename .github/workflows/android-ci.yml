@@ -16,6 +16,57 @@ permissions:
   pull-requests: write
 
 jobs:
+  # The tests in app/src/androidTest (database upgrades, the encrypted finance
+  # store, PDFs and scans) need a real Android, so they run on an emulator.
+  device-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6.5.0
+
+      # Built before the emulator starts, so they don't compete for the CPU.
+      - name: Build the app and its device tests
+        run: ./gradlew assembleDebug assembleDebugAndroidTest
+
+      # Without KVM the emulator is too slow to be of use.
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Android 14 (34) is the oldest that runs every test: one is skipped below it.
+      - name: Run device tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: aosp_atd
+          arch: x86_64
+          disable-animations: true
+          script: ./gradlew connectedDebugAndroidTest
+
+      - name: Upload the report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: device-test-report
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+          if-no-files-found: ignore
+
   verify:
     runs-on: ubuntu-latest
     steps:
