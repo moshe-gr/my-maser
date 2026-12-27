@@ -233,10 +233,20 @@ private fun <C> Paper.titlesOf(at: Int, count: Int, labels: Labels<C>): PaperHea
 internal fun Paper.isInPlace(header: PaperHeader<*>, at: Int): Boolean =
     widths == null || widths[at] == header.width
 
-/** Whether the line [at] is a row of the table of [header] that isn't in place, and not words. */
-internal fun Paper.isShifted(header: PaperHeader<*>, at: Int): Boolean {
+/** Whether [text] is a value, or was one that couldn't be read. */
+private fun isValue(text: String): Boolean = parseMoney(text) != null || isUnreadable(text)
+
+/**
+ * Whether the line [at] is a row of the table of [header] that isn't in place, and not words, by
+ * how many of its cells [isValue] takes.
+ */
+internal fun Paper.isShifted(
+    header: PaperHeader<*>,
+    at: Int,
+    isValue: (String) -> Boolean = ::isValue
+): Boolean {
     if (widths == null || header.width == null || isInPlace(header, at)) return false
-    val values = lines[at].count { parseMoney(it.text) != null || isUnreadable(it.text) }
+    val values = lines[at].count { isValue(it.text) }
     return values > 1 || (values == 1 && widths[at] == header.width - 1)
 }
 

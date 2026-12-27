@@ -141,24 +141,33 @@ class PayPaperTest {
 
     @Test
     fun `a fund with an amount that isn't clear stays, and so do those after it`() {
-        val rows = arrayOf(
-            "מגדל | 10,000.00 | 600.00 | 650.00 | 833.00",
-            "כלל | 100.00 | 6.00 | 2.00 30.00 ILS | 8.33",
-            "הראל | 1,000.00 | 60.00 | 65.00 | 83.00"
-        )
-        listOf(::table, ::pictured).forEach { paper ->
+        val first = "מגדל | 10,000.00 | 600.00 | 650.00 | 833.00"
+        val last = "הראל | 1,000.00 | 60.00 | 65.00 | 83.00"
+
+        fun check(paper: (Array<String>) -> Paper, row: String, unclear: ReadDeposit) =
             assertEquals(
-                listOf("מגדל" to false, "כלל" to true, "הראל" to false),
-                deposits(paper, *rows).map { it.fund to it.isUnclear }
+                row,
+                listOf(
+                    ReadDeposit(DepositKind.Pension, "מגדל", 60_000, 65_000, 83_300),
+                    unclear.copy(isUnclear = true),
+                    ReadDeposit(DepositKind.Pension, "הראל", 6_000, 6_500, 8_300)
+                ),
+                deposits(paper, first, row, last)
             )
+        val unclear = ReadDeposit(DepositKind.Pension, "כלל", 600, null, 833)
+        listOf("2.00 30.00", "2.00 30.00 ILS", "6.50 6?0.00 ILS", "? ILS").forEach { cell ->
+            listOf(::table, ::pictured).forEach { paper ->
+                check(paper, "כלל | 100.00 | 6.00 | $cell | 8.33", unclear)
+            }
         }
-        // Moved by an empty cell that was left out.
-        val moved = "כלל | 6.00 ILS | 2.00 30.00 ILS | 8.33"
-        val shifted = deposits(::pictured, rows[0], moved, rows[2])
-        assertEquals(
-            listOf("מגדל" to false, "כלל" to true, "הראל" to false),
-            shifted.map { it.fund to it.isUnclear }
-        )
+        // It isn't their total, though what was read of it comes to the same.
+        val same = ReadDeposit(DepositKind.Pension, "", 60_000, null, 83_300)
+        check(::pictured, "? | 10,000.00 | 600.00 | 6.50 ? | 833.00", same)
+        // Moved by the empty cells that were left out.
+        val moved = ReadDeposit(DepositKind.Pension, "כלל", null, null, null)
+        check(::pictured, "כלל | 6.00 ILS | 2.00 30.00 ILS | 8.33", moved)
+        check(::pictured, "כלל | 2.00 30.00 ILS | 8.33", moved)
+        check(::pictured, "? | כלל | 6.00 | 8.33", moved)
     }
 
     @Test
@@ -168,6 +177,8 @@ class PayPaperTest {
         )!!.deposits.map { it.employer to it.isUnclear }
         assertEquals(listOf(null to true), employer("2.00 30.00"))
         assertEquals(listOf(null to true), employer("2.00 30.00 ILS"))
+        assertEquals(listOf(null to true), employer("6.50 6?0.00 ILS"))
+        assertEquals(listOf(null to true), employer("? ILS"))
         assertEquals(listOf(65_000L to false), employer("6.50% 650.00"))
         assertEquals(listOf(65_000L to false), employer("2 months", "650.00"))
     }
