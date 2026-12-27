@@ -328,8 +328,8 @@ private fun Paper.employerOverTaxFile(): String? {
         ?.takeIf { LETTERS.containsMatchIn(it) }
 }
 
-/** In hundredths: what goes into a fund is no more of the pay than this. */
-private const val MAX_PERCENT = 25_00L
+/** In hundredths, as amounts are. */
+private const val MAX_PERCENT = 100_00L
 
 /**
  * An amount that may be printed with its percent under the same title. Null when more than one of

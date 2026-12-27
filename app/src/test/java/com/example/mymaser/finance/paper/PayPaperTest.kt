@@ -130,9 +130,9 @@ class PayPaperTest {
         fun deposit(employer: String) = readPayslip(
             table("נטו לתשלום | 700.00", titles, "פנסיה | 100.00 | 60.00 | $employer | 8.33")
         )!!.deposits.single()
-        assertEquals(6_500L to false, deposit("65.00 6.50").let { it.employer to it.isUnclear })
-        assertEquals(6_500L to false, deposit("6.50 65.00").let { it.employer to it.isUnclear })
-        listOf("2.00 6.50", "1,000.00 65.00 6.50").forEach { cell ->
+        assertEquals(65_000L to false, deposit("650.00 6.50").let { it.employer to it.isUnclear })
+        assertEquals(65_000L to false, deposit("6.50 650.00").let { it.employer to it.isUnclear })
+        listOf("2.00 6.50", "2.00 30.00", "10,000.00 650.00 6.50").forEach { cell ->
             assertEquals(cell, null to true, deposit(cell).let { it.employer to it.isUnclear })
         }
     }
