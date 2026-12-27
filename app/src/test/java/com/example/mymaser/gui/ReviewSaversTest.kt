@@ -18,6 +18,9 @@ import com.example.mymaser.gui.components.selectEdit
 import com.example.mymaser.gui.components.selectSplit
 import com.example.mymaser.gui.components.selectionSaver
 import com.example.mymaser.gui.components.toSaved
+import com.example.mymaser.gui.finance.PayslipEdit
+import com.example.mymaser.gui.finance.PayslipEditSaver
+import com.example.mymaser.gui.finance.sampleDraft
 import com.example.mymaser.history.History
 import java.io.ByteArrayOutputStream
 import java.io.ObjectInputStream
@@ -49,6 +52,17 @@ class ReviewSaversTest {
         val longer = reviewOf(History(1), History(2), History(3))
         assertNull(selectionSaver(longer).restore(saved))
         assertNull(selectionSaver(reviewOf(History(1), History(3))).restore(saved))
+    }
+
+    @Test
+    fun `what was typed over a payslip comes back for the same one only`() {
+        val saved = sampleDraft
+        val typed = saved.copy(net = "9000", deposits = saved.deposits.drop(1))
+        val kept = PayslipEditSaver.restore(PayslipEditSaver.saved(PayslipEdit(saved, typed)))!!
+        assertEquals(typed, kept.over(saved))
+        // The payslip that has its id in a backup that was restored meanwhile.
+        val other = saved.copy(employer = "Another", deposits = emptyList())
+        assertEquals(other, kept.over(other))
     }
 
     @Test

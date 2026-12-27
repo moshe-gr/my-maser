@@ -202,6 +202,27 @@ internal val PayslipDraftSaver: Saver<PayslipDraft, Any> = listSaver(
 private const val PAY_FIELDS = 8
 private const val DEPOSIT_FIELDS = 5
 
+/** What was typed so far over the payslip that was saved as [from]. */
+internal data class PayslipEdit(val from: PayslipDraft, val draft: PayslipDraft) {
+    /**
+     * What was typed, while [saved] is what it was typed over. Once a backup was restored, the same
+     * page may be another payslip's.
+     */
+    fun over(saved: PayslipDraft): PayslipDraft = if (from == saved) draft else saved
+}
+
+/** A state that's kept comes back whatever its inputs are by then, so what it's of is kept too. */
+internal val PayslipEditSaver: Saver<PayslipEdit, Any> = listSaver(
+    save = { edit ->
+        listOf(edit.from, edit.draft).map { with(PayslipDraftSaver) { save(it) } }
+    },
+    restore = { [from, draft] ->
+        PayslipDraftSaver.restore(from!!)?.let { saved ->
+            PayslipDraftSaver.restore(draft!!)?.let { PayslipEdit(saved, it) }
+        }
+    }
+)
+
 /** One payslip, to look at, correct or delete. */
 @Composable
 internal fun PayslipScreen(
@@ -210,12 +231,15 @@ internal fun PayslipScreen(
     onDelete: () -> Unit
 ) {
     val saved = remember(payslip) { payslip.toDraft() }
-    var draft by rememberSaveable(payslip, stateSaver = PayslipDraftSaver) { mutableStateOf(saved) }
+    var edit by rememberSaveable(stateSaver = PayslipEditSaver) {
+        mutableStateOf(PayslipEdit(saved, saved))
+    }
+    val draft = edit.over(saved)
     var isDeleting by rememberSaveable { mutableStateOf(false) }
     val changed = draft.toPayslip()
     ScreenColumn {
         SheetTitle(isolated(payslip.payslip.employer))
-        PayslipFields(draft) { change -> draft = change(draft) }
+        PayslipFields(draft) { change -> edit = PayslipEdit(saved, change(edit.over(saved))) }
         Button(
             onClick = { changed?.let(onSave) },
             enabled = changed != null && draft != saved,
