@@ -1,11 +1,18 @@
 package com.example.mymaser.finance
 
-import androidx.room.testing.MigrationTestHelper
+import android.content.Context
+import androidx.room3.testing.MigrationTestHelper
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mymaser.finance.data.FinanceDb
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,13 +23,30 @@ private const val DB = "finance-migration-test"
 @RunWith(AndroidJUnit4::class)
 class FinanceMigrationTest {
 
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+
     @get:Rule
-    val helper =
-        MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), FinanceDb::class.java)
+    val helper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        context.getDatabasePath(DB),
+        AndroidSQLiteDriver(),
+        FinanceDb::class
+    )
+
+    @Before
+    fun setUp() {
+        context.deleteDatabase(DB)
+    }
+
+    private fun SQLiteConnection.count(table: String): Long =
+        prepare("SELECT COUNT(*) FROM $table").use {
+            it.step()
+            it.getLong(0)
+        }
 
     @Test
-    fun transactionsAndNotesStayWhenCategoriesAreAdded() {
-        helper.createDatabase(DB, 1).use { db ->
+    fun transactionsAndNotesStayWhenCategoriesAreAdded() = runBlocking {
+        helper.createDatabase(1).use { db ->
             db.execSQL(
                 "INSERT INTO Account(id, kind, name, currency) VALUES (1, 'Bank', 'Bank', 'ILS')"
             )
@@ -36,25 +60,25 @@ class FinanceMigrationTest {
                     "(1, 1, 1, 20001, -1050, 'ILS', 'Invented Grocer', '', '', 'A note')"
             )
         }
-        helper.runMigrationsAndValidate(DB, 2, true).use { db ->
-            db.query(
+        helper.runMigrationsAndValidate(2).use { db ->
+            db.prepare(
                 "SELECT amount, note, category, maserEntry, isNotMaser FROM Txn"
-            ).use { cursor ->
-                assertEquals(1, cursor.count)
-                cursor.moveToFirst()
-                assertEquals(-1_050, cursor.getLong(0))
-                assertEquals("A note", cursor.getString(1))
-                assertTrue(cursor.isNull(2))
-                assertTrue(cursor.isNull(3))
-                assertEquals(0, cursor.getInt(4))
+            ).use { row ->
+                assertTrue(row.step())
+                assertEquals(-1_050, row.getLong(0))
+                assertEquals("A note", row.getText(1))
+                assertTrue(row.isNull(2))
+                assertTrue(row.isNull(3))
+                assertEquals(0, row.getLong(4))
+                assertFalse(row.step())
             }
-            db.query("SELECT * FROM ShopRule").use { assertEquals(0, it.count) }
+            assertEquals(0, db.count("ShopRule"))
         }
     }
 
     @Test
-    fun whatIsHereStaysWhenPlansAreAdded() {
-        helper.createDatabase(DB, 2).use { db ->
+    fun whatIsHereStaysWhenPlansAreAdded() = runBlocking {
+        helper.createDatabase(2).use { db ->
             db.execSQL(
                 "INSERT INTO Account(id, kind, name, currency) VALUES (1, 'Bank', 'Bank', 'ILS')"
             )
@@ -69,20 +93,18 @@ class FinanceMigrationTest {
             )
             db.execSQL("INSERT INTO ShopRule(`key`, category) VALUES ('-grocer', 'Groceries')")
         }
-        helper.runMigrationsAndValidate(DB, 3, true).use { db ->
-            db.query("SELECT amount, note, category, maserEntry FROM Txn").use { cursor ->
-                assertEquals(1, cursor.count)
-                cursor.moveToFirst()
-                assertEquals(-1_050, cursor.getLong(0))
-                assertEquals("A note", cursor.getString(1))
-                assertEquals("Bills", cursor.getString(2))
-                assertEquals(7, cursor.getInt(3))
+        helper.runMigrationsAndValidate(3).use { db ->
+            db.prepare("SELECT amount, note, category, maserEntry FROM Txn").use { row ->
+                assertTrue(row.step())
+                assertEquals(-1_050, row.getLong(0))
+                assertEquals("A note", row.getText(1))
+                assertEquals("Bills", row.getText(2))
+                assertEquals(7, row.getLong(3))
+                assertFalse(row.step())
             }
-            listOf("Statement", "ShopRule").forEach { table ->
-                db.query("SELECT * FROM $table").use { assertEquals(1, it.count) }
-            }
-            listOf("Budget", "Goal", "Holding", "BalancePoint", "LoanTerms").forEach { table ->
-                db.query("SELECT * FROM $table").use { assertEquals(0, it.count) }
+            listOf("Statement", "ShopRule").forEach { assertEquals(1, db.count(it)) }
+            listOf("Budget", "Goal", "Holding", "BalancePoint", "LoanTerms").forEach {
+                assertEquals(0, db.count(it))
             }
         }
     }

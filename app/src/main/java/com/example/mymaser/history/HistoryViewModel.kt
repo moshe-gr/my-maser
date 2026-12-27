@@ -5,7 +5,7 @@ import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.room.withTransaction
+import androidx.room3.withWriteTransaction
 import com.example.mymaser.ai.AppliedChanges
 import com.example.mymaser.ai.ChatData
 import com.example.mymaser.ai.ChosenChanges
@@ -303,7 +303,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
     ) = runChange {
         val percentage = percentageFlow.first()
         val added = entries.map { it.toHistory(percentage) }
-        val ids = db.withTransaction {
+        val ids = db.withWriteTransaction {
             repository.insertAll(added).also {
                 if (emailIds.isNotEmpty()) pendingImports.markDone(emailIds)
             }
@@ -313,7 +313,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Undoes [addEntries]: removes the [saved] entries and offers their [emailIds] for review again. */
     fun undoSave(saved: List<History>, emailIds: List<String>) = runChange {
-        db.withTransaction {
+        db.withWriteTransaction {
             repository.deleteAll(saved)
             if (emailIds.isNotEmpty()) pendingImports.markPending(emailIds)
         }
@@ -323,7 +323,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
     fun applyChanges(chosen: ChosenChanges, onSaved: (AppliedChanges) -> Unit) = runChange {
         val percentage = percentageFlow.first()
         val added = chosen.adds.map { it.toHistory(percentage) }
-        val ids = db.withTransaction {
+        val ids = db.withWriteTransaction {
             repository.updateAll(chosen.edits.map { it.after })
             repository.deleteAll(chosen.deletes)
             repository.insertAll(added)
@@ -360,7 +360,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
      * ids of the edited entries that were put back.
      */
     fun undoChanges(applied: AppliedChanges, onUndone: (Set<Int>) -> Unit) = runChange {
-        val edits = db.withTransaction {
+        val edits = db.withWriteTransaction {
             val stored = repository.getAll()
             val edits = editsToUndo(applied, stored)
             repository.updateAll(edits)
