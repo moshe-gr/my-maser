@@ -275,13 +275,20 @@ private fun Long?.size(): Long? = this?.let(::abs)
 
 private fun nameIn(text: String): String = withoutLongNumbers(text).take(MAX_NAME_CHARS).trim()
 
+/** How far under its title a payslip may name its month. */
+private const val MAX_LINES_TO_MONTH = 5
+
 /** Up to where another month's begins; its own pages all name the same month. */
 private fun Paper.firstPayslip(): Paper {
     var month: YearMonth? = null
-    lines.forEachIndexed { index, line ->
-        if (!line.isPayslipTitle()) return@forEachIndexed
-        val named = monthIn(line) ?: return@forEachIndexed
-        if (month != null && named != month) return copy(lines = lines.take(index))
+    val titles = lines.indices.filter { lines[it].isPayslipTitle() }
+    titles.forEachIndexed { place, at ->
+        val next = titles.getOrNull(place + 1) ?: lines.size
+        val under = lines.subList(at + 1, minOf(next, at + 1 + MAX_LINES_TO_MONTH))
+        val named = monthIn(lines[at])
+            ?: under.filter { it.hasMonthLabel() }.firstNotNullOfOrNull(::monthIn)
+            ?: return@forEachIndexed
+        if (month != null && named != month) return copy(lines = lines.take(at))
         month = named
     }
     return this
@@ -289,6 +296,8 @@ private fun Paper.firstPayslip(): Paper {
 
 private val MONTH_NUMBER = Regex("(?<![\\d/.-])(\\d{1,2})[/.-](20\\d{2})(?![\\d/.-])")
 private val MONTH_LABEL = Regex("חודש|תקופה|\\b(?:month|period)\\b", RegexOption.IGNORE_CASE)
+
+private fun PaperLine.hasMonthLabel(): Boolean = any { MONTH_LABEL.containsMatchIn(it.text) }
 
 private fun monthIn(line: PaperLine): YearMonth? =
     // Printed in Hebrew its cells go from right to left, and may be a name and a year apart.
@@ -304,8 +313,7 @@ private fun monthIn(line: PaperLine): YearMonth? =
 /** The month its title or a label gives, or the only one it names at all. */
 private fun Paper.payMonth(): YearMonth? =
     lines.filter { it.isPayslipTitle() }.firstNotNullOfOrNull(::monthIn)
-        ?: lines.filter { line -> line.any { MONTH_LABEL.containsMatchIn(it.text) } }
-            .firstNotNullOfOrNull(::monthIn)
+        ?: lines.filter { it.hasMonthLabel() }.firstNotNullOfOrNull(::monthIn)
         ?: lines.mapNotNull(::monthIn).distinct().singleOrNull()
 
 private const val ALIGNED = 10f
@@ -320,9 +328,18 @@ private fun Paper.employerOverTaxFile(): String? {
         ?.takeIf { LETTERS.containsMatchIn(it) }
 }
 
-/** An amount that may be printed with its percent under the same title. */
-private fun amountIn(text: String): Long? = parseMoney(text)?.minor.size()
-    ?: text.split(" ").mapNotNull { parseMoney(it)?.minor.size() }.maxOrNull()
+/** In hundredths: what goes into a fund is no more of the pay than this. */
+private const val MAX_PERCENT = 25_00L
+
+/**
+ * An amount that may be printed with its percent under the same title. Null when more than one of
+ * them may be it, as `2.00 6.50`.
+ */
+private fun amountIn(text: String): Long? {
+    parseMoney(text)?.let { return abs(it.minor) }
+    val numbers = text.split(" ").mapNotNull { parseMoney(it)?.minor.size() }.distinct()
+    return numbers.singleOrNull() ?: numbers.singleOrNull { it > MAX_PERCENT }
+}
 
 private val TOTAL_LINE =
     Regex("^(?:סה[\"״”'׳]{0,2}כ|סך הכל|סך הכול|total)(?!\\p{L})", RegexOption.IGNORE_CASE)
@@ -335,12 +352,24 @@ private const val MAX_WORD_LINES = 1
 /** A table with a fund in each row; null when there's none. */
 private fun Paper.fundTable(): List<ReadDeposit>? {
     fun isHeader(columns: List<FundColumn>) = FUND_PARTS.count { it in columns } >= 2
-    val header = lines.indices.firstNotNullOfOrNull { headerAt(it, FUND_LABELS, ::isHeader) }
+    var header = lines.indices.firstNotNullOfOrNull { headerAt(it, FUND_LABELS, ::isHeader) }
         ?: return null
     val deposits = mutableListOf<ReadDeposit>()
     var wordLines = 0
+    // They may name another table, with the same titles.
+    var hasOtherWords = false
     for (at in header.firstRow..lines.lastIndex) {
+        // Titles that are printed again may take a few lines.
+        if (at < header.firstRow) continue
         val line = lines[at]
+        // Over the rest of the table, on its next page.
+        if (line.isPayslipTitle()) continue
+        val again = if (hasOtherWords) null else headerAt(at, FUND_LABELS, ::isHeader)
+        if (again != null && again.columns == header.columns) {
+            header = again
+            wordLines = 0
+            continue
+        }
         // A line of the pay itself, as the net under a table that has no total, is no fund's.
         val isOver = line.any {
             TOTAL_LINE.containsMatchIn(it.text) || PAY_LABELS.find(it.text) != null
@@ -374,10 +403,12 @@ private fun Paper.fundTable(): List<ReadDeposit>? {
                 .any { text -> isUnreadable(text.orEmpty()) || text.orEmpty().any(Char::isDigit) }
         if (amounts.all { it == null } && !isUnclear) {
             if (row.keys.all { it == FundColumn.Fund || it == FundColumn.Kind }) wordLines++
+            hasOtherWords = true
             if (deposits.isNotEmpty() && wordLines > MAX_WORD_LINES) break
             continue
         }
         wordLines = 0
+        hasOtherWords = false
         if (!isUnclear && amounts.all { it == null || it == 0L }) continue
         val names = listOfNotNull(row[FundColumn.Fund], row[FundColumn.Kind])
         val deposit = depositOf(names, amounts, isUnclear)

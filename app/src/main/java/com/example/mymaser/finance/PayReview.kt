@@ -66,7 +66,8 @@ data class PayslipDraft(
             month = month.atDay(1),
             currency = currency,
             gross = typedToMinor(gross)?.takeIf { it > 0 } ?: return null,
-            net = typedToMinor(net)?.takeIf { it > 0 } ?: return null,
+            // Nothing is left when all of it was taken off.
+            net = typedToMinor(net)?.takeIf { it >= 0 } ?: return null,
             incomeTax = typedToMinor(incomeTax),
             nationalInsurance = typedToMinor(nationalInsurance),
             healthTax = typedToMinor(healthTax)

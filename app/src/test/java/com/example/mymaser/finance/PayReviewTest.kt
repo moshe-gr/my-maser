@@ -70,6 +70,9 @@ class PayReviewTest {
         assertNull(DRAFT.copy(employer = " ").toPayslip())
         assertNull(DRAFT.copy(net = "").toPayslip())
         assertNull(DRAFT.copy(gross = "0").toPayslip())
+        // All of it may have been taken off.
+        assertEquals(0L, DRAFT.copy(net = "0").toPayslip()?.payslip?.net)
+        assertNull(DRAFT.copy(net = "-1").toPayslip())
         assertNull(DRAFT.copy(incomeTax = "-").toPayslip())
         assertNull(DRAFT.copy(deposits = listOf(DepositDraft(employee = "1.2.3"))).toPayslip())
         assertEquals(-4_000L, DRAFT.copy(incomeTax = "-40").toPayslip()?.payslip?.incomeTax)

@@ -373,15 +373,18 @@ interface FinanceDao {
 
     /**
      * Saves [payslip] with its [deposits], in place of the one with the id [replaces]. Null, with
-     * nothing saved, when that one isn't there any more.
+     * nothing saved, when that one isn't there any more, or when it was chosen in other data than
+     * there is now, where the same id is another's.
      */
     @Transaction
     suspend fun savePayslip(
         payslip: Payslip,
         deposits: List<PayDeposit>,
         replaces: Long?,
+        chosenIn: Int,
         dataVersion: () -> Int
     ): SavedPayslip? {
+        if (dataVersion() != chosenIn) return null
         val replaced = replaces?.let {
             PayslipWithDeposits(payslip(it) ?: return null, payDepositsOf(it))
         }

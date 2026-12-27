@@ -125,16 +125,8 @@ private val LONG_NUMBER = Regex("\\d(?:[ /\\-־–]?\\d){4,}")
  * loan, an employer or a fund, which may have a number with nothing to say whose it is.
  */
 internal fun withoutLongNumbers(text: String): String =
-    withoutOwners(text).replace(LONG_NUMBER) { number ->
-        if ('\n' !in withoutDates(number.value)) return@replace lastDigitsOf(number.value)
-        // A day may be printed right beside one.
-        number.value.split(' ').joinToString(" ") { part ->
-            if (part.length <= KEPT_DIGITS || '\n' in withoutDates(part)) {
-                part
-            } else {
-                lastDigitsOf(part)
-            }
-        }
+    changedBetweenDates(withoutOwners(text)) { between ->
+        between.replace(LONG_NUMBER) { lastDigitsOf(it.value) }
     }
 
 private val INSTITUTIONS: List<Regex> = listOf(

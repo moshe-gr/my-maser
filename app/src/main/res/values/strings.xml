@@ -805,6 +805,7 @@
     <string name="finance_loan_same">Two of these are set to the same loan. Choose another one, or a new loan.</string>
     <string name="finance_loan_paper_balance">What\'s still owed</string>
     <string name="finance_loan_paper_terms">The loan\'s terms</string>
+    <string name="finance_loan_paper_schedule">Payment schedule</string>
     <string name="finance_loan_which">Which loan is it?</string>
     <string name="finance_loan_new">New loan</string>
     <string name="finance_loan_linked">Linked to an index or the prime rate</string>
@@ -867,7 +868,7 @@
     <string name="finance_pay_replace_net">Replace the one with a net of %s</string>
     <string name="finance_pay_another">Keep both</string>
     <string name="finance_pay_save">Save the payslip</string>
-    <string name="finance_pay_taxes_partial">Some payslips don\'t say all of the taxes, so there was more than this.</string>
+    <string name="finance_pay_taxes_partial">Some payslips don\'t say all of the taxes, so these may not be the full amounts.</string>
     <string name="finance_pay_note">These are the deposits your payslips list, not what the funds are worth. They aren\'t part of your net worth or your maser records.</string>
     <string name="finance_pay_months">Payslips</string>
     <string name="finance_pay_delete_title">Delete this payslip?</string>

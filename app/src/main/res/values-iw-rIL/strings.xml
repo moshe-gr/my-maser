@@ -827,6 +827,7 @@
     <string name="finance_loan_same">שתיים מאלה מוגדרות כאותה הלוואה. בחר הלוואה אחרת, או הלוואה חדשה.</string>
     <string name="finance_loan_paper_balance">כמה נשאר לשלם</string>
     <string name="finance_loan_paper_terms">תנאי ההלוואה</string>
+    <string name="finance_loan_paper_schedule">לוח סילוקין</string>
     <string name="finance_loan_which">איזו הלוואה זו?</string>
     <string name="finance_loan_new">הלוואה חדשה</string>
     <string name="finance_loan_linked">צמודה למדד או לריבית הפריים</string>
@@ -889,7 +890,7 @@
     <string name="finance_pay_replace_net">החלף את זה שהנטו בו %s</string>
     <string name="finance_pay_another">שמור את שניהם</string>
     <string name="finance_pay_save">שמור את התלוש</string>
-    <string name="finance_pay_taxes_partial">בחלק מהתלושים לא כתובים כל המסים, ולכן היה יותר מזה.</string>
+    <string name="finance_pay_taxes_partial">בחלק מהתלושים לא כתובים כל המסים, ולכן ייתכן שהסכומים כאן חלקיים.</string>
     <string name="finance_pay_note">אלה ההפקדות שכתובות בתלושים, ולא השווי של הקופות. הן לא נכללות בשווי הנקי וברשומות המעשר.</string>
     <string name="finance_pay_months">תלושים</string>
     <string name="finance_pay_delete_title">למחוק את התלוש?</string>

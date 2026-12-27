@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
@@ -81,17 +82,7 @@ internal fun LoanReviewScreen(
     ScreenColumn {
         SheetTitle(stringResource(R.string.finance_loan_review_title))
         LoanFindings(state)
-        if (!hasSchedule) {
-            SegmentedChoice(
-                options = listOf(
-                    LoanPaperKind.Balance to stringResource(R.string.finance_loan_paper_balance),
-                    LoanPaperKind.Terms to stringResource(R.string.finance_loan_paper_terms)
-                ),
-                selected = state.kind,
-                onSelect = actions.onChoosePaper,
-                maxLines = 2
-            )
-        }
+        PaperChoice(state.kind, hasSchedule, actions.onChoosePaper)
         state.loans.forEachIndexed { index, loan ->
             LoanCard(
                 loan,
@@ -121,6 +112,32 @@ internal fun LoanReviewScreen(
     }
 }
 
+/** What to go by. A schedule that was misread can't be corrected, but the rest can be typed in. */
+@Composable
+private fun PaperChoice(
+    selected: LoanPaperKind,
+    hasSchedule: Boolean,
+    onSelect: (LoanPaperKind) -> Unit
+) {
+    val balance = LoanPaperKind.Balance to stringResource(R.string.finance_loan_paper_balance)
+    val terms = LoanPaperKind.Terms to stringResource(R.string.finance_loan_paper_terms)
+    if (!hasSchedule) {
+        SegmentedChoice(listOf(balance, terms), selected, onSelect, maxLines = 2)
+        return
+    }
+    val schedule = LoanPaperKind.Schedule to stringResource(R.string.finance_loan_paper_schedule)
+    // Three wouldn't fit beside each other in large text.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(schedule, balance, terms).forEach { [kind, label] ->
+            FilterChip(
+                selected = kind == selected,
+                onClick = { onSelect(kind) },
+                label = { Text(label) }
+            )
+        }
+    }
+}
+
 /** How well the paper was read, and whether its own numbers agree. */
 @Composable
 private fun LoanFindings(state: StatementImport.LoanReview) {
@@ -147,7 +164,9 @@ private fun LoanFindings(state: StatementImport.LoanReview) {
             )
         }
     }
-    state.loans.firstNotNullOfOrNull { it.schedule }?.let { ScheduleFindings(it) }
+    if (state.kind == LoanPaperKind.Schedule) {
+        state.loans.firstNotNullOfOrNull { it.schedule }?.let { ScheduleFindings(it) }
+    }
 }
 
 @Composable

@@ -221,6 +221,8 @@ class LoanReviewTest {
         assertNull(StatementImport.Failed(StatementRead.Reason.Locked).source)
         assertTrue(shown.copy(layout = "").isEmpty)
         assertFalse(shown.isEmpty)
+        // Something was read, so what the app doesn't understand of it can be typed in.
+        assertFalse(shown.copy(layout = "xxxx | 9").isEmpty)
     }
 
     @Test

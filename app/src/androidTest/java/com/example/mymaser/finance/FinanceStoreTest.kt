@@ -132,6 +132,7 @@ class FinanceStoreTest {
             Payslip(employer = "Work", month = DAY, currency = "ILS", gross = 900, net = 700),
             listOf(PayDeposit(0, 0, DepositKind.Pension, "Fund", 54, 58, 74)),
             replaces = null,
+            store.dataVersion,
             store::dataVersion
         )
     }
@@ -697,13 +698,17 @@ class FinanceStoreTest {
         val before = dao.snapshot()
         val old = before.payslips.single()
 
-        suspend fun save(replaces: Long?) = dao.savePayslip(
+        suspend fun save(replaces: Long?, chosenIn: Int = store.dataVersion) = dao.savePayslip(
             old.copy(id = 0, net = 650),
             listOf(PayDeposit(0, 0, DepositKind.StudyFund, "", 1, 2, 0)),
             replaces,
+            chosenIn,
             store::dataVersion
         )
 
+        // Chosen in other data, where the same id was another's.
+        assertNull(save(old.id, store.dataVersion - 1))
+        assertEquals(before, dao.snapshot())
         val saved = save(old.id)!!
         assertEquals(650L, dao.payslips().single().net)
         assertEquals(DepositKind.StudyFund, dao.payDeposits().single().kind)

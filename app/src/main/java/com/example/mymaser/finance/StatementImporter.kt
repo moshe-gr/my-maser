@@ -216,6 +216,7 @@ class StatementImporter internal constructor(
 
     private suspend fun reviewPayslip(source: PaperSource): StatementImport {
         val currency = app.displayCurrencyFlow().first()
+        val dataVersion = store.dataVersion
         return withContext(Dispatchers.Default) {
             val read = readPayslip(source.table.paper)
             Log.i(TAG, "Read ${if (read == null) "no" else "a"} payslip")
@@ -227,7 +228,8 @@ class StatementImporter internal constructor(
                 totals = read?.totals ?: PayTotals(),
                 hasMore = read?.hasMore == true,
                 unclearDeposits = read?.deposits.orEmpty().count { it.isUnclear },
-                layout = if (read == null) source.table.paper.describe() else null
+                layout = if (read == null) source.table.paper.describe() else null,
+                dataVersion = dataVersion
             )
         }
     }
@@ -237,6 +239,10 @@ class StatementImporter internal constructor(
 
     /** Null is to keep it beside the ones of the same month. */
     fun replacePayslip(id: Long?) = updatePayslip { it.copy(replaces = id, isAnother = id == null) }
+
+    /** The one to replace was of data that's gone, so the user chooses among those there are now. */
+    private fun askedAgain(shown: StatementImport.PayslipReview) =
+        shown.copy(replaces = null, isAnother = false, dataVersion = store.dataVersion)
 
     private fun updatePayslip(
         change: (StatementImport.PayslipReview) -> StatementImport.PayslipReview
@@ -283,6 +289,7 @@ class StatementImporter internal constructor(
                     is AiResult.Error -> asked.copy(problem = reply.reason)
 
                     // Back to the pages when nothing was read, rather than covering them all again.
+                    // What was read and isn't understood is typed in, as from any other file.
                     is AiResult.Success ->
                         readAs(asked.kind, PaperSource(reply.value, asked.documentHash))
                             .takeIf { !it.isEmpty } ?: asked.copy(problem = AiError.Failed)
@@ -455,8 +462,7 @@ class StatementImporter internal constructor(
         }
         if (isGoingOn) return
         review?.takeIf { !it.isSaving }?.let { compareAgain(it, ::inNewData) }
-        // The one to replace is of the data that's gone.
-        updatePayslip { it.copy(replaces = null, isAnother = false) }
+        updatePayslip(::askedAgain)
         (state.value as? StatementImport.LoanReview)?.takeIf { !it.isSaving }?.let { shown ->
             queue.run(meanwhile = shown) { matchedAgain(shown) }
         }
@@ -572,9 +578,19 @@ class StatementImporter internal constructor(
         if (shown.isSaving) return
         val saving = shown.copy(isSaving = true)
         queue.update { saving }
-        saveShown(saving, onSaved, giveBack = { queue.update { shown } }) { dao ->
+        saveShown(saving, onSaved, giveBack = {
+            // Another window may have replaced the data.
+            val isSameData = shown.dataVersion == store.dataVersion
+            queue.update { if (isSameData) shown else askedAgain(shown) }
+        }) { dao ->
             shown.toSave(withDeposits(dao.payslips(), emptyList()))?.let { [one, replaces] ->
-                dao.savePayslip(one.payslip, one.deposits, replaces, store::dataVersion)
+                dao.savePayslip(
+                    one.payslip,
+                    one.deposits,
+                    replaces,
+                    shown.dataVersion,
+                    store::dataVersion
+                )
             }?.also { noteChange() }
         }
     }

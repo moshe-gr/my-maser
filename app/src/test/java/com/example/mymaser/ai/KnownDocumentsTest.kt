@@ -349,6 +349,14 @@ class KnownDocumentsTest {
             listOf("ריבית שנתית", "5.5%")
         )
         listOf(balance, terms).forEach { assertTrue(looksLikeStatement(it)) }
+        // Without the rate too.
+        listOf(
+            listOf("Loan amount", "10,000.00"),
+            listOf("Total repayment", "11,500.00")
+        ).forEach { amount ->
+            val short = page(listOf("Loan terms"), amount, listOf("Number of payments", "24"))
+            assertTrue("$amount", looksLikeStatement(short))
+        }
         // One that speaks of a receipt or a payslip is a loan's all the same.
         listOf(
             "אין לראות במסמך זה קבלה על תשלום",
@@ -531,6 +539,18 @@ class KnownDocumentsTest {
         // The maser import gets what it always did.
         assertEquals(listOf(7_700.5, null), opened.entries.map { it.net })
         assertEquals(2, opened.inputs.size)
+
+        fun isPayslip(net: String) = looksLikePayslip(
+            cellsOf(
+                Page().apply {
+                    right(1, 40f, 500f, "Payslip")
+                    right(1, 60f, 500f, net)
+                }.glyphs
+            )
+        )
+        listOf("Net", "Net: 4,150.00", "Net pay", "Total net", "Take home pay")
+            .forEach { assertTrue(it, isPayslip(it)) }
+        listOf("Network", "Net of tax", "Internet").forEach { assertFalse(it, isPayslip(it)) }
     }
 
     @Test

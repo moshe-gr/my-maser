@@ -2,6 +2,7 @@ package com.example.mymaser.finance.paper
 
 import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.statement.StatementTable
+import com.example.mymaser.finance.statement.withoutLongNumbers
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -125,6 +126,35 @@ class PayPaperTest {
     }
 
     @Test
+    fun `which is the amount and which the percent isn't guessed`() {
+        fun deposit(employer: String) = readPayslip(
+            table("נטו לתשלום | 700.00", titles, "פנסיה | 100.00 | 60.00 | $employer | 8.33")
+        )!!.deposits.single()
+        assertEquals(6_500L to false, deposit("65.00 6.50").let { it.employer to it.isUnclear })
+        assertEquals(6_500L to false, deposit("6.50 65.00").let { it.employer to it.isUnclear })
+        listOf("2.00 6.50", "1,000.00 65.00 6.50").forEach { cell ->
+            assertEquals(cell, null to true, deposit(cell).let { it.employer to it.isUnclear })
+        }
+    }
+
+    @Test
+    fun `a fund table goes on under the titles of the next page, and another table isn't its`() {
+        val first = "פנסיה א | 10,000.00 | 600.00 | 650.00 | 833.00"
+        val second = "פנסיה ב | 1,000.00 | | 65.00 | 83.00"
+
+        fun funds(vararg rows: String) = listOf(::table, ::printed).map { paper ->
+            readPayslip(paper(arrayOf("נטו לתשלום | 7,000.00", *rows)))!!.deposits.map { it.fund }
+        }
+        val both = List(2) { listOf("פנסיה א", "פנסיה ב") }
+        assertEquals(both, funds(titles, first, titles, second))
+        assertEquals(both, funds(titles, first, "תלוש שכר 11/2026", titles, second))
+        assertEquals(
+            List(2) { listOf("פנסיה א") },
+            funds(titles, first, "נתונים מצטברים", titles, second)
+        )
+    }
+
+    @Test
     fun `only the first of several months is read, and the user is told`() {
         val second = PAYSLIP.map { it.replace("נובמבר", "דצמבר").replace("7,650.00", "1.00") }
         val read = readPayslip(table(*PAYSLIP, *second.toTypedArray()))!!
@@ -133,6 +163,18 @@ class PayPaperTest {
         assertEquals(2, read.deposits.size)
         // Its own next page names the same month.
         assertFalse(readPayslip(table(*PAYSLIP, PAYSLIP.first()))!!.hasMore)
+
+        // A label under the title names the month too.
+        fun months(vararg months: String) = readPayslip(
+            table(
+                *months.flatMap {
+                    listOf("Payslip", "Employer | Example Works", "Month | $it", "Net | 1.00")
+                }.toTypedArray()
+            )
+        )!!
+        val two = months("11/2026", "12/2026")
+        assertEquals(true to YearMonth.of(2026, 11), two.hasMore to two.month)
+        assertFalse(months("11/2026", "11/2026").hasMore)
     }
 
     @Test
@@ -286,5 +328,12 @@ class PayPaperTest {
         )!!
         assertEquals("דוגמה ח.פ. •••5678", read.employer)
         assertEquals("מגדל מקפת •••6789", read.deposits.single().fund)
+        // Also in groups beside a day, which is left as it is.
+        mapOf(
+            "Example 123 456 789 01/01/2026" to "Example •••6789 01/01/2026",
+            "Example 01.01.2026 123 456 789" to "Example 01.01.2026 •••6789",
+            "Example 123-456 11/2026 1234 5678" to "Example •••3456 11/2026 •••5678",
+            "Example 1234 01/01/2026" to "Example 1234 01/01/2026"
+        ).forEach { [name, kept] -> assertEquals(kept, withoutLongNumbers(name)) }
     }
 }

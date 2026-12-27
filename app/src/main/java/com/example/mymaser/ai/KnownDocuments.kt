@@ -215,7 +215,8 @@ internal val PAYSLIP_TITLE = Regex(
     RegexOption.IGNORE_CASE
 )
 private val NET_LABEL = Regex(
-    "^(?:(?:סה\"כ |שכר |סכום |משכורת )?נטו|לתשלום נטו|סכום לתשלום)(?!\\p{L})|^net (?:pay|salary)\\b",
+    "^(?:(?:סה\"כ |שכר |סכום |משכורת )?נטו|לתשלום נטו|סכום לתשלום)(?!\\p{L})|" +
+        "^(?:net (?:pay|payment|salary|earnings)|total net|take home pay)\\b|^net(?! ?\\p{L})",
     RegexOption.IGNORE_CASE
 )
 

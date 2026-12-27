@@ -794,7 +794,9 @@ internal fun Paper.findLoans(): ReadLoans? {
 /** What a payslip or a receipt for one payment has none of, though it may name a loan too. */
 private val ReadLoan.isTelling: Boolean
     get() = schedule != null || balance != null ||
-        (yearlyRate != null && (borrowed ?: paidBack ?: total) != null)
+        (yearlyRate != null && (borrowed ?: paidBack ?: total) != null) ||
+        // A gift to a loan fund may have a sum and one payment too, or say how many it's paid in.
+        (count != null && (borrowed != null || (paidBack != null && count > 1)))
 
 private val NOT_LOANS = Regex(
     "(?<!\\p{L})(?:תלוש|קבלה)(?!\\p{L})|\\b(?:pay ?slip|pay ?stub|receipt)\\b",

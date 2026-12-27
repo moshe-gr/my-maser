@@ -15,8 +15,24 @@ import com.example.mymaser.finance.domain.loanSchedules
 import com.example.mymaser.finance.domain.withDeposits
 import com.example.mymaser.finance.domain.worthOf
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+
+private const val DAY_CHECK_MS = 60_000L
+
+/**
+ * Today, and the next day once it comes. It's looked at often, as a wait until midnight would stand
+ * still while the phone sleeps.
+ */
+private fun days(): Flow<LocalDate> = flow {
+    while (true) {
+        emit(LocalDate.now())
+        delay(DAY_CHECK_MS)
+    }
+}.distinctUntilChanged()
 
 /**
  * The budgets, goals and net worth: the bank's balances, loans' papers and what the user typed. And
@@ -39,12 +55,12 @@ class PlanKeeper internal constructor(
         money,
         store.observe { it.observeHoldings() },
         store.observe { it.observeBalances() },
-        schedules
-    ) { money, holdings, balances, schedules ->
+        schedules,
+        days()
+    ) { money, holdings, balances, schedules, today ->
         if (money == null || holdings == null || balances == null || schedules == null) {
             return@combine null
         }
-        val today = LocalDate.now()
         worthOf(money.accounts, money.statements, holdings, balances, today, schedules) to
             schedules
     }
@@ -98,7 +114,8 @@ class PlanKeeper internal constructor(
 
     /** Does nothing when it was deleted since. */
     fun changePayslip(id: Long, changed: PayslipWithDeposits) = change {
-        it.savePayslip(changed.payslip, changed.deposits, replaces = id, dataVersion = { 0 })
+        // Whether the data is still the same is checked for any change before it's made.
+        it.savePayslip(changed.payslip, changed.deposits, replaces = id, 0) { 0 }
     }
 
     fun deletePayslip(id: Long) = change { it.deletePayslip(id) }

@@ -20,7 +20,7 @@ data class PayYear(val year: Int, val currency: String, val payslips: List<Paysl
     val nationalInsurance: Long? = sumOf { it.nationalInsurance }
     val healthTax: Long? = sumOf { it.healthTax }
 
-    /** Whether a payslip doesn't say one of them, so that the real sum is more. */
+    /** Whether a payslip doesn't say one of them, so that the real sum may be more. */
     val hasMissingTaxes: Boolean = payslips.any { [payslip] ->
         listOf(payslip.incomeTax, payslip.nationalInsurance, payslip.healthTax).any { it == null }
     }

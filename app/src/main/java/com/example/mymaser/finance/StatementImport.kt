@@ -184,6 +184,8 @@ sealed interface StatementImport {
         /** Describes a payslip nothing was read from, without what it says. */
         val layout: String? = null,
         val isSaving: Boolean = false,
+        /** The data [replaces] was chosen in, as in any other the same id is another's. */
+        val dataVersion: Int = 0,
         /** See [LoanReview.isEdited]. */
         val isEdited: Boolean = false
     ) : StatementImport {
@@ -218,11 +220,11 @@ internal val StatementImport.source: PaperSource?
         else -> null
     }
 
-/** Nothing was read from it. */
+/** Nothing was read from it, not even words to tell how it's laid out. */
 internal val StatementImport.isEmpty: Boolean
     get() = this is StatementImport.Failed ||
-        (this is StatementImport.LoanReview && layout != null) ||
-        (this is StatementImport.PayslipReview && layout != null)
+        (this is StatementImport.LoanReview && layout?.isEmpty() == true) ||
+        (this is StatementImport.PayslipReview && layout?.isEmpty() == true)
 
 internal val StatementImport.isBeingSaved: Boolean
     get() = when (this) {
