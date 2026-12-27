@@ -1,0 +1,126 @@
+package com.example.mymaser.records
+
+import com.example.mymaser.currency.ExchangeRate
+import com.example.mymaser.currency.RateTable
+import com.example.mymaser.history.BalanceAdjustment
+import com.example.mymaser.history.BalanceSetup
+import com.example.mymaser.history.EntryWarning
+import com.example.mymaser.history.History
+import com.example.mymaser.history.NewEntry
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private val DAY = LocalDate.of(2026, 12, 1)
+private val MOMENT = DAY.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+private val RATES = RateTable(
+    listOf(
+        ExchangeRate(DAY.toEpochDay(), "ILS", 4.0),
+        ExchangeRate(DAY.toEpochDay(), "USD", 1.0)
+    )
+)
+
+class RecordsSourceTest {
+    private val shekels = History(1, MOMENT, "Work", 1_000.0)
+    private val dollars = History(2, MOMENT, "Abroad", 100.0, currency = "USD")
+
+    private val stored = MutableStateFlow(listOf(shekels, dollars))
+    private val currency = MutableStateFlow("ILS")
+    private val rates = MutableStateFlow(RATES)
+    private val setup = MutableStateFlow<BalanceSetup?>(BalanceSetup(null))
+    private val dismissed = MutableSharedFlow<Set<String>>(replay = 1)
+    private val scope = CoroutineScope(Dispatchers.Unconfined)
+    private val source = RecordsSource(stored, currency, rates, setup, dismissed, scope)
+
+    @After
+    fun tearDown() = scope.cancel()
+
+    @Test
+    fun `everything is shown in the chosen currency, with the balance`() {
+        val inShekels = source.current.value!!
+        assertEquals(listOf(1_000.0, 400.0), inShekels.shown.entries.map { it.amount })
+        assertEquals(140.0, inShekels.balance!!, 1e-9)
+
+        currency.value = "USD"
+        val inDollars = source.current.value!!
+        assertEquals("USD", inDollars.currency)
+        assertEquals(listOf(250.0, 100.0), inDollars.shown.entries.map { it.amount })
+        assertEquals(35.0, inDollars.balance!!, 1e-9)
+        assertEquals(1_400.0, inDollars.shownIn("ILS").entries.sumOf { it.amount }, 1e-9)
+    }
+
+    @Test
+    fun `an entry without a rate is left out of the balance until it comes`() {
+        rates.value = RateTable.EMPTY
+        val waiting = source.current.value!!
+        assertEquals(1, waiting.shown.unconverted)
+        assertEquals(listOf(shekels), waiting.countable)
+        assertEquals(100.0, waiting.balance!!, 1e-9)
+
+        rates.value = RATES
+        assertEquals(140.0, source.current.value!!.balance!!, 1e-9)
+    }
+
+    @Test
+    fun `the opening adjustment counts, and there's no balance before the upgrade has run`() {
+        setup.value = null
+        assertNull(source.current.value!!.balance)
+        assertEquals(2, source.current.value!!.shown.entries.size)
+
+        setup.value = BalanceSetup(BalanceAdjustment(5.0, "ILS", DAY.toEpochDay()))
+        assertEquals(145.0, source.current.value!!.balance!!, 1e-9)
+    }
+
+    @Test
+    fun `the chat gets the records once all of them were read`() {
+        assertNull(source.chatData())
+        dismissed.tryEmit(emptySet())
+        val data = source.chatData()!!
+        assertEquals(listOf(shekels, dollars), data.stored)
+        assertEquals(140.0, data.balance, 1e-9)
+        assertEquals("ILS", data.currency)
+        assertEquals(0, data.waitingForRates)
+        assertEquals(2, data.shekelEntries.size)
+
+        setup.value = null
+        assertNull(source.chatData())
+    }
+
+    @Test
+    fun `the chat gets shekels too when another currency is shown`() {
+        dismissed.tryEmit(emptySet())
+        currency.value = "USD"
+        val data = source.chatData()!!
+        assertEquals(listOf(250.0, 100.0), data.entries.map { it.amount })
+        assertEquals(listOf(1_000.0, 400.0), data.shekelEntries.map { it.amount })
+        assertEquals(listOf(shekels, dollars), data.stored)
+    }
+
+    @Test
+    fun `a change goes to the entry as stored, not as shown`() {
+        val shown = source.current.value!!.shown.entries.last()
+        assertEquals("ILS", shown.currency)
+        assertEquals(dollars, source.original(shown))
+    }
+
+    @Test
+    fun `a new entry is checked against those stored`() {
+        val again = NewEntry("abroad", 100.0, "USD", isDonation = false, timeStamp = MOMENT)
+        assertEquals(EntryWarning.Duplicate(dollars), source.check(again))
+        assertNull(source.check(again.copy(name = "Another")))
+        stored.value = listOf(shekels)
+        assertNull(source.check(again))
+        assertNotNull(source.current.value)
+        assertTrue(source.current.value!!.stored.size == 1)
+    }
+}

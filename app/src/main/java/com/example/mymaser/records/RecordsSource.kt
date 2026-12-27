@@ -1,0 +1,134 @@
+package com.example.mymaser.records
+
+import android.content.Context
+import com.example.mymaser.ai.ChatData
+import com.example.mymaser.currency.RateTable
+import com.example.mymaser.currency.SupportedCurrency
+import com.example.mymaser.data.CurrencyRepository
+import com.example.mymaser.data.HistoryDb
+import com.example.mymaser.data.HistoryRepository
+import com.example.mymaser.history.BalanceSetup
+import com.example.mymaser.history.DisplayHistory
+import com.example.mymaser.history.EntryWarning
+import com.example.mymaser.history.History
+import com.example.mymaser.history.NewEntry
+import com.example.mymaser.history.YearEndForecast
+import com.example.mymaser.history.balanceSetupFlow
+import com.example.mymaser.history.checkEntry
+import com.example.mymaser.history.dismissedPredictionsFlow
+import com.example.mymaser.history.forecastYearEnd
+import com.example.mymaser.history.maserBalance
+import com.example.mymaser.history.toDisplay
+import com.example.mymaser.preferences.displayCurrencyFlow
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.stateIn
+
+/** The records at one moment, so that all that's worked out from them agrees. */
+class Records(
+    /** Each in its own currency, which is what changes apply to. */
+    val stored: List<History>,
+    /** The one everything is shown in. */
+    val currency: String,
+    private val rates: RateTable,
+    setup: BalanceSetup?
+) {
+    /** The entries converted to [currency]. */
+    val shown: DisplayHistory = convert(currency)
+
+    /** Those of [shown] that count in totals. */
+    val countable: List<History> = shown.countable(currency)
+
+    /** Null until the multi-currency upgrade has run. */
+    val balance: Double? = setup?.let { maserBalance(shown, it.adjustment, currency, rates) }
+
+    fun shownIn(other: String): DisplayHistory = if (other == currency) shown else convert(other)
+
+    /** The year-end balance from what recurs, or null when nothing does. */
+    fun forecast(dismissed: Set<String>, now: ZonedDateTime): YearEndForecast? =
+        balance?.let { forecastYearEnd(countable, it, now, dismissed) }
+
+    private fun convert(to: String) = toDisplay(stored, to, rates, ZoneId.systemDefault())
+}
+
+/** The records as they are now, the same for every screen and the chat. */
+class RecordsSource internal constructor(
+    stored: Flow<List<History>>,
+    currency: Flow<String>,
+    rates: Flow<RateTable>,
+    setup: Flow<BalanceSetup?>,
+    dismissedPredictions: Flow<Set<String>>,
+    scope: CoroutineScope
+) {
+    /** Null until all of it was read. */
+    val current: StateFlow<Records?> =
+        combine(stored.distinctUntilChanged(), currency, rates, setup, ::Records)
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
+    private val dismissed: StateFlow<Set<String>?> =
+        dismissedPredictions.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** The stored entry behind a converted one shown on screen. */
+    fun original(entry: History): History =
+        current.value?.stored?.firstOrNull { it.id == entry.id } ?: entry
+
+    /** A likely mistake in a new entry, checked against what's stored. */
+    fun check(entry: NewEntry): EntryWarning? = current.value?.let {
+        checkEntry(
+            it.stored,
+            entry.name,
+            entry.amount,
+            entry.currency,
+            entry.isDonation,
+            entry.timeStamp
+        )
+    }
+
+    /** What the chat may look at right now, or null until everything has loaded. */
+    fun chatData(): ChatData? {
+        val records = current.value ?: return null
+        val balance = records.balance ?: return null
+        val dismissed = dismissed.value ?: return null
+        val now = ZonedDateTime.now()
+        val shekels = SupportedCurrency.ILS.code
+        val inShekels = records.shownIn(shekels)
+        return ChatData(
+            records.countable,
+            records.currency,
+            balance,
+            records.forecast(dismissed, now),
+            now,
+            shekelEntries = inShekels.countable(shekels),
+            stored = records.stored,
+            inCurrency = records::shownIn,
+            waitingForRates = records.shown.unconverted,
+            shekelsWaitingForRates = inShekels.unconverted
+        )
+    }
+
+    companion object {
+        @Volatile
+        private var instance: RecordsSource? = null
+
+        fun getInstance(context: Context): RecordsSource = instance ?: synchronized(this) {
+            instance ?: create(context.applicationContext).also { instance = it }
+        }
+
+        private fun create(appContext: Context) = RecordsSource(
+            HistoryRepository(HistoryDb.getInstance(appContext).getHistoryDao()).observeHistory(),
+            appContext.displayCurrencyFlow(),
+            CurrencyRepository.getInstance(appContext).rates,
+            appContext.balanceSetupFlow(),
+            appContext.dismissedPredictionsFlow(),
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        )
+    }
+}
