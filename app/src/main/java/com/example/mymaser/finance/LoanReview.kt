@@ -44,6 +44,7 @@ data class LoanDraft(
     /** Null when the paper doesn't say, so the user has to. */
     val totalIs: LoanTotal? = null,
     val count: String = "",
+    /** Of payment number 1, whichever the paper begins with. */
     val firstDay: LocalDate? = null,
     val schedule: PrintedSchedule? = null
 ) {
@@ -59,8 +60,9 @@ data class LoanDraft(
 
     private fun printedPlan(): LoanSchedule? {
         val printed = schedule ?: return null
-        val payments = printed.payments.mapIndexed { index, one ->
-            val day = if (needsFirstDay) firstDay?.plusMonths(index.toLong()) else one.day
+        val payments = printed.payments.map { one ->
+            // The paper may begin later than the loan, or lack one that couldn't be read.
+            val day = one.day ?: one.number?.let { firstDay?.plusMonths(it - 1L) }
             LoanPayment(0, day ?: return null, one.payment, one.interest, one.balance)
         }
         return LoanSchedule(
@@ -94,7 +96,7 @@ data class LoanDraft(
 
     /** What to save, or null while something is missing. [holdings] are those there are. */
     fun toUpdate(paper: LoanPaperKind, holdings: List<Holding>, today: LocalDate): LoanUpdate? {
-        val known = holdings.firstOrNull { it.id == target }
+        val known = holdings.loansIn(currency).firstOrNull { it.id == target }
         if (known == null && name.isBlank()) return null
         val holding = known?.copy(lastDigits = lastDigits ?: known.lastDigits)
             ?: Holding(

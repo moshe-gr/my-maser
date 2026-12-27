@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
@@ -79,7 +80,7 @@ internal fun PayslipReviewScreen(
             modifier = Modifier.fillMaxWidth()
         ) { Text(stringResource(R.string.finance_pay_save)) }
         if (toSave == null) Note(stringResource(R.string.finance_loan_incomplete))
-        OtherKinds(PaperKind.Payslip, onReadAs)
+        OtherKinds(PaperKind.Payslip, onReadAs, isEdited = state.isEdited)
         state.layout?.takeIf { it.isNotEmpty() }?.let { LayoutReport(it) }
     }
 }
@@ -100,6 +101,17 @@ private fun PayslipFindings(state: StatementImport.PayslipReview) {
         Finding(
             Icons.Outlined.ReportProblem,
             stringResource(R.string.finance_pay_more),
+            isProblem = true
+        )
+    }
+    if (state.unclearDeposits > 0) {
+        Finding(
+            Icons.Outlined.ReportProblem,
+            pluralStringResource(
+                R.plurals.finance_pay_unclear_deposits,
+                state.unclearDeposits,
+                state.unclearDeposits
+            ),
             isProblem = true
         )
     }
@@ -308,7 +320,8 @@ private fun DepositCard(
     SegmentedChoice(
         options = DepositKind.entries.map { it to stringResource(it.labelRes()) },
         selected = deposit.kind,
-        onSelect = { onChange(deposit.copy(kind = it)) }
+        onSelect = { onChange(deposit.copy(kind = it)) },
+        maxLines = 2
     )
     NameField(deposit.fund) { onChange(deposit.copy(fund = it)) }
     MoneyField(
@@ -323,8 +336,11 @@ private fun DepositCard(
         stringResource(R.string.finance_deposit_employer),
         currency
     )
-    // Only a pension has it, unless the payslip says otherwise.
-    if (deposit.kind == DepositKind.Pension || deposit.severance.isNotEmpty()) {
+    // Only a pension has it, unless the payslip says otherwise. It stays while it's typed again.
+    val hadSeverance = rememberSaveable(deposit.kind) {
+        deposit.kind == DepositKind.Pension || deposit.severance.isNotEmpty()
+    }
+    if (hadSeverance || deposit.severance.isNotEmpty()) {
         MoneyField(
             deposit.severance,
             { onChange(deposit.copy(severance = it)) },
@@ -360,6 +376,7 @@ private fun PayslipReviewSample(
     draft: PayslipDraft,
     totals: PayTotals = PayTotals(),
     kept: List<PayslipWithDeposits> = emptyList(),
+    unclearDeposits: Int = 0,
     layout: String? = null
 ) = MaserPreview {
     PayslipReviewScreen(
@@ -368,6 +385,7 @@ private fun PayslipReviewSample(
             "",
             draft,
             totals,
+            unclearDeposits = unclearDeposits,
             layout = layout
         ),
         kept,
@@ -386,9 +404,14 @@ private fun PayslipReviewPreview() = PayslipReviewSample(
 @ScreenPreviews
 @Composable
 private fun PayslipOffPreview() = PayslipReviewSample(
-    sampleDraft.copy(healthTax = "", deposits = emptyList()),
+    sampleDraft.copy(
+        incomeTax = "-120.50",
+        healthTax = "",
+        deposits = listOf(DepositDraft(DepositKind.StudyFund, "", "250"))
+    ),
     PayTotals(deductions = 380_000, funds = 115_000),
-    kept = listOfNotNull(sampleDraft.toPayslip())
+    kept = listOfNotNull(sampleDraft.toPayslip()),
+    unclearDeposits = 1
 )
 
 @ScreenPreviews

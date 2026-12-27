@@ -349,6 +349,26 @@ class KnownDocumentsTest {
             listOf("ריבית שנתית", "5.5%")
         )
         listOf(balance, terms).forEach { assertTrue(looksLikeStatement(it)) }
+        // One that speaks of a receipt or a payslip is a loan's all the same.
+        listOf(
+            "אין לראות במסמך זה קבלה על תשלום",
+            "מסמך זה אינו קבלה",
+            "Interest accrues daily until receipt of payment.",
+            "Receipt of this letter is not required",
+            "יש לצרף תלוש שכר"
+        ).forEach { line ->
+            val letter = page(
+                listOf("אישור יתרה לסילוק הלוואה"),
+                listOf("יתרה לסילוק:", "48,350.20"),
+                listOf(line)
+            )
+            assertTrue(line, looksLikeStatement(letter))
+        }
+        val upon = page(
+            listOf("Upon receipt of payment we send a letter"),
+            listOf("Loan balance", "1,000.00")
+        )
+        assertTrue(looksLikeStatement(upon))
         // These only name a loan.
         val receipt = page(
             listOf("קבלה על החזר הלוואה"),

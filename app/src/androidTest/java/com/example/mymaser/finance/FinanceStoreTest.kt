@@ -120,7 +120,11 @@ class FinanceStoreTest {
             BalancePoint(holdingId = 0, day = DAY, amount = 90_000_000),
             LoanTerms(holdingId = 0, payment = 450_000, yearlyRate = 4_250)
         )
-        dao.saveLoans(listOf(update(dao.holdings().single(), 90_000_000)), store::dataVersion)
+        dao.saveLoans(
+            listOf(update(dao.holdings().single(), 90_000_000)),
+            store.dataVersion,
+            store::dataVersion
+        )
         dao.savePayslip(
             Payslip(employer = "Work", month = DAY, currency = "ILS", gross = 900, net = 700),
             listOf(PayDeposit(0, 0, DepositKind.Pension, "Fund", 54, 58, 74)),
@@ -632,6 +636,7 @@ class FinanceStoreTest {
                 update(known, 80_000_000).copy(terms = LoanTerms(0, 7, 7)),
                 update(new, 5_000)
             ),
+            store.dataVersion,
             store::dataVersion
         )!!
         assertEquals(2, saved.count)
@@ -643,8 +648,17 @@ class FinanceStoreTest {
         dao.deleteHolding(known.id)
         val without = dao.snapshot()
         val both = listOf(update(new, 5_000), update(known, 70_000_000))
-        assertNull(dao.saveLoans(both, store::dataVersion))
+        assertNull(dao.saveLoans(both, store.dataVersion, store::dataVersion))
         assertEquals(without, dao.snapshot())
+    }
+
+    @Test
+    fun loansMatchedWithOtherDataAreNotSaved() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        val matched = listOf(update(before.holdings.single(), 5_000))
+        assertNull(dao.saveLoans(matched, store.dataVersion - 1, store::dataVersion))
+        assertEquals(before, dao.snapshot())
     }
 
     @Test

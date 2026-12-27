@@ -173,6 +173,8 @@ class StatementImporter internal constructor(
 
     private suspend fun reviewLoans(source: PaperSource): StatementImport {
         val currency = app.displayCurrencyFlow().first()
+        // Before asking for the loans, so that it's never newer than they are.
+        val dataVersion = store.dataVersion
         val holdings = store.ask { it.holdings() }
         return withContext(Dispatchers.Default) {
             val read = readLoans(source.table.paper)
@@ -183,10 +185,25 @@ class StatementImporter internal constructor(
                 kind = read?.kind ?: LoanPaperKind.Balance,
                 loans = read?.toDrafts(currency, holdings, LocalDate.now())
                     ?: listOf(LoanDraft(currency = currency)),
-                offBy = read?.offBy,
-                layout = if (read == null) source.table.paper.describe() else null
+                total = read?.total,
+                layout = if (read == null) source.table.paper.describe() else null,
+                dataVersion = dataVersion
             )
         }
+    }
+
+    /** The same loans among those the data holds now. */
+    private suspend fun matchedAgain(shown: StatementImport.LoanReview): StatementImport {
+        val dataVersion = store.dataVersion
+        val holdings = store.ask { it.holdings() }
+        // Something may have been corrected meanwhile. If it's being saved too, that is refused, as
+        // it goes by the data that's gone, and only what's on screen then is given back.
+        val now = state.value as? StatementImport.LoanReview ?: shown
+        return now.copy(
+            loans = now.loans.matchedWith(holdings),
+            dataVersion = dataVersion,
+            isSaving = false
+        )
     }
 
     fun chooseLoanPaper(kind: LoanPaperKind) = updateLoans { it.copy(kind = kind) }
@@ -209,13 +226,14 @@ class StatementImporter internal constructor(
                     read?.toDraft(currency, LocalDate.now()) ?: PayslipDraft(currency = currency),
                 totals = read?.totals ?: PayTotals(),
                 hasMore = read?.hasMore == true,
+                unclearDeposits = read?.deposits.orEmpty().count { it.isUnclear },
                 layout = if (read == null) source.table.paper.describe() else null
             )
         }
     }
 
     fun changePayslip(change: (PayslipDraft) -> PayslipDraft) =
-        updatePayslip { it.copy(draft = change(it.draft)) }
+        updatePayslip { it.changing(change) }
 
     /** Null is to keep it beside the ones of the same month. */
     fun replacePayslip(id: Long?) = updatePayslip { it.copy(replaces = id, isAnother = id == null) }
@@ -439,10 +457,8 @@ class StatementImporter internal constructor(
         review?.takeIf { !it.isSaving }?.let { compareAgain(it, ::inNewData) }
         // The one to replace is of the data that's gone.
         updatePayslip { it.copy(replaces = null, isAnother = false) }
-        (state.value as? StatementImport.LoanReview)?.let { shown ->
-            queue.run(meanwhile = shown) {
-                shown.copy(loans = shown.loans.matchedWith(store.ask { it.holdings() }))
-            }
+        (state.value as? StatementImport.LoanReview)?.takeIf { !it.isSaving }?.let { shown ->
+            queue.run(meanwhile = shown) { matchedAgain(shown) }
         }
     }
 
@@ -536,9 +552,17 @@ class StatementImporter internal constructor(
         if (shown.isSaving) return
         val saving = shown.copy(isSaving = true)
         queue.update { saving }
-        saveShown(saving, onSaved, giveBack = { queue.update { shown } }) { dao ->
+        saveShown(saving, onSaved, giveBack = {
+            // Another window may have replaced the data.
+            if (shown.dataVersion == store.dataVersion) {
+                queue.update { shown }
+            } else {
+                queue.run(meanwhile = shown) { matchedAgain(shown) }
+            }
+        }) { dao ->
             shown.updates(dao.holdings(), LocalDate.now())
-                ?.let { dao.saveLoans(it, store::dataVersion) }?.also { noteChange() }
+                ?.let { dao.saveLoans(it, shown.dataVersion, store::dataVersion) }
+                ?.also { noteChange() }
         }
     }
 

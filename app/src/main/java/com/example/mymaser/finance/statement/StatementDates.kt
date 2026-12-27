@@ -177,6 +177,14 @@ private val MONTH_IN_TEXT = Regex(
 )
 private val STATEMENT_YEARS = 2000..2049
 
+/** Of a loan's payments, which may be long over or go on for decades. */
+private val LOAN_YEARS = 1970..2099
+
+/** The days that [texts] print, for the order all of a loan's paper is in. */
+internal fun datesIn(texts: List<String>): List<String> =
+    texts.flatMap { DATE_IN_TEXT.findAll(it.visible()) }.map { it.value }
+        .filter { anyDate(it)?.year in LOAN_YEARS }
+
 /** [text] with a line break for every day, month and year, whose digits are no account's. */
 internal fun withoutDates(text: String): String = text.replace('\n', ' ')
     .replace(DATE_IN_TEXT) { if (anyDate(it.value)?.year in STATEMENT_YEARS) "\n" else it.value }

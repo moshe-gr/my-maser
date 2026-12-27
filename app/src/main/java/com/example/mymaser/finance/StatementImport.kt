@@ -9,6 +9,7 @@ import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.accountFor
+import com.example.mymaser.finance.domain.typedToMinor
 import com.example.mymaser.finance.paper.LoanPaperKind
 import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.paper.PayTotals
@@ -27,6 +28,7 @@ import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.mergeStatement
 import java.time.LocalDate
+import kotlin.math.abs
 
 /** Where importing a statement stands. */
 sealed interface StatementImport {
@@ -132,14 +134,28 @@ sealed interface StatementImport {
         val documentHash: String,
         val kind: LoanPaperKind,
         val loans: List<LoanDraft>,
-        /** See [ReadLoans.offBy]. */
-        val offBy: Long? = null,
+        /** See [ReadLoans.total]. */
+        val total: Long? = null,
         /** Describes a paper nothing was read from, without what it says. */
         val layout: String? = null,
-        val isSaving: Boolean = false
+        val isSaving: Boolean = false,
+        /** The data the loans were matched with, as in any other the same ids are others'. */
+        val dataVersion: Int = 0,
+        /** The user corrected or filled in something, which reading it again would lose. */
+        val isEdited: Boolean = false
     ) : StatementImport {
-        fun changing(index: Int, change: (LoanDraft) -> LoanDraft) =
-            copy(loans = loans.mapIndexed { i, loan -> if (i == index) change(loan) else loan })
+        /**
+         * How far the balances are now from the paper's own [total], the ones left out as well.
+         * Null when there's nothing to compare.
+         */
+        val offBy: Long?
+            get() = total?.takeIf { kind == LoanPaperKind.Balance }
+                ?.let { all -> abs(all - loans.sumOf { typedToMinor(it.balance) ?: 0L }) }
+
+        fun changing(index: Int, change: (LoanDraft) -> LoanDraft) = copy(
+            loans = loans.mapIndexed { i, loan -> if (i == index) change(loan) else loan },
+            isEdited = true
+        )
 
         /** What saving adds and changes among [holdings], or null while something is missing. */
         fun updates(holdings: List<Holding>, today: LocalDate): List<LoanUpdate>? {
@@ -159,14 +175,21 @@ sealed interface StatementImport {
         val totals: PayTotals = PayTotals(),
         /** See [ReadPayslip.hasMore]. */
         val hasMore: Boolean = false,
+        /** How many of the deposits have an amount that couldn't be read. */
+        val unclearDeposits: Int = 0,
         /** The one already kept that the user wants this in place of. */
         val replaces: Long? = null,
         /** The user says that it's another one of the same month. */
         val isAnother: Boolean = false,
         /** Describes a payslip nothing was read from, without what it says. */
         val layout: String? = null,
-        val isSaving: Boolean = false
+        val isSaving: Boolean = false,
+        /** See [LoanReview.isEdited]. */
+        val isEdited: Boolean = false
     ) : StatementImport {
+        fun changing(change: (PayslipDraft) -> PayslipDraft) =
+            copy(draft = change(draft), isEdited = true)
+
         /** What to save among those already [kept], or null while something isn't answered yet. */
         fun toSave(kept: List<PayslipWithDeposits>): PayslipToSave? {
             val payslip = draft.toPayslip() ?: return null

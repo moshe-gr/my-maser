@@ -163,13 +163,13 @@ internal fun NavGraphBuilder.financeGraph(
                 onNameAccount = importer::nameAccount,
                 onSetAdded = importer::setAdded,
                 onSave = { importer.save(it, onSaved) },
-                holdings = plans?.worth.orEmpty().mapNotNull { it.holding },
+                holdings = plans?.worth?.mapNotNull { it.holding },
                 loans = LoanActions(
                     onChoosePaper = importer::chooseLoanPaper,
                     onChange = importer::changeLoan,
                     onSave = { importer.saveLoans(onSaved) }
                 ),
-                payslips = plans?.payslips.orEmpty(),
+                payslips = plans?.payslips,
                 payslip = PayslipActions(
                     onChange = importer::changePayslip,
                     onReplace = importer::replacePayslip,

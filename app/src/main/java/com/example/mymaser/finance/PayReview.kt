@@ -8,6 +8,7 @@ import com.example.mymaser.finance.domain.minorToTyped
 import com.example.mymaser.finance.domain.typedToMinor
 import com.example.mymaser.finance.paper.PayTotals
 import com.example.mymaser.finance.paper.ReadPayslip
+import com.example.mymaser.finance.paper.labelKey
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.abs
@@ -96,11 +97,18 @@ data class PayslipDraft(
         if (totals.funds != null) put(PayCheck.Funds, abs(totals.funds - funds))
     }
 
-    /** The ones already kept of the same employer and month. */
+    /**
+     * The ones already kept of the same month that are of the same employer, or have the same pay:
+     * the user may have corrected the name since.
+     */
     fun sameAmong(payslips: List<PayslipWithDeposits>): List<PayslipWithDeposits> =
         payslips.filter { [saved] ->
-            saved.month == month?.atDay(1) && saved.employer.trim() == employer.trim()
+            saved.month == month?.atDay(1) &&
+                (labelKey(saved.employer) == labelKey(employer) || hasPayOf(saved))
         }
+
+    private fun hasPayOf(saved: Payslip): Boolean = saved.currency == currency &&
+        saved.gross == typedToMinor(gross) && saved.net == typedToMinor(net)
 }
 
 /** [currency] is for a payslip that prints none. A month that's still ahead was misread. */

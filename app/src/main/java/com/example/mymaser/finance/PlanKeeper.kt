@@ -91,7 +91,7 @@ class PlanKeeper internal constructor(
     fun changeHolding(holding: Holding, name: String, terms: LoanTerms?) =
         change { it.changeHolding(holding.id, name, terms?.copy(holdingId = holding.id)) }
 
-    /** The loan stays where its schedule left it, with the balances the user knows of. */
+    /** The loan stays, and goes back to the last balance that was imported or typed in. */
     fun deleteLoanPlan(holding: Holding) = change { it.deleteLoanPlan(holding.id) }
 
     fun deleteHolding(holding: Holding) = change { it.deleteHolding(holding.id) }

@@ -108,9 +108,10 @@ internal fun StatementImportScreen(
     onNameAccount: (String) -> Unit,
     onSetAdded: (Int, Boolean) -> Unit,
     onSave: (accountName: String) -> Unit,
-    holdings: List<Holding>,
+    /** Null until they're known, like [payslips]. */
+    holdings: List<Holding>?,
     loans: LoanActions,
-    payslips: List<PayslipWithDeposits>,
+    payslips: List<PayslipWithDeposits>?,
     payslip: PayslipActions,
     onReadAs: (PaperKind) -> Unit
 ) {
@@ -155,10 +156,18 @@ internal fun StatementImportScreen(
             onSave
         )
 
-        is StatementImport.LoanReview -> LoanReviewScreen(state, holdings, loans, onReadAs)
+        // Without those there are already, one of them would look like a new one.
+        is StatementImport.LoanReview -> if (holdings == null) {
+            Working(stringResource(R.string.finance_reading))
+        } else {
+            LoanReviewScreen(state, holdings, loans, onReadAs)
+        }
 
-        is StatementImport.PayslipReview ->
+        is StatementImport.PayslipReview -> if (payslips == null) {
+            Working(stringResource(R.string.finance_reading))
+        } else {
             PayslipReviewScreen(state, payslips, payslip, onReadAs)
+        }
     }
     if (isLeaving) {
         MessageDialog(
@@ -222,16 +231,38 @@ internal fun LayoutReport(layout: String) {
     }
 }
 
-/** For the user to say what it is when it was taken for a [current] one. */
+/**
+ * For the user to say what it is when it was taken for a [current] one. It's read from the start
+ * then, so with [isEdited] they're asked first.
+ */
 @Composable
-internal fun OtherKinds(current: PaperKind?, onReadAs: (PaperKind) -> Unit) {
+internal fun OtherKinds(
+    current: PaperKind?,
+    onReadAs: (PaperKind) -> Unit,
+    isEdited: Boolean = false
+) {
+    var asked by rememberSaveable { mutableStateOf<PaperKind?>(null) }
     Column {
         Note(stringResource(R.string.finance_paper_other))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PaperKind.entries.filter { it != current }.forEach { kind ->
-                TextButton(onClick = { onReadAs(kind) }) { Text(stringResource(kind.labelRes())) }
+                TextButton(onClick = { if (isEdited) asked = kind else onReadAs(kind) }) {
+                    Text(stringResource(kind.labelRes()))
+                }
             }
         }
+    }
+    asked?.let { kind ->
+        MessageDialog(
+            title = stringResource(R.string.finance_read_again_title),
+            text = stringResource(R.string.finance_read_again_text),
+            confirm = stringResource(R.string.finance_read_again),
+            onConfirm = {
+                asked = null
+                onReadAs(kind)
+            },
+            onDismiss = { asked = null }
+        )
     }
 }
 

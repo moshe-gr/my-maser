@@ -222,4 +222,81 @@ class LoanReviewTest {
         assertTrue(shown.copy(layout = "").isEmpty)
         assertFalse(shown.isEmpty)
     }
+
+    @Test
+    fun `numbered payments are dated by their numbers from payment number 1`() {
+        val draft = drafts(
+            rows(
+                "לוח סילוקין",
+                "מס' | תשלום | קרן | ריבית | יתרה",
+                "13 | 100.00 | 100.00 | 0.00 | 300.00",
+                "14 | 100.00 | 100.00 | 0.00 | 200.00",
+                "15 | 100.00 | 100.00 | 0.00 | ?",
+                "16 | 100.00 | 100.00 | 0.00 | 0.00"
+            )
+        ).single().copy(firstDay = LocalDate.of(2025, 1, 31))
+        assertEquals(
+            listOf("2026-01-31", "2026-02-28", "2026-04-30"),
+            draft.plan(LoanPaperKind.Schedule)!!.payments.map { it.day.toString() }
+        )
+    }
+
+    @Test
+    fun `a schedule with a linkage column is a linked plan`() {
+        val plan = drafts(
+            rows(
+                "תאריך | תשלום | קרן | ריבית | הצמדה | יתרה",
+                "10/11/2026 | 112.00 | 100.00 | 10.00 | 2.00 | 905.00",
+                "10/12/2026 | 112.00 | 100.00 | 9.00 | 3.00 | 810.00"
+            )
+        ).single().plan(LoanPaperKind.Schedule)!!.plan
+        assertTrue(plan.isLinked)
+    }
+
+    @Test
+    fun `a total named by the paper is taken for what it is`() {
+        fun draft(total: String) = drafts(
+            rows("תנאי ההלוואה", total, "תקופה בשנים | 1", "ריבית שנתית | 6%")
+        ).single()
+        val borrowed = draft("סכום ההלוואה | 12,000.00")
+        assertEquals("12000" to LoanTotal.Borrowed, borrowed.total to borrowed.totalIs)
+        assertEquals("12", borrowed.count)
+        val paidBack = draft("סך הכל לתשלום | 12,360.00")
+        assertEquals("12360" to LoanTotal.PaidBack, paidBack.total to paidBack.totalIs)
+    }
+
+    @Test
+    fun `the balances are compared with the paper's total as they're corrected`() {
+        val shown = review(
+            LoanPaperKind.Balance,
+            LoanDraft(currency = "ILS", balance = "40000"),
+            LoanDraft(currency = "ILS", balance = "200000", isIncluded = false)
+        ).copy(total = 60_000_000)
+        assertEquals(36_000_000L, shown.offBy)
+        assertEquals(0L, shown.changing(0) { it.copy(balance = "400000") }.offBy)
+        assertEquals(40_000_000L, shown.changing(0) { it.copy(balance = "") }.offBy)
+        assertNull(shown.copy(total = null).offBy)
+        assertNull(shown.copy(kind = LoanPaperKind.Terms).offBy)
+    }
+
+    @Test
+    fun `only what the user changed is lost by reading it again`() {
+        val shown = review(LoanPaperKind.Balance, LoanDraft(currency = "ILS"))
+        assertFalse(shown.isEdited)
+        assertFalse(shown.copy(kind = LoanPaperKind.Terms).isEdited)
+        assertTrue(shown.changing(0) { it.copy(name = "Mine") }.isEdited)
+    }
+
+    @Test
+    fun `a loan isn't saved on something else that has its id now`() {
+        val draft = LoanDraft(name = "A", currency = "ILS", balance = "5", day = TODAY, target = 1)
+        val others = listOf(
+            loan(1, "Fund").copy(kind = HoldingKind.Savings),
+            loan(1, "Abroad").copy(currency = "USD")
+        )
+        others.forEach {
+            val update = draft.toUpdate(LoanPaperKind.Balance, listOf(it), TODAY)!!
+            assertEquals(0L to "A", update.holding.id to update.holding.name)
+        }
+    }
 }

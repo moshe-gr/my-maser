@@ -382,7 +382,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         keeper.keep(affectsImports = true) { change(it, version) }
     }
 
-    /** No import goes by the plans, so one that's being read isn't started over. */
+    /**
+     * An import that's being read isn't started over: only a loan's paper goes by the plans, and
+     * what it's matched with is looked for again when it's saved.
+     */
     private fun changePlans(change: suspend (FinanceDao) -> Unit) =
         keeper.keep(affectsImports = false) {
             change(it)

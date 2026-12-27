@@ -399,8 +399,9 @@ private fun ColumnScope.Review(
                 onChange = { rows[index] = it }
             )
         }
+        // In the list, as beside it on a small screen it would leave the entries no room.
+        payslips?.let { offer -> item { KeepPayslips(offer, onKeepPayslips) } }
     }
-    payslips?.let { KeepPayslips(it, onKeepPayslips) }
     Row(modifier = Modifier.align(Alignment.End)) {
         TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         Button(

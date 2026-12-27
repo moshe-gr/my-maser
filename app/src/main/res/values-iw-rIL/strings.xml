@@ -778,7 +778,7 @@
     <string name="finance_owed">מה שאתה חייב</string>
     <string name="finance_worth_trend">בסוף כל חודש</string>
     <string name="finance_worth_trend_note">מה שהוספת מאוחר יותר נספר גם בחודשים שלפני כן, לפי היתרה הראשונה שלו, כדי שההוספה לא תיראה כמו רווח.</string>
-    <string name="finance_worth_hint">יתרות הבנק מגיעות מדפי החשבון, והלוואות יכולות להגיע מהמסמכים שלהן. את השאר אתה מקליד. הכול נשאר בטלפון הזה.</string>
+    <string name="finance_worth_hint">יתרות הבנק מגיעות מדפי החשבון, והלוואות יכולות להגיע מהמסמכים שלהן. את השאר אתה מקליד, וזה נשאר בטלפון הזה.</string>
     <string name="finance_worth_no_balance">לא נכלל, כי אין יתרה בדפי החשבון: %1$s</string>
     <string name="finance_worth_cards">קניות בכרטיס שעוד לא חויבו לא ירדו מהסכום.</string>
     <string name="finance_holding_add">הוסף חיסכון, פנסיה או הלוואה</string>
@@ -813,6 +813,9 @@
     <string name="finance_paper_statement">דף חשבון</string>
     <string name="finance_paper_loan">הלוואה או משכנתה</string>
     <string name="finance_paper_other">זה משהו אחר?</string>
+    <string name="finance_read_again_title">לקרוא את המסמך מחדש?</string>
+    <string name="finance_read_again_text">מה שתיקנת והשלמת כאן יימחק.</string>
+    <string name="finance_read_again">קרא מחדש</string>
     <string name="finance_scan_kind">מה יש בעמודים?</string>
     <string name="finance_needed">נחוץ כדי לשמור</string>
     <string name="finance_loan_review_title">בדוק את ההלוואה</string>
@@ -834,6 +837,7 @@
     <string name="finance_loan_count">מספר התשלומים</string>
     <string name="finance_loan_count_unclear">הקלד כמה, עד 1,200</string>
     <string name="finance_loan_first_day">תשלום ראשון</string>
+    <string name="finance_loan_first_day_numbered">היום של תשלום מספר 1</string>
     <string name="finance_loan_payment_optional">אם זה לא כתוב במסמך, השאר ריק. האפליקציה תחשב לפי תשלומים שווים.</string>
     <string name="finance_loan_disagree">המספרים לא מסתדרים: ההלוואה לא תוחזר במספר התשלומים הזה. בדוק אותם.</string>
     <string name="finance_schedule_adds_up">התשלומים בלוח הסילוקין מסתדרים</string>
@@ -880,7 +884,7 @@
     <string name="finance_deposit_employee">ניכוי מהשכר</string>
     <string name="finance_deposit_employer">הפרשת המעסיק</string>
     <string name="finance_deposit_severance">פיצויים</string>
-    <string name="finance_pay_same">כבר שמור תלוש מהמעסיק הזה לחודש הזה.</string>
+    <string name="finance_pay_same">כבר שמור תלוש כזה לחודש הזה.</string>
     <string name="finance_pay_replace">החלף אותו</string>
     <string name="finance_pay_replace_net">החלף את זה שהנטו בו %s</string>
     <string name="finance_pay_another">שמור את שניהם</string>
@@ -968,6 +972,11 @@
         <item quantity="one">תשלום אחד בלוח הסילוקין לא מסתדר, מספר %2$d. ייתכן שהוא נקרא לא נכון.</item>
         <item quantity="two">שני תשלומים בלוח הסילוקין לא מסתדרים, הראשון שבהם מספר %2$d. ייתכן שמשהו חסר או נקרא לא נכון.</item>
         <item quantity="other">%1$d תשלומים בלוח הסילוקין לא מסתדרים, הראשון שבהם מספר %2$d. ייתכן שמשהו חסר או נקרא לא נכון.</item>
+    </plurals>
+    <plurals name="finance_pay_unclear_deposits">
+        <item quantity="one">סכום בהפקדה אחת לא נקרא. השווה לתלוש והשלם אותו.</item>
+        <item quantity="two">סכומים בשתי הפקדות לא נקראו. השווה לתלוש והשלם אותם.</item>
+        <item quantity="other">סכומים ב-%d הפקדות לא נקראו. השווה לתלוש והשלם אותם.</item>
     </plurals>
     <plurals name="finance_schedule_unread">
         <item quantity="one">שורה אחת בלוח הסילוקין לא נקראה.</item>

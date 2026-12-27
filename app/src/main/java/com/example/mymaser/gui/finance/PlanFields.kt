@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -19,8 +20,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.currency.SupportedCurrency
@@ -79,10 +84,25 @@ internal fun MoneyField(
         isError = isUnclear || problem != null,
         singleLine = true,
         shape = MaterialTheme.shapes.small,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        textStyle = if (canBeMinus) signedStyle() else LocalTextStyle.current,
+        keyboardOptions = KeyboardOptions(
+            // Some keyboards have no minus among the digits.
+            keyboardType = if (canBeMinus) KeyboardType.Text else KeyboardType.Decimal
+        ),
         modifier = Modifier.fillMaxWidth()
     )
 }
+
+/** Keeps a minus before its number in Hebrew too, on the side of the field it's always on. */
+@Composable
+private fun signedStyle() = LocalTextStyle.current.copy(
+    textDirection = TextDirection.Ltr,
+    textAlign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
+        TextAlign.Right
+    } else {
+        TextAlign.Left
+    }
+)
 
 @Composable
 internal fun NameField(value: String, supporting: String? = null, onChange: (String) -> Unit) {
@@ -97,13 +117,17 @@ internal fun NameField(value: String, supporting: String? = null, onChange: (Str
     )
 }
 
-/** A day with a button to change it, no later than [until] and no earlier than [from]. */
+/**
+ * A day with a button to change it, no later than [until] and no earlier than [from]. The calendar
+ * opens at [start] while there's none.
+ */
 @Composable
 internal fun DayRow(
     day: LocalDate?,
     title: String,
     from: LocalDate,
     until: LocalDate,
+    start: LocalDate = from,
     onPick: (LocalDate) -> Unit
 ) {
     var isPicking by rememberSaveable { mutableStateOf(false) }
@@ -116,7 +140,7 @@ internal fun DayRow(
     }
     if (isPicking) {
         DayPicker(
-            day,
+            day ?: start,
             from,
             until,
             onPick = {

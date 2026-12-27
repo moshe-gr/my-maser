@@ -158,4 +158,133 @@ class PayPaperTest {
         val described = table("תלוש שכר | ישראל ישראלי", "מס הכנסה | 1,234.00").describe()
         assertEquals("תלוש שכר | xxxxx xxxxxx\nמס הכנסה | 9,999.99", described)
     }
+
+    private val titles = "שם קופה | שכר מבוטח | ניכוי עובד | הפרשת מעסיק | פיצויים"
+
+    private fun deposits(paper: (Array<String>) -> Paper, vararg rows: String) =
+        readPayslip(paper(arrayOf("תלוש שכר", "ברוטו | 10,000.00", titles, *rows)))!!.deposits
+
+    @Test
+    fun `a wrapped name, an empty fund or one without a name doesn't end the table`() {
+        val rows = arrayOf(
+            "מגדל מקפת | 10,000.00 | 600.00 | 650.00 | 833.00",
+            "אישית | | | |",
+            "קופה ישנה | 0.00 | 0.00 | 0.00 | 0.00",
+            "| 2,000.00 | 100.00 | 120.00 |",
+            "קרן השתלמות | 10,000.00 | 250.00 | 750.00 |"
+        )
+        listOf<(Array<String>) -> Paper>({ table(*it) }, { printed(*it) }).forEach { paper ->
+            val expected = listOf(
+                ReadDeposit(DepositKind.Pension, "מגדל מקפת", 60_000, 65_000, 83_300),
+                ReadDeposit(DepositKind.Pension, "", 10_000, 12_000, null),
+                ReadDeposit(DepositKind.StudyFund, "קרן השתלמות", 25_000, 75_000, null)
+            )
+            assertEquals(expected, deposits(paper, *rows))
+            // What's under the table isn't of it.
+            val after = listOf(
+                arrayOf("| | 950.00 | 1,520.00 | 833.00"),
+                arrayOf("נטו לתשלום | 7,000.00 | 5.00 | 6.00 |"),
+                arrayOf("נתונים | קודם | ניצול | יתרה |", "חופשה | 1.00 | 2.00 | 3.00 |"),
+                arrayOf("הערות | | | |", "נוספות | | | |", "חופשה | 1.00 | 2.00 | 3.00 |")
+            )
+            after.forEach { assertEquals(expected, deposits(paper, *rows, *it)) }
+        }
+    }
+
+    @Test
+    fun `a part of a fund that couldn't be read is told`() {
+        val read = deposits(
+            { pictured(*it) },
+            "מגדל | 10,000.00 | 600.00 | ? | 833.00",
+            "? | ? | ? | ? | ?",
+            // The insured pay was left out.
+            "כלל | 100.00 | 120.00 | 130.00",
+            "קרן השתלמות | 10,000.00 | 250.00 | 750.00 | ",
+            "חופשה | 5.00 | מחלה | 7.00"
+        )
+        assertEquals(
+            listOf(
+                ReadDeposit(DepositKind.Pension, "מגדל", 60_000, null, 83_300, isUnclear = true),
+                ReadDeposit(DepositKind.Pension, "", null, null, null, isUnclear = true),
+                ReadDeposit(DepositKind.Pension, "כלל", null, null, null, isUnclear = true),
+                ReadDeposit(DepositKind.StudyFund, "קרן השתלמות", 25_000, 75_000, null)
+            ),
+            read
+        )
+        val byLabels = readPayslip(
+            table(
+                "Payslip",
+                "Gross | 5,000.00",
+                "Employee pension | 300.00",
+                "Employer pension | ?"
+            )
+        )!!.deposits.single()
+        assertEquals(30_000L to null, byLabels.employee to byLabels.employer)
+        assertTrue(byLabels.isUnclear)
+    }
+
+    @Test
+    fun `an amount without a title isn't another column's`() {
+        val paper = table(
+            "ברוטו | 5,000.00",
+            "קופה | עובד | מעסיק |",
+            "פנסיה | 600.00 | 650.00 | 1,250.00"
+        )
+        val deposit = readPayslip(paper)!!.deposits.single()
+        assertEquals(60_000L to 65_000L, deposit.employee to deposit.employer)
+    }
+
+    @Test
+    fun `a tax that can't be read isn't the year's beside it`() {
+        val read = readPayslip(pictured("ברוטו | 5,000.00", "מס הכנסה | ? | 15,000.00"))!!
+        assertNull(read.incomeTax)
+    }
+
+    @Test
+    fun `a minus in the label's own cell is kept, and a dash between them isn't one`() {
+        fun tax(line: String) =
+            readPayslip(table("ברוטו | 5,000.00", line, "ביטוח לאומי | 20.00"))!!.incomeTax
+        listOf("מס הכנסה: -40.00", "מס הכנסה -40.00", "מס הכנסה - -40.00", "מס הכנסה: 40.00-")
+            .forEach { assertEquals(it, -4_000L, tax(it)) }
+        listOf("מס הכנסה - 40.00", "מס הכנסה-40.00", "מס הכנסה: 40.00", "מס הכנסה – 40.00")
+            .forEach { assertEquals(it, 4_000L, tax(it)) }
+    }
+
+    @Test
+    fun `money back stays below zero unless every deduction has a minus`() {
+        fun read(vararg rows: String) = readPayslip(table("ברוטו | 5,000.00", *rows))!!
+        val refund = read(
+            "מס הכנסה | -300.00",
+            "ביטוח לאומי | 0.00",
+            "מס בריאות | 0.00",
+            "סה\"כ מסים | -300.00",
+            "נטו | 5,300.00"
+        )
+        assertEquals(-30_000L to -30_000L, refund.incomeTax to refund.totals.taxes)
+        val some = read("מס הכנסה | -400.00", "ביטוח לאומי | 20.00", "סה\"כ מסים | -380.00")
+        assertEquals(-40_000L to -38_000L, some.incomeTax to some.totals.taxes)
+        val byTotal = read("מס הכנסה | -300.00", "סה\"כ ניכויים | -300.00", "נטו | 4,700.00")
+        assertEquals(30_000L to 30_000L, byTotal.incomeTax to byTotal.totals.deductions)
+        val byTaxes = read("מס הכנסה | -300.00", "סה\"כ מסים | 300.00")
+        assertEquals(30_000L, byTaxes.incomeTax)
+        // More was taken than given back, by a tax that wasn't found.
+        val byMore = read("מס הכנסה | -50.00", "סה\"כ מסים | 100.00")
+        assertEquals(-5_000L, byMore.incomeTax)
+        val both = read("מס הכנסה | -300.00", "ביטוח לאומי | -20.00", "נטו | 5,320.00")
+        assertEquals(-30_000L to -2_000L, both.incomeTax to both.nationalInsurance)
+    }
+
+    @Test
+    fun `only the last digits of a number are kept in a name`() {
+        val read = readPayslip(
+            printed(
+                "שם המעסיק | דוגמה ח.פ. 512345678",
+                "ברוטו | 10,000.00",
+                titles,
+                "מגדל מקפת 123456789 | 10,000.00 | 600.00 | 650.00 | 833.00"
+            )
+        )!!
+        assertEquals("דוגמה ח.פ. •••5678", read.employer)
+        assertEquals("מגדל מקפת •••6789", read.deposits.single().fund)
+    }
 }

@@ -756,7 +756,7 @@
     <string name="finance_owed">What you owe</string>
     <string name="finance_worth_trend">At the end of each month</string>
     <string name="finance_worth_trend_note">Something you add later counts with its first balance in the months before too, so adding it doesn\'t look like a gain.</string>
-    <string name="finance_worth_hint">Bank balances come from your statements, and loans may come from their papers. The rest is what you type in. It all stays on this phone.</string>
+    <string name="finance_worth_hint">Bank balances come from your statements, and loans may come from their papers. The rest is what you type in, and it stays on this phone.</string>
     <string name="finance_worth_no_balance">Not included, as the statements show no balance: %1$s</string>
     <string name="finance_worth_cards">Card purchases that weren\'t charged yet aren\'t taken off.</string>
     <string name="finance_holding_add">Add savings, pension or a loan</string>
@@ -791,6 +791,9 @@
     <string name="finance_paper_statement">Statement</string>
     <string name="finance_paper_loan">Loan or mortgage</string>
     <string name="finance_paper_other">Is it something else?</string>
+    <string name="finance_read_again_title">Read the document again?</string>
+    <string name="finance_read_again_text">What you corrected and filled in here will be lost.</string>
+    <string name="finance_read_again">Read again</string>
     <string name="finance_scan_kind">What are the pages?</string>
     <string name="finance_needed">Needed to save</string>
     <string name="finance_loan_review_title">Check the loan</string>
@@ -812,6 +815,7 @@
     <string name="finance_loan_count">Number of payments</string>
     <string name="finance_loan_count_unclear">Type how many, up to 1,200</string>
     <string name="finance_loan_first_day">First payment</string>
+    <string name="finance_loan_first_day_numbered">Day of payment number 1</string>
     <string name="finance_loan_payment_optional">Leave it empty if the paper doesn\'t say. It\'s worked out for equal payments.</string>
     <string name="finance_loan_disagree">These don\'t fit together: it wouldn\'t be paid back in this many payments. Check the numbers.</string>
     <string name="finance_schedule_adds_up">The schedule\'s payments add up</string>
@@ -858,7 +862,7 @@
     <string name="finance_deposit_employee">From your pay</string>
     <string name="finance_deposit_employer">From the employer</string>
     <string name="finance_deposit_severance">Severance</string>
-    <string name="finance_pay_same">A payslip from this employer for this month is saved already.</string>
+    <string name="finance_pay_same">A payslip like this one is saved already for this month.</string>
     <string name="finance_pay_replace">Replace it</string>
     <string name="finance_pay_replace_net">Replace the one with a net of %s</string>
     <string name="finance_pay_another">Keep both</string>
@@ -933,6 +937,10 @@
     <plurals name="finance_schedule_off">
         <item quantity="one">%1$d payment in the schedule doesn\'t add up, number %2$d. It may be misread.</item>
         <item quantity="other">%1$d payments in the schedule don\'t add up, the first of them number %2$d. Something may be missing or misread.</item>
+    </plurals>
+    <plurals name="finance_pay_unclear_deposits">
+        <item quantity="one">An amount in %d deposit couldn\'t be read. Compare it with the payslip and fill it in.</item>
+        <item quantity="other">Amounts in %d deposits couldn\'t be read. Compare them with the payslip and fill them in.</item>
     </plurals>
     <plurals name="finance_schedule_unread">
         <item quantity="one">%d line of the schedule couldn\'t be read.</item>

@@ -108,6 +108,12 @@ class PayReviewTest {
         assertNull(review().toSave(same))
         assertEquals(5L, review().copy(replaces = 5).toSave(same)!!.replaces)
         assertEquals(null, review().copy(isAnother = true).toSave(same)!!.replaces)
+        // The employer's name may have been corrected before it was saved.
+        assertNull(review(DRAFT.copy(employer = "Works")).toSave(same))
+        val named = DRAFT.copy(employer = "Works Ltd.", net = "7000")
+        assertNull(review(named).toSave(listOf(kept(5, DRAFT.copy(employer = "works ltd")))))
+        assertNotNull(review(named).toSave(same))
+        assertNotNull(review(DRAFT.copy(employer = "Works", currency = "USD")).toSave(same))
         // Deleted since, or of a month that was corrected.
         assertNull(review().copy(replaces = 9).toSave(same))
         val corrected = review(DRAFT.copy(month = YearMonth.of(2026, 9))).copy(replaces = 5)
@@ -148,5 +154,19 @@ class PayReviewTest {
         }
         val joined = withDeposits(listOf(one.payslip, two.payslip), deposits)
         assertEquals(listOf(2, 1), joined.map { it.deposits.size })
+    }
+
+    @Test
+    fun `only what the user changed is lost by reading it again`() {
+        assertFalse(review().isEdited)
+        assertFalse(review().copy(replaces = 5).isEdited)
+        val changed = review().changing { it.copy(net = "1") }
+        assertEquals(true to "1", changed.isEdited to changed.draft.net)
+    }
+
+    @Test
+    fun `taxes that come to money back agree with a total below zero`() {
+        val back = DRAFT.copy(incomeTax = "-400", nationalInsurance = "20", healthTax = "10")
+        assertEquals(0L, back.checkedBy(PayTotals(taxes = -37_000))[PayCheck.Taxes])
     }
 }

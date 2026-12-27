@@ -36,10 +36,13 @@ import com.example.mymaser.finance.domain.typedToRate
 import com.example.mymaser.finance.loansIn
 import com.example.mymaser.finance.paper.LoanPaperKind
 import com.example.mymaser.finance.paper.PaperKind
+import com.example.mymaser.finance.paper.PrintedPayment
 import com.example.mymaser.finance.paper.PrintedSchedule
 import com.example.mymaser.finance.paper.ScheduleCheck
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.gui.components.ChipRow
+import com.example.mymaser.gui.components.ControlRow
+import com.example.mymaser.gui.components.CurrencyPicker
 import com.example.mymaser.gui.components.LabelValueRow
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.ScreenColumn
@@ -113,7 +116,7 @@ internal fun LoanReviewScreen(
             modifier = Modifier.fillMaxWidth()
         ) { Text(pluralStringResource(R.plurals.finance_loans_save, count, count)) }
         if (updates == null) Note(stringResource(R.string.finance_loan_incomplete))
-        OtherKinds(PaperKind.Loan, onReadAs)
+        OtherKinds(PaperKind.Loan, onReadAs, isEdited = state.isEdited)
         state.layout?.takeIf { it.isNotEmpty() }?.let { LayoutReport(it) }
     }
 }
@@ -202,7 +205,7 @@ private fun LoanCard(
         LoanTarget(loan, target, holdings, onChange)
         when (paper) {
             LoanPaperKind.Balance -> BalanceDetails(loan, target == null, today, onChange)
-            LoanPaperKind.Schedule -> ScheduleDetails(loan, today, onChange)
+            LoanPaperKind.Schedule -> ScheduleDetails(loan, target == null, today, onChange)
             LoanPaperKind.Terms -> TermsDetails(loan, target == null, today, onChange)
         }
         if (paper != LoanPaperKind.Balance) {
@@ -285,7 +288,8 @@ private fun ColumnScope.BalanceDetails(
         loan.day,
         stringResource(R.string.finance_balance_day),
         from = FIRST_DAY,
-        until = today
+        until = today,
+        start = today
     ) { day -> onChange { it.copy(day = day) } }
     if (loan.day == null) NeededNote()
     TermsFields(
@@ -308,23 +312,33 @@ internal fun NeededNote() = Text(
 @Composable
 private fun ScheduleDetails(
     loan: LoanDraft,
+    isNew: Boolean,
     today: LocalDate,
     onChange: ((LoanDraft) -> LoanDraft) -> Unit
 ) {
-    if (loan.needsFirstDay) FirstDay(loan, today, onChange)
+    currencyChange(isNew, onChange)?.let { onCurrency ->
+        ControlRow(stringResource(R.string.finance_column_currency)) {
+            CurrencyPicker(loan.currency, onCurrency)
+        }
+    }
+    if (loan.needsFirstDay) {
+        FirstDay(loan, today, onChange, R.string.finance_loan_first_day_numbered)
+    }
 }
 
 @Composable
 private fun FirstDay(
     loan: LoanDraft,
     today: LocalDate,
-    onChange: ((LoanDraft) -> LoanDraft) -> Unit
+    onChange: ((LoanDraft) -> LoanDraft) -> Unit,
+    @StringRes title: Int = R.string.finance_loan_first_day
 ) {
     DayRow(
         loan.firstDay,
-        stringResource(R.string.finance_loan_first_day),
+        stringResource(title),
         from = FIRST_DAY,
-        until = today.plusYears(YEARS_AHEAD)
+        until = today.plusYears(YEARS_AHEAD),
+        start = today
     ) { day -> onChange { it.copy(firstDay = day) } }
     if (loan.firstDay == null) NeededNote()
 }
@@ -473,7 +487,7 @@ private val sampleLoan = LoanDraft(
 private fun LoanReviewSample(
     kind: LoanPaperKind,
     vararg loans: LoanDraft,
-    offBy: Long? = null,
+    total: Long? = null,
     layout: String? = null
 ) = MaserPreview {
     LoanReviewScreen(
@@ -482,7 +496,7 @@ private fun LoanReviewSample(
             "",
             kind,
             loans.toList(),
-            offBy = offBy,
+            total = total,
             layout = layout
         ),
         listOf(Holding(2, HoldingKind.Mortgage, "המשכנתה שלי", "ILS")),
@@ -498,7 +512,7 @@ private fun LoanBalancesPreview() = LoanReviewSample(
     sampleLoan.copy(target = 2),
     sampleLoan.copy(name = "פריים", day = null, payment = "", rate = ""),
     sampleLoan.copy(isIncluded = false),
-    offBy = 12_000
+    total = 123_715_701
 )
 
 @ScreenPreviews
@@ -512,6 +526,22 @@ private fun LoanTermsPreview() = LoanReviewSample(
         totalIs = LoanTotal.Borrowed,
         count = "36",
         firstDay = LocalDate.of(2026, 10, 1)
+    )
+)
+
+@ScreenPreviews
+@Composable
+private fun LoanSchedulePreview() = LoanReviewSample(
+    LoanPaperKind.Schedule,
+    sampleLoan.copy(
+        schedule = PrintedSchedule(
+            opening = 300_000,
+            payments = List(3) {
+                PrintedPayment(null, 101_000, 1_000, 200_000L - it * 100_000, it + 1)
+            },
+            check = ScheduleCheck.AddsUp,
+            unread = 1
+        )
     )
 )
 

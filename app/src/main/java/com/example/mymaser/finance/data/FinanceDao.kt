@@ -302,10 +302,16 @@ interface FinanceDao {
 
     /**
      * Saves what a paper says of [loans], all or nothing. Null, with nothing saved, when one that
-     * was there isn't any more. The ids the rows refer to each other by are filled in here.
+     * was there isn't any more, or when they were matched with other data than there is now, where
+     * the same ids are others'. The ids the rows refer to each other by are filled in here.
      */
     @Transaction
-    suspend fun saveLoans(loans: List<LoanUpdate>, dataVersion: () -> Int): SavedLoans? {
+    suspend fun saveLoans(
+        loans: List<LoanUpdate>,
+        matchedIn: Int,
+        dataVersion: () -> Int
+    ): SavedLoans? {
+        if (dataVersion() != matchedIn) return null
         val before = loans.filter { it.holding.id != 0L }
             .map { loanState(it.holding.id) ?: return null }
         val newIds = mutableListOf<Long>()

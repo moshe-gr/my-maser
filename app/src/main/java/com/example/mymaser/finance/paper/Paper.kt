@@ -1,7 +1,9 @@
 package com.example.mymaser.finance.paper
 
 import com.example.mymaser.ai.PdfCell
+import com.example.mymaser.ai.UNREADABLE_CELL
 import com.example.mymaser.finance.statement.StatementTable
+import com.example.mymaser.finance.statement.parseMoney
 import com.example.mymaser.finance.statement.printedLines
 import com.example.mymaser.finance.statement.visible
 
@@ -22,26 +24,44 @@ typealias PaperLine = List<PaperCell>
  * A page of labels and small tables, such as a payslip, as lines of cells from left to right. In a
  * table's rows a label comes first in either language; printed in Hebrew it's right of its value.
  */
-data class Paper(val lines: List<PaperLine>, val isPrinted: Boolean) {
+data class Paper(
+    val lines: List<PaperLine>,
+    val isPrinted: Boolean,
+    /**
+     * How many cells each of [lines] was copied with from pictures, the empty ones too: Gemini may
+     * leave out an empty one, which moves those after it. Null for any other paper.
+     */
+    val widths: List<Int>? = null
+) {
     val texts: List<String> by lazy { lines.map { line -> line.joinToString(" ") { it.text } } }
+
+    val hasHebrew: Boolean get() = texts.any { text -> text.any { it in HEBREW } }
 }
+
+/** Whether [text] is a value of which Gemini couldn't read all, such as `1?0.00`. */
+internal fun isUnreadable(text: String): Boolean =
+    UNREADABLE_CELL in text && text.none(Char::isLetter)
 
 /** Two values so close would be one cell. */
 private const val CELL_WIDTH = 0.9f
 
-fun paperOf(table: StatementTable): Paper = Paper(
-    table.rows.map { row ->
-        row.mapIndexedNotNull { index, text ->
-            val shown = text.visible()
-            if (shown.isEmpty()) {
-                null
-            } else {
-                PaperCell(shown, index.toFloat(), index + CELL_WIDTH)
+fun paperOf(table: StatementTable): Paper {
+    val rows = table.rows.filter { row -> row.any { it.visible().isNotEmpty() } }
+    return Paper(
+        rows.map { row ->
+            row.mapIndexedNotNull { index, text ->
+                val shown = text.visible()
+                if (shown.isEmpty()) {
+                    null
+                } else {
+                    PaperCell(shown, index.toFloat(), index + CELL_WIDTH)
+                }
             }
-        }
-    }.filter { it.isNotEmpty() },
-    isPrinted = false
-)
+        },
+        isPrinted = false,
+        widths = if (table.isFromPictures) rows.map { it.size } else null
+    )
+}
 
 internal fun paperOf(cells: List<PdfCell>): Paper = Paper(
     printedLines(cells).map { line ->
@@ -57,6 +77,13 @@ private val BETWEEN_WORDS = Regex("[\\s\\-־–_/]+")
 /** A label without what differs between papers, such as quotes, dots and what's in brackets. */
 internal fun labelKey(text: String): String = text.visible().replace(NOT_IN_LABEL, "")
     .replace(BETWEEN_WORDS, " ").trim().lowercase()
+
+/**
+ * What's between a label and its value in one cell. A dash right before a number is its minus,
+ * unless it's right after the label too.
+ */
+private val AFTER_LABEL =
+    Regex("^[-−–]?[ :.\"״'׳]*(?:[-−–](?![\\d₪$€£])[ :.\"״'׳]*)*")
 
 /** A longer one is a sentence, which may say anything of what it names. */
 private const val MAX_LABELED_CHARS = 80
@@ -90,7 +117,7 @@ internal class Labels<F>(vararg labels: Pair<F, List<String>>) {
                 ?: return@firstNotNullOfOrNull null
             val rest = shown.drop(end + 1)
             if (rest.isEmpty() || rest.first().isLetterOrDigit()) return@firstNotNullOfOrNull null
-            fields.getValue(key) to rest.trimStart(' ', ':', '-', '–', '.', '"', '״', '\'', '׳')
+            fields.getValue(key) to rest.replace(AFTER_LABEL, "")
         }
     }
 }
@@ -122,14 +149,17 @@ internal fun <F> Paper.labeled(
         fun next(step: Int): String? {
             val places =
                 generateSequence(index + step) { it + step }.takeWhile { it in line.indices }
-            // What's past another label is that one's.
+            // What's past another label is that one's, and past a value that can't be read another.
             return places.takeWhile { names[it] == null }.map { line[it].text }
-                .firstOrNull { isValue(whole.value, it) }
+                .firstOrNull { isValue(whole.value, it) || isUnreadable(it) }
         }
         val isAlone = names.count { it != null } == 1
         val value = next(if (isLeftward) -1 else 1)
             ?: (if (isAlone) next(if (isLeftward) 1 else -1) else null)
-        listOfNotNull(value?.let { Labeled(whole.value, whole.index, it, lineIndex) })
+        listOfNotNull(
+            value?.takeIf { isValue(whole.value, it) }
+                ?.let { Labeled(whole.value, whole.index, it, lineIndex) }
+        )
     }
 }
 
@@ -138,7 +168,14 @@ internal fun <F> List<Labeled<F>>.best(field: F): String? =
     filter { it.field == field }.minByOrNull { it.rank }?.text
 
 /** A table's titles, each with the column it's of, and where its rows begin. */
-internal class PaperHeader<C>(val titles: List<Pair<PaperCell, C?>>, val firstRow: Int) {
+internal class PaperHeader<C>(
+    val titles: List<Pair<PaperCell, C?>>,
+    val firstRow: Int,
+    /** Farther than this from every title, a cell is under none. */
+    private val maxDistance: Float,
+    /** See [Paper.widths]. */
+    val width: Int?
+) {
     val columns: List<C> = titles.mapNotNull { it.second }
 
     /** What [line] has in each known column. */
@@ -150,13 +187,13 @@ internal class PaperHeader<C>(val titles: List<Pair<PaperCell, C?>>, val firstRo
                     { kotlin.math.abs(it.first.center - cell.center) }
                 )
             )
-            // Farther than this it's under no title at all.
-            if (column == null || title.distanceTo(cell) > MAX_TITLE_DISTANCE) return@forEach
+            if (column == null || title.distanceTo(cell) > maxDistance) return@forEach
             put(column, get(column)?.let { "$it ${cell.text}" } ?: cell.text)
         }
     }
 }
 
+/** In points, on a printed page. In a table a cell is in its title's column or in another. */
 private const val MAX_TITLE_DISTANCE = 40f
 private const val MAX_TITLE_LINES = 3
 private const val MIN_TITLES = 2
@@ -184,7 +221,23 @@ private fun <C> Paper.titlesOf(at: Int, count: Int, labels: Labels<C>): PaperHea
     val columns = titles.map { cell ->
         cell to labels.find(cell.text)?.value?.takeIf { seen.add(it) }
     }
-    return PaperHeader(columns, at + count)
+    return PaperHeader(
+        columns,
+        at + count,
+        maxDistance = if (isPrinted) MAX_TITLE_DISTANCE else 0f,
+        width = widths?.subList(at, at + count)?.max()
+    )
+}
+
+/** Whether each cell of the line [at] is surely under its own title in the table of [header]. */
+internal fun Paper.isInPlace(header: PaperHeader<*>, at: Int): Boolean =
+    widths == null || widths[at] == header.width
+
+/** Whether the line [at] is a row of the table of [header] that isn't in place, and not words. */
+internal fun Paper.isShifted(header: PaperHeader<*>, at: Int): Boolean {
+    if (widths == null || header.width == null || isInPlace(header, at)) return false
+    val values = lines[at].count { parseMoney(it.text) != null || isUnreadable(it.text) }
+    return values > 1 || (values == 1 && widths[at] == header.width - 1)
 }
 
 /** Titles of one line with what's printed right under them. */
@@ -205,7 +258,7 @@ private fun PaperLine.over(below: PaperLine): PaperLine {
 /** Words that say what a paper is about, and nothing of whose it is. */
 private val KNOWN_WORDS =
     """
-    אחרון אחוז אחרי בגין בריאות בסיס ברוטו גמל גמר דוח דיור הבראה החזר הכנסה הלוואה הלואה
+    אחרון אחוז אחרי בגין ביטוח בריאות בסיס ברוטו גמל גמר דוח דיור הבראה החזר הכנסה הלוואה הלואה
     ההלוואה ההלואה הפקדה הפקדות הפרשות הפרשי הפרשה הצמדה השתלמות חודש חודשי חודשים חיוב חובה יום
     יתרה יתרת לאומי לאחר לחודש ליום לסילוק לפני לשנה לתשלום מבוטח מדד מועד מחיר מניין מס מסלול
     מסלולים מספר מעביד מעסיק מצטבר משכורת משכנתא משכנתה נומינלית נטו ניכוי ניכויי ניכויים נכון
@@ -235,9 +288,10 @@ fun Paper.describe(): String = lines.take(DESCRIBED_LINES).joinToString("\n") { 
     line.joinToString(" | ") { cell ->
         cell.text.replace(WORD) { match ->
             val word = labelKey(match.value)
-            if (word in KNOWN_WORDS ||
-                word.length == 1
-            ) {
+            // By itself it's the name of a bank.
+            val isBank = word == "לאומי" &&
+                !cell.text.take(match.range.first).trimEnd().endsWith("ביטוח")
+            if ((word in KNOWN_WORDS && !isBank) || word.length == 1) {
                 match.value
             } else {
                 "x".repeat(match.value.length)

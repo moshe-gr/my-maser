@@ -6,6 +6,7 @@ import com.example.mymaser.ai.TAX_FILE
 import com.example.mymaser.ai.payMonth
 import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.statement.parseMoney
+import com.example.mymaser.finance.statement.withoutLongNumbers
 import java.time.YearMonth
 import kotlin.math.abs
 
@@ -15,7 +16,9 @@ data class ReadDeposit(
     val fund: String,
     val employee: Long?,
     val employer: Long?,
-    val severance: Long?
+    val severance: Long?,
+    /** An amount of it is there and couldn't be read. */
+    val isUnclear: Boolean = false
 )
 
 /** What a payslip prints of all its deductions, to check the rest by. */
@@ -230,16 +233,25 @@ fun readPayslip(paper: Paper): ReadPayslip? {
     if (gross == null && net == null) return null
     val taxes = listOf(PayField.IncomeTax, PayField.NationalInsurance, PayField.HealthTax)
         .map(::money)
-    // Deductions may all be printed with a minus; one that has it alone is money back.
-    val isMinusForAll = taxes.filterNotNull().all { it <= 0 }
-    val [incomeTax, nationalInsurance, healthTax] = taxes.map {
-        if (isMinusForAll) it.size() else it
-    }
-    val totals = listOf(PayField.TaxTotal, PayField.FundTotal, PayField.OtherTotal)
-        .map { money(it).size() }
+    val deductions = money(PayField.Deductions)
+    val taxTotal = money(PayField.TaxTotal)
+    val refunds = taxes.filterNotNull().filter { it < 0 }
+    // Deductions may all be printed with a minus. One that has it alone is money back, unless what
+    // they come to tells otherwise.
+    val isMinusForAll = taxes.filterNotNull().none { it > 0 } &&
+        (refunds.size > 1 || (deductions ?: 0) < 0 || taxTotal == -refunds.sum()) &&
+        (gross == null || net == null || abs(net) < abs(gross))
+
+    fun Long?.asDeducted() = if (isMinusForAll) size() else this
+    val [incomeTax, nationalInsurance, healthTax] = taxes.map { it.asDeducted() }
+    val totals = listOf(
+        taxTotal.asDeducted(),
+        money(PayField.FundTotal).size(),
+        money(PayField.OtherTotal).asDeducted()
+    )
     return ReadPayslip(
         employer = (found.best(PayField.Employer) ?: first.employerOverTaxFile())
-            ?.substringBefore(',')?.trim()?.take(MAX_NAME_CHARS)?.ifEmpty { null },
+            ?.substringBefore(',')?.let(::nameIn)?.ifEmpty { null },
         month = first.payMonth(),
         currency = first.currency(),
         gross = gross.size(),
@@ -250,7 +262,7 @@ fun readPayslip(paper: Paper): ReadPayslip? {
         deposits = first.fundTable() ?: first.fundParts(),
         totals = PayTotals(
             // Only when all of the kinds are there, so none can be missing from the sum.
-            deductions = money(PayField.Deductions).size()
+            deductions = deductions.asDeducted()
                 ?: totals.filterNotNull().takeIf { it.size == totals.size }?.sum(),
             taxes = totals[0],
             funds = totals[1]
@@ -260,6 +272,8 @@ fun readPayslip(paper: Paper): ReadPayslip? {
 }
 
 private fun Long?.size(): Long? = this?.let(::abs)
+
+private fun nameIn(text: String): String = withoutLongNumbers(text).take(MAX_NAME_CHARS).trim()
 
 /** Up to where another month's begins; its own pages all name the same month. */
 private fun Paper.firstPayslip(): Paper {
@@ -313,58 +327,103 @@ private fun amountIn(text: String): Long? = parseMoney(text)?.minor.size()
 private val TOTAL_LINE =
     Regex("^(?:סה[\"״”'׳]{0,2}כ|סך הכל|סך הכול|total)(?!\\p{L})", RegexOption.IGNORE_CASE)
 
+private val FUND_PARTS = listOf(FundColumn.Employee, FundColumn.Employer, FundColumn.Severance)
+
+/** A long name takes another line, and more lines of words are what comes after the table. */
+private const val MAX_WORD_LINES = 1
+
 /** A table with a fund in each row; null when there's none. */
 private fun Paper.fundTable(): List<ReadDeposit>? {
-    fun isHeader(columns: List<FundColumn>) =
-        listOf(FundColumn.Employee, FundColumn.Employer, FundColumn.Severance)
-            .count { it in columns } >= 2
+    fun isHeader(columns: List<FundColumn>) = FUND_PARTS.count { it in columns } >= 2
     val header = lines.indices.firstNotNullOfOrNull { headerAt(it, FUND_LABELS, ::isHeader) }
         ?: return null
     val deposits = mutableListOf<ReadDeposit>()
-    for (line in lines.drop(header.firstRow)) {
+    var wordLines = 0
+    for (at in header.firstRow..lines.lastIndex) {
+        val line = lines[at]
         // A line of the pay itself, as the net under a table that has no total, is no fund's.
         val isOver = line.any {
             TOTAL_LINE.containsMatchIn(it.text) || PAY_LABELS.find(it.text) != null
         }
         if (isOver) break
-        val row = header.row(line)
-
-        fun money(column: FundColumn) = row[column]?.let(::amountIn)
-        val employee = money(FundColumn.Employee)
-        val employer = money(FundColumn.Employer)
-        val severance = money(FundColumn.Severance)
-        val named = listOfNotNull(row[FundColumn.Fund], row[FundColumn.Kind])
-            .filter { LETTERS.containsMatchIn(it) }
-        if (named.isEmpty() || listOfNotNull(employee, employer, severance).all { it == 0L }) {
-            // What comes after the table may look like more of it.
+        val row = if (isInPlace(header, at)) header.row(line) else emptyMap()
+        val printed = FUND_PARTS.map { row[it] }
+        // Titles of another table, or a label after an amount.
+        val isOther = if (isShifted(header, at)) {
+            line.dropWhile { parseMoney(it.text) == null }.any { LETTERS.containsMatchIn(it.text) }
+        } else {
+            printed.any { it != null && amountIn(it) == null && LETTERS.containsMatchIn(it) }
+        }
+        if (isOther) {
             if (deposits.isNotEmpty()) break
             continue
         }
-        deposits += ReadDeposit(
-            kind = if (named.any(STUDY_FUND::containsMatchIn)) {
-                DepositKind.StudyFund
-            } else {
-                DepositKind.Pension
-            },
-            fund = named.first().take(MAX_NAME_CHARS).trim(),
-            employee = employee,
-            employer = employer,
-            severance = severance
-        )
+        if (isShifted(header, at)) {
+            // Which amount is which can't be told, so the user fills them in.
+            deposits += depositOf(
+                line.map { it.text }.takeWhile { parseMoney(it) == null },
+                List(FUND_PARTS.size) { null },
+                isUnclear = true
+            )
+            wordLines = 0
+            continue
+        }
+        val amounts = printed.map { it?.let(::amountIn) }
+        val isUnclear =
+            printed.filterIndexed { index, text -> text != null && amounts[index] == null }
+                .any { text -> isUnreadable(text.orEmpty()) || text.orEmpty().any(Char::isDigit) }
+        if (amounts.all { it == null } && !isUnclear) {
+            if (row.keys.all { it == FundColumn.Fund || it == FundColumn.Kind }) wordLines++
+            if (deposits.isNotEmpty() && wordLines > MAX_WORD_LINES) break
+            continue
+        }
+        wordLines = 0
+        if (!isUnclear && amounts.all { it == null || it == 0L }) continue
+        val names = listOfNotNull(row[FundColumn.Fund], row[FundColumn.Kind])
+        val deposit = depositOf(names, amounts, isUnclear)
+        if (deposit.fund.isEmpty() && deposits.areSummedBy(amounts)) break
+        deposits += deposit
     }
     return deposits.takeIf { it.isNotEmpty() }
 }
 
+/** A fund whose name was covered or can't be read has none, and what went into it still counts. */
+private fun depositOf(names: List<String>, amounts: List<Long?>, isUnclear: Boolean): ReadDeposit {
+    val named = names.filter(LETTERS::containsMatchIn)
+    val [employee, employer, severance] = amounts
+    return ReadDeposit(
+        kind = if (named.any(STUDY_FUND::containsMatchIn)) {
+            DepositKind.StudyFund
+        } else {
+            DepositKind.Pension
+        },
+        fund = named.firstOrNull()?.let(::nameIn).orEmpty(),
+        employee = employee,
+        employer = employer,
+        severance = severance,
+        isUnclear = isUnclear
+    )
+}
+
+/** Whether [amounts] are what all of these come to, as in a total that doesn't say it's one. */
+private fun List<ReadDeposit>.areSummedBy(amounts: List<Long?>): Boolean {
+    val sums = listOf(
+        sumOf { it.employee ?: 0L },
+        sumOf { it.employer ?: 0L },
+        sumOf { it.severance ?: 0L }
+    )
+    return isNotEmpty() && amounts.any { it != null } &&
+        amounts.indices.all { amounts[it] == null || amounts[it] == sums[it] }
+}
+
 private fun Paper.fundParts(): List<ReadDeposit> {
-    val found = labeled(PART_LABELS) { _, text -> parseMoney(text) != null }
+    val found =
+        labeled(PART_LABELS) { _, text -> parseMoney(text) != null || isUnreadable(text) }
     return DepositKind.entries.mapNotNull { kind ->
-        fun part(part: FundPart) = found.best(kind to part)?.let(::amountIn)
-        ReadDeposit(
-            kind,
-            fund = "",
-            part(FundPart.Employee),
-            part(FundPart.Employer),
-            part(FundPart.Severance)
-        ).takeIf { listOfNotNull(it.employee, it.employer, it.severance).any { part -> part > 0 } }
+        val parts = FundPart.entries.map { found.best(kind to it) }
+        val amounts = parts.map { it?.let(::amountIn) }
+        val isUnclear = parts.any { it != null && isUnreadable(it) }
+        depositOf(emptyList(), amounts, isUnclear).copy(kind = kind)
+            .takeIf { isUnclear || amounts.any { it != null && it > 0 } }
     }
 }

@@ -250,7 +250,9 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     fun retry() {
         val retry = pendingRetry ?: return
         val options = retry.options.copy(keepPayslips = arePayslipsWanted)
-        start(retry.note, retry.locked, options, retry.payslips) { retry.documents }
+        start(retry.note, retry.locked, options, retry.payslips, isAgain = true) {
+            retry.documents
+        }
     }
 
     /** The user doubts what the phone read, so a layout it learned for that is dropped too. */
@@ -262,7 +264,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             .map { LayoutLesson(it, wasRight = false, wasOnPhone = true) }
         learn(doubted)
         val options = read.options.withGemini(shown).copy(keepPayslips = arePayslipsWanted)
-        start(options = options) { read.documents }
+        start(options = options, isAgain = true) { read.documents }
     }
 
     private val arePayslipsWanted get() = _payslipOffer.value?.isWanted == true
@@ -376,16 +378,20 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * A single entry read from a quick-add [note] opens in the form instead of the review.
+     * A single entry read from a quick-add [note] opens in the form instead of the review. With
+     * [isAgain] it's of the documents on screen, whose payslips may be asked for before it's done.
      */
     private fun start(
         note: String? = null,
         lockedBefore: Int = 0,
         options: ReadOptions = ReadOptions(),
         payslipsBefore: List<AiInput.File> = emptyList(),
+        isAgain: Boolean = false,
         load: suspend () -> ReadDocuments
     ) {
+        val offered = if (isAgain) payslips else emptyList()
         clear()
+        offerPayslips(offered, options.keepPayslips)
         _state.value = ImportState.Reading
         job = viewModelScope.launch {
             val loaded = load()
