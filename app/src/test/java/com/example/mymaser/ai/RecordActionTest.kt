@@ -152,6 +152,15 @@ class RecordActionTest {
     }
 
     @Test
+    fun `an amount is kept exactly, without the noise of the model's sums`() {
+        fun amountOf(amount: String) =
+            (plan(""""action":"add","name":"N1","set_amount":$amount""").action as RecordAction.Add)
+                .amount
+        assertEquals(1_234_567.89, amountOf("1234567.89"), 0.0)
+        assertEquals(300.3, amountOf("300.29999999999995"), 0.0)
+    }
+
+    @Test
     fun `a question has no action, also when that's said to be nothing`() {
         val plan = plan(""""measure":"total","of":"donations","action":null""")
         assertNotNull(plan.query)

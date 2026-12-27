@@ -1,5 +1,6 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.core.toExact
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -71,6 +72,14 @@ class NextStepsTest {
     }
 
     @Test
+    fun `a shekel owed is enough for a suggestion, however the sum came out`() {
+        val stored = irregular("Shul", 1) + entry("2026-11-18", "Acme", 10, donation = false)
+        val step = nextSteps(input(stored, balance = 1 - 1e-9)).single() as NextStep.GiveMaser
+        assertEquals(listOf("Shul"), step.usual.map { it.name })
+        assertTrue(nextSteps(input(stored, balance = 0.99)).isEmpty())
+    }
+
+    @Test
     fun `no usual donation is suggested without new income, or when it was given this month`() {
         val income = entry("2026-11-18", "Acme", 9000, donation = false)
         val usual = irregular("Yad Eliezer", 180)
@@ -118,6 +127,21 @@ class NextStepsTest {
         // Pay that differs every month has no usual amount.
         val varies = before.mapIndexed { index, entry -> entry.copy(amount = 70.0 + index) }
         assertTrue(nextSteps(input(varies + changed)).isEmpty())
+    }
+
+    @Test
+    fun `the same amount saved exactly since the update isn't a changed one`() {
+        val before = monthly("Vaad", 0, day = 15, months = 8..10)
+            .map { it.copy(amount = 250_000.57f.toExact()) }
+        val exact = entry("2026-11-15", "Vaad", 0).copy(amount = 250_000.57)
+        assertTrue(nextSteps(input(before + exact)).isEmpty())
+        // One of the three before it may be exact already, and they're still one usual amount.
+        val mixed = before.dropLast(1) + before.last().copy(amount = 250_000.57)
+        val changed = exact.copy(amount = 300_000.0)
+        assertEquals(
+            NextStep.AmountChanged(changed, 250_000.57),
+            nextSteps(input(mixed + changed)).single()
+        )
     }
 
     @Test

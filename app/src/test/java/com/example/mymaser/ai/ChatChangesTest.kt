@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.core.toExact
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.localDate
@@ -766,6 +767,65 @@ class ChatChangesTest {
             val read = taxReport(data, item("Vaad", 500, "2026-10-12"), item("A", amount, null))
             assertNull(propose(data, read, fixes("add_missing")).second)
         }
+    }
+
+    @Test
+    fun `an amount a Float had cut off can be corrected, though it's known as the same one`() {
+        val old = donation(1, "Vaad", 250_000.57f.toExact(), 10, 12)
+        val data = chatData(old)
+        val edited = change(data, "action" to "edit", "id" to 1, "amount" to 250_000.57).second
+        val edit = review(edited, data.stored).edits.single()
+        assertEquals(250_000.56, edit.before.amount, 0.0)
+        assertEquals(250_000.57, edit.after.amount, 0.0)
+        val again = change(
+            data,
+            "action" to "add",
+            "kind" to "donation",
+            "name" to "Vaad",
+            "amount" to 250_000.57,
+            "date" to "2026-10-12"
+        ).second!!
+        assertEquals(old, again.adds.single().loggedAs)
+    }
+
+    @Test
+    fun `a large amount is exact however the chat changes the records`() {
+        val large = 1_234_567.89
+        val data = chatData(donation(1, "Vaad", 500.0, 10, 12).copy(receipt = "71"))
+        val add = arrayOf("action" to "add", "kind" to "donation", "name" to "Shul")
+        val added = change(data, *add, "amount" to large).second!!
+        assertEquals(large, added.adds.single().entry.amount, 0.0)
+        val edited = change(data, "action" to "edit", "id" to 1, "amount" to large).second!!
+        assertEquals(large, edited.edits.getValue(1).amount!!, 0.0)
+
+        val read = taxReport(
+            data,
+            item("Vaad", large, "2026-10-12", "71"),
+            item("Shul", large, "2026-05-01", "72")
+        )
+        val fixed = propose(data, read, fixes("add_missing", "fix_amounts")).second!!
+        assertEquals(large, fixed.adds.single().entry.amount, 0.0)
+        assertEquals(large, fixed.edits.getValue(1).amount!!, 0.0)
+    }
+
+    @Test
+    fun `an amount the model added up is the one it stands for`() {
+        val sum = 100.1 + 200.2
+        val data = chatData(donation(1, "Vaad", 300.3, 10, 12))
+        val same = change(data, "action" to "edit", "id" to 1, "amount" to sum)
+        assertNull(same.second)
+        assertEquals(1, same.first["not_proposed_count"])
+        val add = mapOf("action" to "add", "kind" to "donation", "name" to "Shul")
+        val adds = propose(
+            data,
+            emptyMap(),
+            "changes" to listOf(add + ("amount" to 300.3), add + ("amount" to sum))
+        ).second!!.adds
+        assertEquals(listOf(300.3, 300.3), adds.map { it.entry.amount })
+        assertEquals(listOf(false, true), adds.map { it.repeat })
+        val read = taxReport(data, item("Shul", sum, "2026-05-01"))
+        val missing = propose(data, read, fixes("add_missing")).second!!
+        assertEquals(300.3, missing.adds.single().entry.amount, 0.0)
     }
 
     @Test

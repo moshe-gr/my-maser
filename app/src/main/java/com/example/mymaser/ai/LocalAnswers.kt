@@ -8,6 +8,7 @@ import com.example.mymaser.history.projectedTaxCredit
 import com.example.mymaser.history.taxYearCredit
 import com.example.mymaser.history.taxYearDonations
 import java.time.YearMonth
+import kotlin.math.roundToLong
 
 /** The questions Ask suggests. They're answered on the phone, without Gemini. */
 enum class SuggestedQuestion { GivenThisYear, MaserLeft, TaxCredit, BestMonth }
@@ -75,7 +76,8 @@ fun answerLocally(question: SuggestedQuestion, data: ChatData): LocalAnswer = wh
             .map { [month, donations] ->
                 Triple(month, donations.sumOf { it.amount }, donations.size)
             }
-            .maxWithOrNull(compareBy({ it.second }, { it.first }))
+            // In whole cents, as equal sums may differ by a hair.
+            .maxWithOrNull(compareBy({ (it.second * 100).roundToLong() }, { it.first }))
         LocalAnswer.BestMonth(
             best?.first,
             best?.second ?: 0.0,

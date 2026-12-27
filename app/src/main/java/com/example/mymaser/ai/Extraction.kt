@@ -1,6 +1,6 @@
 package com.example.mymaser.ai
 
-import com.example.mymaser.core.isUsableAmount
+import com.example.mymaser.core.usableAmount
 import com.example.mymaser.core.withoutFloatNoise
 import com.example.mymaser.document.LearnedLayout
 import com.example.mymaser.document.PdfCell
@@ -276,7 +276,7 @@ private fun DocumentEntry.toExtracted(
 private fun JSONObject.text(key: String): String? =
     if (isNull(key)) null else optString(key).trim().takeIf { it.isNotEmpty() }
 
-private fun JSONObject.positive(key: String): Double? = optDouble(key).takeIf(::isUsableAmount)
+private fun JSONObject.positive(key: String): Double? = usableAmount(optDouble(key))
 
 /** With no date printed: the day it was sent, else a payslip's pay month's last day; see [parseExtraction]. */
 private fun DocumentEntry.estimatedDate(sentOn: LocalDate?): LocalDate? {

@@ -1,5 +1,6 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.core.isSameAmount
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -142,11 +143,12 @@ private fun NextStepInput.amountChanged(): NextStep? = stored.bySource().values
         val sorted = recurrence.entries.sortedByDescending { it.timeStamp }
         val last = sorted.first()
         val before = sorted.drop(1).take(SAME_BEFORE)
-        val usual = before.map { it.amount to it.currency }.distinct().singleOrNull()
+        val usual = before.firstOrNull()?.amount
         val isChanged = before.size == SAME_BEFORE && usual != null &&
-            usual.second == last.currency && usual.first != last.amount &&
+            before.all { it.currency == last.currency && isSameAmount(it.amount, usual) } &&
+            !isSameAmount(last.amount, usual) &&
             daysAgo(last) in 0..CHANGED_DAYS && recurrence.isRegular(last, now.zone)
-        if (isChanged) NextStep.AmountChanged(last, usual.first) else null
+        if (isChanged) NextStep.AmountChanged(last, usual) else null
     }
     .filterNot { it.key in dismissedSteps }
     .maxByOrNull { it.entry.timeStamp }

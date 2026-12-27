@@ -1,5 +1,6 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.core.toExact
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -61,6 +62,16 @@ class EntryChecksAndForecastTest {
         assertNull(checkEntry(listOf(earlier), "Charity", 181.0, "ILS", true, nowMillis))
         assertNull(checkEntry(listOf(earlier), "Charity", 180.0, "USD", true, nowMillis))
         assertNull(checkEntry(listOf(earlier), "Charity", 180.0, "ILS", false, nowMillis))
+    }
+
+    @Test
+    fun `an entry saved when amounts were Floats is still a duplicate`() {
+        val logged = History(timeStamp = nowMillis, name = "Acme", amount = 250_000.57f.toExact())
+        assertEquals(
+            EntryWarning.Duplicate(logged),
+            checkEntry(listOf(logged), "Acme", 250_000.57, "ILS", false, nowMillis)
+        )
+        assertNull(checkEntry(listOf(logged), "Acme", 250_000.67, "ILS", false, nowMillis))
     }
 
     @Test

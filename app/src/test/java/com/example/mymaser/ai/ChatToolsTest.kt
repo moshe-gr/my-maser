@@ -746,6 +746,20 @@ class ChatToolsTest {
     }
 
     @Test
+    fun `large amounts are told apart to the agora`() {
+        val large = data.copy(
+            entries = listOf(1_000_000.05, 1_000_000.1).map {
+                donation("Shul", it, at(2026, 5, 5))
+            }
+        )
+
+        fun found(vararg bounds: Pair<String, Any?>) =
+            ChatTools.run(ChatTools.FIND, args(*bounds), large).rows("rows").map { it["amount"] }
+        assertEquals(listOf(1_000_000.1), found("min_amount" to 1_000_000.1))
+        assertEquals(listOf(1_000_000.05), found("max_amount" to 1_000_000.05))
+    }
+
+    @Test
     fun `impossible years and numbers are errors, not crashes`() {
         listOf(26, 0, 2_000_000_000, -5_000_000).forEach { year ->
             listOf(ChatTools.TOTALS, ChatTools.FIND, ChatTools.MONTHLY, ChatTools.TAX_CREDIT)

@@ -2,6 +2,7 @@ package com.example.mymaser.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,5 +58,26 @@ class ExactAmountTest {
         listOf(0.00001, 0.01, 19.99, 999_999_999_999.99).forEach { assertTrue(isUsableAmount(it)) }
         listOf(0.0, -1.0, 1e-50, 1e12, 1e100, Double.POSITIVE_INFINITY, Double.NaN)
             .forEach { assertFalse(isUsableAmount(it)) }
+    }
+
+    @Test
+    fun `what Gemini added up is the amount it stands for`() {
+        assertEquals(300.3, usableAmount(100.1 + 200.2)!!, 0.0)
+        listOf(0.00001, 19.99, 1_234_567.89, 999_999_999_999.99)
+            .forEach { assertEquals(it, usableAmount(it)!!, 0.0) }
+        listOf(0.0, -5.0, 1e-50, 999_999_999_999.999999, 1e300, Double.NaN)
+            .plus(Double.POSITIVE_INFINITY)
+            .forEach { assertNull(usableAmount(it)) }
+    }
+
+    @Test
+    fun `an amount is known by what a Float kept of it`() {
+        listOf(19.99, 250_000.57, 1_234_567.89, 16_777_217.0).forEach {
+            assertTrue(isSameAmount(it, it.toFloat().toExact()))
+        }
+        assertEquals(250_000.56, 250_000.57f.toExact(), 0.0)
+        assertFalse(isSameAmount(19.99, 20.0))
+        assertFalse(isSameAmount(99_999.98, 99_999.99))
+        assertFalse(isSameAmount(250_000.57, 250_000.67))
     }
 }

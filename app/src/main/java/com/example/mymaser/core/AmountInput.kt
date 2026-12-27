@@ -11,8 +11,11 @@ import kotlin.math.ulp
 private const val MAX_DECIMALS = 5
 
 /** As typed in the form: no grouping, no exponent, and no decimals beyond those it takes. */
-fun formatAmountInput(amount: Double): String = BigDecimal.valueOf(amount)
-    .setScale(MAX_DECIMALS, RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString()
+fun formatAmountInput(amount: Double): String =
+    amount.toFormDecimals().stripTrailingZeros().toPlainString()
+
+private fun Double.toFormDecimals(): BigDecimal =
+    BigDecimal.valueOf(this).setScale(MAX_DECIMALS, RoundingMode.HALF_EVEN)
 
 private val AMOUNT_INPUT = Regex("^\\d{0,12}\\.?\\d{0,$MAX_DECIMALS}$")
 
@@ -22,6 +25,20 @@ fun sanitizeAmountInput(input: String): String? =
 
 /** Whether an entry can have the amount: a positive one that the form could show and take. */
 fun isUsableAmount(amount: Double): Boolean = amount >= 0.00001 && amount < 1e12
+
+/**
+ * An [amount] from Gemini as the form would take it, or null when it isn't usable. One it added up
+ * may come as 300.29999999999995, which is no longer the same amount as 300.3.
+ */
+fun usableAmount(amount: Double): Double? = amount.takeIf(::isUsableAmount)
+    ?.toFormDecimals()?.toDouble()?.takeIf(::isUsableAmount)
+
+/**
+ * Whether two entries are of the same amount, as far as a `Float` could tell: 250,000.57 may have
+ * been saved as 250,000.56 when amounts were `Float`s. Only for recognizing an entry. When one is
+ * changed, these are two amounts.
+ */
+fun isSameAmount(a: Double, b: Double): Boolean = a.toFloat() == b.toFloat()
 
 /**
  * Amounts used to be `Float`s, so 19.99 was kept as 19.989999771118164. Gives back the amount with

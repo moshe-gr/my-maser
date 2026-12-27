@@ -444,6 +444,17 @@ class MaserGapsTest {
     }
 
     @Test
+    fun `a large transaction is offered to the agora, and known once it's added`() {
+        val bonus = txn(123_456_789, Category.Salary)
+        val row =
+            toReview(listOf(bonus), emptyList(), emptyMap(), emptyList(), TODAY.atStartOfDay(ZONE))
+                .single()
+        assertEquals(1_234_567.89, row.entry.amount, 0.0)
+        val added = entry(row.entry.amount, isDonation = false)
+        assertTrue(gaps(listOf(bonus), added).missing.isEmpty())
+    }
+
+    @Test
     fun `the review starts from the user's own names and leaves out numbers of accounts`() {
         val salary = txn(900_000, Category.Salary, description = "משכורת לדוגמה ${MASK}1234")
         val unknown = txn(5_000, null, description = "זיכוי")

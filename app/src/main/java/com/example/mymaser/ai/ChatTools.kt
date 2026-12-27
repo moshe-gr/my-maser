@@ -1,6 +1,6 @@
 package com.example.mymaser.ai
 
-import com.example.mymaser.core.isUsableAmount
+import com.example.mymaser.core.usableAmount
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.document.normalizeCurrency
 import com.example.mymaser.document.parseDate
@@ -1385,9 +1385,10 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         fun change(args: Map<String, JsonElement>) {
             val action = args.choice("action", ACTIONS)
             requireNotNull(action) { "action must be one of $ACTIONS" }
-            val amount = args.number("amount")
-            require(amount == null || isUsableAmount(amount)) {
-                "amount must be positive, and not too large or small to save"
+            val amount = args.number("amount")?.let {
+                requireNotNull(usableAmount(it)) {
+                    "amount must be positive, and not too large or small to save"
+                }
             }
             val date = args.text("date")?.let { inRange(parseDate(it) ?: date(it)) }
             require(!isAfterToday(date)) { FUTURE_DATE }
@@ -1712,8 +1713,8 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
     private fun JsonObject.toDocumentItem(): DocumentItem {
         val name = text("name")
         requireNotNull(name) { "every item needs a name" }
-        val amount = number("amount")
-        require(amount != null && isUsableAmount(amount)) { "every item needs a positive amount" }
+        val amount = number("amount")?.let(::usableAmount)
+        requireNotNull(amount) { "every item needs a positive amount" }
         return DocumentItem(
             date = text("date")?.let { inRange(parseDate(it) ?: date(it)) },
             name = name,

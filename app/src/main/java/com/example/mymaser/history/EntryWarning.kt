@@ -1,5 +1,6 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.core.isSameAmount
 import java.time.Duration
 import kotlin.math.abs
 
@@ -36,7 +37,8 @@ fun checkEntry(
         .sortedByDescending { it.timeStamp }
 
     sameSource.firstOrNull {
-        it.amount == amount && abs(nowMillis - it.timeStamp) <= DUPLICATE_WINDOW.toMillis()
+        isSameAmount(it.amount, amount) &&
+            abs(nowMillis - it.timeStamp) <= DUPLICATE_WINDOW.toMillis()
     }?.let { return EntryWarning.Duplicate(it) }
 
     if (sameSource.size < MIN_HISTORY_FOR_USUAL) return null

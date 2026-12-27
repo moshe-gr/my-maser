@@ -206,6 +206,17 @@ class ExtractionTest {
     }
 
     @Test
+    fun `an amount is kept exactly, and one that can't be saved counts as missing`() {
+        fun amountOf(amount: String) =
+            parse("""{"entries":[{"kind":"income","name":"X","amount":$amount}]}""")
+                .singleOrNull()?.amount
+        assertEquals(1_234_567.89, amountOf("1234567.89")!!, 0.0)
+        assertEquals(999_999_999_999.99, amountOf("999999999999.99")!!, 0.0)
+        assertEquals(300.3, amountOf("300.29999999999995")!!, 0.0)
+        listOf("1e12", "1e300", "0.000009", "0", "-5").forEach { assertNull(it, amountOf(it)) }
+    }
+
+    @Test
     fun `unreadable replies are null, an empty list is not`() {
         assertNull(parseExtraction("not json", MaserBasis.Net, "ILS", today))
         assertNull(parseExtraction("""{"entries":[{"kind":"""", MaserBasis.Net, "ILS", today))

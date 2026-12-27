@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.core.toExact
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.Prefill
@@ -355,5 +356,20 @@ class NameMatchingTest {
         val saved = NewEntry("Yad Sarah", 50.0, "ILS", true, documentName = "יד שרה")
         val aliases = aliasesFrom(listOf(saved), emptyMap())
         assertEquals("Yad Sarah", resolve(extracted("יד שרה"), history, aliases))
+    }
+
+    @Test
+    fun `an entry logged when amounts were Floats is found by its exact amount`() {
+        val day = LocalDate.of(2026, 11, 10)
+        val logged = donation("Shul", 250_000.57f.toExact(), day)
+
+        fun loggedAs(amount: Double) =
+            prepareReview(listOf(extracted("Shul", amount, day)), listOf(logged), emptyMap(), now)
+                .single().loggedAs
+        assertEquals(logged, loggedAs(250_000.57))
+        assertNull(loggedAs(250_000.67))
+
+        val monthly = monthly("Shul", 250_000.57f.toExact())
+        assertEquals("Shul", resolve(extracted("Order 8812", 250_000.57, day), monthly))
     }
 }

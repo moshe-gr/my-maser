@@ -29,4 +29,18 @@ class DeepLinkTest {
             .putExtra("com.example.mymaser.AMOUNT", 19.99F)
         assertEquals(DeepLink.OpenForm(link.prefill.copy(amount = 19.99)), old.toDeepLink())
     }
+
+    /** Any app can open the form, and the form can't show these. */
+    @Test
+    fun anAmountTheFormCannotShowIsLeftOut() {
+        val withoutAmount = DeepLink.OpenForm(link.prefill.copy(amount = null))
+        listOf(Double.POSITIVE_INFINITY, Double.NaN, -5.0, 1e300).forEach {
+            val exact = withoutAmount.toIntent(context)
+                .putExtra("com.example.mymaser.EXACT_AMOUNT", it)
+            assertEquals("$it", withoutAmount, exact.toDeepLink())
+            val old = withoutAmount.toIntent(context)
+                .putExtra("com.example.mymaser.AMOUNT", it.toFloat())
+            assertEquals("$it", withoutAmount, old.toDeepLink())
+        }
+    }
 }

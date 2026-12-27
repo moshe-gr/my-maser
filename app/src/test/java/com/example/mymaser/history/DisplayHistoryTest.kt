@@ -47,6 +47,13 @@ class DisplayHistoryTest {
     }
 
     @Test
+    fun `a large amount is converted to the agora`() {
+        val entry = History(timeStamp = at(2024, 1, 5), amount = 1_234_567.89, currency = "EUR")
+        val shown = toDisplay(listOf(entry), "ILS", rates, zone).entries.single()
+        assertEquals(4_938_271.56, shown.amount, 1e-6)
+    }
+
+    @Test
     fun `balance converts each entry at its own date and leaves out unconverted ones`() {
         val entries = listOf(
             History(timeStamp = at(2024, 1, 5), amount = 1000.0, currency = "EUR"),

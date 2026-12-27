@@ -3,6 +3,7 @@ package com.example.mymaser.reminders
 import android.content.Context
 import android.content.Intent
 import com.example.mymaser.MainActivity
+import com.example.mymaser.core.isUsableAmount
 import com.example.mymaser.core.toExact
 import com.example.mymaser.history.Prefill
 
@@ -58,7 +59,10 @@ fun DeepLink.toIntent(context: Context): Intent = Intent(context, MainActivity::
     }
 }
 
-/** Reads a link from an intent built by [toIntent]; anything else gives null. */
+/**
+ * Reads a link from an intent built by [toIntent]; anything else gives null. Another app can send one
+ * too, so an amount the form couldn't show is left out.
+ */
 fun Intent.toDeepLink(): DeepLink? = when (getStringExtra(EXTRA_LINK)) {
     LINK_FORM -> getStringExtra(EXTRA_NAME)?.let { name ->
         DeepLink.OpenForm(
@@ -71,7 +75,7 @@ fun Intent.toDeepLink(): DeepLink? = when (getStringExtra(EXTRA_LINK)) {
                         getFloatExtra(EXTRA_OLD_AMOUNT, 0F).toExact()
 
                     else -> null
-                },
+                }?.takeIf(::isUsableAmount),
                 currency = getStringExtra(EXTRA_CURRENCY),
                 isDonation = getBooleanExtra(EXTRA_IS_DONATION, false),
                 isTaxOnly = getBooleanExtra(EXTRA_IS_TAX_ONLY, false),

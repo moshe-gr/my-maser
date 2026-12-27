@@ -77,6 +77,12 @@ class ActionPlansTest {
     }
 
     @Test
+    fun `a large amount is added exactly`() {
+        val add = proposal(RecordAction.Add("Shul", 1_234_567.89)).adds.single()
+        assertEquals(1_234_567.89, add.entry.amount, 0.0)
+    }
+
+    @Test
     fun `an entry that looks logged already says so`() {
         val action =
             RecordAction.Add(

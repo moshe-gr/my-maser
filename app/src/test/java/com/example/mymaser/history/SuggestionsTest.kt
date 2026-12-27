@@ -1,5 +1,6 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.core.toExact
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -188,5 +189,12 @@ class SuggestionsTest {
         )
         assertEquals(13000.0, suggestedAmount(entries, "Salary", false, now))
         assertEquals(13000.0, suggestedAmount(entries.reversed(), "Salary", false, now))
+    }
+
+    @Test
+    fun `an amount typed again exactly is suggested from then on`() {
+        val old = (6..9).map { income("Salary", at(2026, it, 10), 250_000.57f.toExact()) }
+        val exact = income("Salary", at(2026, 10, 10), 250_000.57)
+        assertEquals(250_000.57, suggestedAmount(old + exact, "Salary", false, now)!!, 0.0)
     }
 }

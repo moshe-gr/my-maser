@@ -87,6 +87,17 @@ class LocalAnswersTest {
     }
 
     @Test
+    fun `months with the same donations are equal, whatever order they were given in`() {
+        val given = listOf(listOf(19.99, 49.90, 30.10), listOf(30.10, 49.90, 19.99))
+        assertTrue(given[0].reduce(Double::plus) > given[1].reduce(Double::plus))
+        val donations = given.flatMapIndexed { index, amounts ->
+            amounts.map { donation(2026, 5 + index, it) }
+        }
+        val best = answerLocally(SuggestedQuestion.BestMonth, data(*donations.toTypedArray()))
+        assertEquals(YearMonth.of(2026, 6), (best as LocalAnswer.BestMonth).month)
+    }
+
+    @Test
     fun `without donations there's no best month`() {
         val best = answerLocally(SuggestedQuestion.BestMonth, data()) as LocalAnswer.BestMonth
         assertNull(best.month)

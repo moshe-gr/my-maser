@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.core.isSameAmount
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.Prefill
@@ -221,7 +222,7 @@ private fun byPattern(entry: ExtractedEntry, sameKind: List<History>, now: Zoned
         val recent = list.filter { it.currency == entry.currency }
             .sortedByDescending { it.timeStamp }
             .take(PATTERN_RECENT_AMOUNTS)
-        recent.any { it.amount == entry.amount } && detectRecurrences(list, now).any {
+        recent.any { isSameAmount(it.amount, entry.amount) } && detectRecurrences(list, now).any {
             circularDayDistance(it.typicalDay, day) <= PATTERN_DAY_TOLERANCE
         }
     }.keys.singleOrNull()
@@ -267,7 +268,8 @@ internal fun findLogged(
     }?.let { return it }
     return sameKind
         .filter {
-            nameKey(it.name) == key && it.currency == entry.currency && it.amount == entry.amount
+            nameKey(it.name) == key && it.currency == entry.currency &&
+                isSameAmount(it.amount, entry.amount)
         }
         .map { it to abs(ChronoUnit.DAYS.between(it.localDate(now.zone), date)) }
         .filter { it.second <= LOGGED_WINDOW_DAYS }
