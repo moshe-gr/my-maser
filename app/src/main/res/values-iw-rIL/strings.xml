@@ -879,7 +879,7 @@
     <string name="finance_pay_health_tax">מס בריאות</string>
     <string name="finance_pay_deposits">פנסיה וקרן השתלמות</string>
     <string name="finance_pay_add_deposit">הוסף קופה</string>
-    <string name="finance_deposit_unread">סכום כאן לא נקרא. השווה את כולם לתלוש, והשאר ריק מה שאין בו.</string>
+    <string name="finance_deposit_unread">לא הכול כאן נקרא בבירור. השווה את הסכומים לתלוש והשאר ריק מה שאין בו. אם זה רק הסיכום של הקופות, הסר אותו.</string>
     <string name="finance_deposit_checked">הסכומים נכונים</string>
     <string name="finance_pay_remove_deposit">הסר את הקופה</string>
     <string name="finance_deposit_pension">פנסיה</string>

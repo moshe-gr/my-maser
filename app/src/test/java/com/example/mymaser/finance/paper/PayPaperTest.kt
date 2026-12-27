@@ -155,7 +155,16 @@ class PayPaperTest {
                 deposits(paper, first, row, last)
             )
         val unclear = ReadDeposit(DepositKind.Pension, "כלל", 600, null, 833)
-        listOf("2.00 30.00", "2.00 30.00 ILS", "6.50 6?0.00 ILS", "? ILS").forEach { cell ->
+        listOf(
+            "2.00 30.00",
+            "2.00 30.00 ILS",
+            "6.50 6?0.00 ILS",
+            "? ILS",
+            // Only the percent was printed or read.
+            "6.50%",
+            "6.50 %",
+            "?%"
+        ).forEach { cell ->
             listOf(::table, ::pictured).forEach { paper ->
                 check(paper, "כלל | 100.00 | 6.00 | $cell | 8.33", unclear)
             }
@@ -168,6 +177,26 @@ class PayPaperTest {
         check(::pictured, "כלל | 6.00 ILS | 2.00 30.00 ILS | 8.33", moved)
         check(::pictured, "כלל | 2.00 30.00 ILS | 8.33", moved)
         check(::pictured, "? | כלל | 6.00 | 8.33", moved)
+        check(::pictured, "כלל | 6.50 % | 650.00", moved)
+    }
+
+    @Test
+    fun `what may be the total of funds that weren't all read is left to the user`() {
+        val last = "הראל | 1,000.00 | 60.00 | 65.00 | 83.00"
+
+        fun funds(first: String, unnamed: String) = listOf(::table, ::pictured).map { paper ->
+            deposits(paper, first, unnamed, last).map { it.fund to it.isUnclear }
+        }
+        val asked = List(2) { listOf("מגדל" to true, "" to true, "הראל" to false) }
+        val unread = "מגדל | 10,000.00 | ? | 650.00 | 833.00"
+        assertEquals(asked, funds(unread, "| | 0.00 | 650.00 | 833.00"))
+        assertEquals(asked, funds(unread, "| | 600.00 | 650.00 | 833.00"))
+        // The total of what was all read ends the table.
+        val read = "מגדל | 10,000.00 | 600.00 | 650.00 | 833.00"
+        assertEquals(
+            List(2) { listOf("מגדל" to false) },
+            funds(read, "| | 600.00 | 650.00 | 833.00")
+        )
     }
 
     @Test
@@ -181,6 +210,10 @@ class PayPaperTest {
         assertEquals(listOf(null to true), employer("? ILS"))
         assertEquals(listOf(65_000L to false), employer("6.50% 650.00"))
         assertEquals(listOf(65_000L to false), employer("2 months", "650.00"))
+        listOf("6.50%", "6.50 %", "% 6.50").forEach { percent ->
+            assertEquals(percent, listOf(65_000L to false), employer(percent, "650.00"))
+        }
+        assertEquals(listOf(null to true), employer("?%", "650.00"))
     }
 
     @Test

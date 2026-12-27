@@ -857,7 +857,7 @@
     <string name="finance_pay_health_tax">Health tax</string>
     <string name="finance_pay_deposits">Pension and study fund</string>
     <string name="finance_pay_add_deposit">Add a fund</string>
-    <string name="finance_deposit_unread">An amount here couldn\'t be read. Compare them all with the payslip, and leave empty what it doesn\'t have.</string>
+    <string name="finance_deposit_unread">This wasn\'t all read clearly. Compare the amounts with the payslip and leave empty what it doesn\'t have. If it\'s only the total of the funds, remove it.</string>
     <string name="finance_deposit_checked">The amounts are right</string>
     <string name="finance_pay_remove_deposit">Remove the fund</string>
     <string name="finance_deposit_pension">Pension</string>

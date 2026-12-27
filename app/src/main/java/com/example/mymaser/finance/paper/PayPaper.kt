@@ -338,21 +338,25 @@ private const val MAX_PERCENT = 100_00L
  * them may be it, as `2.00 6.50`, or one of them couldn't be read.
  */
 private fun amountIn(text: String): Long? {
-    if (UNREADABLE_CELL in text && isAmount(text)) return null
+    if (isPercent(text) || (UNREADABLE_CELL in text && isNumbers(text))) return null
     parseMoney(text)?.let { return abs(it.minor) }
     val numbers = text.split(" ").mapNotNull { parseMoney(it)?.minor.size() }.distinct()
     return numbers.singleOrNull() ?: numbers.singleOrNull { it > MAX_PERCENT }
 }
 
-/**
- * Whether [text] is an amount and nothing else, but for its percent and currency. It may have more
- * than one number that could be it, or one that couldn't be read: see [amountIn].
- */
-private fun isAmount(text: String): Boolean {
+/** Whether [text] is only numbers, also ones that couldn't be read, with a percent or currency. */
+private fun isNumbers(text: String): Boolean {
     val words = text.split(" ")
-    return words.any { parseMoney(it) != null || UNREADABLE_CELL in it } &&
+    return words.any { parseMoney(it.trim('%')) != null || UNREADABLE_CELL in it } &&
         words.none { LETTERS.containsMatchIn(it) && currencyIn(it) == null }
 }
+
+/** Whether the one number of [text] is a percent, as in `6.50 %`. */
+private fun isPercent(text: String): Boolean = '%' in text && UNREADABLE_CELL !in text &&
+    text.split(" ").count { it.any(Char::isDigit) } == 1
+
+/** Whether one of the numbers that [text] is may be an amount, though [amountIn] can't tell which. */
+private fun isAmount(text: String): Boolean = isNumbers(text) && !isPercent(text)
 
 /** The first of these in a line may also be a name that couldn't be read. */
 private fun isReadAmount(text: String): Boolean = isAmount(text) && !isUnreadable(text)
@@ -394,13 +398,13 @@ private fun Paper.fundTable(): List<ReadDeposit>? {
         val row = if (isInPlace(header, at)) header.row(line) else emptyMap()
         val printed = FUND_PARTS.map { row[it] }
         // Titles of another table, or a label after an amount.
-        val isShifted = isShifted(header, at, ::isAmount)
+        val isShifted = isShifted(header, at, ::isNumbers)
         val isOther = if (isShifted) {
             line.dropWhile { !isReadAmount(it.text) }
-                .any { !isAmount(it.text) && LETTERS.containsMatchIn(it.text) }
+                .any { !isNumbers(it.text) && LETTERS.containsMatchIn(it.text) }
         } else {
             printed.filterNotNull().any {
-                amountIn(it) == null && !isAmount(it) && LETTERS.containsMatchIn(it)
+                amountIn(it) == null && !isNumbers(it) && LETTERS.containsMatchIn(it)
             }
         }
         if (isOther) {
@@ -420,7 +424,7 @@ private fun Paper.fundTable(): List<ReadDeposit>? {
         val amounts = printed.map { it?.let(::amountIn) }
         val isUnclear =
             printed.filterIndexed { index, text -> text != null && amounts[index] == null }
-                .any { text -> isAmount(text.orEmpty()) || text.orEmpty().any(Char::isDigit) }
+                .any { text -> isNumbers(text.orEmpty()) || text.orEmpty().any(Char::isDigit) }
         if (amounts.all { it == null } && !isUnclear) {
             if (row.keys.all { it == FundColumn.Fund || it == FundColumn.Kind }) wordLines++
             hasOtherWords = true
@@ -432,9 +436,11 @@ private fun Paper.fundTable(): List<ReadDeposit>? {
         if (!isUnclear && amounts.all { it == null || it == 0L }) continue
         val names = listOfNotNull(row[FundColumn.Fund], row[FundColumn.Kind])
         val deposit = depositOf(names, amounts, isUnclear)
+        // It may be their total, which can't be told when an amount of theirs wasn't read.
+        val isUnsure = deposit.fund.isEmpty() && deposits.any { it.isUnclear }
         val isTotal = !isUnclear && deposit.fund.isEmpty() && deposits.areSummedBy(amounts)
-        if (isTotal) break
-        deposits += deposit
+        if (isTotal && !isUnsure) break
+        deposits += deposit.copy(isUnclear = isUnclear || isUnsure)
     }
     return deposits.takeIf { it.isNotEmpty() }
 }
