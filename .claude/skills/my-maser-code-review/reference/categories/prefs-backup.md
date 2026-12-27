@@ -25,7 +25,7 @@ Mission: protect settings and small stored state — DataStore keys and their me
 - JSON stored in a string pref parsed without `try/catch (JSONException)` (see `decodeAliases`).
 
 **One-time migrations**
-- A migration that can run twice (flag set before the work finishes, or work not idempotent), or never (flag checked in a path that doesn't always run) — `migrateToMultiCurrency` runs from `HistoryViewModel.init` and `ReminderWorker`; both may race.
+- A migration that can run twice (flag set before the work finishes, or work not idempotent), or never (flag checked in a path that doesn't always run) — `migrateToMultiCurrency` runs from `HomeViewModel.init` and `ReminderWorker`; both may race.
 - UI showing half-migrated values (house pattern: `balanceSetupFlow` emits `null` until migrated).
 
 **Encryption**

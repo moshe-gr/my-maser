@@ -81,7 +81,7 @@ Gate on what the scope touches. Path → category hints for this codebase (packa
 |---|---|---|
 | `crashes-anr` | Review crashes/ANR | **always** for any `.kt` |
 | `bugs-logic` | Review bugs/logic | **always** for any `.kt` |
-| `maser-domain` | Review maser math | `history/`, `currency/`, `reminders/ReminderRules.kt`, `ai/Extraction.kt`, `ai/QuickAdd.kt`, `ai/NameMatching.kt`, `ai/ChatTools.kt`, `core/AmountInput.kt`, `document/DocumentValues.kt`, `preferences/AppPreferences.kt`, or any code using `amount`, `maserDelta`, `maserPercentage`, `isTaxOnly`, `taxCredit`, `currency`, `timeStamp`, `ZoneId`, `LocalDate` |
+| `maser-domain` | Review maser math | `history/`, `currency/`, `records/`, `reminders/ReminderRules.kt`, `ai/Extraction.kt`, `ai/QuickAdd.kt`, `ai/NameMatching.kt`, `ai/ChatTools.kt`, `core/AmountInput.kt`, `document/DocumentValues.kt`, `preferences/AppPreferences.kt`, or any code using `amount`, `maserDelta`, `maserPercentage`, `isTaxOnly`, `taxCredit`, `currency`, `timeStamp`, `ZoneId`, `LocalDate` |
 | `lifecycle-state` | Review lifecycle/state | `*ViewModel.kt`, `MainActivity.kt`, `SettingsActivity.kt`, `gui/**`, `settings/gui/**`, intents/deep links |
 | `compose-ui` | Review Compose UI | `gui/**`, `settings/gui/**`, any `@Composable` |
 | `concurrency` | Review concurrency | coroutines, `Flow`/`StateFlow`, `Mutex`, `NonCancellable`, workers, receivers (`goAsync`), `suspendCancellableCoroutine` |
@@ -95,7 +95,7 @@ Gate on what the scope touches. Path → category hints for this codebase (packa
 | `performance` | Review performance | composables with computation, ViewModel `combine`/`map` over the whole history, list rendering, PDF/bitmap/file reading, DAO calls in loops |
 | `wiring-leaks` | Review wiring/leaks | new classes holding `Context`, `getInstance` singletons, `AndroidViewModel` changes, listeners/callbacks, `object` state |
 | `resources-build` | Review resources/build | `AndroidManifest.xml`, `res/**` (non-strings), `*.gradle.kts`, `gradle/libs.versions.toml`, `proguard-rules.pro`, `lint.xml`, debug/release source sets, new libraries, API-level gated calls |
-| `tests` | Review tests | any change to pure logic (`history/`, `currency/`, `data/`, `finance/`, `ai/` parsing, `gmail/` parsing/importer, `reminders/` rules/scheduler, `gui/viewmodels/` and `settings/` pure functions) or to `src/test`/`src/androidTest` |
+| `tests` | Review tests | any change to pure logic (`history/`, `currency/`, `data/`, `records/`, `finance/`, `ai/` parsing, `gmail/` parsing/importer, `reminders/` rules/scheduler, `gui/viewmodels/` and `settings/` pure functions) or to `src/test`/`src/androidTest` |
 
 When in doubt, launch — a skipped category is a silent blind spot. `--full` launches all 17. Record every skipped category with a one-line reason for the coverage table.
 
