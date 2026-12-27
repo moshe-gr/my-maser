@@ -60,7 +60,7 @@ class Notices internal constructor(private val now: () -> Long) {
 
     private val _remindersOff = MutableStateFlow(false)
 
-    /** A day to be reminded on was saved, and no reminder would come. */
+    /** A day to be reminded on was saved, and no reminder would come. For a screen to take over. */
     val remindersOff: StateFlow<Boolean> = _remindersOff.asStateFlow()
 
     /** Takes the place of the one before it. */
@@ -68,9 +68,13 @@ class Notices internal constructor(private val now: () -> Long) {
         _current.value = PostedNotice(notice, undo, now())
     }
 
-    /** Whether [posted] is still worth showing. If not, it's dropped. */
+    /**
+     * Whether [posted] is still worth showing. If not, it's dropped. What couldn't be done is still
+     * said however late, unless it was shown already.
+     */
     fun isWorthShowing(posted: PostedNotice): Boolean {
-        if (now() - posted.postedAt >= NOTICE_KEPT_MS) close(posted)
+        val growsOld = posted.canUndo || posted.wasShown
+        if (growsOld && now() - posted.postedAt >= NOTICE_KEPT_MS) close(posted)
         return _current.value === posted
     }
 
@@ -95,7 +99,7 @@ class Notices internal constructor(private val now: () -> Long) {
         _remindersOff.value = true
     }
 
-    fun closeRemindersOff() {
+    fun consumeRemindersOff() {
         _remindersOff.value = false
     }
 

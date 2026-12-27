@@ -66,6 +66,17 @@ class NoticesTest {
     }
 
     @Test
+    fun `what couldn't be done is said however late, but not again long after`() {
+        notices.post(Notice.StatementNotSaved)
+        val posted = notices.current.value!!
+        now += 10 * NOTICE_KEPT_MS
+        assertTrue(notices.isWorthShowing(posted))
+        assertTrue(notices.isFirstShown(posted))
+        assertFalse(notices.isWorthShowing(posted))
+        assertNull(notices.current.value)
+    }
+
+    @Test
     fun `one without an undo says so`() {
         notices.post(Notice.NamesNotSaved)
         assertFalse(notices.current.value!!.canUndo)

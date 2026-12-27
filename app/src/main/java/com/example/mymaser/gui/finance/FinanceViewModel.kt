@@ -297,16 +297,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 is SavedLoans -> Notice.LoansSaved(saved.count)
                 is SavedPayslip -> Notice.PayslipSaved
             }
-            notices.post(notice) { undoImport(saved) }
-        }
-    }
-
-    /** Does nothing once a backup was restored, which may have a statement of the same id. */
-    private fun undoImport(saved: SavedImport) = changeIf { dao, version ->
-        when (saved) {
-            is SavedStatement -> dao.undo(saved, version)
-            is SavedLoans -> dao.undoLoans(saved, version)
-            is SavedPayslip -> dao.undoPayslip(saved, version)
+            val keeper = keeper
+            val version = store::dataVersion
+            notices.post(notice) { keeper.undo(saved, version) }
         }
     }
 
@@ -365,10 +358,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun check(entry: NewEntry): EntryWarning? = source.check(entry)
 
-    /** Adds the [entries] the user confirmed, for the transactions under review. */
+    /**
+     * Adds the [entries] the user confirmed, for the transactions under review, once even if it's
+     * tapped twice.
+     */
     fun saveMaserReview(entries: List<NewEntry>) {
-        val ids = _maserReview.value.orEmpty().mapNotNull { it.sourceId }.toSet()
-        val reviewed = DecidedTxns(ids, reviewedVersion)
+        val review = _maserReview.value ?: return
+        val reviewed = DecidedTxns(review.mapNotNull { it.sourceId }.toSet(), reviewedVersion)
         val all = money.value?.sorted.orEmpty()
         val linker = linker
         closeMaserReview()
@@ -474,6 +470,16 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 }
+
+/** Does nothing once a backup was restored, which may have a statement of the same id. */
+private fun ChangeKeeper.undo(saved: SavedImport, dataVersion: () -> Int) =
+    keep(affectsImports = true) { dao ->
+        when (saved) {
+            is SavedStatement -> dao.undo(saved, dataVersion)
+            is SavedLoans -> dao.undoLoans(saved, dataVersion)
+            is SavedPayslip -> dao.undoPayslip(saved, dataVersion)
+        }
+    }
 
 private fun Preferences.day(key: Preferences.Key<Long>): LocalDate? =
     this[key]?.let(LocalDate::ofEpochDay)

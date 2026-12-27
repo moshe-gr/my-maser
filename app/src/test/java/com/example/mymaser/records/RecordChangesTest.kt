@@ -3,6 +3,7 @@ package com.example.mymaser.records
 import com.example.mymaser.ai.ChosenChanges
 import com.example.mymaser.ai.EntryChange
 import com.example.mymaser.ai.NameLink
+import com.example.mymaser.ai.aliasKey
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
 import java.io.IOException
@@ -11,9 +12,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private fun donation(name: String, amount: Double) =
@@ -26,12 +27,20 @@ class RecordChangesTest {
     private suspend fun stored(name: String, amount: Double): History =
         changes.addEntries(listOf(donation(name, amount))).single()
 
+    /** The [count] writes since the last time are of one change, stored as a whole or not at all. */
+    private fun assertStoredTogether(count: Int) {
+        assertEquals(count, fake.writes.size)
+        assertNotNull(fake.writes.first())
+        assertEquals(1, fake.writes.toSet().size)
+        fake.writes.clear()
+    }
+
     @Test
     fun `entries are saved with their ids and the usual percentage, and undone`() = runBlocking {
         val kept = stored("Kept", 1.0)
         val saved = changes.addEntries(listOf(donation("A", 5.0), donation("B", 6.0)))
         assertEquals(listOf(kept) + saved, fake.entries)
-        assertEquals(listOf(10f, 10f), saved.map { it.maserPercentage })
+        assertEquals(listOf(PERCENTAGE, PERCENTAGE), saved.map { it.maserPercentage })
 
         changes.undoSave(saved)
         assertEquals(listOf(kept), fake.entries)
@@ -42,12 +51,12 @@ class RecordChangesTest {
         runBlocking {
             val saved = changes.addEntries(listOf(donation("A", 5.0)), listOf("mail"))
             assertEquals(setOf("mail"), fake.settledEmails.value)
-            assertTrue(fake.writes.all { it })
+            assertStoredTogether(2)
 
             changes.undoSave(saved, listOf("mail"))
             assertEquals(emptySet<String>(), fake.settledEmails.value)
             assertEquals(emptyList<History>(), fake.entries)
-            assertTrue(fake.writes.all { it })
+            assertStoredTogether(2)
         }
 
     @Test
@@ -63,7 +72,7 @@ class RecordChangesTest {
     fun `chosen changes are saved together, and all undone`() = runBlocking {
         val edited = stored("Edited", 1.0)
         val deleted = stored("Deleted", 2.0)
-        fake.names["old"] = "Old"
+        fake.names[aliasKey(isDonation = true, "Doc Ltd")] = "Old"
         val namesBefore = fake.names.toMap()
         fake.writes.clear()
 
@@ -76,14 +85,15 @@ class RecordChangesTest {
             )
         )
         assertEquals(setOf("Edited" to 9.0, "Added" to 3.0), namesAndAmounts())
+        assertEquals(PERCENTAGE, applied.added.single().maserPercentage)
         assertEquals(4, applied.size)
-        assertTrue("Edited" in fake.names.values)
-        assertTrue(fake.writes.all { it })
+        assertEquals(listOf("Edited"), fake.names.values.toList())
+        assertStoredTogether(3)
 
         assertEquals(setOf(edited.id), changes.undoChanges(applied))
         assertEquals(setOf(edited, deleted), fake.entries.toSet())
         assertEquals(namesBefore, fake.names)
-        assertTrue(fake.writes.all { it })
+        assertStoredTogether(3)
     }
 
     @Test
@@ -102,6 +112,23 @@ class RecordChangesTest {
 
         assertEquals(setOf(second.id), changes.undoChanges(applied))
         assertEquals(setOf(again, second, added), fake.entries.toSet())
+    }
+
+    @Test
+    fun `an undo leaves all of a split when a part of it was edited since`() = runBlocking {
+        val whole = stored("Split", 10.0)
+        val applied = changes.applyChanges(
+            ChosenChanges(
+                adds = listOf(donation("Split", 4.0), donation("Other", 3.0)),
+                edits = listOf(EntryChange(whole, whole.copy(amount = 6.0))),
+                addSplits = listOf(whole.id, null)
+            )
+        )
+        val part = applied.added.first().copy(note = "Mine")
+        fake.stored.value += part.id to part
+
+        assertEquals(emptySet<Int>(), changes.undoChanges(applied))
+        assertEquals(setOf(whole.copy(amount = 6.0), part), fake.entries.toSet())
     }
 
     @Test

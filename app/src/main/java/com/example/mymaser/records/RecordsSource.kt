@@ -41,10 +41,9 @@ class Records(
     private val rates: RateTable,
     setup: BalanceSetup?,
     /** The regular entries that were said not to come, by their keys. */
-    val dismissedPredictions: Set<String>
+    val dismissedPredictions: Set<String>,
+    private val zone: ZoneId
 ) {
-    private val zone = ZoneId.systemDefault()
-
     /** The entries converted to [currency]. */
     val shown: DisplayHistory = convert(currency)
 
@@ -70,7 +69,8 @@ class RecordsSource internal constructor(
     rates: Flow<RateTable>,
     setup: Flow<BalanceSetup?>,
     dismissedPredictions: Flow<Set<String>>,
-    scope: CoroutineScope
+    scope: CoroutineScope,
+    private val now: () -> ZonedDateTime = ZonedDateTime::now
 ) {
     /** Null until all of it was read. */
     val current: StateFlow<Records?> =
@@ -79,9 +79,10 @@ class RecordsSource internal constructor(
             currency,
             rates,
             setup,
-            dismissedPredictions,
-            ::Records
-        ).stateIn(scope, SharingStarted.Eagerly, null)
+            dismissedPredictions
+        ) { stored, currency, rates, setup, dismissed ->
+            Records(stored, currency, rates, setup, dismissed, now().zone)
+        }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** The stored entry behind a converted one shown on screen. */
     fun original(entry: History): History =
@@ -103,7 +104,7 @@ class RecordsSource internal constructor(
     fun chatData(): ChatData? {
         val records = current.value ?: return null
         val balance = records.balance ?: return null
-        val now = ZonedDateTime.now()
+        val now = now()
         val shekels = SupportedCurrency.ILS.code
         val inShekels = records.shownIn(shekels)
         return ChatData(

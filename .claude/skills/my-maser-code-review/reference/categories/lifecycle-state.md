@@ -8,7 +8,7 @@ Mission: make sure work, observations and user-entered state respect Activity/Vi
 - `MainActivity` is `singleTop` and handles shares/deep links in `onCreate` (only when `savedInstanceState == null`) and `onNewIntent`; it ignores intents with `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` (Recents redelivers old shares/notifications).
 - `configChanges="uiMode"` on both activities: a dark-mode switch does **not** recreate them; rotation and locale changes do.
 - Per-app language via AppCompat (`AppCompatDelegate.setApplicationLocales`) recreates activities.
-- `RecordsSource`, `RecordChanges` and `Notices` live as long as the process. An undo in `Notices` can run after the ViewModel that offered it is cleared, so it must save through `RecordChanges.start` or `ChangeKeeper`, never `viewModelScope`.
+- `RecordsSource`, `RecordChanges` and `Notices` live as long as the process. An undo in `Notices` can run after the ViewModel that offered it is cleared, so it must save through `RecordChanges.start` or `ChangeKeeper`, never `viewModelScope`. Its lambda must not capture that ViewModel either (calling a member function does), or `Notices` keeps all of it in memory.
 - `MainNavigation`'s graph is built once: state is read inside each screen, not passed in, or the graph would be built anew on every change.
 - ViewModels: `HomeViewModel`, `HistoryViewModel`, `EntryFormViewModel`, `TaxCreditViewModel`, `ChatViewModel` (scoped in `MainScreen` via `viewModel()`), `ImportViewModel` and `NavigationViewModel` (activity-scoped, `by viewModels()`, shared into Compose), `SettingsViewModel`.
 - `null` StateFlow values mean "not loaded"; screens must not flash empty/default content.

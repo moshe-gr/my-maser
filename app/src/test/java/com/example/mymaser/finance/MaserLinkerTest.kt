@@ -101,6 +101,26 @@ class MaserLinkerTest {
         }
 
     @Test
+    fun `several are linked each to its own, in any order and beside one of no transaction`() =
+        runBlocking {
+            val entries = listOf(
+                entry(2, "Second Charity"),
+                entry(null, "By Hand"),
+                entry(1, "My Charity")
+            )
+            val saved = linker.add(entries, DecidedTxns(setOf(1, 2, 3), version), all)
+            assertEquals(entries.map { it.name }, saved.map { it.name })
+            assertEquals(mapOf(1L to saved[2].id, 2L to saved[0].id, 3L to null), dao.decided)
+            assertEquals(
+                mapOf<String, String?>(
+                    "-invented grocer" to "My Charity",
+                    "-another shop" to "Second Charity"
+                ),
+                dao.names
+            )
+        }
+
+    @Test
     fun `an undo takes away the entries and the decisions`() = runBlocking {
         val reviewed = DecidedTxns(setOf(1, 2), version)
         val saved = linker.add(listOf(entry(1, "My Charity")), reviewed, all)

@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
+/** What the user set, other than the default. */
+internal const val PERCENTAGE = 20f
+
 /** The records in memory, with a transaction that takes back what failed halfway. */
 internal class FakeRecords : AllOrNone {
     val stored = MutableStateFlow(emptyMap<Int, History>())
@@ -24,10 +27,11 @@ internal class FakeRecords : AllOrNone {
     var failsOnNames = false
 
     private var lastId = 0
-    private var isInTransaction = false
+    private var transactions = 0
+    private var transaction: Int? = null
 
-    /** Whether each write was made in a transaction. */
-    val writes = mutableListOf<Boolean>()
+    /** The number of the transaction each write was made in, null for one outside of any. */
+    val writes = mutableListOf<Int?>()
 
     val entries get() = stored.value.values.toList()
 
@@ -36,13 +40,13 @@ internal class FakeRecords : AllOrNone {
         HistoryRepository(historyDao),
         emailDao,
         this,
-        percentage = { 10f },
+        percentage = { PERCENTAGE },
         names = nameMemory
     )
 
     override suspend fun <T> run(work: suspend () -> T): T {
         val before = stored.value to settledEmails.value
-        isInTransaction = true
+        transaction = ++transactions
         try {
             return work()
         } catch (e: IOException) {
@@ -50,12 +54,12 @@ internal class FakeRecords : AllOrNone {
             settledEmails.value = before.second
             throw e
         } finally {
-            isInTransaction = false
+            transaction = null
         }
     }
 
     private fun write(change: (Map<Int, History>) -> Map<Int, History>) {
-        writes += isInTransaction
+        writes += transaction
         stored.value = change(stored.value)
     }
 
@@ -90,10 +94,12 @@ internal class FakeRecords : AllOrNone {
     private val emailDao = object : PendingImportDao {
         override suspend fun markDone(ids: List<String>) {
             if (failsOnEmails) throw IOException()
+            writes += transaction
             settledEmails.value += ids
         }
 
         override suspend fun markPending(ids: List<String>) {
+            writes += transaction
             settledEmails.value -= ids.toSet()
         }
 

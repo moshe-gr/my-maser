@@ -76,7 +76,8 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, WhileShown, null)
 
     /** This year's giving against the maser percentage, or null without income this year. */
-    val pace: StateFlow<YearPace?> = records.map { yearPace(it.countable, ZonedDateTime.now()) }
+    val pace: StateFlow<YearPace?> = records.map { it.countable }.distinctUntilChanged()
+        .map { yearPace(it, ZonedDateTime.now()) }
         .stateIn(viewModelScope, WhileShown, null)
 
     /** Recurring entries due around today and not logged yet. */
@@ -115,14 +116,14 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
      * invitation shouldn't show (already on, dismissed, or nothing recurs yet).
      */
     val reminderPrompt: StateFlow<String?> = combine(
-        records,
+        records.map { it.stored }.distinctUntilChanged(),
         app.reminderSettingsFlow(),
         app.dataStore.data.map { it[SettingsKeys.REMINDER_PROMPT_DISMISSED] == true }
-    ) { records, settings, dismissed ->
+    ) { stored, settings, dismissed ->
         if (settings.enabled || dismissed) {
             null
         } else {
-            recurringSourceNames(records.stored, ZonedDateTime.now()).firstOrNull()
+            recurringSourceNames(stored, ZonedDateTime.now()).firstOrNull()
         }
     }.stateIn(viewModelScope, WhileShown, null)
 

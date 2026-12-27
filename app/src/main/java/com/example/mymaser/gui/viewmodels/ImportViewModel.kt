@@ -380,11 +380,11 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
      * Saves the [entries] the user chose and closes the review. The emails they came from are marked
      * reviewed together with saving them. Names the user gave in place of the document's are used
      * for that source from now on, and so is how the document was laid out. Returns the payslips the
-     * user wants in Finances.
+     * user wants in Finances. Does nothing once the review is closed, as after a double tap.
      */
     fun saveReview(entries: List<NewEntry>): List<AiInput.File> {
-        val emailIds = (_state.value as? ImportState.Review)?.emailIds.orEmpty()
-        changes.save(entries, notices, Notice.EntriesSaved(entries.size), emailIds)
+        val review = _state.value as? ImportState.Review ?: return emptyList()
+        changes.save(entries, notices, Notice.EntriesSaved(entries.size), review.emailIds)
         runChange { app.rememberNameAliases(aliasesFrom(entries, app.nameAliasesFlow().first())) }
         learn(entries.mapNotNull { it.lesson })
         return closeReview()

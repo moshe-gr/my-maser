@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -119,10 +120,16 @@ fun MainScreen(
     ChatReview(chatViewModel)
 
     val remindersOff by notices.remindersOff.collectAsStateWithLifecycle()
-    if (remindersOff) {
+    var sayingRemindersOff by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(remindersOff) {
+        if (!remindersOff) return@LaunchedEffect
+        sayingRemindersOff = true
+        notices.consumeRemindersOff()
+    }
+    if (sayingRemindersOff) {
         RemindersOffDialog(
             onEnable = homeViewModel::enableReminders,
-            onDismiss = notices::closeRemindersOff
+            onDismiss = { sayingRemindersOff = false }
         )
     }
     ShowNotices(notices, snackbarHostState)

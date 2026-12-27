@@ -7,7 +7,9 @@ import com.example.mymaser.history.BalanceSetup
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
+import com.example.mymaser.history.predictionKey
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +24,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private val DAY = LocalDate.of(2026, 12, 1)
-private val MOMENT = DAY.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+private val NOW = DAY.atTime(12, 0).atZone(ZoneId.of("Asia/Jerusalem"))
+private val MOMENT = NOW.toInstant().toEpochMilli()
 private val RATES = RateTable(
     listOf(
         ExchangeRate(DAY.toEpochDay(), "ILS", 4.0),
@@ -40,7 +43,8 @@ class RecordsSourceTest {
     private val setup = MutableStateFlow<BalanceSetup?>(BalanceSetup(null))
     private val dismissed = MutableStateFlow(emptySet<String>())
     private val scope = CoroutineScope(Dispatchers.Unconfined)
-    private val source = RecordsSource(stored, currency, rates, setup, dismissed, scope)
+    private val source =
+        RecordsSource(stored, currency, rates, setup, dismissed, scope) { NOW }
 
     @After
     fun tearDown() = scope.cancel()
@@ -84,7 +88,7 @@ class RecordsSourceTest {
     @Test
     fun `the chat gets the records as soon as there's a balance`() {
         val late = MutableSharedFlow<Set<String>>(replay = 1)
-        val loading = RecordsSource(stored, currency, rates, setup, late, scope)
+        val loading = RecordsSource(stored, currency, rates, setup, late, scope) { NOW }
         assertNull(loading.current.value)
         assertNull(loading.chatData())
         late.tryEmit(setOf("key"))
@@ -98,6 +102,7 @@ class RecordsSourceTest {
         assertEquals("ILS", data.currency)
         assertEquals(0, data.waitingForRates)
         assertEquals(2, data.shekelEntries.size)
+        assertEquals(NOW, data.now)
 
         setup.value = null
         assertNull(source.chatData())
@@ -110,6 +115,59 @@ class RecordsSourceTest {
         assertEquals(listOf(250.0, 100.0), data.entries.map { it.amount })
         assertEquals(listOf(1_000.0, 400.0), data.shekelEntries.map { it.amount })
         assertEquals(listOf(shekels, dollars), data.stored)
+    }
+
+    @Test
+    fun `the chat is told apart what waits for a rate to each currency`() {
+        stored.value = listOf(shekels, shekels.copy(id = 3), dollars)
+        currency.value = "USD"
+        rates.value = RateTable.EMPTY
+        val data = source.chatData()!!
+        assertEquals(2, data.waitingForRates)
+        assertEquals(1, data.shekelsWaitingForRates)
+    }
+
+    @Test
+    fun `the forecast goes on from the balance with what recurs`() {
+        val salaries = (9..11).map { month ->
+            val time = NOW.withMonth(month).withDayOfMonth(10).toInstant().toEpochMilli()
+            History(month, time, "Job", 1_000.0)
+        }
+        // Not known in shekels yet, so it's in neither.
+        val waiting = salaries.map { it.copy(id = 10 + it.id, name = "Abroad", currency = "EUR") }
+        stored.value = salaries + waiting
+        setup.value = BalanceSetup(BalanceAdjustment(5.0, "ILS", DAY.toEpochDay()))
+        val forecast = source.current.value!!.forecast(NOW)!!
+        assertEquals(305.0, forecast.start, 1e-9)
+        assertEquals(405.0, forecast.balance, 1e-9)
+        assertEquals(forecast, source.chatData()!!.forecast)
+
+        dismissed.value = setOf(predictionKey("Job", isDonation = false, YearMonth.from(DAY)))
+        assertEquals(305.0, source.current.value!!.forecast(NOW)!!.balance, 1e-9)
+
+        setup.value = null
+        assertNull(source.current.value!!.forecast(NOW))
+    }
+
+    @Test
+    fun `a rate is that of the entry's day where the user is`() {
+        val before = DAY.minusDays(1)
+        rates.value = RateTable(
+            listOf(
+                ExchangeRate(before.toEpochDay(), "ILS", 3.0),
+                ExchangeRate(before.toEpochDay(), "USD", 1.0),
+                ExchangeRate(DAY.toEpochDay(), "ILS", 4.0),
+                ExchangeRate(DAY.toEpochDay(), "USD", 1.0)
+            )
+        )
+        // The first is still on the day before in Greenwich, the second already on DAY in Auckland.
+        val atOne = NOW.withHour(1).toInstant().toEpochMilli()
+        val atEleven = NOW.minusDays(1).withHour(23).toInstant().toEpochMilli()
+        stored.value = listOf(dollars.copy(timeStamp = atOne), dollars.copy(timeStamp = atEleven))
+        assertEquals(
+            listOf(400.0, 300.0),
+            source.current.value!!.shown.entries.map { it.amount }
+        )
     }
 
     @Test

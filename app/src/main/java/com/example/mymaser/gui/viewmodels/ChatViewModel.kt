@@ -113,7 +113,11 @@ internal fun ChatMessage.Answer.withSaved(chosen: ChosenChanges, applied: Applie
     saving = false
 )
 
-/** The answer once the change to each of the [undone] entries was taken back. */
+/**
+ * Goes back to what was saved [before], as an earlier part of the answer may still be. The ids of
+ * added entries stay known: one the user edited since is kept, and one that's gone is offered
+ * again anyway. Of the changed ones only those [undone] are forgotten.
+ */
 internal fun ChatMessage.Answer.withUndone(before: ChatMessage.Answer, undone: Set<Int>) =
     copy(saved = before.saved, savedEdits = savedEdits - (undone - before.savedEdits))
 
@@ -516,6 +520,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (message != null) {
             _messages.update { it.withAnswer(message) { answer -> answer.copy(saving = true) } }
         }
+        val messages = _messages
         changes.start {
             val applied = applyChanges(chosen)
             val before = message?.let { markSaved(it, chosen, applied) }
@@ -527,7 +532,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             notices.post(Notice.ChangesSaved(applied.size, withNames)) {
                 start {
                     val undone = undoChanges(applied)
-                    if (message != null && before != null) undoSaved(message, before, undone)
+                    if (message != null && before != null) {
+                        messages.update {
+                            it.withAnswer(message) { answer -> answer.withUndone(before, undone) }
+                        }
+                    }
                 }
             }
             if (applied.setsReminder) notices.checkReminders(app)
@@ -536,7 +545,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Remembers what was saved from the answer at [index], and returns that answer as it was before,
-     * for [undoSaved].
+     * for [withUndone].
      */
     private fun markSaved(
         index: Int,
@@ -547,14 +556,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _messages.update { it.withAnswer(index) { answer -> answer.withSaved(chosen, applied) } }
         return before
     }
-
-    /**
-     * Goes back to what was saved [before], as an earlier part of the answer may still be. The ids of
-     * added entries stay known: one the user edited since is kept, and one that's gone is offered
-     * again anyway. Of the changed ones only those [undone] are forgotten.
-     */
-    private fun undoSaved(index: Int, before: ChatMessage.Answer, undone: Set<Int>) =
-        _messages.update { it.withAnswer(index) { answer -> answer.withUndone(before, undone) } }
 
     private suspend fun withSettings(data: ChatData) = data.copy(
         aliases = app.nameAliasesFlow().first(),
