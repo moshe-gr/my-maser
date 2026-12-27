@@ -1,13 +1,15 @@
 package com.example.mymaser.history
 
 import android.content.Context
-import androidx.room.AutoMigration
-import androidx.room.Database
-import androidx.room.DeleteColumn
-import androidx.room.Room
-import androidx.room.RoomDatabase
-import androidx.room.migration.AutoMigrationSpec
-import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.room3.AutoMigration
+import androidx.room3.Database
+import androidx.room3.DeleteColumn
+import androidx.room3.Room
+import androidx.room3.RoomDatabase
+import androidx.room3.migration.AutoMigrationSpec
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import androidx.sqlite.execSQL
 import com.example.mymaser.currency.ExchangeRate
 import com.example.mymaser.currency.ExchangeRateDao
 import com.example.mymaser.gmail.PendingImport
@@ -40,8 +42,10 @@ abstract class HistoryDb : RoomDatabase() {
 
     /** Tax-only donations are kept for the tax credit, so they start out counting for it. */
     class MarkTaxOnlyAsCredit : AutoMigrationSpec {
-        override fun onPostMigrate(db: SupportSQLiteDatabase) {
-            db.execSQL("UPDATE History SET taxCredit = 1 WHERE isDonation = 1 AND isTaxOnly = 1")
+        override suspend fun onPostMigrate(connection: SQLiteConnection) {
+            connection.execSQL(
+                "UPDATE History SET taxCredit = 1 WHERE isDonation = 1 AND isTaxOnly = 1"
+            )
         }
     }
 
@@ -59,6 +63,7 @@ abstract class HistoryDb : RoomDatabase() {
                     HistoryDb::class.java,
                     DB_NAME
                 )
+                    .setDriver(AndroidSQLiteDriver())
                     .build()
                     .also { instance = it }
         }

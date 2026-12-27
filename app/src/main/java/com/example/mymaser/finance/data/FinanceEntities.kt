@@ -1,11 +1,11 @@
 package com.example.mymaser.finance.data
 
-import androidx.room.ColumnInfo
-import androidx.room.Entity
-import androidx.room.ForeignKey
-import androidx.room.Index
-import androidx.room.PrimaryKey
-import androidx.room.TypeConverter
+import androidx.room3.ColumnInfo
+import androidx.room3.ColumnTypeConverter
+import androidx.room3.Entity
+import androidx.room3.ForeignKey
+import androidx.room3.Index
+import androidx.room3.PrimaryKey
 import com.example.mymaser.finance.statement.StatementKind
 import java.time.LocalDate
 
@@ -281,9 +281,9 @@ data class PayDeposit(
 )
 
 class FinanceConverters {
-    @TypeConverter
+    @ColumnTypeConverter
     fun toDay(epochDay: Long?): LocalDate? = epochDay?.let(LocalDate::ofEpochDay)
 
-    @TypeConverter
+    @ColumnTypeConverter
     fun fromDay(day: LocalDate?): Long? = day?.toEpochDay()
 }

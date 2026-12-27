@@ -1,7 +1,7 @@
 package com.example.mymaser.finance
 
+import android.database.SQLException
 import android.database.sqlite.SQLiteConstraintException
-import android.database.sqlite.SQLiteException
 import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
@@ -30,7 +30,7 @@ internal fun <T> FinanceStore.observe(query: (FinanceDao) -> Flow<T>): Flow<T?> 
         val db = (access as? FinanceAccess.Ready)?.db ?: return@flatMapLatest flowOf(null)
         query(db.dao()).map<T, T?> { it }.catch { e ->
             if (!isOpen(db)) return@catch
-            if (e is SQLiteException) readFailed(db, e) else throw e
+            if (e is SQLException) readFailed(db, e) else throw e
         }
     }
 
@@ -41,7 +41,7 @@ internal suspend fun <T> FinanceStore.ask(query: suspend (FinanceDao) -> T): T {
         val db = access.filterIsInstance<FinanceAccess.Ready>().first().db
         try {
             return query(db.dao())
-        } catch (e: SQLiteException) {
+        } catch (e: SQLException) {
             readFailed(db, e)
         } catch (e: IllegalStateException) {
             // Closed while reading, to be deleted.
@@ -56,7 +56,7 @@ internal suspend fun <T : Any> FinanceStore.save(save: suspend (FinanceDao) -> T
     val db = (access.value as? FinanceAccess.Ready)?.db ?: return null
     return try {
         save(db.dao())
-    } catch (e: SQLiteException) {
+    } catch (e: SQLException) {
         Log.w(TAG, "Couldn't save: ${e.javaClass.simpleName}")
         null
     } catch (e: IllegalStateException) {
