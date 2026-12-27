@@ -175,8 +175,6 @@ sealed interface StatementImport {
         val totals: PayTotals = PayTotals(),
         /** See [ReadPayslip.hasMore]. */
         val hasMore: Boolean = false,
-        /** How many of the deposits have an amount that couldn't be read. */
-        val unclearDeposits: Int = 0,
         /** The one already kept that the user wants this in place of. */
         val replaces: Long? = null,
         /** The user says that it's another one of the same month. */

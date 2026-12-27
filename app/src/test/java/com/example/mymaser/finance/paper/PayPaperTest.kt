@@ -135,6 +135,41 @@ class PayPaperTest {
         listOf("2.00 6.50", "2.00 30.00", "10,000.00 650.00 6.50").forEach { cell ->
             assertEquals(cell, null to true, deposit(cell).let { it.employer to it.isUnclear })
         }
+        // The other one may be the amount.
+        assertEquals(null to true, deposit("6.50 ?").let { it.employer to it.isUnclear })
+    }
+
+    @Test
+    fun `a fund with an amount that isn't clear stays, and so do those after it`() {
+        val rows = arrayOf(
+            "מגדל | 10,000.00 | 600.00 | 650.00 | 833.00",
+            "כלל | 100.00 | 6.00 | 2.00 30.00 ILS | 8.33",
+            "הראל | 1,000.00 | 60.00 | 65.00 | 83.00"
+        )
+        listOf(::table, ::pictured).forEach { paper ->
+            assertEquals(
+                listOf("מגדל" to false, "כלל" to true, "הראל" to false),
+                deposits(paper, *rows).map { it.fund to it.isUnclear }
+            )
+        }
+        // Moved by an empty cell that was left out.
+        val moved = "כלל | 6.00 ILS | 2.00 30.00 ILS | 8.33"
+        val shifted = deposits(::pictured, rows[0], moved, rows[2])
+        assertEquals(
+            listOf("מגדל" to false, "כלל" to true, "הראל" to false),
+            shifted.map { it.fund to it.isUnclear }
+        )
+    }
+
+    @Test
+    fun `an amount beside its label that isn't clear is told, and words aren't one`() {
+        fun employer(vararg cells: String) = readPayslip(
+            table("Payslip", "Gross | 5,000.00", "Employer pension | ${cells.joinToString(" | ")}")
+        )!!.deposits.map { it.employer to it.isUnclear }
+        assertEquals(listOf(null to true), employer("2.00 30.00"))
+        assertEquals(listOf(null to true), employer("2.00 30.00 ILS"))
+        assertEquals(listOf(65_000L to false), employer("6.50% 650.00"))
+        assertEquals(listOf(65_000L to false), employer("2 months", "650.00"))
     }
 
     @Test

@@ -227,7 +227,6 @@ class StatementImporter internal constructor(
                     read?.toDraft(currency, LocalDate.now()) ?: PayslipDraft(currency = currency),
                 totals = read?.totals ?: PayTotals(),
                 hasMore = read?.hasMore == true,
-                unclearDeposits = read?.deposits.orEmpty().count { it.isUnclear },
                 layout = if (read == null) source.table.paper.describe() else null,
                 dataVersion = dataVersion
             )

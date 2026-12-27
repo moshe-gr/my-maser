@@ -19,7 +19,9 @@ data class DepositDraft(
     val fund: String = "",
     val employee: String = "",
     val employer: String = "",
-    val severance: String = ""
+    val severance: String = "",
+    /** An amount of it couldn't be read, and the user hasn't said yet that they're right. */
+    val isUnread: Boolean = false
 ) {
     private val amounts get() = listOf(employee, employer, severance)
 
@@ -58,7 +60,7 @@ data class PayslipDraft(
     /** What to save, or null while something is missing or isn't clear. */
     fun toPayslip(): PayslipWithDeposits? {
         val isClear = taxes.all { it.isBlank() || typedToMinor(it) != null } &&
-            deposits.none { it.isUnclear }
+            deposits.none { it.isUnclear || it.isUnread }
         val month = month ?: return null
         if (employer.isBlank() || !isClear) return null
         val payslip = Payslip(
@@ -130,7 +132,8 @@ internal fun ReadPayslip.toDraft(currency: String, today: LocalDate): PayslipDra
                 it.fund,
                 typed(it.employee),
                 typed(it.employer),
-                typed(it.severance)
+                typed(it.severance),
+                isUnread = it.isUnclear
             )
         }
     )

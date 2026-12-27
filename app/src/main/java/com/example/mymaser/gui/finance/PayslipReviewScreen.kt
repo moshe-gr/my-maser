@@ -104,13 +104,14 @@ private fun PayslipFindings(state: StatementImport.PayslipReview) {
             isProblem = true
         )
     }
-    if (state.unclearDeposits > 0) {
+    val unread = state.draft.deposits.count { it.isUnread }
+    if (unread > 0) {
         Finding(
             Icons.Outlined.ReportProblem,
             pluralStringResource(
                 R.plurals.finance_pay_unclear_deposits,
-                state.unclearDeposits,
-                state.unclearDeposits
+                unread,
+                unread
             ),
             isProblem = true
         )
@@ -317,6 +318,13 @@ private fun DepositCard(
     onChange: (DepositDraft) -> Unit,
     onRemove: () -> Unit
 ) = PayCard {
+    if (deposit.isUnread) {
+        Finding(
+            Icons.Outlined.ReportProblem,
+            stringResource(R.string.finance_deposit_unread),
+            isProblem = true
+        )
+    }
     SegmentedChoice(
         options = DepositKind.entries.map { it to stringResource(it.labelRes()) },
         selected = deposit.kind,
@@ -338,7 +346,7 @@ private fun DepositCard(
     )
     // Only a pension has it, unless the payslip says otherwise. It stays while it's typed again.
     val hadSeverance = rememberSaveable(deposit.kind) {
-        deposit.kind == DepositKind.Pension || deposit.severance.isNotEmpty()
+        deposit.kind == DepositKind.Pension || deposit.severance.isNotEmpty() || deposit.isUnread
     }
     if (hadSeverance || deposit.severance.isNotEmpty()) {
         MoneyField(
@@ -347,6 +355,11 @@ private fun DepositCard(
             stringResource(R.string.finance_deposit_severance),
             currency
         )
+    }
+    if (deposit.isUnread) {
+        OutlinedButton(onClick = { onChange(deposit.copy(isUnread = false)) }) {
+            Text(stringResource(R.string.finance_deposit_checked))
+        }
     }
     TextButton(onClick = onRemove) { Text(stringResource(R.string.finance_pay_remove_deposit)) }
 }
@@ -376,7 +389,6 @@ private fun PayslipReviewSample(
     draft: PayslipDraft,
     totals: PayTotals = PayTotals(),
     kept: List<PayslipWithDeposits> = emptyList(),
-    unclearDeposits: Int = 0,
     layout: String? = null
 ) = MaserPreview {
     PayslipReviewScreen(
@@ -385,7 +397,6 @@ private fun PayslipReviewSample(
             "",
             draft,
             totals,
-            unclearDeposits = unclearDeposits,
             layout = layout
         ),
         kept,
@@ -407,11 +418,10 @@ private fun PayslipOffPreview() = PayslipReviewSample(
     sampleDraft.copy(
         incomeTax = "-120.50",
         healthTax = "",
-        deposits = listOf(DepositDraft(DepositKind.StudyFund, "", "250"))
+        deposits = listOf(DepositDraft(DepositKind.StudyFund, "", "250", isUnread = true))
     ),
     PayTotals(deductions = 380_000, funds = 115_000),
-    kept = listOfNotNull(sampleDraft.toPayslip()),
-    unclearDeposits = 1
+    kept = listOfNotNull(sampleDraft.toPayslip())
 )
 
 @ScreenPreviews

@@ -5,6 +5,7 @@ import com.example.mymaser.ai.PAY_MONTH
 import com.example.mymaser.ai.TAX_FILE
 import com.example.mymaser.ai.payMonth
 import com.example.mymaser.finance.data.DepositKind
+import com.example.mymaser.finance.statement.currencyIn
 import com.example.mymaser.finance.statement.parseMoney
 import com.example.mymaser.finance.statement.withoutLongNumbers
 import java.time.YearMonth
@@ -336,10 +337,20 @@ private const val MAX_PERCENT = 100_00L
  * them may be it, as `2.00 6.50`.
  */
 private fun amountIn(text: String): Long? {
+    if (isUnreadable(text)) return null
     parseMoney(text)?.let { return abs(it.minor) }
     val numbers = text.split(" ").mapNotNull { parseMoney(it)?.minor.size() }.distinct()
     return numbers.singleOrNull() ?: numbers.singleOrNull { it > MAX_PERCENT }
 }
+
+/** Whether [text] is more than one number and no words, as an amount and its percent are. */
+private fun isNumbers(text: String): Boolean {
+    val words = text.split(" ")
+    return words.count { it.any(Char::isDigit) } > 1 && words.any { parseMoney(it) != null } &&
+        words.none { LETTERS.containsMatchIn(it) && currencyIn(it) == null }
+}
+
+private fun isAmount(text: String): Boolean = parseMoney(text) != null || isNumbers(text)
 
 private val TOTAL_LINE =
     Regex("^(?:סה[\"״”'׳]{0,2}כ|סך הכל|סך הכול|total)(?!\\p{L})", RegexOption.IGNORE_CASE)
@@ -379,9 +390,12 @@ private fun Paper.fundTable(): List<ReadDeposit>? {
         val printed = FUND_PARTS.map { row[it] }
         // Titles of another table, or a label after an amount.
         val isOther = if (isShifted(header, at)) {
-            line.dropWhile { parseMoney(it.text) == null }.any { LETTERS.containsMatchIn(it.text) }
+            line.dropWhile { !isAmount(it.text) }
+                .any { !isAmount(it.text) && LETTERS.containsMatchIn(it.text) }
         } else {
-            printed.any { it != null && amountIn(it) == null && LETTERS.containsMatchIn(it) }
+            printed.filterNotNull().any {
+                amountIn(it) == null && !isNumbers(it) && LETTERS.containsMatchIn(it)
+            }
         }
         if (isOther) {
             if (deposits.isNotEmpty()) break
@@ -390,7 +404,7 @@ private fun Paper.fundTable(): List<ReadDeposit>? {
         if (isShifted(header, at)) {
             // Which amount is which can't be told, so the user fills them in.
             deposits += depositOf(
-                line.map { it.text }.takeWhile { parseMoney(it) == null },
+                line.map { it.text }.takeWhile { !isAmount(it) },
                 List(FUND_PARTS.size) { null },
                 isUnclear = true
             )
@@ -448,12 +462,11 @@ private fun List<ReadDeposit>.areSummedBy(amounts: List<Long?>): Boolean {
 }
 
 private fun Paper.fundParts(): List<ReadDeposit> {
-    val found =
-        labeled(PART_LABELS) { _, text -> parseMoney(text) != null || isUnreadable(text) }
+    val found = labeled(PART_LABELS) { _, text -> isAmount(text) || isUnreadable(text) }
     return DepositKind.entries.mapNotNull { kind ->
         val parts = FundPart.entries.map { found.best(kind to it) }
         val amounts = parts.map { it?.let(::amountIn) }
-        val isUnclear = parts.any { it != null && isUnreadable(it) }
+        val isUnclear = parts.any { it != null && amountIn(it) == null }
         depositOf(emptyList(), amounts, isUnclear).copy(kind = kind)
             .takeIf { isUnclear || amounts.any { it != null && it > 0 } }
     }

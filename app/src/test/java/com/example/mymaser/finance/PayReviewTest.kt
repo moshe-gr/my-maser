@@ -104,6 +104,34 @@ class PayReviewTest {
     }
 
     @Test
+    fun `a deposit with an amount that wasn't read is saved only once the user checked it`() {
+        val read = ReadPayslip(
+            employer = "Example Works",
+            month = YearMonth.of(2026, 11),
+            currency = "ILS",
+            gross = 1_000_000,
+            net = 765_000,
+            incomeTax = null,
+            nationalInsurance = null,
+            healthTax = null,
+            deposits = listOf(
+                ReadDeposit(DepositKind.Pension, "Fund", 60_000, null, null, isUnclear = true),
+                ReadDeposit(DepositKind.StudyFund, "", 25_000, 75_000, null)
+            ),
+            totals = PayTotals()
+        )
+        val draft = read.toDraft("ILS", LocalDate.of(2026, 12, 15))
+        assertEquals(listOf(true, false), draft.deposits.map { it.isUnread })
+        assertNull(draft.toPayslip())
+        val [unread, other] = draft.deposits
+        val typed = unread.copy(employer = "650")
+        assertNull(draft.copy(deposits = listOf(typed, other)).toPayslip())
+        val checked = draft.copy(deposits = listOf(typed.copy(isUnread = false), other))
+        assertEquals(listOf(65_000L, 75_000L), checked.toPayslip()?.deposits?.map { it.employer })
+        assertEquals(1, draft.copy(deposits = listOf(other)).toPayslip()?.deposits?.size)
+    }
+
+    @Test
     fun `of two in one month the user says whether to replace or keep both`() {
         val others = listOf(kept(4, DRAFT.copy(month = YearMonth.of(2026, 10))))
         assertEquals(null, review().toSave(others)!!.replaces)
