@@ -13,8 +13,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.mymaser.R
-import com.example.mymaser.gui.formatCurrency
-import com.example.mymaser.gui.formatPercent
+import com.example.mymaser.currency.formatCurrency
+import com.example.mymaser.currency.formatPercent
 import com.example.mymaser.history.toPrefill
 
 private const val CHANNEL_REMINDERS = "reminders"

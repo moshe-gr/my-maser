@@ -29,7 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.gui.formatCurrency
+import com.example.mymaser.currency.formatCurrency
 import com.example.mymaser.history.DueStatus
 import com.example.mymaser.history.Prediction
 import kotlin.math.abs

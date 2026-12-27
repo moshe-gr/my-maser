@@ -27,10 +27,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.currency.countable
+import com.example.mymaser.currency.formatPercent
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.formatCurrency
-import com.example.mymaser.gui.formatPercent
 import com.example.mymaser.gui.formatSignedCurrency
 import com.example.mymaser.gui.theme.maserColors
 import com.example.mymaser.gui.theme.tabular
@@ -39,6 +38,7 @@ import com.example.mymaser.history.NameShare
 import com.example.mymaser.history.Overview
 import com.example.mymaser.history.SummaryPeriod
 import com.example.mymaser.history.computeOverview
+import com.example.mymaser.history.countable
 import com.example.mymaser.history.relativeChange
 import java.time.ZonedDateTime
 import kotlin.math.abs

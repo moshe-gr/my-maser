@@ -58,11 +58,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.ai.QuickNote
 import com.example.mymaser.core.formatAmountInput
 import com.example.mymaser.core.sanitizeAmountInput
+import com.example.mymaser.currency.formatCurrency
 import com.example.mymaser.gui.LocalDisplayCurrency
-import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
@@ -72,6 +71,7 @@ import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.Prefill
+import com.example.mymaser.history.QuickNote
 import com.example.mymaser.history.maserDelta
 import com.example.mymaser.history.matchSuggestions
 import com.example.mymaser.history.nameKey

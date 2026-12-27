@@ -3,7 +3,6 @@ package com.example.mymaser.history
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import com.example.mymaser.core.dataStore
-import com.example.mymaser.currency.BalanceAdjustment
 import com.example.mymaser.preferences.SettingsKeys
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow

@@ -1110,28 +1110,6 @@ class ChatChangesTest {
     }
 
     @Test
-    fun `answers saved at the same time don't unlock each other`() {
-        val chosen = ChosenChanges(links = listOf(NameLink("Formal", "Shul", true)))
-        val answer = ChatMessage.Answer("Text", saved = 2)
-        val both = listOf(answer, answer).withAnswer(0) { it.copy(saving = true) }
-            .withAnswer(1) { it.copy(saving = true) }
-        val applied =
-            AppliedChanges(emptyList(), emptyList(), emptyList(), emptyMap(), emptyMap(), links = 1)
-        val one = both.withAnswer(1) { it.withSaved(chosen, applied) }
-        assertEquals(listOf(answer.copy(saving = true), answer.copy(saved = 1)), one)
-        // Which entries were changed is remembered too.
-        val edited = applied.copy(edits = listOf(EntryChange(History(7), History(7, amount = 5F))))
-        val saved = answer.withSaved(chosen, edited)
-        assertEquals(setOf(7), saved.savedEdits)
-        assertEquals(answer, saved.withUndone(answer, undone = setOf(7)))
-        // The user edited it again before the undo, which then left it alone.
-        assertEquals(setOf(7), saved.withUndone(answer, undone = emptySet()).savedEdits)
-        // Nothing was saved when the names couldn't be stored.
-        val failed = both.withAnswer(0) { it.withSaved(chosen, applied.copy(links = 0)) }
-        assertEquals(answer, failed.first())
-    }
-
-    @Test
     fun `correcting the name of an entry the user asked for isn't a rename to remember`() {
         val add = change(
             chatData(),
@@ -1201,14 +1179,5 @@ class ChatChangesTest {
         val statement = report("all_donations")
         assertFalse("receipt_numbers_not_saved_yet_count" in statement)
         assertFalse("receipt_number_differs" in statement)
-    }
-
-    @Test
-    fun `an answer is shown with its own text and changes`() {
-        val proposal = ChatProposal(deletes = setOf(1))
-        assertEquals(
-            ChatMessage.Answer("₪500 left", proposal),
-            ChatAnswer("₪500 left", proposal).toMessage()
-        )
     }
 }

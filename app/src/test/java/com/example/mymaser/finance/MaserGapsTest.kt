@@ -6,13 +6,9 @@ import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.Category
-import com.example.mymaser.finance.domain.MaserGaps
 import com.example.mymaser.finance.domain.SortedTxn
-import com.example.mymaser.finance.domain.findMaserGaps
 import com.example.mymaser.finance.domain.ruleKey
 import com.example.mymaser.finance.domain.sortTxns
-import com.example.mymaser.finance.domain.toReview
-import com.example.mymaser.finance.domain.withoutLostEntries
 import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.history.History

@@ -1,4 +1,4 @@
-package com.example.mymaser.currency
+package com.example.mymaser.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

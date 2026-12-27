@@ -16,7 +16,6 @@ import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.TxnFilter
 import com.example.mymaser.finance.domain.filterTxns
-import com.example.mymaser.finance.domain.isForMaser
 import com.example.mymaser.finance.domain.latestMonth
 import com.example.mymaser.finance.domain.mainCurrency
 import com.example.mymaser.finance.domain.monthOverview

@@ -39,7 +39,7 @@ import com.example.mymaser.ai.EntryChange
 import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.NameLink
 import com.example.mymaser.ai.ReviewEntry
-import com.example.mymaser.gui.formatCurrency
+import com.example.mymaser.currency.formatCurrency
 import com.example.mymaser.gui.label
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews

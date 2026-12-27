@@ -13,6 +13,8 @@ import com.example.mymaser.ai.Unlocked
 import com.example.mymaser.ai.entriesFromJson
 import com.example.mymaser.ai.entriesToJson
 import com.example.mymaser.ai.unlockPdfs
+import com.example.mymaser.data.PendingImport
+import com.example.mymaser.data.PendingImportStore
 import com.example.mymaser.document.PdfOpen
 import com.example.mymaser.preferences.MaserBasis
 import com.example.mymaser.preferences.SettingsKeys

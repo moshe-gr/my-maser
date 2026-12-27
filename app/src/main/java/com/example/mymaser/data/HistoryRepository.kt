@@ -1,5 +1,7 @@
-package com.example.mymaser.history
+package com.example.mymaser.data
 
+import com.example.mymaser.history.History
+import com.example.mymaser.history.HistoryDao
 import kotlinx.coroutines.flow.Flow
 
 class HistoryRepository(private val dao: HistoryDao) {

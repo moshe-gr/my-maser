@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.currency.RateStatus
+import com.example.mymaser.data.RateStatus
 
 /**
  * Explains why some entries are missing from totals while their exchange rates are unavailable,

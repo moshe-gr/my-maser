@@ -1,4 +1,4 @@
-package com.example.mymaser.gmail
+package com.example.mymaser.data
 
 import androidx.room3.Dao
 import androidx.room3.Entity
@@ -72,4 +72,15 @@ interface PendingImportDao : PendingImportStore {
     /** Offers reviewed emails again, when saving their entries was undone. */
     @Query("UPDATE PendingImport SET status = '${PendingImport.PENDING}' WHERE messageId IN (:ids)")
     suspend fun markPending(ids: List<String>)
+}
+
+/** What the importer needs to store; [PendingImportDao] in the app. */
+interface PendingImportStore {
+    /** Ids already settled, so not read again; emails waiting for a retry aren't among them. */
+    suspend fun knownIds(ids: List<String>): List<String>
+
+    suspend fun retryIds(ids: List<String>): List<String>
+
+    /** Adds the email, or replaces its retry record. */
+    suspend fun insert(item: PendingImport)
 }

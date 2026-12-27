@@ -1,9 +1,14 @@
-package com.example.mymaser.currency
+package com.example.mymaser.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import com.example.mymaser.core.dataStore
-import com.example.mymaser.history.HistoryDb
+import com.example.mymaser.currency.BASE_CURRENCY
+import com.example.mymaser.currency.ExchangeRate
+import com.example.mymaser.currency.RateTable
+import com.example.mymaser.currency.SupportedCurrency
+import com.example.mymaser.currency.parseRates
+import com.example.mymaser.history.epochDay
 import com.example.mymaser.preferences.SettingsKeys
 import com.example.mymaser.preferences.displayCurrency
 import java.io.IOException

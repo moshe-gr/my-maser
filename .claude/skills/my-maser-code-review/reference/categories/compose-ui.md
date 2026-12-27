@@ -8,7 +8,7 @@ Mission: catch Compose correctness, state/effect, recomposition and structure is
 - Theme: `MaserAppTheme` (loads appearance, sets edge-to-edge bars, provides `LocalDisplayCurrency`) → `MyMaserTheme` (Material 3 + `LocalMaserColors`). Semantic colors via `MaterialTheme.maserColors` (`gui/theme/Color.kt`), typography `MaserTypography` (Heebo font), shapes `MaserShapes`.
 - Motion: `MaserMotion` (`tabEnter/Exit`, `expand/collapse`, `swapIn/Out`, `contentSize`, `totalCount`); `AnimatedPresence` helper in `components/Common.kt`.
 - Shared components: `components/Common.kt` (`ScreenColumn`, `rememberToday`, …), `components/Controls.kt`, sheets (`ForecastSheet`, `OverviewSheet`, `HistorySummarySheet`, `TaxCreditSheet`, `ImportReviewSheet`) — sheets open fully and a swipe down from the top stops at half height.
-- Money: `formatCurrency` / `formatSignedCurrency` (`gui/CurrencyFormat.kt`) with `LocalDisplayCurrency`.
+- Money: `formatCurrency` / `formatSignedCurrency` (`gui/CurrencyFormat.kt`) with `LocalDisplayCurrency`, or those of `currency/CurrencyFormat.kt` with a currency code.
 - Previews: `@ScreenPreviews` (Light, Dark, Hebrew, 2× font) + `MaserPreview { }`.
 
 ## Checklist

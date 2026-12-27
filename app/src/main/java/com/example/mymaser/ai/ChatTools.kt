@@ -1,9 +1,9 @@
 package com.example.mymaser.ai
 
-import com.example.mymaser.currency.DisplayHistory
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.document.normalizeCurrency
 import com.example.mymaser.document.parseDate
+import com.example.mymaser.history.DisplayHistory
 import com.example.mymaser.history.History
 import com.example.mymaser.history.TAX_CLAIM_YEARS
 import com.example.mymaser.history.TAX_CREDIT_INCOME_CAP

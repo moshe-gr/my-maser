@@ -9,7 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.example.mymaser.R
-import com.example.mymaser.gui.formatCurrency
+import com.example.mymaser.currency.formatCurrency
 import com.example.mymaser.history.EntryWarning
 import java.util.Date
 

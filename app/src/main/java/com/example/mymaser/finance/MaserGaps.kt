@@ -1,4 +1,4 @@
-package com.example.mymaser.finance.domain
+package com.example.mymaser.finance
 
 import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.ReviewEntry
@@ -9,6 +9,14 @@ import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.finance.data.FinanceSnapshot
 import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Txn
+import com.example.mymaser.finance.domain.Category
+import com.example.mymaser.finance.domain.CategoryFlow
+import com.example.mymaser.finance.domain.DonationNames
+import com.example.mymaser.finance.domain.MINOR_PER_UNIT
+import com.example.mymaser.finance.domain.SortedTxn
+import com.example.mymaser.finance.domain.ruleKey
+import com.example.mymaser.finance.domain.shopKey
+import com.example.mymaser.finance.domain.sortTxns
 import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.minorToAmount
 import com.example.mymaser.finance.statement.visible

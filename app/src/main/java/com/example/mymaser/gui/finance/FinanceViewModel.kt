@@ -1,4 +1,4 @@
-package com.example.mymaser.finance
+package com.example.mymaser.gui.finance
 
 import android.app.Application
 import android.content.Intent
@@ -13,7 +13,15 @@ import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.ai.nameAliasesFlow
 import com.example.mymaser.ai.names
 import com.example.mymaser.core.dataStore
-import com.example.mymaser.currency.CurrencyRepository
+import com.example.mymaser.data.CurrencyRepository
+import com.example.mymaser.data.HistoryDb
+import com.example.mymaser.data.HistoryRepository
+import com.example.mymaser.finance.ChangeKeeper
+import com.example.mymaser.finance.MaserGaps
+import com.example.mymaser.finance.PlanKeeper
+import com.example.mymaser.finance.StatementFile
+import com.example.mymaser.finance.StatementImporter
+import com.example.mymaser.finance.ask
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.data.DecidedTxns
@@ -30,12 +38,10 @@ import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.AccountSummary
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.DonationNames
-import com.example.mymaser.finance.domain.MaserGaps
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
-import com.example.mymaser.finance.domain.findMaserGaps
 import com.example.mymaser.finance.domain.mainCurrency
 import com.example.mymaser.finance.domain.ruleKey
 import com.example.mymaser.finance.domain.saysNoName
@@ -43,11 +49,16 @@ import com.example.mymaser.finance.domain.shopKey
 import com.example.mymaser.finance.domain.shouldSuggestBackup
 import com.example.mymaser.finance.domain.sortTxns
 import com.example.mymaser.finance.domain.summarize
-import com.example.mymaser.finance.domain.toReview
-import com.example.mymaser.finance.domain.withoutLostEntries
+import com.example.mymaser.finance.findMaserGaps
+import com.example.mymaser.finance.isSpreadsheetShare
+import com.example.mymaser.finance.noteDays
+import com.example.mymaser.finance.observe
+import com.example.mymaser.finance.pickedStatements
+import com.example.mymaser.finance.readScan
+import com.example.mymaser.finance.sharedStatements
+import com.example.mymaser.finance.toReview
+import com.example.mymaser.finance.withoutLostEntries
 import com.example.mymaser.history.History
-import com.example.mymaser.history.HistoryDb
-import com.example.mymaser.history.HistoryRepository
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.preferences.MaserBasis
 import com.example.mymaser.preferences.SettingsKeys

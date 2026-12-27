@@ -68,14 +68,9 @@ import com.example.mymaser.R
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.ai.AiInput
 import com.example.mymaser.ai.AppAction
-import com.example.mymaser.ai.ChatAttachment
-import com.example.mymaser.ai.ChatDraft
-import com.example.mymaser.ai.ChatFile
-import com.example.mymaser.ai.ChatMessage
 import com.example.mymaser.ai.ChatProposal
 import com.example.mymaser.ai.NameLink
 import com.example.mymaser.ai.SuggestedQuestion
-import com.example.mymaser.ai.canRetry
 import com.example.mymaser.gui.components.AnimatedPresence
 import com.example.mymaser.gui.components.AnswerButtons
 import com.example.mymaser.gui.components.DocumentMenu
@@ -89,6 +84,11 @@ import com.example.mymaser.gui.components.messageRes
 import com.example.mymaser.gui.textRes
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
+import com.example.mymaser.gui.viewmodels.ChatAttachment
+import com.example.mymaser.gui.viewmodels.ChatDraft
+import com.example.mymaser.gui.viewmodels.ChatFile
+import com.example.mymaser.gui.viewmodels.ChatMessage
+import com.example.mymaser.gui.viewmodels.canRetry
 import com.example.mymaser.history.HistoryQuery
 import java.time.LocalDate
 

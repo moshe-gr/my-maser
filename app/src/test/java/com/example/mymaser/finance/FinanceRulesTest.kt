@@ -1,5 +1,7 @@
 package com.example.mymaser.finance
 
+import com.example.mymaser.SOURCE_ROOTS
+import com.example.mymaser.appSources
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.FinanceSnapshot
 import com.example.mymaser.finance.data.Statement
@@ -18,6 +20,7 @@ import com.example.mymaser.finance.statement.ParsedStatement
 import com.example.mymaser.finance.statement.StatementColumn
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.SumCheck
+import com.example.mymaser.inApp
 import java.io.File
 import java.lang.reflect.ParameterizedType
 import java.time.LocalDate
@@ -185,11 +188,15 @@ class FinanceRulesTest {
 
     @Test
     fun `only the covered pages can go from Finances to Gemini`() {
-        val root = File("src/main/java/com/example/mymaser")
-        val inside = listOf("finance", "gui/finance")
-            .flatMap { File(root, it).walk().filter { file -> file.extension == "kt" } }
+        val inside = appSources().filter { file ->
+            listOf("finance", "gui/finance").any { file.inApp().startsWith(it) }
+        }
         assertTrue(inside.size > 20)
-        val senders = Regex("Gemini\\w+\\(|\\w+Client\\b|DocumentImporter|com\\.google\\.firebase")
+        // Import and chat send what they're given, so whoever names their ViewModels may send too.
+        val senders = Regex(
+            "Gemini\\w+\\(|\\w+Client\\b|DocumentImporter|com\\.google\\.firebase|" +
+                "gui\\.viewmodels|ImportViewModel|ChatViewModel"
+        )
         val sending = inside.filter { senders.containsMatchIn(it.readText()) }
         assertEquals(listOf("StatementImporter.kt"), sending.map { it.name })
         val importer = sending.single().readText()
@@ -233,22 +240,28 @@ class FinanceRulesTest {
 
     @Test
     fun `nothing that talks to Gemini, Gmail or notifications can reach finance data`() {
-        val root = File("src/main/java/com/example/mymaser")
-        // Taken from the folders, so a new package is held to this too.
-        val folders = root.listFiles { file -> file.isDirectory }.orEmpty().map { it.name }
-        val packages = folders.toSet() - setOf("finance", "gui")
-        // What matters most is named, as a list that came out empty would pass.
-        val needed = setOf("ai", "gmail", "history", "reminders", "settings")
-        assertEquals("Not checked", emptySet<String>(), needed - packages)
-        val outside = packages
-            .flatMap { File(root, it).walk().filter { file -> file.extension == "kt" } }
+        // Finances with its screens, and what holds the whole app together. Any other file, in a
+        // new package too, is held to this.
+        val mayReach = listOf("finance", "gui/finance", "gui/screens/MainScreen.kt")
+        mayReach.forEach { path ->
+            assertTrue(path, SOURCE_ROOTS.any { File(it, path).exists() })
+        }
+        val outside = appSources().filter { file ->
+            val place = file.inApp()
+            place.parentFile != null && mayReach.none { place.startsWith(it) }
+        }
+        // What matters most is named, as a list that missed them would pass.
+        val needed = listOf("ai", "gmail", "gui/viewmodels", "history", "reminders", "settings")
+        needed.forEach { folder ->
+            assertTrue(folder, outside.any { it.inApp().startsWith(folder) })
+        }
         assertTrue(outside.size > 20)
         // The guard needs only to tell what a statement looks like.
         val allowed = "com.example.mymaser.finance.statement.looksLikeStatement"
         outside.forEach { file ->
-            val reached = Regex("com\\.example\\.mymaser\\.finance[\\w.]*")
+            val reached = Regex("com\\.example\\.mymaser\\.(?:gui\\.)?finance[\\w.]*")
                 .findAll(file.readText()).map { it.value }.filter { it != allowed }.toList()
-            assertEquals(file.name, emptyList<String>(), reached)
+            assertEquals(file.path, emptyList<String>(), reached)
         }
     }
 }

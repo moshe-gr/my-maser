@@ -1,11 +1,20 @@
-package com.example.mymaser.history
+package com.example.mymaser.gui.viewmodels
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.mymaser.currency.CurrencyRepository
 import com.example.mymaser.currency.SupportedCurrency
-import com.example.mymaser.currency.toDisplay
+import com.example.mymaser.data.CurrencyRepository
+import com.example.mymaser.data.HistoryDb
+import com.example.mymaser.data.HistoryRepository
+import com.example.mymaser.history.TaxYearCredit
+import com.example.mymaser.history.claimedTaxYearsFlow
+import com.example.mymaser.history.dismissedPredictionsFlow
+import com.example.mymaser.history.forecastYearEnd
+import com.example.mymaser.history.projectedTaxCredit
+import com.example.mymaser.history.setTaxYearClaimed
+import com.example.mymaser.history.taxCreditYears
+import com.example.mymaser.history.toDisplay
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.SharingStarted

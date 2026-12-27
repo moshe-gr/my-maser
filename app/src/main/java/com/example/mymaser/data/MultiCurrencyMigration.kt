@@ -1,10 +1,10 @@
-package com.example.mymaser.history
+package com.example.mymaser.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import com.example.mymaser.core.dataStore
 import com.example.mymaser.currency.DEFAULT_CURRENCY
-import com.example.mymaser.currency.openingAdjustment
+import com.example.mymaser.history.openingAdjustment
 import com.example.mymaser.preferences.SettingsKeys
 import com.example.mymaser.preferences.displayCurrency
 import java.time.LocalDate
