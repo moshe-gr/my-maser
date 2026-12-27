@@ -6,12 +6,20 @@ import com.example.mymaser.ai.AiError
 import com.example.mymaser.ai.AiResult
 import com.example.mymaser.ai.GeminiTableReader
 import com.example.mymaser.ai.PdfBoxUnlocker
+import com.example.mymaser.ai.PictureContent
+import com.example.mymaser.dataStore
 import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceStore
-import com.example.mymaser.finance.data.SavedStatement
+import com.example.mymaser.finance.data.SavedImport
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
 import com.example.mymaser.finance.domain.accountFor
+import com.example.mymaser.finance.paper.LoanPaperKind
+import com.example.mymaser.finance.paper.PaperKind
+import com.example.mymaser.finance.paper.describe
+import com.example.mymaser.finance.paper.paperKindOf
+import com.example.mymaser.finance.paper.readLoans
 import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.ScanPage
@@ -31,6 +39,7 @@ import com.example.mymaser.finance.statement.layoutKey
 import com.example.mymaser.finance.statement.parseStatement
 import com.example.mymaser.finance.statement.readStatementFile
 import com.example.mymaser.finance.statement.titles
+import com.example.mymaser.settings.SettingsKeys
 import com.example.mymaser.settings.aiEnabledFlow
 import com.example.mymaser.settings.displayCurrencyFlow
 import com.example.mymaser.settings.pdfPasswords
@@ -48,12 +57,18 @@ import kotlinx.coroutines.withContext
 private const val TAG = "MyMaserFinance"
 private const val SAMPLES = 3
 
-/** How saving a statement went. */
+private val PaperKind.content: PictureContent
+    get() = when (this) {
+        PaperKind.Statement -> PictureContent.Transactions
+        PaperKind.Loan -> PictureContent.Labels
+    }
+
+/** How saving what was imported went. */
 sealed interface ImportSaved {
     /** [saved] is what was added, to undo it. */
-    data class Done(val saved: SavedStatement) : ImportSaved
+    data class Done(val saved: SavedImport) : ImportSaved
 
-    /** The account isn't as the review saw it. Nothing was saved; it's compared again. */
+    /** The data isn't as the review saw it. Nothing was saved, and it stays open. */
     data object Changed : ImportSaved
 
     data object Failed : ImportSaved
@@ -80,7 +95,7 @@ class StatementImporter internal constructor(
     /** Whether a statement came that the import screen should open for. */
     val openImport: StateFlow<Boolean> = _openImport.asStateFlow()
 
-    internal val isSaving: Boolean get() = review?.isSaving == true
+    internal val isSaving: Boolean get() = state.value.isBeingSaved
 
     private val review get() = state.value as? StatementImport.Review
 
@@ -112,15 +127,71 @@ class StatementImporter internal constructor(
                 digest.digest().joinToString("") { "%02x".format(it) }
         }
         return when (read) {
-            is StatementRead.Table -> understand(read.table, hash)
+            is StatementRead.Table -> {
+                val source = PaperSource(read.table, hash)
+                readAs(withContext(Dispatchers.Default) { paperKindOf(read.table) }, source)
+            }
 
-            is StatementRead.Failed -> if (read.reason == StatementRead.Reason.Picture) {
-                askToCover(file, hash)
-            } else {
-                StatementImport.Failed(read.reason)
+            is StatementRead.Failed -> when {
+                read.reason == StatementRead.Reason.Picture -> askToCover(file, hash)
+                read.table == null -> StatementImport.Failed(read.reason)
+                else -> readLabels(PaperSource(read.table, hash), read.reason)
             }
         }
     }
+
+    /** A letter has no table, and may still say what a loan comes to. */
+    private suspend fun readLabels(
+        source: PaperSource,
+        reason: StatementRead.Reason
+    ): StatementImport {
+        val [kind, layout] = withContext(Dispatchers.Default) {
+            paperKindOf(source.table) to source.table.paper.describe()
+        }
+        return if (kind == PaperKind.Statement) {
+            StatementImport.Failed(reason, layout, source)
+        } else {
+            readAs(kind, source)
+        }
+    }
+
+    private suspend fun readAs(kind: PaperKind, source: PaperSource): StatementImport =
+        when (kind) {
+            PaperKind.Statement -> understand(source.table, source.documentHash)
+            PaperKind.Loan -> reviewLoans(source)
+        }
+
+    /** The user says that it's something else than what it was taken for. */
+    fun readAs(kind: PaperKind) {
+        val source = state.value.source ?: return
+        queue.run { readAs(kind, source) }
+    }
+
+    private suspend fun reviewLoans(source: PaperSource): StatementImport {
+        val currency = app.displayCurrencyFlow().first()
+        val holdings = store.ask { it.holdings() }
+        return withContext(Dispatchers.Default) {
+            val read = readLoans(source.table.paper)
+            Log.i(TAG, "Read ${read?.loans?.size ?: 0} loans")
+            StatementImport.LoanReview(
+                table = source.table,
+                documentHash = source.documentHash,
+                kind = read?.kind ?: LoanPaperKind.Balance,
+                loans = read?.toDrafts(currency, holdings, LocalDate.now())
+                    ?: listOf(LoanDraft(currency = currency)),
+                offBy = read?.offBy,
+                layout = if (read == null) source.table.paper.describe() else null
+            )
+        }
+    }
+
+    fun chooseLoanPaper(kind: LoanPaperKind) = updateLoans { it.copy(kind = kind) }
+
+    fun changeLoan(index: Int, change: (LoanDraft) -> LoanDraft) =
+        updateLoans { it.changing(index, change) }
+
+    private fun updateLoans(change: (StatementImport.LoanReview) -> StatementImport.LoanReview) =
+        queue.update { if (it is StatementImport.LoanReview && !it.isSaving) change(it) else it }
 
     private suspend fun askToCover(file: StatementFile, documentHash: String): StatementImport {
         val scanned = if (file.photos > MAX_SCAN_PAGES) {
@@ -145,6 +216,10 @@ class StatementImporter internal constructor(
         if (it is StatementImport.Covering) it.uncovering(page) else it
     }
 
+    fun choosePageKind(kind: PaperKind) = queue.update {
+        if (it is StatementImport.Covering) it.copy(kind = kind) else it
+    }
+
     /**
      * Sends the covered pages to Gemini, once, after the user said so. Nothing else in Finances is
      * ever sent.
@@ -159,9 +234,9 @@ class StatementImporter internal constructor(
                     is AiResult.Error -> asked.copy(problem = reply.reason)
 
                     // Back to the pages when nothing was read, rather than covering them all again.
-                    is AiResult.Success -> understand(reply.value, asked.documentHash)
-                        .takeIf { it !is StatementImport.Failed }
-                        ?: asked.copy(problem = AiError.Failed)
+                    is AiResult.Success ->
+                        readAs(asked.kind, PaperSource(reply.value, asked.documentHash))
+                            .takeIf { !it.isEmpty } ?: asked.copy(problem = AiError.Failed)
                 }
             }
         )
@@ -170,7 +245,7 @@ class StatementImporter internal constructor(
     private suspend fun askGemini(asked: StatementImport.Covering): AiResult<StatementTable> =
         readCovered(asked, ::isAiOn, ScanPage::covered) { pictures ->
             Log.i(TAG, "Sending ${pictures.size} covered pages")
-            pictureReader.read(pictures, ::isAiOn)
+            pictureReader.read(pictures, asked.kind.content, ::isAiOn)
         }
 
     private suspend fun isAiOn(): Boolean = app.aiEnabledFlow().first()
@@ -263,8 +338,11 @@ class StatementImporter internal constructor(
         }
         if (parsed == null || parsed.rows.isEmpty()) {
             Log.i(TAG, "No transactions in ${table.rows.size} rows")
-            val layout = withContext(Dispatchers.Default) { table.describeLayout() }
-            return StatementImport.Failed(StatementRead.Reason.Unknown, layout)
+            val layout = withContext(Dispatchers.Default) {
+                if (table.titles() == null) table.paper.describe() else table.describeLayout()
+            }
+            val source = PaperSource(table, documentHash)
+            return StatementImport.Failed(StatementRead.Reason.Unknown, layout, source)
         }
         Log.i(TAG, "Read ${parsed.rows.size} transactions, ${parsed.unread.size} unread")
         val accounts = store.ask { it.accounts() }
@@ -326,7 +404,13 @@ class StatementImporter internal constructor(
         val isGoingOn = queue.startOver {
             if (it is StatementImport.Review) compare(inNewData(it)) else it
         }
-        if (!isGoingOn) review?.takeIf { !it.isSaving }?.let { compareAgain(it, ::inNewData) }
+        if (isGoingOn) return
+        review?.takeIf { !it.isSaving }?.let { compareAgain(it, ::inNewData) }
+        (state.value as? StatementImport.LoanReview)?.let { shown ->
+            queue.run(meanwhile = shown) {
+                shown.copy(loans = shown.loans.matchedWith(store.ask { it.holdings() }))
+            }
+        }
     }
 
     /** The user says whether a card's minus means a purchase, rather than money back. */
@@ -399,26 +483,57 @@ class StatementImporter internal constructor(
         val layout = shown.columns?.let { columns ->
             shown.parsed.layout?.let { StatementLayout(it, shown.parsed.kind, columns.toText()) }
         }
-        runChange {
-            val result = store.save { dao ->
-                dao.saveStatement(
-                    account = shown.account.copy(name = accountName),
-                    statement = statement,
-                    txns = shown.chosen.map { it.toTxn() },
-                    layout = layout,
-                    comparedWith = shown.comparedWith,
-                    dataVersion = store::dataVersion
-                )?.let(ImportSaved::Done) ?: ImportSaved.Changed
-            } ?: ImportSaved.Failed
-            // Everything may have been deleted meanwhile, with the import.
-            if (state.value === saving) {
-                when (result) {
-                    is ImportSaved.Done -> queue.next()
-                    ImportSaved.Changed -> compareAgain(shown)
-                    ImportSaved.Failed -> queue.update { shown }
-                }
-            }
-            onSaved(result)
+        saveShown(saving, onSaved, giveBack = { isChanged ->
+            if (isChanged) compareAgain(shown) else queue.update { shown }
+        }) { dao ->
+            dao.saveStatement(
+                account = shown.account.copy(name = accountName),
+                statement = statement,
+                txns = shown.chosen.map { it.toTxn() },
+                layout = layout,
+                comparedWith = shown.comparedWith,
+                dataVersion = store::dataVersion
+            )
         }
+    }
+
+    /** Saves the loans the user left in, and goes on to the next. */
+    fun saveLoans(onSaved: (ImportSaved) -> Unit) {
+        val shown = state.value as? StatementImport.LoanReview ?: return
+        if (shown.isSaving) return
+        val saving = shown.copy(isSaving = true)
+        queue.update { saving }
+        saveShown(saving, onSaved, giveBack = { queue.update { shown } }) { dao ->
+            shown.updates(dao.holdings(), LocalDate.now())
+                ?.let { dao.saveLoans(it, store::dataVersion) }?.also { noteChange() }
+        }
+    }
+
+    /** A statement tells by its own day that there's something to back up. */
+    private suspend fun noteChange() = app.dataStore.noteDays {
+        it[SettingsKeys.FINANCE_CHANGED_DAY] = LocalDate.now().toEpochDay()
+    }
+
+    /**
+     * Goes on to the next once [save] saved what's on screen as [saving], or shows it again by
+     * [giveBack]. Null from [save] is for data that isn't as it was when it was shown.
+     */
+    private fun saveShown(
+        saving: StatementImport,
+        onSaved: (ImportSaved) -> Unit,
+        giveBack: (isChanged: Boolean) -> Unit,
+        save: suspend (FinanceDao) -> SavedImport?
+    ) = runChange {
+        val result = store.save { dao -> save(dao)?.let(ImportSaved::Done) ?: ImportSaved.Changed }
+            ?: ImportSaved.Failed
+        // Everything may have been deleted meanwhile, with the import.
+        if (state.value === saving) {
+            if (result is ImportSaved.Done) {
+                queue.next()
+            } else {
+                giveBack(result == ImportSaved.Changed)
+            }
+        }
+        onSaved(result)
     }
 }

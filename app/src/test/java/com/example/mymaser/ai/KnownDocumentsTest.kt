@@ -326,6 +326,48 @@ class KnownDocumentsTest {
     )
 
     @Test
+    fun `a loan's paper is kept on the phone like a statement`() {
+        fun page(vararg rows: List<String>) = Page().apply {
+            rows.forEachIndexed { line, cells ->
+                cells.forEachIndexed { index, text ->
+                    right(1, 40f + line * 15f, 550f - index * 130f, text)
+                }
+            }
+        }.let { cellsOf(it.glyphs) }
+        val balance = page(
+            listOf("אישור יתרה לסילוק הלוואה"),
+            listOf("יתרה לסילוק:", "12,345.67"),
+            listOf("נכון ליום", "01/12/2026")
+        )
+        val terms = page(
+            listOf("תנאי ההלוואה"),
+            listOf("סכום ההלוואה", "50,000.00"),
+            listOf("מספר תשלומים", "36"),
+            listOf("ריבית שנתית", "5.5%")
+        )
+        listOf(balance, terms).forEach { assertTrue(looksLikeStatement(it)) }
+        // These only name a loan.
+        val receipt = page(
+            listOf("קבלה על החזר הלוואה"),
+            listOf("יתרת הלוואה", "1,000.00"),
+            listOf("סה\"כ", "500.00")
+        )
+        val slip = page(
+            listOf("תלוש שכר לחודש 11/2026"),
+            listOf("ניכוי הלוואה", "500.00"),
+            listOf("יתרת הלוואה", "4,000.00"),
+            listOf("נטו לתשלום", "9,000.00")
+        )
+        val donation = page(
+            listOf("תודה על תרומתך לקרן ההלוואות"),
+            listOf("סכום", "500.00"),
+            listOf("תשלומים", "1")
+        )
+        listOf(receipt, slip, donation).forEach { assertFalse(looksLikeStatement(it)) }
+        assertTrue(looksLikeStatement(page(listOf("דוח יתרות הלוואה")), isPart = true))
+    }
+
+    @Test
     fun `a list without known titles is a statement when it's long enough`() {
         val days = Array(8) { "0${it + 1}/12/2026" }
         assertTrue(looksLikeStatement(listing("הבנק", "יתרה", *days)))

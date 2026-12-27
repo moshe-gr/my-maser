@@ -24,12 +24,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.currency.SupportedCurrency
+import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.domain.TermsInput
 import com.example.mymaser.finance.domain.isAmountTyping
 import com.example.mymaser.finance.domain.typedToMinor
+import com.example.mymaser.finance.domain.typedToRate
 import com.example.mymaser.gui.components.ControlRow
 import com.example.mymaser.gui.components.CurrencyPicker
 import com.example.mymaser.gui.components.DayPicker
+import com.example.mymaser.gui.components.Note
 import java.time.LocalDate
+
+/** Before anything the date picker shows. */
+internal val FIRST_DAY: LocalDate = LocalDate.of(1900, 1, 1)
 
 /**
  * An amount, with how it's read under it, as a digit too many is hard to see in a long one, or the
@@ -75,11 +82,12 @@ internal fun MoneyField(
 }
 
 @Composable
-internal fun NameField(value: String, onChange: (String) -> Unit) {
+internal fun NameField(value: String, supporting: String? = null, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(stringResource(R.string.name_label)) },
+        supportingText = supporting?.let { { Text(it) } },
         singleLine = true,
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth()
@@ -115,6 +123,86 @@ internal fun DayRow(
             onDismiss = { isPicking = false }
         )
     }
+}
+
+@Composable
+internal fun BalanceFields(
+    kind: HoldingKind,
+    typed: String,
+    onType: (String) -> Unit,
+    currency: String,
+    day: LocalDate,
+    today: LocalDate,
+    onCurrency: ((String) -> Unit)? = null,
+    onDay: (LocalDate) -> Unit
+) {
+    MoneyField(
+        typed,
+        onType,
+        stringResource(
+            if (kind.isOwed) R.string.finance_balance_owed else R.string.finance_balance_owned
+        ),
+        currency,
+        onCurrency
+    )
+    DayRow(
+        day,
+        stringResource(R.string.finance_balance_day),
+        from = FIRST_DAY,
+        until = today,
+        onPick = onDay
+    )
+}
+
+@Composable
+internal fun TermsFields(
+    payment: String,
+    onPayment: (String) -> Unit,
+    rate: String,
+    onRate: (String) -> Unit,
+    currency: String,
+    /** Whether one is marked as missing when only the other is there. */
+    areBothNeeded: Boolean = true
+) {
+    val input = TermsInput(payment, rate)
+    Note(stringResource(R.string.finance_loan_terms_hint))
+    MoneyField(
+        payment,
+        onPayment,
+        stringResource(R.string.finance_loan_payment),
+        currency,
+        problem = if (areBothNeeded && input.needsPayment) {
+            stringResource(R.string.finance_loan_payment_missing)
+        } else {
+            null
+        }
+    )
+    RateField(
+        rate,
+        onRate,
+        problem = if (areBothNeeded && input.needsRate) {
+            stringResource(R.string.finance_loan_rate_missing)
+        } else {
+            null
+        }
+    )
+}
+
+/** A yearly interest in percent. */
+@Composable
+internal fun RateField(rate: String, onRate: (String) -> Unit, problem: String? = null) {
+    OutlinedTextField(
+        value = rate,
+        onValueChange = { if (it.isEmpty() || typedToRate(it) != null) onRate(it) },
+        label = { Text(stringResource(R.string.finance_loan_rate)) },
+        suffix = { Text("%") },
+        supportingText = { Text(problem.orEmpty()) },
+        isError = problem != null,
+        singleLine = true,
+        shape = MaterialTheme.shapes.small,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 /**

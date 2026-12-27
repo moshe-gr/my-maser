@@ -10,24 +10,38 @@ import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Plans
+import com.example.mymaser.finance.domain.loanSchedules
 import com.example.mymaser.finance.domain.worthOf
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
-/** The budgets, goals and net worth, all typed in by the user but for the bank's balances. */
+/** The budgets, goals and net worth: the bank's balances, loans' papers and what the user typed. */
 class PlanKeeper internal constructor(
     store: FinanceStore,
     money: Flow<Money?>,
     private val change: (suspend (FinanceDao) -> Unit) -> Unit
 ) {
+    private val schedules = combine(
+        store.observe { it.observeLoanPlans() },
+        store.observe { it.observeLoanPayments() }
+    ) { plans, payments ->
+        if (plans == null || payments == null) null else loanSchedules(plans, payments)
+    }
+
+    /** With the schedules it goes by. */
     private val worth = combine(
         money,
         store.observe { it.observeHoldings() },
-        store.observe { it.observeBalances() }
-    ) { money, holdings, balances ->
-        if (money == null || holdings == null || balances == null) return@combine null
-        worthOf(money.accounts, money.statements, holdings, balances)
+        store.observe { it.observeBalances() },
+        schedules
+    ) { money, holdings, balances, schedules ->
+        if (money == null || holdings == null || balances == null || schedules == null) {
+            return@combine null
+        }
+        val today = LocalDate.now()
+        worthOf(money.accounts, money.statements, holdings, balances, today, schedules) to
+            schedules
     }
 
     /** Null until read. */
@@ -40,7 +54,7 @@ class PlanKeeper internal constructor(
         if (budgets == null || goals == null || worth == null || terms == null) {
             null
         } else {
-            Plans(budgets, goals, worth, terms)
+            Plans(budgets, goals, worth.first, terms, worth.second)
         }
     }
 
@@ -61,6 +75,9 @@ class PlanKeeper internal constructor(
 
     fun changeHolding(holding: Holding, name: String, terms: LoanTerms?) =
         change { it.changeHolding(holding.id, name, terms?.copy(holdingId = holding.id)) }
+
+    /** The loan stays where its schedule left it, with the balances the user knows of. */
+    fun deleteLoanPlan(holding: Holding) = change { it.deleteLoanPlan(holding.id) }
 
     fun deleteHolding(holding: Holding) = change { it.deleteHolding(holding.id) }
 

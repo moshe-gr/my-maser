@@ -8,6 +8,8 @@ import com.example.mymaser.finance.data.Budget
 import com.example.mymaser.finance.data.Goal
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.data.LoanPayment
+import com.example.mymaser.finance.data.LoanPlan
 import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
@@ -16,6 +18,7 @@ import com.example.mymaser.finance.domain.BudgetUse
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.GoalState
 import com.example.mymaser.finance.domain.LoanForecast
+import com.example.mymaser.finance.domain.LoanSchedule
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.SortedTxn
@@ -304,7 +307,7 @@ class PlansTest {
             BalancePoint(2, TODAY, 400_000),
             BalancePoint(2, TODAY.minusYears(1), 450_000)
         )
-        val parts = worthOf(listOf(BANK, CARD), statements, holdings, balances)
+        val parts = worthOf(listOf(BANK, CARD), statements, holdings, balances, TODAY)
         assertEquals(listOf(160_000L, 500_000L, -400_000L), parts.map { it.latest.amount })
         assertEquals(LocalDate.of(2026, 11, 30), parts[0].latest.day)
         val worth = netWorth(parts, TODAY, money()::convert)
@@ -319,7 +322,7 @@ class PlansTest {
     fun `the last balance counts today even if its statement ends later`() {
         val statements =
             listOf(statement(1, TODAY.minusMonths(1), 100), statement(2, TODAY.plusDays(3), 900))
-        val parts = worthOf(listOf(BANK), statements, emptyList(), emptyList())
+        val parts = worthOf(listOf(BANK), statements, emptyList(), emptyList(), TODAY)
         assertEquals(900L, netWorthNow(parts, TODAY, money()::convert).total)
         assertEquals(
             listOf(1.0, 9.0),
@@ -328,9 +331,42 @@ class PlansTest {
     }
 
     @Test
+    fun `a loan goes down by its schedule up to today, until a balance says otherwise`() {
+        val loan = holding(1, HoldingKind.Loan)
+        val day = TODAY.minusMonths(2)
+        val schedule = LoanSchedule(
+            LoanPlan(1, 40_000, isCalculated = false, isLinked = false),
+            List(4) {
+                LoanPayment(1, day.plusMonths(it.toLong()), 10_000, 0, 30_000L - it * 10_000)
+            }
+        )
+
+        fun worth(vararg known: BalancePoint) =
+            worthOf(emptyList(), emptyList(), listOf(loan), known.toList(), TODAY, listOf(schedule))
+                .single()
+        val planned = worth(BalancePoint(1, day, 30_000))
+        // The payment of next month doesn't count yet.
+        assertEquals(listOf(-30_000L, -20_000L, -10_000L), planned.points.map { it.amount })
+        assertEquals(listOf(false, true, true), planned.points.map { it.isPlanned })
+        assertEquals(TODAY to -10_000L, planned.latest.day to planned.latest.amount)
+        assertEquals(listOf(BalancePoint(1, day, 30_000)), planned.known)
+
+        val found = BalancePoint(1, day.plusDays(3), 35_000)
+        val left = worth(BalancePoint(1, day, 30_000), found)
+        assertEquals(listOf(-30_000L, -35_000L), left.points.map { it.amount })
+        assertFalse(schedule.isFollowed(left.known))
+    }
+
+    @Test
     fun `an overdraft is owed`() {
         val parts =
-            worthOf(listOf(BANK), listOf(statement(1, TODAY, -30_000)), emptyList(), emptyList())
+            worthOf(
+                listOf(BANK),
+                listOf(statement(1, TODAY, -30_000)),
+                emptyList(),
+                emptyList(),
+                TODAY
+            )
         val worth = netWorth(parts, TODAY, money()::convert)
         assertEquals(listOf(0L, 30_000L, -30_000L), listOf(worth.owned, worth.owed, worth.total))
     }
@@ -343,7 +379,7 @@ class PlansTest {
             BalancePoint(1, LocalDate.of(2026, 12, 20), 130_000)
         )
         val pension = BalancePoint(2, TODAY, 1_000_000)
-        val parts = worthOf(emptyList(), emptyList(), holdings, savings + pension)
+        val parts = worthOf(emptyList(), emptyList(), holdings, savings + pension, TODAY)
         val trend = worthTrend(parts, TODAY, money()::convert)
         assertEquals(
             listOf(10 to 11_000.0, 11 to 11_000.0, 12 to 11_300.0),
@@ -411,7 +447,7 @@ class PlansTest {
         fun since(vararg days: LocalDate, budgets: List<Budget> = emptyList()): LocalDate? {
             val holdings = days.indices.map { holding(it + 1L, HoldingKind.Savings, "USD") }
             val balances = days.mapIndexed { index, day -> BalancePoint(index + 1L, day, 100) }
-            val worth = worthOf(emptyList(), emptyList(), holdings, balances)
+            val worth = worthOf(emptyList(), emptyList(), holdings, balances, TODAY)
             return Plans(budgets = budgets, worth = worth).ratesFrom(TODAY)
         }
         val budgets = listOf(Budget("Bills", 100, "EUR"))
@@ -421,7 +457,8 @@ class PlansTest {
         assertEquals(TODAY, since(TODAY.plusDays(20)))
         assertEquals(LocalDate.of(2026, 12, 1), since(TODAY, budgets = budgets))
         assertEquals(LocalDate.of(2026, 12, 1), since(budgets = budgets))
-        val inBank = worthOf(listOf(BANK), listOf(statement(1, TODAY, 5)), emptyList(), emptyList())
+        val five = listOf(statement(1, TODAY, 5))
+        val inBank = worthOf(listOf(BANK), five, emptyList(), emptyList(), TODAY)
         val goals = listOf(Goal(1, "Goal", 100, currency = "GBP"))
         assertEquals(setOf("EUR", "ILS"), Plans(budgets, goals, inBank).currencies)
         assertNull(Plans(goals = goals).ratesFrom(TODAY))
@@ -436,8 +473,8 @@ class PlansTest {
         assertFalse(shouldSuggestBackup(emptyList(), null, before, TODAY, hasPlans = true))
         assertFalse(isOldBalance(TODAY.minusMonths(3), TODAY))
         assertTrue(isOldBalance(TODAY.minusMonths(3).minusDays(1), TODAY))
-        val inBank =
-            worthOf(listOf(BANK), listOf(statement(1, TODAY, 5)), emptyList(), emptyList())
+        val five = listOf(statement(1, TODAY, 5))
+        val inBank = worthOf(listOf(BANK), five, emptyList(), emptyList(), TODAY)
         assertFalse(Plans(worth = inBank).hasAny)
         assertTrue(Plans(budgets = listOf(Budget("Bills", 1, "ILS"))).hasAny)
         assertTrue(Plans(goals = listOf(Goal(1, "Goal", 100, currency = "ILS"))).hasAny)
@@ -445,7 +482,8 @@ class PlansTest {
             emptyList(),
             emptyList(),
             listOf(holding(1, HoldingKind.Savings)),
-            listOf(BalancePoint(1, TODAY, 0))
+            listOf(BalancePoint(1, TODAY, 0)),
+            TODAY
         )
         assertTrue(Plans(worth = typed).hasAny)
     }

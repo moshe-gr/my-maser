@@ -1,0 +1,179 @@
+package com.example.mymaser.finance
+
+import com.example.mymaser.finance.data.BalancePoint
+import com.example.mymaser.finance.data.Holding
+import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.data.LoanPayment
+import com.example.mymaser.finance.data.LoanPlan
+import com.example.mymaser.finance.data.LoanUpdate
+import com.example.mymaser.finance.domain.LoanSchedule
+import com.example.mymaser.finance.domain.TermsInput
+import com.example.mymaser.finance.domain.borrowedFor
+import com.example.mymaser.finance.domain.equalPayment
+import com.example.mymaser.finance.domain.equalPayments
+import com.example.mymaser.finance.domain.minorToTyped
+import com.example.mymaser.finance.domain.rateToTyped
+import com.example.mymaser.finance.domain.typedToMinor
+import com.example.mymaser.finance.domain.typedToRate
+import com.example.mymaser.finance.paper.LoanPaperKind
+import com.example.mymaser.finance.paper.PrintedSchedule
+import com.example.mymaser.finance.paper.ReadLoan
+import com.example.mymaser.finance.paper.ReadLoans
+import java.time.LocalDate
+
+/** What a paper means by a total: only what was borrowed, or the interest with it. */
+enum class LoanTotal { Borrowed, PaidBack }
+
+/** A loan as it was read from a paper and as the user corrects it: amounts are as they're typed. */
+data class LoanDraft(
+    val name: String = "",
+    val kind: HoldingKind = HoldingKind.Loan,
+    val currency: String,
+    val lastDigits: String? = null,
+    /** The loan it's of, when it's there already. */
+    val target: Long? = null,
+    /** Of several in a paper, the user may want only some. */
+    val isIncluded: Boolean = true,
+    val balance: String = "",
+    /** The day [balance] is of. */
+    val day: LocalDate? = null,
+    val payment: String = "",
+    val rate: String = "",
+    val isLinked: Boolean = false,
+    val total: String = "",
+    /** Null when the paper doesn't say, so the user has to. */
+    val totalIs: LoanTotal? = null,
+    val count: String = "",
+    val firstDay: LocalDate? = null,
+    val schedule: PrintedSchedule? = null
+) {
+    /** A schedule that numbers its payments and doesn't date them. */
+    val needsFirstDay: Boolean get() = schedule?.payments?.any { it.day == null } == true
+
+    /** The plan of the payments with what's typed so far, or null while they can't be known. */
+    fun plan(paper: LoanPaperKind): LoanSchedule? = when (paper) {
+        LoanPaperKind.Balance -> null
+        LoanPaperKind.Schedule -> printedPlan()
+        LoanPaperKind.Terms -> calculatedPlan()
+    }
+
+    private fun printedPlan(): LoanSchedule? {
+        val printed = schedule ?: return null
+        val payments = printed.payments.mapIndexed { index, one ->
+            val day = if (needsFirstDay) firstDay?.plusMonths(index.toLong()) else one.day
+            LoanPayment(0, day ?: return null, one.payment, one.interest, one.balance)
+        }
+        return LoanSchedule(
+            LoanPlan(0, printed.opening, isCalculated = false, isLinked = isLinked),
+            payments
+        )
+    }
+
+    private fun calculatedPlan(): LoanSchedule? {
+        val amount = typedToMinor(total)?.takeIf { it > 0 } ?: return null
+        val payments = count.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val yearly = typedToRate(rate) ?: return null
+        val start = firstDay ?: return null
+        val typed = if (payment.isBlank()) null else typedToMinor(payment) ?: return null
+        val borrowed = when (totalIs) {
+            LoanTotal.Borrowed -> amount
+            LoanTotal.PaidBack -> borrowedFor(amount, payments, yearly)
+            null -> return null
+        }
+        val each = typed ?: equalPayment(borrowed, payments, yearly)
+        return equalPayments(borrowed, payments, yearly, start, each)?.let {
+            LoanSchedule(LoanPlan(0, borrowed, isCalculated = true, isLinked = isLinked), it)
+        }
+    }
+
+    /** All of the terms are there, and still don't make a loan that's paid back. */
+    val doTermsDisagree: Boolean
+        get() = typedToMinor(total) != null && totalIs != null && count.toIntOrNull() != null &&
+            typedToRate(rate) != null && firstDay != null &&
+            (payment.isBlank() || typedToMinor(payment) != null) && calculatedPlan() == null
+
+    /** What to save, or null while something is missing. [holdings] are those there are. */
+    fun toUpdate(paper: LoanPaperKind, holdings: List<Holding>, today: LocalDate): LoanUpdate? {
+        val known = holdings.firstOrNull { it.id == target }
+        if (known == null && name.isBlank()) return null
+        val holding = known?.copy(lastDigits = lastDigits ?: known.lastDigits)
+            ?: Holding(
+                kind = kind,
+                name = name.trim(),
+                currency = currency,
+                lastDigits = lastDigits
+            )
+        if (paper == LoanPaperKind.Balance) {
+            val point = BalancePoint(0, day ?: return null, typedToMinor(balance) ?: return null)
+            // One without the other tells nothing of when it ends, but the balance is still good.
+            return LoanUpdate(holding, point, TermsInput(payment, rate).terms)
+        }
+        val plan = plan(paper) ?: return null
+        // From today on it goes by this paper, whatever was known before.
+        return LoanUpdate(
+            holding,
+            BalancePoint(0, today, plan.balanceOn(today)),
+            plan = plan.plan,
+            payments = plan.payments
+        )
+    }
+}
+
+/** Those a loan's paper may be of. */
+internal fun List<Holding>.loansIn(currency: String): List<Holding> =
+    filter { it.kind.isOwed && it.currency == currency }
+
+/**
+ * The loan among [holdings] that [draft] is of: the only one with its number, or of several, as the
+ * tracks of a mortgage, the one of its name too. Where one of them has no number the name decides.
+ */
+private fun loanFor(draft: LoanDraft, holdings: List<Holding>): Holding? {
+    val loans = holdings.loansIn(draft.currency)
+    val numbered = loans.filter { draft.lastDigits != null && it.lastDigits == draft.lastDigits }
+    return numbered.singleOrNull { it.name == draft.name } ?: numbered.singleOrNull()
+        ?: loans.singleOrNull {
+            it.name == draft.name && (it.lastDigits == null || draft.lastDigits == null)
+        }
+}
+
+/** Each with the one of [holdings] it surely is of, as two tracks can't both be one loan. */
+internal fun List<LoanDraft>.matchedWith(holdings: List<Holding>): List<LoanDraft> {
+    val found = map { loanFor(it, holdings) }
+    return mapIndexed { index, draft ->
+        val one = found[index]
+        val isSure = one != null && (one.name == draft.name || found.count { it == one } == 1)
+        draft.copy(target = one?.id?.takeIf { isSure })
+    }
+}
+
+/** [currency] is for a paper that prints none. */
+internal fun ReadLoans.toDrafts(
+    currency: String,
+    holdings: List<Holding>,
+    today: LocalDate
+): List<LoanDraft> = loans.map { it.toDraft(this, currency, today) }.matchedWith(holdings)
+
+private fun ReadLoan.toDraft(paper: ReadLoans, currency: String, today: LocalDate): LoanDraft {
+    val total = borrowed ?: paidBack ?: total
+    return LoanDraft(
+        name = listOfNotNull(paper.institution, name).distinct().joinToString(" · "),
+        kind = paper.holding,
+        currency = paper.currency ?: currency,
+        lastDigits = lastDigits,
+        balance = balance?.let(::minorToTyped).orEmpty(),
+        // One to pay it off on a day ahead isn't owed yet.
+        day = paper.day?.takeIf { it <= today },
+        payment = payment?.let(::minorToTyped).orEmpty(),
+        rate = yearlyRate?.let(::rateToTyped).orEmpty(),
+        isLinked = isLinked,
+        total = total?.let(::minorToTyped).orEmpty(),
+        totalIs = when {
+            borrowed != null -> LoanTotal.Borrowed
+            paidBack != null -> LoanTotal.PaidBack
+            else -> null
+        },
+        count = count?.toString().orEmpty(),
+        firstDay = firstDay,
+        schedule = schedule
+    )
+}

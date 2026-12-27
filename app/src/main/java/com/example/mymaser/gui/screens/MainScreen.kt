@@ -55,6 +55,9 @@ import com.example.mymaser.ai.action
 import com.example.mymaser.finance.FinanceViewModel
 import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.StatementFile
+import com.example.mymaser.finance.data.SavedLoans
+import com.example.mymaser.finance.data.SavedPayslip
+import com.example.mymaser.finance.data.SavedStatement
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.AnimatedPresence
@@ -154,6 +157,7 @@ fun MainScreen(
     val deletedMessage = stringResource(R.string.entry_deleted)
     val namesNotSaved = stringResource(R.string.names_not_saved)
     val statementNotSaved = stringResource(R.string.finance_not_saved)
+    val payslipSaved = stringResource(R.string.finance_pay_saved)
     val statementChanged = stringResource(R.string.finance_changed_meanwhile)
     val notSuggested = stringResource(R.string.finance_gap_ignored)
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -207,8 +211,15 @@ fun MainScreen(
             }
         }
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        val message =
-            resources.getQuantityString(R.plurals.finance_saved, saved.txns, saved.txns)
+        val message = when (saved) {
+            is SavedStatement ->
+                resources.getQuantityString(R.plurals.finance_saved, saved.txns, saved.txns)
+
+            is SavedLoans ->
+                resources.getQuantityString(R.plurals.finance_loans_saved, saved.count, saved.count)
+
+            is SavedPayslip -> payslipSaved
+        }
         offerUndo(message) { financeViewModel.undoImport(saved) }
     }
 

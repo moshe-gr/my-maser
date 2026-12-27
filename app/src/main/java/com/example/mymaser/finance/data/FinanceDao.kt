@@ -21,20 +21,68 @@ data class FinanceSnapshot(
     val goals: List<Goal>,
     val holdings: List<Holding>,
     val balances: List<BalancePoint>,
-    val loanTerms: List<LoanTerms>
+    val loanTerms: List<LoanTerms>,
+    val loanPlans: List<LoanPlan> = emptyList(),
+    val loanPayments: List<LoanPayment> = emptyList(),
+    val payslips: List<Payslip> = emptyList(),
+    val payDeposits: List<PayDeposit> = emptyList()
 ) {
-    /** Whether it has anything the user typed in, rather than imported. */
-    val hasPlans get() = budgets.isNotEmpty() || goals.isNotEmpty() || holdings.isNotEmpty()
+    /** Whether it has anything but accounts and what's in them. */
+    val hasPlans
+        get() = budgets.isNotEmpty() || goals.isNotEmpty() || holdings.isNotEmpty() ||
+            payslips.isNotEmpty()
 }
 
 /** What an import added, to undo it while the data is still of [dataVersion]. */
+sealed interface SavedImport {
+    val dataVersion: Int
+}
+
 data class SavedStatement(
     val statementId: Long,
     val documentHash: String,
     val newAccountId: Long?,
     val txns: Int,
-    val dataVersion: Int
+    override val dataVersion: Int
+) : SavedImport
+
+/** A loan with all that's kept of it. */
+data class LoanState(
+    val holding: Holding,
+    val balances: List<BalancePoint>,
+    val terms: LoanTerms?,
+    val plan: LoanPlan?,
+    val payments: List<LoanPayment>
 )
+
+/** What a paper says of a loan, which is new while [holding] has no id. */
+data class LoanUpdate(
+    val holding: Holding,
+    val balance: BalancePoint,
+    /** Null leaves those it had. */
+    val terms: LoanTerms? = null,
+    /** Null leaves the one it had, with its payments. */
+    val plan: LoanPlan? = null,
+    val payments: List<LoanPayment> = emptyList()
+)
+
+/** [before] is how the loans that were there already were. */
+data class SavedLoans(
+    val newIds: List<Long>,
+    val before: List<LoanState>,
+    override val dataVersion: Int
+) : SavedImport {
+    val count: Int get() = newIds.size + before.size
+}
+
+data class PayslipWithDeposits(val payslip: Payslip, val deposits: List<PayDeposit>)
+
+/** [replaced] is the one it took the place of. */
+data class SavedPayslip(
+    val id: Long,
+    val replaced: PayslipWithDeposits?,
+    override val dataVersion: Int
+) : SavedImport
 
 /** Those the user decided about for the maser records, to undo it while the data is the same. */
 data class DecidedTxns(val ids: Set<Long>, val dataVersion: Int)
@@ -68,6 +116,30 @@ interface FinanceDao {
 
     @Query("SELECT * FROM LoanTerms")
     fun observeLoanTerms(): Flow<List<LoanTerms>>
+
+    @Query("SELECT * FROM LoanPlan")
+    fun observeLoanPlans(): Flow<List<LoanPlan>>
+
+    @Query("SELECT * FROM LoanPayment ORDER BY holdingId, day")
+    fun observeLoanPayments(): Flow<List<LoanPayment>>
+
+    @Query("SELECT * FROM Payslip ORDER BY month DESC, id DESC")
+    fun observePayslips(): Flow<List<Payslip>>
+
+    @Query("SELECT * FROM PayDeposit ORDER BY id")
+    fun observePayDeposits(): Flow<List<PayDeposit>>
+
+    @Query("SELECT * FROM LoanPlan ORDER BY holdingId")
+    suspend fun loanPlans(): List<LoanPlan>
+
+    @Query("SELECT * FROM LoanPayment ORDER BY holdingId, day")
+    suspend fun loanPayments(): List<LoanPayment>
+
+    @Query("SELECT * FROM Payslip ORDER BY id")
+    suspend fun payslips(): List<Payslip>
+
+    @Query("SELECT * FROM PayDeposit ORDER BY id")
+    suspend fun payDeposits(): List<PayDeposit>
 
     @Query("SELECT * FROM Budget")
     suspend fun budgets(): List<Budget>
@@ -191,6 +263,139 @@ interface FinanceDao {
         saveLoanTerms(listOfNotNull(terms?.copy(holdingId = id)))
     }
 
+    @Query("SELECT * FROM Holding WHERE id = :id")
+    suspend fun holding(id: Long): Holding?
+
+    @Query("SELECT * FROM BalancePoint WHERE holdingId = :id")
+    suspend fun balancesOf(id: Long): List<BalancePoint>
+
+    @Query("SELECT * FROM LoanTerms WHERE holdingId = :id")
+    suspend fun loanTermsOf(id: Long): LoanTerms?
+
+    @Query("SELECT * FROM LoanPlan WHERE holdingId = :id")
+    suspend fun loanPlanOf(id: Long): LoanPlan?
+
+    @Query("SELECT * FROM LoanPayment WHERE holdingId = :id")
+    suspend fun loanPaymentsOf(id: Long): List<LoanPayment>
+
+    @Update
+    suspend fun updateHolding(holding: Holding)
+
+    @Insert
+    suspend fun insertLoanPlans(plans: List<LoanPlan>)
+
+    @Insert
+    suspend fun insertLoanPayments(payments: List<LoanPayment>)
+
+    /** Its payments go with it. */
+    @Query("DELETE FROM LoanPlan WHERE holdingId = :holdingId")
+    suspend fun deleteLoanPlan(holdingId: Long)
+
+    @Query("DELETE FROM BalancePoint WHERE holdingId = :holdingId")
+    suspend fun deleteBalancesOf(holdingId: Long)
+
+    /** Null when it was deleted. */
+    @Transaction
+    suspend fun loanState(id: Long): LoanState? = holding(id)?.let {
+        LoanState(it, balancesOf(id), loanTermsOf(id), loanPlanOf(id), loanPaymentsOf(id))
+    }
+
+    /**
+     * Saves what a paper says of [loans], all or nothing. Null, with nothing saved, when one that
+     * was there isn't any more. The ids the rows refer to each other by are filled in here.
+     */
+    @Transaction
+    suspend fun saveLoans(loans: List<LoanUpdate>, dataVersion: () -> Int): SavedLoans? {
+        val before = loans.filter { it.holding.id != 0L }
+            .map { loanState(it.holding.id) ?: return null }
+        val newIds = mutableListOf<Long>()
+        loans.forEach { loan ->
+            val id = if (loan.holding.id == 0L) {
+                insertHolding(loan.holding).also { newIds += it }
+            } else {
+                updateHolding(loan.holding)
+                loan.holding.id
+            }
+            saveBalances(listOf(loan.balance.copy(holdingId = id)))
+            loan.terms?.let { saveLoanTerms(listOf(it.copy(holdingId = id))) }
+            loan.plan?.let { plan ->
+                deleteLoanPlan(id)
+                insertLoanPlans(listOf(plan.copy(holdingId = id)))
+                insertLoanPayments(loan.payments.map { it.copy(holdingId = id) })
+            }
+        }
+        return SavedLoans(newIds, before, dataVersion())
+    }
+
+    /** Returns whether it was undone, as [undo] does. A loan deleted since stays so. */
+    @Transaction
+    suspend fun undoLoans(saved: SavedLoans, dataVersion: () -> Int): Boolean {
+        if (dataVersion() != saved.dataVersion) return false
+        saved.newIds.forEach { deleteHolding(it) }
+        saved.before.filter { holding(it.holding.id) != null }.forEach { state ->
+            val id = state.holding.id
+            updateHolding(state.holding)
+            deleteBalancesOf(id)
+            saveBalances(state.balances)
+            deleteLoanTerms(id)
+            saveLoanTerms(listOfNotNull(state.terms))
+            deleteLoanPlan(id)
+            insertLoanPlans(listOfNotNull(state.plan))
+            insertLoanPayments(state.payments)
+        }
+        return true
+    }
+
+    @Query("SELECT * FROM Payslip WHERE id = :id")
+    suspend fun payslip(id: Long): Payslip?
+
+    @Query("SELECT * FROM PayDeposit WHERE payslipId = :payslipId ORDER BY id")
+    suspend fun payDepositsOf(payslipId: Long): List<PayDeposit>
+
+    @Insert
+    suspend fun insertPayslip(payslip: Payslip): Long
+
+    @Insert
+    suspend fun insertPayslips(payslips: List<Payslip>)
+
+    @Insert
+    suspend fun insertPayDeposits(deposits: List<PayDeposit>)
+
+    /** Its deposits go with it. */
+    @Query("DELETE FROM Payslip WHERE id = :id")
+    suspend fun deletePayslip(id: Long)
+
+    /**
+     * Saves [payslip] with its [deposits], in place of the one with the id [replaces]. Null, with
+     * nothing saved, when that one isn't there any more.
+     */
+    @Transaction
+    suspend fun savePayslip(
+        payslip: Payslip,
+        deposits: List<PayDeposit>,
+        replaces: Long?,
+        dataVersion: () -> Int
+    ): SavedPayslip? {
+        val replaced = replaces?.let {
+            PayslipWithDeposits(payslip(it) ?: return null, payDepositsOf(it))
+        }
+        replaces?.let { deletePayslip(it) }
+        val id = insertPayslip(payslip.copy(id = replaces ?: 0))
+        insertPayDeposits(deposits.map { it.copy(id = 0, payslipId = id) })
+        return SavedPayslip(id, replaced, dataVersion())
+    }
+
+    @Transaction
+    suspend fun undoPayslip(saved: SavedPayslip, dataVersion: () -> Int): Boolean {
+        if (dataVersion() != saved.dataVersion || payslip(saved.id) == null) return false
+        deletePayslip(saved.id)
+        saved.replaced?.let {
+            insertPayslip(it.payslip)
+            insertPayDeposits(it.deposits)
+        }
+        return true
+    }
+
     /** Without [terms], those it had are forgotten. */
     @Transaction
     suspend fun changeHolding(id: Long, name: String, terms: LoanTerms?) {
@@ -298,6 +503,9 @@ interface FinanceDao {
     @Query("DELETE FROM Holding")
     suspend fun deleteHoldings()
 
+    @Query("DELETE FROM Payslip")
+    suspend fun deletePayslips()
+
     /**
      * Saves a statement with its [txns] to [account], which is new when it has no id yet, all or
      * nothing. The ids the rows refer to each other by are filled in here.
@@ -360,7 +568,11 @@ interface FinanceDao {
         goals = goals(),
         holdings = holdings(),
         balances = balances(),
-        loanTerms = loanTerms()
+        loanTerms = loanTerms(),
+        loanPlans = loanPlans(),
+        loanPayments = loanPayments(),
+        payslips = payslips(),
+        payDeposits = payDeposits()
     )
 
     /** Puts [snapshot] in place of everything here, or changes nothing if it doesn't fit. */
@@ -372,6 +584,7 @@ interface FinanceDao {
         deleteBudgets()
         deleteGoals()
         deleteHoldings()
+        deletePayslips()
         insertAccounts(snapshot.accounts)
         insertStatements(snapshot.statements)
         insertTxns(snapshot.txns)
@@ -382,5 +595,9 @@ interface FinanceDao {
         insertHoldings(snapshot.holdings)
         saveBalances(snapshot.balances)
         saveLoanTerms(snapshot.loanTerms)
+        insertLoanPlans(snapshot.loanPlans)
+        insertLoanPayments(snapshot.loanPayments)
+        insertPayslips(snapshot.payslips)
+        insertPayDeposits(snapshot.payDeposits)
     }
 }

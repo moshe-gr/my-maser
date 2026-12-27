@@ -135,6 +135,7 @@ internal fun NavGraphBuilder.financeGraph(
         val importer = viewModel.importer
         val state by importer.state.collectAsStateWithLifecycle()
         val isAiOn by viewModel.isAiOn.collectAsStateWithLifecycle()
+        val plans by viewModel.plans.collectAsStateWithLifecycle()
         LaunchedEffect(state == StatementImport.Idle) {
             if (state == StatementImport.Idle) navController.popBackStack(IMPORT, inclusive = true)
         }
@@ -144,6 +145,7 @@ internal fun NavGraphBuilder.financeGraph(
                 isAiOn = isAiOn,
                 onSkip = importer::skip,
                 cover = CoverActions(
+                    onChooseKind = importer::choosePageKind,
                     onCover = importer::cover,
                     onUncover = importer::uncover,
                     onSend = importer::sendPages,
@@ -156,7 +158,14 @@ internal fun NavGraphBuilder.financeGraph(
                 onChooseAccount = importer::chooseAccount,
                 onNameAccount = importer::nameAccount,
                 onSetAdded = importer::setAdded,
-                onSave = { importer.save(it, onSaved) }
+                onSave = { importer.save(it, onSaved) },
+                holdings = plans?.worth.orEmpty().mapNotNull { it.holding },
+                loans = LoanActions(
+                    onChoosePaper = importer::chooseLoanPaper,
+                    onChange = importer::changeLoan,
+                    onSave = { importer.saveLoans(onSaved) }
+                ),
+                onReadAs = importer::readAs
             )
         }
     }
@@ -260,9 +269,11 @@ private fun NavGraphBuilder.planPages(
                 holding,
                 worth,
                 plans.loanTerms.firstOrNull { it.holdingId == id },
+                plans.schedules.firstOrNull { it.plan.holdingId == id },
                 HoldingActions(
                     onSetBalance = planner::setBalance,
                     onDeleteBalance = { planner.deleteBalance(holding, it) },
+                    onRemoveSchedule = { planner.deleteLoanPlan(holding) },
                     onChange = { name, terms -> planner.changeHolding(holding, name, terms) },
                     onDelete = {
                         navController.popBackStack(HOLDING, inclusive = true)

@@ -13,7 +13,8 @@ data class Plans(
     val budgets: List<Budget> = emptyList(),
     val goals: List<Goal> = emptyList(),
     val worth: List<Worth> = emptyList(),
-    val loanTerms: List<LoanTerms> = emptyList()
+    val loanTerms: List<LoanTerms> = emptyList(),
+    val schedules: List<LoanSchedule> = emptyList()
 ) {
     /** Whether the user typed anything in. */
     val hasAny: Boolean

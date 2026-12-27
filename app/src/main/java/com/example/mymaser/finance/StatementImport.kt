@@ -2,10 +2,15 @@ package com.example.mymaser.finance
 
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.Holding
+import com.example.mymaser.finance.data.LoanUpdate
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.accountFor
+import com.example.mymaser.finance.paper.LoanPaperKind
+import com.example.mymaser.finance.paper.PaperKind
+import com.example.mymaser.finance.paper.ReadLoans
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.ScanPage
 import com.example.mymaser.finance.statement.ColumnMap
@@ -27,8 +32,12 @@ sealed interface StatementImport {
     data object Reading : StatementImport
 
     /** [layout] describes a table no transactions were found in, without what it says. */
-    data class Failed(val reason: StatementRead.Reason, val layout: String? = null) :
-        StatementImport
+    data class Failed(
+        val reason: StatementRead.Reason,
+        val layout: String? = null,
+        /** What was read, if anything, as it may be another kind of paper. */
+        val source: PaperSource? = null
+    ) : StatementImport
 
     /** A photo or a scan, whose private parts the user covers before any of it may be sent. */
     data class Covering(
@@ -36,6 +45,8 @@ sealed interface StatementImport {
         val documentHash: String,
         /** What's covered on each of [pages]. */
         val covers: List<List<PageCover>> = pages.map { emptyList() },
+        /** What the user says the pages are. */
+        val kind: PaperKind = PaperKind.Statement,
         /** Why Gemini didn't read it the last time it was sent. */
         val problem: AiError? = null
     ) : StatementImport {
@@ -111,7 +122,56 @@ sealed interface StatementImport {
                 row.state == RowState.New || (row.state == RowState.Unsure && index in added)
             }
     }
+
+    /** Loans as a paper tells of them, or an empty one to fill in when it couldn't be read. */
+    data class LoanReview(
+        val table: StatementTable,
+        val documentHash: String,
+        val kind: LoanPaperKind,
+        val loans: List<LoanDraft>,
+        /** See [ReadLoans.offBy]. */
+        val offBy: Long? = null,
+        /** Describes a paper nothing was read from, without what it says. */
+        val layout: String? = null,
+        val isSaving: Boolean = false
+    ) : StatementImport {
+        fun changing(index: Int, change: (LoanDraft) -> LoanDraft) =
+            copy(loans = loans.mapIndexed { i, loan -> if (i == index) change(loan) else loan })
+
+        /** What saving adds and changes among [holdings], or null while something is missing. */
+        fun updates(holdings: List<Holding>, today: LocalDate): List<LoanUpdate>? {
+            val updates = loans.filter { it.isIncluded }
+                .map { it.toUpdate(kind, holdings, today) ?: return null }
+            val known = updates.map { it.holding.id }.filter { it != 0L }
+            return updates.takeIf { it.isNotEmpty() && known.distinct().size == known.size }
+        }
+    }
 }
+
+/** What a file was read into, to read it as something else when it was taken for the wrong kind. */
+data class PaperSource(val table: StatementTable, val documentHash: String)
+
+/** Null when there's nothing to read again, or it's too late to. */
+internal val StatementImport.source: PaperSource?
+    get() = when (this) {
+        is StatementImport.Failed -> source
+        is StatementImport.Columns -> PaperSource(table, documentHash)
+        is StatementImport.Review -> PaperSource(table, documentHash).takeIf { !isSaving }
+        is StatementImport.LoanReview -> PaperSource(table, documentHash).takeIf { !isSaving }
+        else -> null
+    }
+
+/** Nothing was read from it. */
+internal val StatementImport.isEmpty: Boolean
+    get() = this is StatementImport.Failed ||
+        (this is StatementImport.LoanReview && layout != null)
+
+internal val StatementImport.isBeingSaved: Boolean
+    get() = when (this) {
+        is StatementImport.Review -> isSaving
+        is StatementImport.LoanReview -> isSaving
+        else -> false
+    }
 
 /** What a card's minus means when [ParsedStatement.signExample] is a purchase, or money back. */
 internal fun ParsedStatement.minusForOutIf(isPurchase: Boolean): Boolean {

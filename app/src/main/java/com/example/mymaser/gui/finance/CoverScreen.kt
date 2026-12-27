@@ -69,6 +69,7 @@ import androidx.core.graphics.createBitmap
 import com.example.mymaser.R
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.finance.StatementImport
+import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.PagePlace
 import com.example.mymaser.finance.scan.PagePoint
@@ -79,6 +80,7 @@ import com.example.mymaser.finance.scan.changed
 import com.example.mymaser.finance.scan.placeOf
 import com.example.mymaser.finance.scan.toBitmap
 import com.example.mymaser.gui.components.Note
+import com.example.mymaser.gui.components.SegmentedChoice
 import com.example.mymaser.gui.components.SheetTitle
 import com.example.mymaser.gui.components.messageRes
 import com.example.mymaser.gui.theme.MaserPreview
@@ -89,6 +91,7 @@ import kotlinx.coroutines.withContext
 
 /** What the user does with a photo or scan before it may be sent. */
 internal class CoverActions(
+    val onChooseKind: (PaperKind) -> Unit,
     val onCover: (page: Int, PageCover) -> Unit,
     val onUncover: (page: Int) -> Unit,
     val onSend: () -> Unit,
@@ -131,6 +134,7 @@ internal fun CoverScreen(state: StatementImport.Covering, isAiOn: Boolean?, acti
             isAiOn = isAiOn,
             isBusy = isDrawing,
             onShow = { shown = it },
+            onChooseKind = actions.onChooseKind,
             onUncover = { actions.onUncover(index) },
             onSend = { isAsking = true },
             onOpenSettings = actions.onOpenSettings,
@@ -182,6 +186,7 @@ private fun CoverControls(
     isAiOn: Boolean?,
     isBusy: Boolean,
     onShow: (Int) -> Unit,
+    onChooseKind: (PaperKind) -> Unit,
     onUncover: () -> Unit,
     onSend: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -204,6 +209,13 @@ private fun CoverControls(
             isProblem = true
         )
     }
+    Text(stringResource(R.string.finance_scan_kind), style = MaterialTheme.typography.titleSmall)
+    SegmentedChoice(
+        options = PaperKind.entries.map { it to stringResource(it.labelRes()) },
+        selected = state.kind,
+        onSelect = onChooseKind,
+        maxLines = 2
+    )
     SheetTitle(stringResource(R.string.finance_scan_title))
     Text(stringResource(R.string.finance_scan_text))
     if (state.pages.size > 1) Note(stringResource(R.string.finance_scan_order))
@@ -389,7 +401,7 @@ private fun CoverSample(isAiOn: Boolean, problem: AiError?) = MaserPreview {
             problem = problem
         ),
         isAiOn,
-        CoverActions({ _, _ -> }, {}, {}, {})
+        CoverActions({}, { _, _ -> }, {}, {}, {})
     )
 }
 

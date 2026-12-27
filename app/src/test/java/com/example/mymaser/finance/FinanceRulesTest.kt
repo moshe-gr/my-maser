@@ -199,7 +199,7 @@ class FinanceRulesTest {
         assertEquals(
             listOf(
                 "private val pictureReader by lazy { GeminiTableReader(app) }",
-                "pictureReader.read(pictures, ::isAiOn)"
+                "pictureReader.read(pictures, asked.kind.content, ::isAiOn)"
             ),
             importer.lines(of = "\\bpictureReader\\b|GeminiTableReader\\(")
         )
@@ -207,7 +207,8 @@ class FinanceRulesTest {
         assertTrue(
             Regex(
                 "readCovered\\(asked, ::isAiOn, ScanPage::covered\\) \\{ pictures ->\\s+" +
-                    "Log\\.i\\(.*\\)\\s+pictureReader\\.read\\(pictures, ::isAiOn\\)\\s+\\}"
+                    "Log\\.i\\(.*\\)\\s+pictureReader\\.read\\(pictures, asked\\.kind\\.content, " +
+                    "::isAiOn\\)\\s+\\}"
             ).containsMatchIn(importer)
         )
         assertEquals(1, importer.lines(of = "\\bpictures ->|val pictures\\b").size)
