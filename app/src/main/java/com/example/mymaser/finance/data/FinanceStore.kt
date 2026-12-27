@@ -1,16 +1,17 @@
 package com.example.mymaser.finance.data
 
 import android.content.Context
+import android.database.SQLException
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteDatabaseLockedException
-import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteFullException
 import android.database.sqlite.SQLiteOutOfMemoryException
 import android.database.sqlite.SQLiteTableLockedException
 import android.net.Uri
 import android.util.Log
-import androidx.room.withTransaction
+import androidx.room3.useReaderConnection
+import androidx.room3.withWriteTransaction
 import com.example.mymaser.ai.copyAtMost
 import com.example.mymaser.ai.fromOtherApp
 import java.io.File
@@ -119,7 +120,7 @@ class FinanceStore internal constructor(
     fun isOpen(db: FinanceDb): Boolean = (_access.value as? FinanceAccess.Ready)?.db === db
 
     /** A read of [db] failed, as opening it doesn't check all of it. */
-    suspend fun readFailed(db: FinanceDb, e: SQLiteException) = mutex.withLock {
+    suspend fun readFailed(db: FinanceDb, e: SQLException) = mutex.withLock {
         if (!isOpen(db)) return@withLock
         Log.w(TAG, "Couldn't read: ${e.javaClass.simpleName}")
         withContext(NonCancellable + Dispatchers.IO) {
@@ -129,7 +130,7 @@ class FinanceStore internal constructor(
         }
     }
 
-    private fun openFile(): FinanceAccess {
+    private suspend fun openFile(): FinanceAccess {
         val password = when (val read = key.read()) {
             is KeyRead.Found -> read.key
 
@@ -153,17 +154,19 @@ class FinanceStore internal constructor(
         }
         val db = FinanceDb.open(appContext, file, rawKey(password))
         return try {
-            db.openHelper.writableDatabase
+            // Room opens the file only once it's used.
+            db.useReaderConnection { }
             FinanceAccess.Ready(db)
-        } catch (e: SQLiteException) {
+        } catch (e: SQLException) {
             db.close()
             Log.w(TAG, "Couldn't open: ${e.javaClass.simpleName}")
             if (e.isDamage) FinanceAccess.Unreadable else FinanceAccess.Unavailable
         } catch (e: IllegalStateException) {
-            // From a newer version of the app.
             db.close()
+            if (e is CancellationException) throw e
             Log.w(TAG, "Couldn't open: ${e.javaClass.simpleName}")
-            FinanceAccess.Unreadable
+            // Otherwise it's from a newer version of the app.
+            if (e.isLockFailure) FinanceAccess.Unavailable else FinanceAccess.Unreadable
         }
     }
 
@@ -225,12 +228,13 @@ class FinanceStore internal constructor(
             } catch (e: IOException) {
                 Log.w(TAG, "Backup failed: ${e.javaClass.simpleName}")
                 false
-            } catch (e: SQLiteException) {
+            } catch (e: SQLException) {
                 Log.w(TAG, "Backup failed: ${e.javaClass.simpleName}")
                 false
             } catch (e: IllegalStateException) {
-                // Closed under it to be deleted.
-                if (e is CancellationException || isOpen(db)) throw e
+                if (e is CancellationException) throw e
+                // Otherwise it was closed under it to be deleted.
+                if (!e.isLockFailure && isOpen(db)) throw e
                 false
             } finally {
                 SQLiteDatabase.deleteDatabase(exported)
@@ -279,14 +283,14 @@ class FinanceStore internal constructor(
             } finally {
                 db.close()
             }
-        } catch (e: SQLiteException) {
+        } catch (e: SQLException) {
             Log.w(TAG, "Backup unreadable: ${e.javaClass.simpleName}")
             if (e.isDamage) BackupRead.Refused else BackupRead.Failed
         } catch (e: CancellationException) {
             throw e
         } catch (e: IllegalStateException) {
             Log.w(TAG, "Backup unreadable: ${e.javaClass.simpleName}")
-            BackupRead.Unsupported
+            if (e.isLockFailure) BackupRead.Failed else BackupRead.Unsupported
         } catch (e: IllegalArgumentException) {
             // It has a kind of account this version doesn't know.
             Log.w(TAG, "Backup unreadable: ${e.javaClass.simpleName}")
@@ -343,13 +347,13 @@ class FinanceStore internal constructor(
     private suspend fun replaceAll(db: FinanceDb, snapshot: FinanceSnapshot): Boolean {
         var raised: Int? = null
         return try {
-            db.withTransaction {
+            db.withWriteTransaction {
                 db.dao().replaceAll(snapshot)
                 // In here, so that no change comes between the two.
                 raised = _dataVersion.incrementAndGet()
             }
             true
-        } catch (e: SQLiteException) {
+        } catch (e: SQLException) {
             Log.w(TAG, "Restore failed: ${e.javaClass.simpleName}")
             // A full phone may only show when it's all written, and then nothing was replaced.
             raised?.let { _dataVersion.compareAndSet(it, it - 1) }
@@ -375,13 +379,17 @@ class FinanceStore internal constructor(
 /** Far more than a lifetime of transactions. */
 private const val MAX_BACKUP_BYTES = 128 * 1024 * 1024
 
-private val SQLiteException.isDamage: Boolean
+private val SQLException.isDamage: Boolean
     get() = this is SQLiteNotADatabaseException || this is SQLiteDatabaseCorruptException
 
 /** Trying again later may help. */
-private val SQLiteException.isPassing: Boolean
+private val SQLException.isPassing: Boolean
     get() = this is SQLiteFullException || this is SQLiteOutOfMemoryException ||
         this is SQLiteDatabaseLockedException || this is SQLiteTableLockedException
+
+/** Room makes a lock file to open a database, which it can't on a full phone. */
+private val IllegalStateException.isLockFailure: Boolean
+    get() = generateSequence<Throwable>(this) { it.cause }.any { it is IOException }
 
 /** The same password typed on another keyboard may be other bytes. */
 private fun backupPassword(password: String): ByteArray =

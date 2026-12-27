@@ -14,6 +14,9 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.room3.executeSQL
+import androidx.room3.useWriterConnection
+import androidx.room3.withWriteTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mymaser.ai.readFiles
@@ -240,10 +243,8 @@ class FinanceStoreTest {
     }
 
     /** As a full phone does; never less than what's there already. */
-    private fun limitPages(count: Int) = db.runInTransaction {
-        db.openHelper.writableDatabase.query("PRAGMA max_page_count = $count").use {
-            assertTrue(it.moveToFirst())
-        }
+    private suspend fun limitPages(count: Int) = db.withWriteTransaction {
+        usePrepared("PRAGMA max_page_count = $count") { assertTrue(it.step()) }
     }
 
     @Test
@@ -384,6 +385,26 @@ class FinanceStoreTest {
         assertTrue(damaged.contentEquals(file.readBytes()))
     }
 
+    /** As on a full phone, where Room can't make its lock file. Nobody is told to delete the data. */
+    @Test
+    fun aFileThatCannotBeLockedIsNotTakenForDamaged() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        val copy = File(directory, "copy.db")
+        store.writeBackup(before, copy, PASSWORD)
+        val inTheWay = listOf("finance.db.lck", "restore.db.lck").map { File(directory, it) }
+        inTheWay.forEach {
+            it.delete()
+            assertTrue(it.mkdir())
+        }
+        assertEquals(BackupRead.Failed, read(copy.readBytes()))
+        reopen()
+        assertEquals(FinanceAccess.Unavailable, store.access.value)
+        inTheWay.forEach { it.delete() }
+        store.open()
+        assertEquals(before, dao.snapshot())
+    }
+
     @Test
     fun aBackupRestoresEverythingAndNeedsItsPassword() = runBlocking {
         fill()
@@ -453,11 +474,11 @@ class FinanceStoreTest {
         assertEquals(true, store.saveChange(version) { it.note(id, "First") })
 
         // Fails only once it's all written, as on a full phone: a goal is missed at the commit.
-        db.openHelper.writableDatabase.apply {
-            execSQL(
+        db.useWriterConnection {
+            it.executeSQL(
                 "CREATE TABLE Late (goal INTEGER REFERENCES Goal(id) DEFERRABLE INITIALLY DEFERRED)"
             )
-            execSQL("INSERT INTO Late SELECT id FROM Goal")
+            it.executeSQL("INSERT INTO Late SELECT id FROM Goal")
         }
         assertFalse(store.restore(before.copy(goals = emptyList())))
         assertEquals(version, store.dataVersion)
@@ -560,7 +581,7 @@ class FinanceStoreTest {
         store.writeBackup(dao.snapshot(), copy, PASSWORD)
         val password = Normalizer.normalize(PASSWORD, Normalizer.Form.NFC).encodeToByteArray()
         FinanceDb.open(context, copy, password, isSingleFile = true).apply {
-            openHelper.writableDatabase.execSQL("UPDATE Account SET kind = 'Wallet'")
+            useWriterConnection { it.executeSQL("UPDATE Account SET kind = 'Wallet'") }
             close()
         }
         assertEquals(BackupRead.Unsupported, read(copy.readBytes()))

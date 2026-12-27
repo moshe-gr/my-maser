@@ -14,7 +14,7 @@ Mission: protect the user's stored records — entity/schema changes, migrations
 - `PendingImport` status strings are interpolated into `@Query` SQL via `const val`s; one unused column (`subject`) was kept to avoid a version bump.
 - `MultiCurrencyMigration` is a one-time **data** migration driven by a DataStore flag, not a Room migration.
 
-- `FinanceDb` (`finance/data/FinanceDb.kt`), file `finance.db`, **version 3**, opened with SQLCipher's `SupportOpenHelperFactory`; entities `Account`, `Statement`, `Txn`, `StatementLayout`, `ShopRule`, `Budget`, `Goal`, `Holding`, `BalancePoint`, `LoanTerms`. Same rules: exported schema, `AutoMigration`, never destructive. A backup file is this same database under the user's password, so an old backup goes through the same migrations.
+- `FinanceDb` (`finance/data/FinanceDb.kt`), file `finance.db`, **version 3**, opened with SQLCipher's `SQLCipherDriver`; entities `Account`, `Statement`, `Txn`, `StatementLayout`, `ShopRule`, `Budget`, `Goal`, `Holding`, `BalancePoint`, `LoanTerms`. Same rules: exported schema, `AutoMigration`, never destructive. A backup file is this same database under the user's password, so an old backup goes through the same migrations.
 
 ## Checklist
 
@@ -29,7 +29,7 @@ Mission: protect the user's stored records — entity/schema changes, migrations
 - Version bumped twice in one change, or skipped numbers without migrations for each step.
 
 **DAO & queries**
-- Multi-statement writes that must be atomic (insert several entries for one import, delete + insert, mark emails done + save entries) not in one `@Transaction` / `withTransaction` / single `insertAll` — a crash between them leaves half an import.
+- Multi-statement writes that must be atomic (insert several entries for one import, delete + insert, mark emails done + save entries) not in one `@Transaction` / `withWriteTransaction` / single `insertAll` — a crash between them leaves half an import.
 - `OnConflictStrategy.REPLACE` on a table with auto-generated ids where a conflict means "the user edited it" — REPLACE deletes and re-inserts (new row, same id only if provided); check undo/restore paths restoring with the original id intentionally.
 - `IN (:ids)` with very long lists (SQLite variable limit 999/32766) — Gmail `knownIds` with `MAX_RESULTS = 100` is fine; flag new unbounded lists.
 - SQL strings built with interpolation of anything but `const val`s.
