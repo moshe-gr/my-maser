@@ -8,6 +8,8 @@ import com.example.mymaser.ai.EntryChange
 import com.example.mymaser.ai.NameLink
 import com.example.mymaser.history.History
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatMessageTest {
@@ -32,6 +34,23 @@ class ChatMessageTest {
         // Nothing was saved when the names couldn't be stored.
         val failed = both.withAnswer(0) { it.withSaved(chosen, applied.copy(links = 0)) }
         assertEquals(answer, failed.first())
+    }
+
+    @Test
+    fun `only a new day to be reminded on asks whether reminders are on`() {
+        val nothing =
+            AppliedChanges(emptyList(), emptyList(), emptyList(), emptyMap(), emptyMap())
+        val marked = History(1, followUp = true, followUpOn = 20_000)
+
+        fun edited(before: History, after: History) =
+            nothing.copy(edits = listOf(EntryChange(before, after))).setsReminder
+        assertFalse(nothing.setsReminder)
+        assertFalse(nothing.copy(added = listOf(History(2))).setsReminder)
+        assertTrue(nothing.copy(added = listOf(marked)).setsReminder)
+        assertTrue(edited(History(1), marked))
+        assertTrue(edited(marked, marked.copy(followUpOn = 20_001)))
+        assertFalse(edited(marked, marked.copy(amount = 5.0)))
+        assertFalse(edited(marked, marked.copy(followUpOn = null)))
     }
 
     @Test

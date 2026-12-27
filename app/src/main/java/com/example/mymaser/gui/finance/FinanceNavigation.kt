@@ -19,9 +19,7 @@ import androidx.navigation.compose.navigation
 import androidx.navigation.navArgument
 import com.example.mymaser.R
 import com.example.mymaser.finance.FinanceLock
-import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.StatementImport
-import com.example.mymaser.finance.data.DecidedTxns
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthPart
@@ -29,8 +27,6 @@ import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.EntriesReviewSheet
 import com.example.mymaser.gui.components.rememberToday
-import com.example.mymaser.history.EntryWarning
-import com.example.mymaser.history.NewEntry
 import com.example.mymaser.preferences.MaserBasis
 import java.time.YearMonth
 
@@ -74,20 +70,10 @@ private fun Bundle.monthPart(): MonthPart? = getString(MONTH)?.let {
     MonthPart(YearMonth.parse(it), Category.fromName(getString(CATEGORY)))
 }
 
-/** The ways from Finances into the maser records, which live outside it. */
-internal class MaserLinks(
-    val onCheck: (NewEntry) -> EntryWarning?,
-    val onAdd: (List<NewEntry>) -> Unit,
-    /** The user said that these transactions aren't for maser. */
-    val onIgnored: (DecidedTxns) -> Unit
-)
-
 /** The Finances tab and its pages, each behind the lock. */
 internal fun NavGraphBuilder.financeGraph(
     navController: NavHostController,
     viewModel: FinanceViewModel,
-    maser: MaserLinks,
-    onSaved: (ImportSaved) -> Unit,
     onOpenSettings: () -> Unit
 ) = navigation(startDestination = OVERVIEW, route = ScreenTypes.Finances.route) {
     composable(OVERVIEW) {
@@ -99,7 +85,7 @@ internal fun NavGraphBuilder.financeGraph(
             val suggestBackup by viewModel.suggestBackup.collectAsStateWithLifecycle()
             val import by viewModel.importer.state.collectAsStateWithLifecycle()
             LoadRates(viewModel, money, plans)
-            MaserReview(viewModel, maser)
+            MaserReview(viewModel)
             FinanceOverview(
                 accounts = accounts,
                 money = money,
@@ -115,12 +101,8 @@ internal fun NavGraphBuilder.financeGraph(
                 onOpenPart = { navController.openOnce(it.route()) },
                 cards = OverviewCards(
                     onReviewMissing = { viewModel.reviewForMaser(gaps?.missing.orEmpty()) },
-                    onIgnoreMissing = {
-                        maser.onIgnored(viewModel.ignoreForMaser(gaps?.missing.orEmpty()))
-                    },
-                    onIgnoreSalaries = {
-                        maser.onIgnored(viewModel.ignoreForMaser(gaps?.salaries.orEmpty()))
-                    },
+                    onIgnoreMissing = { viewModel.ignoreForMaser(gaps?.missing.orEmpty()) },
+                    onIgnoreSalaries = { viewModel.ignoreForMaser(gaps?.salaries.orEmpty()) },
                     onBackUp = backup.onExport
                 ),
                 planLinks = PlanLinks(
@@ -161,18 +143,18 @@ internal fun NavGraphBuilder.financeGraph(
                 onChooseAccount = importer::chooseAccount,
                 onNameAccount = importer::nameAccount,
                 onSetAdded = importer::setAdded,
-                onSave = { importer.save(it, onSaved) },
+                onSave = { importer.save(it, viewModel::importSaved) },
                 holdings = plans?.worth?.mapNotNull { it.holding },
                 loans = LoanActions(
                     onChoosePaper = importer::chooseLoanPaper,
                     onChange = importer::changeLoan,
-                    onSave = { importer.saveLoans(onSaved) }
+                    onSave = { importer.saveLoans(viewModel::importSaved) }
                 ),
                 payslips = plans?.payslips,
                 payslip = PayslipActions(
                     onChange = importer::changePayslip,
                     onReplace = importer::replacePayslip,
-                    onSave = { importer.savePayslip(onSaved) }
+                    onSave = { importer.savePayslip(viewModel::importSaved) }
                 ),
                 onReadAs = importer::readAs
             )
@@ -194,7 +176,7 @@ internal fun NavGraphBuilder.financeGraph(
         Gated(viewModel) {
             val gaps by viewModel.maserGaps.collectAsStateWithLifecycle()
             val basis by viewModel.maserBasis.collectAsStateWithLifecycle()
-            MaserReview(viewModel, maser)
+            MaserReview(viewModel)
             val accounts by viewModel.accounts.collectAsStateWithLifecycle()
             val txns by viewModel.txns.collectAsStateWithLifecycle()
             TransactionsScreen(
@@ -353,7 +335,7 @@ private fun LoadRates(viewModel: FinanceViewModel, money: Money?, plans: Plans?)
 
 /** Behind the lock with the rest, as it shows what the statements say. */
 @Composable
-private fun MaserReview(viewModel: FinanceViewModel, maser: MaserLinks) {
+private fun MaserReview(viewModel: FinanceViewModel) {
     val entries by viewModel.maserReview.collectAsStateWithLifecycle()
     val basis by viewModel.maserBasis.collectAsStateWithLifecycle()
     EntriesReviewSheet(
@@ -362,8 +344,8 @@ private fun MaserReview(viewModel: FinanceViewModel, maser: MaserLinks) {
             stringResource(R.string.finance_gap_note),
             stringResource(R.string.finance_gap_gross).takeIf { basis == MaserBasis.Gross }
         ).joinToString(" "),
-        onCheck = maser.onCheck,
-        onConfirm = maser.onAdd,
+        onCheck = viewModel::check,
+        onConfirm = viewModel::saveMaserReview,
         onDismiss = viewModel::closeMaserReview
     )
 }

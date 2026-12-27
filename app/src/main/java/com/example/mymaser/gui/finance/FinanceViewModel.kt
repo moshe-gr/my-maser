@@ -12,12 +12,16 @@ import androidx.lifecycle.viewModelScope
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.ai.nameAliasesFlow
 import com.example.mymaser.ai.names
+import com.example.mymaser.core.WhileShown
 import com.example.mymaser.core.dataStore
+import com.example.mymaser.core.runChange
 import com.example.mymaser.data.CurrencyRepository
 import com.example.mymaser.data.HistoryDb
 import com.example.mymaser.data.HistoryRepository
 import com.example.mymaser.finance.ChangeKeeper
+import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.MaserGaps
+import com.example.mymaser.finance.MaserLinker
 import com.example.mymaser.finance.PlanKeeper
 import com.example.mymaser.finance.StatementFile
 import com.example.mymaser.finance.StatementImporter
@@ -44,8 +48,6 @@ import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.mainCurrency
 import com.example.mymaser.finance.domain.ruleKey
-import com.example.mymaser.finance.domain.saysNoName
-import com.example.mymaser.finance.domain.shopKey
 import com.example.mymaser.finance.domain.shouldSuggestBackup
 import com.example.mymaser.finance.domain.sortTxns
 import com.example.mymaser.finance.domain.summarize
@@ -58,6 +60,7 @@ import com.example.mymaser.finance.readScan
 import com.example.mymaser.finance.sharedStatements
 import com.example.mymaser.finance.toReview
 import com.example.mymaser.finance.withoutLostEntries
+import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.preferences.MaserBasis
@@ -65,15 +68,17 @@ import com.example.mymaser.preferences.SettingsKeys
 import com.example.mymaser.preferences.aiEnabledFlow
 import com.example.mymaser.preferences.displayCurrencyFlow
 import com.example.mymaser.preferences.maserBasisFlow
+import com.example.mymaser.records.Notice
+import com.example.mymaser.records.Notices
+import com.example.mymaser.records.RecordChanges
+import com.example.mymaser.records.RecordsSource
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -84,8 +89,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private const val STOP_TIMEOUT_MS = 5_000L
 
 /** A backup read whole and waiting for the user to say it may replace what's here. */
 sealed interface BackupWork {
@@ -137,6 +140,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     private val rules: Flow<List<ShopRule>?> = store.observe { it.observeRules() }
 
+    private val source = RecordsSource.getInstance(application)
+    private val changes = RecordChanges.getInstance(application)
+    private val linker = MaserLinker.create(application)
+    private val notices = Notices.instance
     private val records = HistoryRepository(HistoryDb.getInstance(app).getHistoryDao())
     private val history: Flow<List<History>> = records.observeHistory()
     private val currencies = CurrencyRepository.getInstance(app)
@@ -171,7 +178,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     /** Null until read, and then it isn't known whether a salary needs its payslip. */
     val maserBasis: StateFlow<MaserBasis?> = app.maserBasisFlow()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+        .stateIn(viewModelScope, WhileShown, null)
 
     /** What the maser records may be missing; null until read. */
     val maserGaps: StateFlow<MaserGaps?> =
@@ -228,11 +235,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             LocalDate.now(),
             hasPlans = plans?.hasAny == true
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+    }.stateIn(viewModelScope, WhileShown, false)
 
     /** Whether photos and scans may be sent to be read; null until known. */
     val isAiOn: StateFlow<Boolean?> = app.aiEnabledFlow()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+        .stateIn(viewModelScope, WhileShown, null)
 
     /** The statements being imported. */
     val importer = StatementImporter(application, store, viewModelScope, ::runChange)
@@ -246,8 +253,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     val backupDraft = BackupDraft()
 
-    private fun <T> Flow<T?>.whileShown(): StateFlow<T?> =
-        stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+    private fun <T> Flow<T?>.whileShown(): StateFlow<T?> = stateIn(viewModelScope, WhileShown, null)
 
     fun open() {
         viewModelScope.launch { store.open() }
@@ -278,8 +284,25 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun importFiles(files: List<StatementFile>) = importer.add(files.map { { it } })
 
+    /** Says how saving an import went, and offers to undo it. */
+    fun importSaved(result: ImportSaved) = when (result) {
+        ImportSaved.Changed -> notices.post(Notice.StatementChanged)
+
+        ImportSaved.Failed -> notices.post(Notice.StatementNotSaved)
+
+        is ImportSaved.Done -> {
+            val saved = result.saved
+            val notice = when (saved) {
+                is SavedStatement -> Notice.StatementSaved(saved.txns)
+                is SavedLoans -> Notice.LoansSaved(saved.count)
+                is SavedPayslip -> Notice.PayslipSaved
+            }
+            notices.post(notice) { undoImport(saved) }
+        }
+    }
+
     /** Does nothing once a backup was restored, which may have a statement of the same id. */
-    fun undoImport(saved: SavedImport) = changeIf { dao, version ->
+    private fun undoImport(saved: SavedImport) = changeIf { dao, version ->
         when (saved) {
             is SavedStatement -> dao.undo(saved, version)
             is SavedLoans -> dao.undoLoans(saved, version)
@@ -340,42 +363,30 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         _maserReview.value = null
     }
 
-    /** Closes the review once the user confirmed it, and returns the transactions it was of. */
-    fun finishMaserReview(): DecidedTxns {
-        val reviewed = _maserReview.value.orEmpty().mapNotNull { it.sourceId }.toSet()
-        closeMaserReview()
-        return DecidedTxns(reviewed, reviewedVersion)
-    }
+    fun check(entry: NewEntry): EntryWarning? = source.check(entry)
 
-    /**
-     * Remembers the entry that was added for each of the [reviewed] transactions, and that the rest
-     * aren't for maser. The names the user gave stay here, as names in the app's settings are in
-     * Google's backup. Does nothing once a backup was restored.
-     */
-    fun rememberMaser(reviewed: DecidedTxns, added: List<Pair<NewEntry, History>>) {
-        val entries = added.mapNotNull { [entry, saved] -> entry.sourceId?.let { it to saved } }
-            .toMap()
-        val names = money.value?.sorted.orEmpty().mapNotNull { one ->
-            val saved = entries[one.txn.id] ?: return@mapNotNull null
-            // One transfer's name would be put on the next, to someone else.
-            if (saysNoName(shopKey(one.txn.description))) return@mapNotNull null
-            one.txn.ruleKey(one.kind)?.let { it to saved.name }
-        }.toMap()
-        val ids = entries.mapValues { it.value.id }
-        changeIf { dao, version -> dao.decideMaser(reviewed, ids, names, version) }
+    /** Adds the [entries] the user confirmed, for the transactions under review. */
+    fun saveMaserReview(entries: List<NewEntry>) {
+        val ids = _maserReview.value.orEmpty().mapNotNull { it.sourceId }.toSet()
+        val reviewed = DecidedTxns(ids, reviewedVersion)
+        val all = money.value?.sorted.orEmpty()
+        val linker = linker
+        closeMaserReview()
+        changes.start {
+            val saved = linker.add(entries, reviewed, all)
+            notices.post(Notice.EntriesSaved(entries.size)) {
+                start { linker.undo(saved, reviewed) }
+            }
+        }
     }
 
     /** The user says none of [txns] are for the records. */
-    fun ignoreForMaser(txns: List<SortedTxn>): DecidedTxns {
-        val ids = txns.map { it.txn.id }.toSet()
-        val decided = DecidedTxns(ids, store.dataVersion)
-        changeIf { dao, version -> dao.decideMaser(decided, emptyMap(), emptyMap(), version) }
-        return decided
+    fun ignoreForMaser(txns: List<SortedTxn>) {
+        val linker = linker
+        val decided = DecidedTxns(txns.map { it.txn.id }.toSet(), store.dataVersion)
+        linker.ignore(decided)
+        notices.post(Notice.NotForMaser) { linker.undoIgnore(decided) }
     }
-
-    /** Does nothing once a backup was restored, whose transactions may have the same ids. */
-    fun undoMaser(decided: DecidedTxns) =
-        changeIf { dao, version -> dao.undecideMaser(decided, version) }
 
     fun setNote(txn: Txn, note: String) = change { it.setNote(txn.id, note.trim()) }
 
@@ -461,11 +472,6 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 it.remove(SettingsKeys.FINANCE_CHANGED_DAY)
             }
         }
-    }
-
-    /** Runs past ViewModel teardown so a started change always lands. */
-    private fun runChange(change: suspend () -> Unit) {
-        viewModelScope.launch { withContext(NonCancellable) { change() } }
     }
 }
 

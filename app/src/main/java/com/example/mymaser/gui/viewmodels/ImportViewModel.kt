@@ -19,7 +19,6 @@ import com.example.mymaser.ai.aliasesFrom
 import com.example.mymaser.ai.entriesFromJson
 import com.example.mymaser.ai.formPrefill
 import com.example.mymaser.ai.fromPatterns
-import com.example.mymaser.ai.learning
 import com.example.mymaser.ai.leavingOut
 import com.example.mymaser.ai.nameAliasesFlow
 import com.example.mymaser.ai.names
@@ -32,23 +31,29 @@ import com.example.mymaser.ai.readShare
 import com.example.mymaser.ai.rememberNameAliases
 import com.example.mymaser.ai.toExtracted
 import com.example.mymaser.ai.updateLearnedLayouts
-import com.example.mymaser.ai.updateNotePatterns
 import com.example.mymaser.ai.withNote
+import com.example.mymaser.core.WhileShown
+import com.example.mymaser.core.runChange
 import com.example.mymaser.data.HistoryDb
 import com.example.mymaser.data.HistoryRepository
 import com.example.mymaser.data.PendingImport
 import com.example.mymaser.document.LayoutLesson
 import com.example.mymaser.document.after
+import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.Prefill
 import com.example.mymaser.preferences.aiEnabledFlow
 import com.example.mymaser.preferences.displayCurrencyFlow
 import com.example.mymaser.preferences.maserBasisFlow
+import com.example.mymaser.records.Notice
+import com.example.mymaser.records.Notices
+import com.example.mymaser.records.RecordChanges
+import com.example.mymaser.records.RecordsSource
+import com.example.mymaser.records.save
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -146,10 +151,13 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     private val app = application
     private val history = HistoryRepository(HistoryDb.getInstance(application).getHistoryDao())
     private val pendingImports = HistoryDb.getInstance(application).getPendingImportDao()
+    private val source = RecordsSource.getInstance(application)
+    private val changes = RecordChanges.getInstance(application)
+    private val notices = Notices.instance
 
     /** Emails the daily Gmail check found entries in, not yet reviewed. */
     val pendingEmails: StateFlow<List<PendingImport>> = pendingImports.observePending()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+        .stateIn(viewModelScope, WhileShown, emptyList())
     private val importer = DocumentImporter(GeminiAiClient.getInstance(application)) {
         application.aiEnabledFlow().first()
     }
@@ -163,8 +171,9 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     /** A single quick-add result, to open in the entry form. */
     val prefills: SharedFlow<Prefill> = _prefills.asSharedFlow()
 
+    /** Known before the screens that need it open, or they'd first say that it's off. */
     val aiEnabled: StateFlow<Boolean> = application.aiEnabledFlow()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /**
      * A failed read to run again, of a quick-add note or of documents; [locked] PDFs were already
@@ -209,8 +218,8 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         _payslipOffer.value = _payslipOffer.value?.copy(isWanted = isWanted)
     }
 
-    /** The payslips the user wants in Finances, to be asked for before the review is closed. */
-    fun takePayslips(): List<AiInput.File> {
+    /** Those the user wants in Finances. */
+    private fun takePayslips(): List<AiInput.File> {
         val isWanted = _payslipOffer.value?.isWanted == true
         return if (isWanted) payslips.also { offerPayslips(emptyList()) } else emptyList()
     }
@@ -347,12 +356,6 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         runChange { app.updateLearnedLayouts { it.after(lessons) } }
     }
 
-    /** The wording [saved] was typed as in quick add means it from now on. */
-    fun learnNote(saved: NewEntry) {
-        if (saved.typedAs == null) return
-        runChange { app.updateNotePatterns { it.learning(saved) } }
-    }
-
     fun reviewEmails() {
         val emails = pendingEmails.value
         if (emails.isEmpty()) return
@@ -371,23 +374,24 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         runChange { pendingImports.markDone(ids) }
     }
 
+    fun check(entry: NewEntry): EntryWarning? = source.check(entry)
+
     /**
-     * Closes the sheet after the user saved, and returns the emails the entries came from, to be
-     * marked reviewed together with saving them. Names the user gave in place of the document's
-     * are used for that source from now on, and so is how the document was laid out.
+     * Saves the [entries] the user chose and closes the review. The emails they came from are marked
+     * reviewed together with saving them. Names the user gave in place of the document's are used
+     * for that source from now on, and so is how the document was laid out. Returns the payslips the
+     * user wants in Finances.
      */
-    fun finishReview(saved: List<NewEntry>): List<String> {
-        val ids = (_state.value as? ImportState.Review)?.emailIds.orEmpty()
-        runChange { app.rememberNameAliases(aliasesFrom(saved, app.nameAliasesFlow().first())) }
-        learn(saved.mapNotNull { it.lesson })
-        dismiss()
-        return ids
+    fun saveReview(entries: List<NewEntry>): List<AiInput.File> {
+        val emailIds = (_state.value as? ImportState.Review)?.emailIds.orEmpty()
+        changes.save(entries, notices, Notice.EntriesSaved(entries.size), emailIds)
+        runChange { app.rememberNameAliases(aliasesFrom(entries, app.nameAliasesFlow().first())) }
+        learn(entries.mapNotNull { it.lesson })
+        return closeReview()
     }
 
-    /** Runs past ViewModel teardown so a started change always lands. */
-    private fun runChange(change: suspend () -> Unit) {
-        viewModelScope.launch { withContext(NonCancellable) { change() } }
-    }
+    /** Closes the review, and returns the payslips the user wants in Finances. */
+    fun closeReview(): List<AiInput.File> = takePayslips().also { dismiss() }
 
     fun dismiss() {
         clear()
@@ -515,9 +519,5 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         return withContext(Dispatchers.Default) {
             prepareReview(entries, stored, aliases, ZonedDateTime.now())
         }
-    }
-
-    private companion object {
-        const val STOP_TIMEOUT_MS = 5_000L
     }
 }
