@@ -61,7 +61,7 @@ Every listed file is in scope; there is no diff. Report real defects and meaning
 
 ## Avoiding false positives (all categories)
 
-- Check the house conventions in `project-context.md` before flagging a pattern — many look odd but are deliberate (e.g. `runChange` with `NonCancellable`, `Float` amounts summed as `Double`, `null` = not loaded, `[a, b]` destructuring, no destructive migration fallback).
+- Check the house conventions in `project-context.md` before flagging a pattern — many look odd but are deliberate (e.g. `runChange` with `NonCancellable`, `Float` percentages next to `Double` amounts, `null` = not loaded, `[a, b]` destructuring, no destructive migration fallback).
 - Find the guard before claiming its absence: search for null checks, early returns, `takeIf`, `coerce*`, `try/catch`, `withContext(Dispatchers.IO)`, `distinctUntilChanged`.
 - Test code under `src/test`/`src/androidTest` and `@Preview` sample data are not production paths (except for the `tests` category).
 - No finding without a concrete scenario you could describe to the author.

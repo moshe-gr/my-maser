@@ -22,7 +22,7 @@ Money is the product. A wrong balance, a lost entry, or personal data leaving th
 Single module `:app`, package `com.example.mymaser`, no build flavors (variants: `debug`, `release` — release is R8-minified with resource shrinking).
 - Kotlin 2.5 via AGP 9.5 built-in Kotlin, JDK 17, KSP. `minSdk 30`, `targetSdk`/`compileSdk 37`.
 - Jetpack Compose + Material 3, Navigation Compose, `lifecycle-viewmodel-compose`, AppCompat (for per-app locales and night mode), SplashScreen.
-- Room 3.0 (`HistoryDb`, version 10, `AutoMigration`s, schemas exported to `app/schemas/`), and `FinanceDb` (version 4) opened through SQLCipher.
+- Room 3.0 (`HistoryDb`, version 11, `AutoMigration`s, schemas exported to `app/schemas/`), and `FinanceDb` (version 4) opened through SQLCipher.
 - DataStore Preferences (`Context.dataStore`, file `my_maser_prefs`), one SharedPreferences file (`theme_mirror`) for synchronous start-up reads.
 - WorkManager (`GmailImportWorker`, `ReminderWorker`), notifications, one `BroadcastReceiver`.
 - Firebase AI (Gemini, `GenerativeBackend.googleAI()`), Firebase App Check (debug provider in `src/debug`, Play Integrity in `src/release`). The app must build and run **without** `google-services.json` (AI then reports `AiError.NotConfigured`).
@@ -50,7 +50,7 @@ Single module `:app`, package `com.example.mymaser`, no build flavors (variants:
 
 **Layers.** A package imports only from its own layer and those before it: `core`, `currency`, `preferences`, `document`, `history`, `data`, finance's `data`/`domain`/`paper`/`scan`/`statement`, `ai`, `records`, the rest of `finance`, `reminders`, `gmail`, `gui/viewmodels`, the rest of `gui` + `settings`, root. (`records` is still to come.) `ArchitectureTest` checks it, with one exception: `DeepLink` names `MainActivity`.
 
-Tests: `app/src/test` — plain JUnit 4 on the JVM (no Robolectric), fakes for `AiClient`, `GmailSource`, `PendingImportStore`, `PdfUnlocker`; `org.json` added as a test dependency. `app/src/androidTest` — `HistoryMigrationTest` (Room `MigrationTestHelper`), `PdfBoxUnlockerTest`.
+Tests: `app/src/test` — plain JUnit 4 on the JVM (no Robolectric), fakes for `AiClient`, `GmailSource`, `PendingImportStore`, `PdfUnlocker`; `org.json` added as a test dependency. `app/src/androidTest` — `HistoryMigrationTest` and `FinanceMigrationTest` (Room `MigrationTestHelper`), `FinanceStoreTest`, `DeepLinkTest`, `PdfBoxUnlockerTest`, `ScanPagesTest`, `XlsxOnPhoneTest`.
 
 ## House conventions (reviewers enforce these)
 
@@ -68,7 +68,7 @@ Tests: `app/src/test` — plain JUnit 4 on the JVM (no Robolectric), fakes for `
 - DataStore keys live in `SettingsKeys`. **Their string names are persisted: never rename, reuse or change a key's type.** Reads go through `Preferences.x()` + `Context.xFlow()` with `.distinctUntilChanged()`; multi-key writes happen in **one** `dataStore.edit {}`.
 - `backup_rules.xml` (Android 11) and `data_extraction_rules.xml` (12+) must stay in step; they include the DB, the DataStore file, the locale file and `theme_mirror.xml`, and deliberately exclude Firebase/Google identifiers. Any new persisted file must be consciously included or excluded in **both**.
 - **Finance data is kept apart**: `finance.db` and its key live in `noBackupFilesDir`, so they're in no backup rule on purpose. `FinanceStore` never deletes data because it can't be read; it says so (`FinanceAccess.Unreadable`) and the user restores or starts over. The Keystore key isn't tied to the screen lock, as Android destroys such keys when the lock is removed: `FinanceLock` guards the screens, encryption guards the files.
-- Finance money is whole minor units (`Long`), not `Float`. Only an account's last 4 digits are kept, also inside descriptions, details and references (`withoutOwners`: a number after the word for an account, a card number that passes its check, and any country's IBAN that passes its own), and never the statement file. `FinanceSnapshot` must hold every table (`FinanceRulesTest`), or a backup would leave one out.
+- Finance money is whole minor units (`Long`), not `Double` as in `History`. Only an account's last 4 digits are kept, also inside descriptions, details and references (`withoutOwners`: a number after the word for an account, a card number that passes its check, and any country's IBAN that passes its own), and never the statement file. `FinanceSnapshot` must hold every table (`FinanceRulesTest`), or a backup would leave one out.
 - The PDF password is AES-GCM encrypted with an AndroidKeyStore key; a key lost after restore removes the stored value.
 
 **AI & privacy**

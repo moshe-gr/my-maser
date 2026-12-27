@@ -5,8 +5,8 @@ Mission: protect the user's stored records — entity/schema changes, migrations
 
 ## App specifics
 
-- `HistoryDb` (`data/HistoryDb.kt`), file `history.db`, **version 10**, entities `History`, `ExchangeRate` (composite PK `epochDay`+`currency`), `PendingImport` (PK `messageId`).
-- Migrations are `AutoMigration(from, to[, spec])`; specs: `DropAttachments` (`@DeleteColumn`), `MarkTaxOnlyAsCredit` (data fix in `onPostMigrate`). 8→9 and 9→10 only add columns, with defaults or nullable.
+- `HistoryDb` (`data/HistoryDb.kt`), file `history.db`, **version 11**, entities `History`, `ExchangeRate` (composite PK `epochDay`+`currency`), `PendingImport` (PK `messageId`).
+- Migrations are `AutoMigration(from, to[, spec])`; specs: `DropAttachments` (`@DeleteColumn`), `MarkTaxOnlyAsCredit` (data fix in `onPostMigrate`). `MakeAmountsExact` (10→11, no change of schema: amounts stored as `Float`s become what was typed, see `withoutFloatNoise`). 8→9 and 9→10 only add columns, with defaults or nullable.
 - Schemas exported by KSP to `app/schemas/com.example.mymaser.data.HistoryDb/<version>.json` and must be committed; the androidTest source set reads them.
 - `HistoryMigrationTest` (androidTest, `MigrationTestHelper`) covers data-changing migrations.
 - **No `fallbackToDestructiveMigration`** — on purpose. `HistoryDb.getInstance` double-checked singleton with `applicationContext`.
@@ -14,7 +14,7 @@ Mission: protect the user's stored records — entity/schema changes, migrations
 - `PendingImport` status strings are interpolated into `@Query` SQL via `const val`s; one unused column (`subject`) was kept to avoid a version bump.
 - `MultiCurrencyMigration` is a one-time **data** migration driven by a DataStore flag, not a Room migration.
 
-- `FinanceDb` (`finance/data/FinanceDb.kt`), file `finance.db`, **version 3**, opened with SQLCipher's `SQLCipherDriver`; entities `Account`, `Statement`, `Txn`, `StatementLayout`, `ShopRule`, `Budget`, `Goal`, `Holding`, `BalancePoint`, `LoanTerms`. Same rules: exported schema, `AutoMigration`, never destructive. A backup file is this same database under the user's password, so an old backup goes through the same migrations.
+- `FinanceDb` (`finance/data/FinanceDb.kt`), file `finance.db`, **version 4**, opened with SQLCipher's `SQLCipherDriver`; entities `Account`, `Statement`, `Txn`, `StatementLayout`, `ShopRule`, `Budget`, `Goal`, `Holding`, `BalancePoint`, `LoanTerms`. Same rules: exported schema, `AutoMigration`, never destructive. A backup file is this same database under the user's password, so an old backup goes through the same migrations.
 
 ## Checklist
 

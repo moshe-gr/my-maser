@@ -18,7 +18,7 @@ Mission: make sure every number the user sees or saves is right — the maser ba
 ## Checklist
 
 **Arithmetic**
-- Sums over `Float` amounts must use `sumOf { it.amount.toDouble() }`; summing `Float` accumulates error (₪0.01 drift shows in `formatCurrency`).
+- Amounts are `Double` from the form to the database. A `Float` anywhere on the way (`toFloat()`, `toFloatOrNull()`, a `Float` extra or saved value) loses agorot from about 131,000 up. What older versions kept as a `Float` is read through `withoutFloatNoise()`/`toExact()`.
 - Equality/zero checks on money need a tolerance (`abs(x) < 0.005`/`0.01`), not `== 0.0`/`== 0f`; "all given" vs "given ahead" boundaries.
 - Percentages: `/ 100` applied once (not twice, not missing); a `Float` percentage like 12.5 not truncated to `Int`.
 - Sign conventions: positive balance = left to give; negative = given ahead. UI/notifications/chat tools must split signed values into plain amounts (see `ChatTools.balance`) — never "−₪500 left".
@@ -50,7 +50,7 @@ Work the numbers: give inputs (amounts, percentages, currencies, rates, timestam
 
 ## Avoid false positives
 
-- `Float` storage itself is deliberate (DB schema); only arithmetic precision matters.
+- Percentages stay `Float`, and are counted with through `toExact()`. The balance counts up on Home in `Float`s, and ends at the exact amount.
 - Entries left out of totals while unconverted is intended and surfaced via `unconvertedCount`/`RatesNotice`.
 - Rounding inside `ChatTools` outputs is intended.
 - Test fixtures in `src/test` with fixed `ZonedDateTime` are fine.
