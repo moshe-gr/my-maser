@@ -13,7 +13,7 @@ class ImportStateTest {
     private fun review(name: String) = ImportState.Review(
         entries = listOf(
             ReviewEntry(
-                ExtractedEntry(true, name, 180F, "ILS", date = null, onPhone = true),
+                ExtractedEntry(true, name, 180.0, "ILS", date = null, onPhone = true),
                 documentName = null
             )
         ),

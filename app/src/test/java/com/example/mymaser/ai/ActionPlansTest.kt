@@ -26,7 +26,7 @@ class ActionPlansTest {
         id = nextId++,
         timeStamp = LocalDate.parse(day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
         name = name,
-        amount = amount.toFloat(),
+        amount = amount.toDouble(),
         isDonation = donation,
         maserPercentage = 10F
     )
@@ -77,6 +77,12 @@ class ActionPlansTest {
     }
 
     @Test
+    fun `a large amount is added exactly`() {
+        val add = proposal(RecordAction.Add("Shul", 1_234_567.89)).adds.single()
+        assertEquals(1_234_567.89, add.entry.amount, 0.0)
+    }
+
+    @Test
     fun `an entry that looks logged already says so`() {
         val action =
             RecordAction.Add(
@@ -119,8 +125,8 @@ class ActionPlansTest {
         val adds = proposal(RecordAction.AddUsual(QuerySubject.Donations), usual).adds
         assertEquals(
             listOf(
-                Triple("Yad Eliezer", 180F, LocalDate.of(2026, 11, 5)),
-                Triple("Ezer Mizion", 360F, LocalDate.of(2026, 11, 12))
+                Triple("Yad Eliezer", 180.0, LocalDate.of(2026, 11, 5)),
+                Triple("Ezer Mizion", 360.0, LocalDate.of(2026, 11, 12))
             ),
             adds.map { Triple(it.entry.name, it.entry.amount, it.entry.date) }
         )
@@ -150,8 +156,8 @@ class ActionPlansTest {
     @Test
     fun `the last one is changed, and only it`() {
         val last = matching(donations.copy(sort = QuerySort.Newest, limit = 1))
-        val proposal = proposal(RecordAction.Change(last, EntryPatch(amount = 200F)))
-        assertEquals(mapOf(4 to EntryPatch(amount = 200F)), proposal.edits)
+        val proposal = proposal(RecordAction.Change(last, EntryPatch(amount = 200.0)))
+        assertEquals(mapOf(4 to EntryPatch(amount = 200.0)), proposal.edits)
         assertFalse(proposal.chooseFrom)
         assertEquals(data.entries.map { it.id }.toSet(), proposal.knownIds)
     }
@@ -298,7 +304,7 @@ class ActionPlansTest {
     fun `what can't be done to an entry isn't prepared`() {
         val income = matching(RecordQuery(QueryMeasure.Entries, QuerySubject.Income))
         assertNull(prepareAction(RecordAction.Change(income, EntryPatch(receipt = "12")), data))
-        val dollars = RecordAction.Change(income, EntryPatch(amount = 5F), currency = "USD")
+        val dollars = RecordAction.Change(income, EntryPatch(amount = 5.0), currency = "USD")
         assertNull(prepareAction(dollars, data))
         val everyone = matching(donations, every = true)
         assertNull(prepareAction(RecordAction.Change(everyone, EntryPatch(receipt = "12")), data))

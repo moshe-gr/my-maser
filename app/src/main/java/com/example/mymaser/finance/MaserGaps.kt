@@ -124,7 +124,7 @@ private fun daysFrom(day: LocalDate, one: Txn, countedOn: LocalDate): Long = min
 
 private fun daysFor(isIncome: Boolean) = if (isIncome) INCOME_DAYS else DONATION_DAYS
 
-private fun History.minor() = (amount.toDouble() * MINOR_PER_UNIT).roundToLong()
+private fun History.minor() = (amount * MINOR_PER_UNIT).roundToLong()
 
 /** What of [sorted] isn't in [history], from when its records start and at most a year back. */
 fun findMaserGaps(
@@ -262,7 +262,7 @@ fun toReview(
             isDonation = !one.isIncome,
             name = nameIn(one.txn.description),
             // Without what a card's refunds explain of what its company paid in.
-            amount = minorToAmount(abs(one.counted)).toFloat(),
+            amount = minorToAmount(abs(one.counted)),
             currency = one.txn.currency,
             date = one.countedOn
         )

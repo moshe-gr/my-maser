@@ -111,7 +111,7 @@ private fun ChatData.adding(action: RecordAction.Add): QueryAnswer? {
     val entry = ExtractedEntry(
         isDonation = isDonation,
         name = last?.name?.trim() ?: action.name.trim(),
-        amount = action.amount.toFloat(),
+        amount = action.amount,
         currency = action.currency ?: currency,
         date = action.date ?: now.toLocalDate(),
         taxCredit = taxCredit
@@ -180,7 +180,7 @@ internal fun ChatData.toReview(usual: Prefill): ReviewEntry = toReview(
     ExtractedEntry(
         isDonation = usual.isDonation,
         name = usual.name,
-        amount = usual.amount ?: 0F,
+        amount = usual.amount ?: 0.0,
         currency = usual.currency ?: currency,
         date = now.toLocalDate(),
         taxCredit = usual.taxCredit

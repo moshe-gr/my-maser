@@ -23,6 +23,12 @@ private val MIN_DONATION_BY_YEAR = mapOf(
     2026 to 207.0
 )
 
+/**
+ * Adding up leaves a total off by a hair, always less than this, while the smallest amount is
+ * 0.00001. A total of exactly the minimum mustn't count as past it.
+ */
+private const val SUM_NOISE = 0.000001
+
 fun minimumTaxCreditDonation(year: Int): Double = MIN_DONATION_BY_YEAR[year]
     ?: MIN_DONATION_BY_YEAR.getValue(
         year.coerceIn(MIN_DONATION_BY_YEAR.keys.min(), MIN_DONATION_BY_YEAR.keys.max())
@@ -37,13 +43,13 @@ data class TaxYearCredit(
     val income: Double,
     val minimum: Double = minimumTaxCreditDonation(year)
 ) {
-    val reachedMinimum: Boolean get() = eligible > minimum
+    val reachedMinimum: Boolean get() = eligible > minimum + SUM_NOISE
 
     /** The most that can earn credit, or null when no income is logged to estimate it from. */
     val cap: Double? get() = income.takeIf { it > 0 }?.let { it * TAX_CREDIT_INCOME_CAP }
 
     /** Eligible donations above [cap], which earn no credit. */
-    val overCap: Double get() = cap?.let { maxOf(eligible - it, 0.0) } ?: 0.0
+    val overCap: Double get() = cap?.let { eligible - it }?.takeIf { it > SUM_NOISE } ?: 0.0
 
     val credit: Double
         get() = if (reachedMinimum) minOf(eligible, cap ?: eligible) * TAX_CREDIT_RATE else 0.0
@@ -64,8 +70,8 @@ fun taxYearCredit(
     return TaxYearCredit(
         year = year,
         eligible =
-            inYear.filter { it.isTaxCreditDonation }.sumOf { it.amount.toDouble() } + extraEligible,
-        income = inYear.filter { !it.isDonation }.sumOf { it.amount.toDouble() } + extraIncome
+            inYear.filter { it.isTaxCreditDonation }.sumOf { it.amount } + extraEligible,
+        income = inYear.filter { !it.isDonation }.sumOf { it.amount } + extraIncome
     )
 }
 

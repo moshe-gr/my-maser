@@ -15,7 +15,7 @@ Mission: find incorrect behavior that isn't primarily about maser/money math (`m
 - Duplicate submission: double-tap on Save/Log/Import saves twice; review sheet saving while a previous save is in flight; due card "Log" tapped twice (house pattern: disable after first tap).
 - Filters and search: `nameKey` normalisation applied on one side only; case/whitespace/Hebrew final-letter differences; `contains` vs `startsWith` inconsistent with the documented behavior.
 - Gmail importer bookkeeping: an email settled as `DONE` when it should be `RETRY`/left for later (locked PDF, network failure, quota), so it is never read again; or left un-settled so it's re-read and re-sent to Gemini every run.
-- Default values that change meaning: `0` vs `null` for "unknown amount"; empty list vs `null` for "not loaded"; `Prefill.amount = 0f` vs `null`.
+- Default values that change meaning: `0` vs `null` for "unknown amount"; empty list vs `null` for "not loaded"; `Prefill.amount = 0.0` vs `null`.
 - Copy-paste errors: income/donation branches swapped, `isDonation` passed where `isTaxOnly` was meant, wrong string resource for the branch.
 - Dead or contradictory branches after a refactor; a parameter that's accepted but ignored.
 

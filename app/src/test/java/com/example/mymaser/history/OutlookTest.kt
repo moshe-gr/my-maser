@@ -17,13 +17,13 @@ class OutlookTest {
     private fun at(year: Int, month: Int, day: Int) =
         ZonedDateTime.of(year, month, day, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
 
-    private fun income(name: String, time: Long, amount: Float, percentage: Float = 10F) =
+    private fun income(name: String, time: Long, amount: Double, percentage: Float = 10F) =
         History(timeStamp = time, name = name, amount = amount, maserPercentage = percentage)
 
     private fun donation(
         name: String,
         time: Long,
-        amount: Float,
+        amount: Double,
         taxCredit: Boolean = false,
         taxOnly: Boolean = false
     ) = History(
@@ -35,9 +35,9 @@ class OutlookTest {
         isTaxOnly = taxOnly
     )
 
-    private val salary = (6..10).map { income("Salary", at(2026, it, 20), 10000F) }
+    private val salary = (6..10).map { income("Salary", at(2026, it, 20), 10000.0) }
     private val pledge =
-        (6..10).map { donation("Pledge", at(2026, it, 25), 300F, taxCredit = true) }
+        (6..10).map { donation("Pledge", at(2026, it, 25), 300.0, taxCredit = true) }
 
     @Test
     fun `forecast months run to December and end at the balance`() {
@@ -69,11 +69,11 @@ class OutlookTest {
     @Test
     fun `pace compares maser given with maser owed at each income's percentage`() {
         val history = listOf(
-            income("Salary", at(2026, 1, 1), 10000F, percentage = 10F),
-            income("Bonus", at(2026, 2, 1), 10000F, percentage = 20F),
-            donation("Fund", at(2026, 3, 1), 1000F),
-            donation("Receipt", at(2026, 3, 2), 500F, taxOnly = true),
-            income("Old", at(2025, 12, 1), 50000F)
+            income("Salary", at(2026, 1, 1), 10000.0, percentage = 10F),
+            income("Bonus", at(2026, 2, 1), 10000.0, percentage = 20F),
+            donation("Fund", at(2026, 3, 1), 1000.0),
+            donation("Receipt", at(2026, 3, 2), 500.0, taxOnly = true),
+            income("Old", at(2025, 12, 1), 50000.0)
         )
         val pace = yearPace(history, now)!!
         assertEquals(20000.0, pace.income, 0.001)
@@ -83,15 +83,15 @@ class OutlookTest {
 
     @Test
     fun `no pace without income this year`() {
-        assertNull(yearPace(listOf(donation("Fund", at(2026, 3, 1), 100F)), now))
+        assertNull(yearPace(listOf(donation("Fund", at(2026, 3, 1), 100.0)), now))
     }
 
     @Test
     fun `tax credit is 35 percent of marked donations once past the minimum`() {
         val history = listOf(
-            income("Salary", at(2026, 1, 1), 100000F),
-            donation("Fund", at(2026, 3, 1), 1000F, taxCredit = true),
-            donation("Other", at(2026, 3, 1), 5000F)
+            income("Salary", at(2026, 1, 1), 100000.0),
+            donation("Fund", at(2026, 3, 1), 1000.0, taxCredit = true),
+            donation("Other", at(2026, 3, 1), 5000.0)
         )
         val year = taxYearCredit(history, 2026, now)
         assertEquals(1000.0, year.eligible, 0.001)
@@ -103,7 +103,7 @@ class OutlookTest {
     fun `nothing is credited at or below the yearly minimum`() {
         val year =
             taxYearCredit(
-                listOf(donation("Fund", at(2026, 3, 1), 207F, taxCredit = true)),
+                listOf(donation("Fund", at(2026, 3, 1), 207.0, taxCredit = true)),
                 2026,
                 now
             )
@@ -112,10 +112,34 @@ class OutlookTest {
     }
 
     @Test
+    fun `the yearly minimum counts to the agora, however the total was added up`() {
+        fun year(vararg amounts: Double) = taxYearCredit(
+            amounts.map { donation("Fund", at(2026, 3, 1), it, taxCredit = true) },
+            2026,
+            now
+        )
+        assertTrue(93.04 + 50.0 + 63.96 > 207.0)
+        assertFalse(year(93.04, 50.0, 63.96).reachedMinimum)
+        assertFalse(year(63.96, 50.0, 93.04).reachedMinimum)
+        assertTrue(year(93.04, 50.0, 63.97).reachedMinimum)
+        assertTrue(year(207.00001).reachedMinimum)
+    }
+
+    @Test
+    fun `donations of just the income cap aren't above it`() {
+        val history = listOf(
+            income("Salary", at(2026, 1, 1), 1234.1),
+            donation("Fund", at(2026, 3, 1), 370.23, taxCredit = true)
+        )
+        assertTrue(370.23 > 1234.1 * TAX_CREDIT_INCOME_CAP)
+        assertEquals(0.0, taxYearCredit(history, 2026, now).overCap, 0.0)
+    }
+
+    @Test
     fun `donations above 30 percent of logged income get no credit`() {
         val history = listOf(
-            income("Salary", at(2026, 1, 1), 10000F),
-            donation("Fund", at(2026, 3, 1), 4000F, taxCredit = true)
+            income("Salary", at(2026, 1, 1), 10000.0),
+            donation("Fund", at(2026, 3, 1), 4000.0, taxCredit = true)
         )
         val year = taxYearCredit(history, 2026, now)
         assertEquals(1000.0, year.overCap, 0.001)
@@ -125,8 +149,8 @@ class OutlookTest {
     @Test
     fun `tax years cover this year and six back, and tax-only alone doesn't count`() {
         val history = listOf(
-            donation("Fund", at(2021, 5, 1), 1000F, taxCredit = true),
-            donation("Receipt", at(2026, 5, 1), 1000F, taxOnly = true)
+            donation("Fund", at(2021, 5, 1), 1000.0, taxCredit = true),
+            donation("Receipt", at(2026, 5, 1), 1000.0, taxOnly = true)
         )
         val years = taxCreditYears(history, now)
         assertEquals((2026 downTo 2020).toList(), years.map { it.year })
@@ -155,8 +179,8 @@ class OutlookTest {
         val months = (9..12).map { 2025 to it } + (2026 to 1)
         val history = months.flatMap { (year, month) ->
             listOf(
-                income("Salary", at(year, month, 20), 10000F),
-                donation("Pledge", at(year, month, 25), 500F, taxCredit = true)
+                income("Salary", at(year, month, 20), 10000.0),
+                donation("Pledge", at(year, month, 25), 500.0, taxCredit = true)
             )
         }
         val forecast = forecastYearEnd(history, 0.0, february, requireRecurringIncome = false)
@@ -168,11 +192,11 @@ class OutlookTest {
     @Test
     fun `overview totals, compares and ranks names`() {
         val history = listOf(
-            income("Salary", at(2026, 3, 1), 10000F),
-            donation("Fund", at(2026, 3, 2), 600F),
-            donation("fund ", at(2026, 4, 2), 400F),
-            donation("Shul", at(2026, 4, 3), 500F, taxOnly = true),
-            income("Salary", at(2025, 3, 1), 8000F)
+            income("Salary", at(2026, 3, 1), 10000.0),
+            donation("Fund", at(2026, 3, 2), 600.0),
+            donation("fund ", at(2026, 4, 2), 400.0),
+            donation("Shul", at(2026, 4, 3), 500.0, taxOnly = true),
+            income("Salary", at(2025, 3, 1), 8000.0)
         )
         val overview = computeOverview(history, SummaryPeriod.ThisYear, now)
         assertEquals(10000.0, overview.current.income, 0.001)

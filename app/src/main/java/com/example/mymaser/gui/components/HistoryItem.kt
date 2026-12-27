@@ -91,7 +91,7 @@ private fun EntryAmount(
     Column(horizontalAlignment = alignment) {
         Text(
             text = formatSignedCurrency(
-                history.amount.toDouble(),
+                history.amount,
                 history.isDonation,
                 history.currency
             ),
@@ -102,7 +102,7 @@ private fun EntryAmount(
             Text(
                 text = stringResource(
                     R.string.originally_amount,
-                    formatCurrency(original.amount.toDouble(), currencyCode = original.currency)
+                    formatCurrency(original.amount, currencyCode = original.currency)
                 ),
                 style = MaterialTheme.typography.bodySmall.tabular,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -114,7 +114,7 @@ private fun EntryAmount(
 @ScreenPreviews
 @Composable
 private fun HistoryItemPreview() {
-    val salary = History(1, 1_794_000_000_000, "Salary from a company with a long name", 128000F)
+    val salary = History(1, 1_794_000_000_000, "Salary from a company with a long name", 128000.0)
     MaserPreview {
         Column(
             Modifier.padding(16.dp),
@@ -123,7 +123,7 @@ private fun HistoryItemPreview() {
             HistoryItem(
                 history = salary,
                 onClick = {},
-                original = salary.copy(amount = 35000F, currency = "USD"),
+                original = salary.copy(amount = 35000.0, currency = "USD"),
                 index = 0,
                 count = 2
             )
@@ -132,7 +132,7 @@ private fun HistoryItemPreview() {
                     id = 2,
                     timeStamp = 1_794_000_000_000,
                     name = "עזר מציון",
-                    amount = 180F,
+                    amount = 180.0,
                     isDonation = true,
                     taxCredit = true,
                     note = "Ask for a receipt"

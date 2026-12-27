@@ -385,7 +385,7 @@ private fun FromTo(@StringRes label: Int, from: String, to: String) =
 @Composable
 private fun ChangeText(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium)
 
-private fun History.formattedAmount() = formatCurrency(amount.toDouble(), currencyCode = currency)
+private fun History.formattedAmount() = formatCurrency(amount, currencyCode = currency)
 
 @ScreenPreviews
 @Composable
@@ -394,7 +394,7 @@ private fun ChangeReviewPreview() {
         id = 1,
         timeStamp = 1_794_000_000_000,
         name = "Yad Eliezer",
-        amount = 200F,
+        amount = 200.0,
         isDonation = true
     )
     MaserPreview {
@@ -405,7 +405,7 @@ private fun ChangeReviewPreview() {
                         ExtractedEntry(
                             isDonation = true,
                             name = "Bonei Olam",
-                            amount = 100F,
+                            amount = 100.0,
                             currency = "ILS",
                             date = LocalDate.of(2026, 9, 14),
                             taxCredit = true
@@ -416,7 +416,7 @@ private fun ChangeReviewPreview() {
                 edits = listOf(
                     EntryChange(
                         donation,
-                        donation.copy(amount = 250F, taxCredit = true, receipt = "10234"),
+                        donation.copy(amount = 250.0, taxCredit = true, receipt = "10234"),
                         documentName = "יד אליעזר (ע\"ר)"
                     ),
                     EntryChange(

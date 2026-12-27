@@ -6,7 +6,7 @@ import java.time.LocalDate
 /** Values to open the income or donation form with. */
 data class Prefill(
     val name: String,
-    val amount: Float?,
+    val amount: Double?,
     val currency: String?,
     val isDonation: Boolean,
     val isTaxOnly: Boolean = false,
@@ -24,7 +24,7 @@ fun Prediction.toPrefill() = Prefill(name, amount, currency, isDonation, isTaxOn
 /** A confirmed entry ready to store, with the time it happened. */
 data class NewEntry(
     val name: String,
-    val amount: Float,
+    val amount: Double,
     val currency: String,
     val isDonation: Boolean,
     val timeStamp: Long = System.currentTimeMillis(),
@@ -67,7 +67,7 @@ fun NewEntry.toHistory(usualPercentage: Float) = History(
 /** What the edit dialog can change on a stored entry. */
 data class EntryEdit(
     val name: String,
-    val amount: Float,
+    val amount: Double,
     val isTaxOnly: Boolean,
     val taxCredit: Boolean,
     val rate: Float,
@@ -109,7 +109,7 @@ fun History.applyEdit(edit: EntryEdit): History = copy(
 /** A quick-add note opened in the form, to learn its wording from what the user saves. */
 data class QuickNote(
     val template: String,
-    val amount: Float,
+    val amount: Double,
     /** What the form was filled in with. */
     val currency: String?,
     val namesCurrency: Boolean,

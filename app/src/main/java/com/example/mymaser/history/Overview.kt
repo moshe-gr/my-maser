@@ -61,8 +61,8 @@ fun computeOverview(history: List<History>, period: SummaryPeriod, now: ZonedDat
             val inMonth = history.filter { YearMonth.from(it.localDate(now.zone)) == month }
             MonthPair(
                 month,
-                inMonth.filter { !it.isDonation }.sumOf { it.amount.toDouble() },
-                inMonth.filter { it.isDonation }.sumOf { it.amount.toDouble() }
+                inMonth.filter { !it.isDonation }.sumOf { it.amount },
+                inMonth.filter { it.isDonation }.sumOf { it.amount }
             )
         },
         topDonations = topNames(inPeriod.filter { it.isDonation }),
@@ -71,10 +71,10 @@ fun computeOverview(history: List<History>, period: SummaryPeriod, now: ZonedDat
 }
 
 private fun totals(entries: List<History>) = PeriodTotals(
-    income = entries.filter { !it.isDonation }.sumOf { it.amount.toDouble() },
-    donations = entries.filter { it.isDonation }.sumOf { it.amount.toDouble() },
-    maserDonations = entries.filter { it.isMaserDonation }.sumOf { it.amount.toDouble() },
-    maserChange = entries.sumOf { it.maserDelta.toDouble() }
+    income = entries.filter { !it.isDonation }.sumOf { it.amount },
+    donations = entries.filter { it.isDonation }.sumOf { it.amount },
+    maserDonations = entries.filter { it.isMaserDonation }.sumOf { it.amount },
+    maserChange = entries.sumOf { it.maserDelta }
 )
 
 /** The months a year-bound period covers; otherwise the last twelve. */
@@ -88,13 +88,13 @@ private fun chartMonths(period: SummaryPeriod, now: ZonedDateTime): List<YearMon
 }
 
 private fun topNames(entries: List<History>): List<NameShare> {
-    val all = entries.sumOf { it.amount.toDouble() }
+    val all = entries.sumOf { it.amount }
     if (all <= 0) return emptyList()
     return entries.groupBy { nameKey(it.name) }
         .filterKeys { it.isNotEmpty() }
         .values
         .map { group ->
-            val total = group.sumOf { it.amount.toDouble() }
+            val total = group.sumOf { it.amount }
             val latest = group.maxBy { it.timeStamp }
             NameShare(latest.name.trim(), total, total / all, latest.id)
         }

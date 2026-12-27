@@ -29,7 +29,7 @@ class QueryAnswersTest {
         id = nextId++,
         timeStamp = LocalDate.parse(day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
         name = name,
-        amount = amount.toFloat(),
+        amount = amount.toDouble(),
         isDonation = donation,
         maserPercentage = 10F
     )
@@ -285,7 +285,7 @@ class QueryAnswersTest {
             opened++
             val shown = filterHistory(entries, open, now, DayOfWeek.SUNDAY)
             assertEquals("$row", row.count, shown.size)
-            assertEquals("$row", row.total, shown.sumOf { it.amount.toDouble() }, 0.001)
+            assertEquals("$row", row.total, shown.sumOf { it.amount }, 0.001)
         }
         assertEquals(12, opened)
         assertTrue(records(donations.copy(min = 100.0)).rows.all { it.open == null })

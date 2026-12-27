@@ -26,7 +26,7 @@ class AnswerActionsTest {
         id = nextId++,
         timeStamp = LocalDate.parse(day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
         name = name,
-        amount = amount.toFloat(),
+        amount = amount.toDouble(),
         isDonation = donation,
         maserPercentage = 10F
     )
@@ -106,12 +106,12 @@ class AnswerActionsTest {
 
     @Test
     fun `a next step's button prepares just what its card says`() {
-        val shul = Prefill("Shul", 50F, "USD", isDonation = true, taxCredit = true)
+        val shul = Prefill("Shul", 50.0, "USD", isDonation = true, taxCredit = true)
         val give = NextStep.GiveMaser(900.0, "ILS", listOf(shul), incomeId = 1).action(data)
         val given = (give as AppAction.Review).proposal
         val gift = given.adds.single()
         assertEquals(
-            ExtractedEntry(true, "Shul", 50F, "USD", now.toLocalDate(), taxCredit = true),
+            ExtractedEntry(true, "Shul", 50.0, "USD", now.toLocalDate(), taxCredit = true),
             gift.entry
         )
         assertFalse(gift.isTaxOnly)
@@ -127,7 +127,7 @@ class AnswerActionsTest {
             AppAction.ShowHistory(
                 HistoryQuery(text = "Vaad", nameOnly = true, type = TypeFilter.Donations)
             ),
-            NextStep.AmountChanged(entries.first(), 60F).action(data)
+            NextStep.AmountChanged(entries.first(), 60.0).action(data)
         )
         assertEquals(
             AppAction.ShowHistory(HistoryQuery(type = TypeFilter.NoReceipt)),

@@ -1,5 +1,7 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.core.roundedToCents
+import com.example.mymaser.core.usableAmount
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.document.normalizeCurrency
 import com.example.mymaser.document.parseDate
@@ -26,7 +28,6 @@ import java.time.YearMonth
 import java.time.ZonedDateTime
 import java.time.format.DateTimeParseException
 import kotlin.math.abs
-import kotlin.math.roundToLong
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -650,7 +651,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             "to" to filter.range.to?.toString(),
             "income_total" to incomes.total(),
             "income_count" to incomes.size,
-            "maser_from_income" to round(incomes.sumOf { it.maserDelta.toDouble() }),
+            "maser_from_income" to round(incomes.sumOf { it.maserDelta }),
             "all_donations_total_including_tax_only" to donations.total(),
             "all_donations_count" to donations.size,
             "maser_donations_total" to maser.total(),
@@ -748,7 +749,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             put("income_total", incomes.total())
             put("income_count", incomes.size)
             put("income_average", incomes.average())
-            put("maser_from_income", round(incomes.sumOf { it.maserDelta.toDouble() }))
+            put("maser_from_income", round(incomes.sumOf { it.maserDelta }))
         }
         if (donations.isNotEmpty()) {
             put("donations_total", donations.total())
@@ -764,7 +765,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         }
     }
 
-    private fun List<History>.average() = round(sumOf { it.amount.toDouble() } / size)
+    private fun List<History>.average() = round(sumOf { it.amount } / size)
 
     private fun noteIf(needed: Boolean, note: () -> String): Map<String, Any?> =
         if (needed) mapOf("note" to note()) else emptyMap()
@@ -1017,7 +1018,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 pairs("name_differs_same_amount_and_date", nameDiffers)
                 put(
                     "in_records_but_not_marked_tax_credit_total",
-                    round(notMarkedTaxCredit.sumOf { it.record.amount.toDouble() })
+                    round(notMarkedTaxCredit.sumOf { it.record.amount })
                 )
                 pairs("in_records_but_not_marked_tax_credit", notMarkedTaxCredit)
                 if (hasReceiptNumbers) {
@@ -1086,7 +1087,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             put(
                 "added_donations_counting_toward_maser_totals",
                 toMaser.groupBy { it.entry.currency }
-                    .mapValues { [_, adds] -> round(adds.sumOf { it.entry.amount.toDouble() }) }
+                    .mapValues { [_, adds] -> round(adds.sumOf { it.entry.amount }) }
             )
             put("possibly_already_logged_count", proposal.adds.count { it.loggedAs != null })
             put("edit_count", proposal.edits.size)
@@ -1209,7 +1210,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                     entry = ExtractedEntry(
                         isDonation = comparison.set != RecordSet.Income,
                         name = group,
-                        amount = item.amount.toFloat(),
+                        amount = item.amount,
                         currency = item.currency ?: comparison.compared.currency,
                         date = item.date,
                         taxCredit = comparison.set == RecordSet.TaxCredit,
@@ -1290,7 +1291,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         }
 
         private fun SplitMoney.reason(): String {
-            val total = round(records.sumOf { it.amount.toDouble() })
+            val total = round(records.sumOf { it.amount })
             return if (records.size > 1) {
                 "the app already has ${records.size} entries for this, $total together, so it " +
                     "would count twice; if it's something else, use $CHANGES"
@@ -1317,7 +1318,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 data.storedById[match.record.id]?.currency != currency ->
                     "logged in another currency than the document's"
 
-                else -> return edit(match, EntryPatch(amount = match.item.amount.toFloat()))
+                else -> return edit(match, EntryPatch(amount = match.item.amount))
             }
             refuse(match.record.name, round(match.item.amount), reason)
         }
@@ -1384,9 +1385,10 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         fun change(args: Map<String, JsonElement>) {
             val action = args.choice("action", ACTIONS)
             requireNotNull(action) { "action must be one of $ACTIONS" }
-            val amount = args.number("amount")
-            require(amount == null || isUsableAmount(amount)) {
-                "amount must be positive, and not too large or small to save"
+            val amount = args.number("amount")?.let {
+                requireNotNull(usableAmount(it)) {
+                    "amount must be positive, and not too large or small to save"
+                }
             }
             val date = args.text("date")?.let { inRange(parseDate(it) ?: date(it)) }
             require(!isAfterToday(date)) { FUTURE_DATE }
@@ -1411,7 +1413,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                     entry = ExtractedEntry(
                         isDonation = kind == KIND_DONATION,
                         name = name,
-                        amount = amount.toFloat(),
+                        amount = amount,
                         currency = currency ?: data.currency,
                         date = date,
                         receipt = receipt
@@ -1445,7 +1447,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             require(stored.isDonation || receipt == null) { NO_INCOME_RECEIPT }
             val patch = EntryPatch(
                 name = args.text("name"),
-                amount = amount?.toFloat(),
+                amount = amount,
                 date = date,
                 isTaxOnly = donationType?.let { it == CATEGORY_TAX_ONLY },
                 taxCredit = taxCredit,
@@ -1464,7 +1466,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 unreadable ?: "the entry is already so"
             }
             if (after(merged) == stored) edits -= stored.id else edits[stored.id] = merged
-            unreadable?.let { refuse(stored.name, round(stored.amount.toDouble()), it) }
+            unreadable?.let { refuse(stored.name, round(stored.amount), it) }
         }
 
         private fun rememberName(args: Map<String, JsonElement>) {
@@ -1500,7 +1502,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             estimatedDate: LocalDate = today
         ) {
             if (isAfterToday(entry.date)) {
-                refuse(documentName ?: entry.name, round(entry.amount.toDouble()), FUTURE_DATE)
+                refuse(documentName ?: entry.name, round(entry.amount), FUTURE_DATE)
                 return
             }
             val sameKind = known.getOrPut(entry.isDonation) {
@@ -1591,7 +1593,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
                 "maser_donations" to donations.filter { it.isMaserDonation }.total(),
                 "tax_only_donations" to donations.filter { it.isTaxOnlyDonation }.total(),
                 "tax_credit_donations" to donations.filter { it.isTaxCreditDonation }.total(),
-                "maser_from_income" to round(incomes.sumOf { it.maserDelta.toDouble() })
+                "maser_from_income" to round(incomes.sumOf { it.maserDelta })
             )
         }
         return mapOf("currency" to data.currency, "year" to year, "months" to months) +
@@ -1660,9 +1662,9 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         put("date", localDate(data.now.zone).toString())
         put("kind", if (isDonation) KIND_DONATION else KIND_INCOME)
         put("name", name.trim())
-        put("amount", round(amount.toDouble()))
+        put("amount", round(amount))
         data.storedById[id]?.takeIf { it.currency != currency }?.let {
-            put("logged_amount", round(it.amount.toDouble()))
+            put("logged_amount", round(it.amount))
             put("logged_currency", it.currency)
         }
         if (isDonation) {
@@ -1670,7 +1672,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
             put("tax_credit", taxCredit)
             if (receipt.isNotBlank()) put(RECEIPT_NUMBER, receipt)
         } else {
-            put("maser_created", round(maserDelta.toDouble()))
+            put("maser_created", round(maserDelta))
         }
         if (note.isNotBlank()) put(NOTE, note)
         if (followUp) put(FOLLOW_UP, true)
@@ -1708,15 +1710,11 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         reference?.let { put("reference", it) }
     }
 
-    /** Whether it's still an amount as entries store it: a tiny one becomes 0, a huge one infinite. */
-    private fun isUsableAmount(amount: Double): Boolean =
-        amount.toFloat().let { it > 0F && it.isFinite() }
-
     private fun JsonObject.toDocumentItem(): DocumentItem {
         val name = text("name")
         requireNotNull(name) { "every item needs a name" }
-        val amount = number("amount")
-        require(amount != null && isUsableAmount(amount)) { "every item needs a positive amount" }
+        val amount = number("amount")?.let(::usableAmount)
+        requireNotNull(amount) { "every item needs a positive amount" }
         return DocumentItem(
             date = text("date")?.let { inRange(parseDate(it) ?: date(it)) },
             name = name,
@@ -1726,7 +1724,7 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         )
     }
 
-    private fun List<History>.total() = round(sumOf { it.amount.toDouble() })
+    private fun List<History>.total() = round(sumOf { it.amount })
 
     private fun List<History>.topNames(): List<Map<String, Any>> =
         groupBy { spellingKey(it.name) }.values
@@ -1778,5 +1776,5 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         require(it.year in QUERY_YEARS) { "dates must be in $QUERY_YEARS, got $it" }
     }
 
-    private fun round(value: Double): Double = (value * 100).roundToLong() / 100.0
+    private fun round(value: Double): Double = value.roundedToCents().toDouble()
 }

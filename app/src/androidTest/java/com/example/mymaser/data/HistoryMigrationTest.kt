@@ -103,6 +103,41 @@ class HistoryMigrationTest {
         }
     }
 
+    @Test
+    fun amountsAreWhatWasTypedAfterUpgrade() = runBlocking {
+        val typed = listOf(19.99, 250_000.55, 0.12345, 1000.0, 180.5)
+        helper.createDatabase(10).use { db ->
+            db.prepare(
+                "INSERT INTO History" +
+                    "(timeStamp, name, amount, isDonation, maserPercentage, currency, isTaxOnly, " +
+                    "taxCredit, receipt, note, followUp) " +
+                    "VALUES (?, 'Fund', ?, 1, 12.5, 'USD', 0, 1, '12', 'Ask', 1)"
+            ).use { insert ->
+                typed.forEachIndexed { index, amount ->
+                    insert.bindLong(1, index.toLong())
+                    // As the app stored it until now.
+                    insert.bindDouble(2, amount.toFloat().toDouble())
+                    insert.step()
+                    insert.reset()
+                }
+            }
+        }
+        val db = helper.runMigrationsAndValidate(11)
+        val rows = db.prepare(
+            "SELECT amount, name, maserPercentage, currency, taxCredit, receipt, note, followUp " +
+                "FROM History ORDER BY timeStamp"
+        ).use { row ->
+            buildList {
+                while (row.step()) {
+                    add(row.getDouble(0) to (1..7).map(row::getText))
+                }
+            }
+        }
+        assertEquals(typed, rows.map { it.first })
+        val rest = listOf("Fund", "12.5", "USD", "1", "12", "Ask", "1")
+        assertEquals(List(typed.size) { rest }, rows.map { it.second })
+    }
+
     private companion object {
         const val DB = "migration-test"
     }

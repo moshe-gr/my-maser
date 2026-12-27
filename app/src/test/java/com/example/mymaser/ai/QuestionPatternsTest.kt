@@ -16,7 +16,7 @@ class QuestionPatternsTest {
     private val names = listOf("Yad Eliezer Fund", "Shul", "יד אליעזר", "מאיר פנים", "O'Neil & Co.")
 
     private fun dataWith(names: List<String>) =
-        names.map { History(name = it, amount = 1F, isDonation = true) }.let {
+        names.map { History(name = it, amount = 1.0, isDonation = true) }.let {
             ChatData(it, "ILS", balance = 0.0, forecast = null, now = now, shekelEntries = it)
         }
 

@@ -4,14 +4,12 @@ import android.content.res.Resources
 import com.example.mymaser.R
 import com.example.mymaser.ai.LocalAnswer
 import com.example.mymaser.ai.SuggestedQuestion
+import com.example.mymaser.core.roundedToCents
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.currency.formatCurrency
 import com.example.mymaser.gui.components.forecastText
 import com.example.mymaser.gui.components.monthYearLabel
 import kotlin.math.abs
-
-/** Below this the balance counts as zero, as on Home. */
-private const val ZERO_TOLERANCE = 0.005
 
 /** A projected credit that's higher by less than this isn't worth mentioning. */
 private const val NOTICEABLE = 0.5
@@ -62,9 +60,10 @@ private fun LocalAnswer.GivenThisYear.lines(resources: Resources, currency: Stri
 
 private fun LocalAnswer.MaserLeft.lines(resources: Resources, currency: String): List<String> {
     val amount = money(abs(balance), currency)
+    val sign = balance.roundedToCents().signum()
     val now = when {
-        balance > ZERO_TOLERANCE -> resources.getString(R.string.answer_balance_owed, amount)
-        balance < -ZERO_TOLERANCE -> resources.getString(R.string.answer_balance_ahead, amount)
+        sign > 0 -> resources.getString(R.string.answer_balance_owed, amount)
+        sign < 0 -> resources.getString(R.string.answer_balance_ahead, amount)
         else -> resources.getString(R.string.answer_balance_clear)
     }
     return listOfNotNull(now, forecast?.let { forecastText(it, resources, currency) })

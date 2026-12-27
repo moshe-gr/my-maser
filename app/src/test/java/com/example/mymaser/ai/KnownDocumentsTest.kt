@@ -175,8 +175,8 @@ class KnownDocumentsTest {
 
         fun amount(basis: MaserBasis) =
             entries.toExtracted(basis, "USD", LocalDate.of(2026, 12, 23)).single()
-        assertEquals(7_700.50f, amount(MaserBasis.Net).amount)
-        assertEquals(10_000f, amount(MaserBasis.Gross).amount)
+        assertEquals(7_700.50, amount(MaserBasis.Net).amount, 0.0)
+        assertEquals(10_000.0, amount(MaserBasis.Gross).amount, 0.0)
         assertEquals("ILS", amount(MaserBasis.Net).currency)
         assertEquals(LocalDate.of(2026, 11, 30), amount(MaserBasis.Net).date)
         assertTrue(amount(MaserBasis.Net).dateEstimated)

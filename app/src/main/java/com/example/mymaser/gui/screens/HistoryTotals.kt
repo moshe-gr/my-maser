@@ -54,7 +54,7 @@ internal fun EntryTotals(entries: List<History>, modifier: Modifier = Modifier) 
     AmountTotals(incomes, donations, modifier)
 }
 
-private fun List<History>.total() = sumOf { it.amount.toDouble() }
+private fun List<History>.total() = sumOf { it.amount }
 
 @Composable
 private fun AmountTotals(

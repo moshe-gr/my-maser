@@ -1,5 +1,6 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.core.isSameAmount
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZonedDateTime
@@ -76,17 +77,18 @@ fun matchSuggestions(rankedNames: List<String>, query: String, limit: Int): List
  * Entries made around today's day of the month are preferred, since recurring payments land on
  * similar dates. Among the most recent of those, each entry votes for its amount with weight
  * 1, 1/2, 1/3… by recency: a raise wins over an older amount, a one-off is outvoted by a
- * regular amount repeated three times, and ties go to the most recent.
+ * regular amount repeated three times, and ties go to the most recent. Amounts that are the same by
+ * [isSameAmount] vote together, for the latest of them.
  */
 fun suggestedAmount(
     entries: List<History>,
     name: String,
     isDonation: Boolean,
     now: ZonedDateTime
-): Float? = suggestAmount(entries, name, isDonation, now)?.amount
+): Double? = suggestAmount(entries, name, isDonation, now)?.amount
 
 /** An amount in the currency it was entered in. */
-data class AmountSuggestion(val amount: Float, val currency: String)
+data class AmountSuggestion(val amount: Double, val currency: String)
 
 /** [suggestedAmount] together with its currency; the same number in two currencies votes apart. */
 fun suggestAmount(
@@ -102,12 +104,17 @@ fun suggestAmount(
     val candidates = matching.filter { it.isDueAround(now) }
         .ifEmpty { matching }
         .take(AMOUNT_LOOKBACK)
-    return candidates.withIndex()
-        .groupBy({ AmountSuggestion(it.value.amount, it.value.currency) }, { it.index })
+    return candidates.indices
+        .groupBy { rank ->
+            candidates.first {
+                it.currency == candidates[rank].currency &&
+                    isSameAmount(it.amount, candidates[rank].amount)
+            }
+        }
         .maxWithOrNull(
-            compareBy<Map.Entry<AmountSuggestion, List<Int>>> { [_, ranks] ->
+            compareBy<Map.Entry<History, List<Int>>> { [_, ranks] ->
                 ranks.sumOf { 1.0 / (it + 1) }
             }.thenByDescending { [_, ranks] -> ranks.min() }
         )
-        ?.key
+        ?.key?.let { AmountSuggestion(it.amount, it.currency) }
 }

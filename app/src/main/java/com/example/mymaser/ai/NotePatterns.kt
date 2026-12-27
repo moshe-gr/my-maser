@@ -31,7 +31,7 @@ private const val NOTES_VERSION = 1
 /** The parts of a note: its wording without the amount and the day, and those. */
 internal class NoteWording(
     val template: String,
-    val amount: Float,
+    val amount: Double,
     val date: LocalDate?,
     val namesCurrency: Boolean
 )

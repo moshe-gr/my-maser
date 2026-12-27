@@ -3,6 +3,8 @@ package com.example.mymaser.reminders
 import android.content.Context
 import android.content.Intent
 import com.example.mymaser.MainActivity
+import com.example.mymaser.core.isUsableAmount
+import com.example.mymaser.core.toExact
 import com.example.mymaser.history.Prefill
 
 enum class AppDestination {
@@ -23,7 +25,10 @@ sealed interface DeepLink {
 
 private const val EXTRA_LINK = "com.example.mymaser.LINK"
 private const val EXTRA_NAME = "com.example.mymaser.NAME"
-private const val EXTRA_AMOUNT = "com.example.mymaser.AMOUNT"
+private const val EXTRA_AMOUNT = "com.example.mymaser.EXACT_AMOUNT"
+
+/** The amount as a `Float`, in a notification that was up before the app was updated. */
+private const val EXTRA_OLD_AMOUNT = "com.example.mymaser.AMOUNT"
 private const val EXTRA_CURRENCY = "com.example.mymaser.CURRENCY"
 private const val EXTRA_IS_DONATION = "com.example.mymaser.IS_DONATION"
 private const val EXTRA_IS_TAX_ONLY = "com.example.mymaser.IS_TAX_ONLY"
@@ -54,13 +59,23 @@ fun DeepLink.toIntent(context: Context): Intent = Intent(context, MainActivity::
     }
 }
 
-/** Reads a link from an intent built by [toIntent]; anything else gives null. */
+/**
+ * Reads a link from an intent built by [toIntent]; anything else gives null. Another app can send one
+ * too, so an amount the form couldn't show is left out.
+ */
 fun Intent.toDeepLink(): DeepLink? = when (getStringExtra(EXTRA_LINK)) {
     LINK_FORM -> getStringExtra(EXTRA_NAME)?.let { name ->
         DeepLink.OpenForm(
             Prefill(
                 name = name,
-                amount = if (hasExtra(EXTRA_AMOUNT)) getFloatExtra(EXTRA_AMOUNT, 0F) else null,
+                amount = when {
+                    hasExtra(EXTRA_AMOUNT) -> getDoubleExtra(EXTRA_AMOUNT, 0.0)
+
+                    hasExtra(EXTRA_OLD_AMOUNT) ->
+                        getFloatExtra(EXTRA_OLD_AMOUNT, 0F).toExact()
+
+                    else -> null
+                }?.takeIf(::isUsableAmount),
                 currency = getStringExtra(EXTRA_CURRENCY),
                 isDonation = getBooleanExtra(EXTRA_IS_DONATION, false),
                 isTaxOnly = getBooleanExtra(EXTRA_IS_TAX_ONLY, false),

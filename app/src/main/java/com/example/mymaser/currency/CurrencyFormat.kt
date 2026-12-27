@@ -1,26 +1,38 @@
 package com.example.mymaser.currency
 
 import androidx.core.text.BidiFormatter
+import com.example.mymaser.core.roundedToCents
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.round
 
-private const val WHOLE_TOLERANCE = 0.005
+/** Adding up the same amounts in another order leaves a total off by less than this part of it. */
+private const val NO_CHANGE = 1e-12
 
 fun formatCurrency(
     amount: Double,
     trimWholeDecimals: Boolean = false,
     currencyCode: String
 ): String {
-    val isWhole = abs(amount - round(amount)) < WHOLE_TOLERANCE
+    val symbol = SupportedCurrency.symbolFor(currencyCode)
+    val number = formatNumber(amount, trimWholeDecimals)
+    return BidiFormatter.getInstance().unicodeWrap("$symbol$number")
+}
+
+/**
+ * [amount] with two decimals in the user's locale. Half a cent is rounded up, as in the CSV: 10% of
+ * 100.25 is 10.03, where Android by itself makes it 10.02.
+ */
+internal fun formatNumber(amount: Double, trimWholeDecimals: Boolean): String {
+    val format = NumberFormat.getNumberInstance(Locale.getDefault())
+    if (!amount.isFinite()) return format.format(amount)
+    val rounded = amount.roundedToCents()
+    val isWhole = rounded.stripTrailingZeros().scale() <= 0
     val fractionDigits = if (trimWholeDecimals && isWhole) 0 else 2
-    val formattedNumber = NumberFormat.getNumberInstance(Locale.getDefault()).apply {
+    return format.apply {
         minimumFractionDigits = fractionDigits
         maximumFractionDigits = fractionDigits
-    }.format(amount)
-    val symbol = SupportedCurrency.symbolFor(currencyCode)
-    return BidiFormatter.getInstance().unicodeWrap("$symbol$formattedNumber")
+    }.format(rounded)
 }
 
 fun formatSignedCurrency(amount: Double, isNegative: Boolean, currencyCode: String): String {
@@ -29,15 +41,15 @@ fun formatSignedCurrency(amount: Double, isNegative: Boolean, currencyCode: Stri
         .unicodeWrap(sign + formatCurrency(abs(amount), false, currencyCode))
 }
 
-/** A [fraction] as a locale percentage; [signed] adds + or − except at exactly zero. */
+/** A [fraction] as a locale percentage; [signed] adds + or − except when nothing changed. */
 fun formatPercent(fraction: Double, signed: Boolean = false, maxFractionDigits: Int = 0): String {
     val text = NumberFormat.getPercentInstance(Locale.getDefault())
         .apply { maximumFractionDigits = maxFractionDigits }
         .format(abs(fraction))
     return when {
         !signed -> text
-        fraction > 0 -> "+$text"
-        fraction < 0 -> "−$text"
+        fraction > NO_CHANGE -> "+$text"
+        fraction < -NO_CHANGE -> "−$text"
         else -> text
     }
 }

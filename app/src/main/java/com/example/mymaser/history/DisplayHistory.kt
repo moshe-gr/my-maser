@@ -29,12 +29,12 @@ fun toDisplay(
             entry
         } else {
             rates.convert(
-                entry.amount.toDouble(),
+                entry.amount,
                 entry.currency,
                 displayCurrency,
                 entry.epochDay(zone)
             )
-                ?.let { entry.copy(amount = it.toFloat(), currency = displayCurrency) }
+                ?.let { entry.copy(amount = it, currency = displayCurrency) }
                 ?: entry.also { unconverted++ }
         }
     }
@@ -47,7 +47,7 @@ data class BalanceAdjustment(val amount: Double, val currency: String, val epoch
 /** The old running total minus what the entries add up to, or null when they already agree. */
 fun openingAdjustment(storedTotal: Float?, entries: List<History>): Double? {
     val stored = storedTotal ?: return null
-    val difference = stored - entries.sumOf { it.maserDelta.toDouble() }
+    val difference = stored - entries.sumOf { it.maserDelta }
     return difference.takeIf { abs(it) >= 0.01 }
 }
 
@@ -58,7 +58,7 @@ fun maserBalance(
     displayCurrency: String,
     rates: RateTable
 ): Double {
-    val fromEntries = display.countable(displayCurrency).sumOf { it.maserDelta.toDouble() }
+    val fromEntries = display.countable(displayCurrency).sumOf { it.maserDelta }
     val fromAdjustment = adjustment?.let {
         rates.convert(it.amount, it.currency, displayCurrency, it.epochDay)
     } ?: 0.0

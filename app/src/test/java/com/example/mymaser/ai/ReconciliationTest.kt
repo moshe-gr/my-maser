@@ -16,7 +16,7 @@ class ReconciliationTest {
 
     private fun donation(
         name: String,
-        amount: Float,
+        amount: Double,
         date: LocalDate,
         taxCredit: Boolean = true,
         taxOnly: Boolean = false
@@ -59,7 +59,7 @@ class ReconciliationTest {
     fun `the same donation a few days apart matches`() {
         val result = compare(
             listOf(item("Yad Eliezer", 500.0, day(3, 4))),
-            listOf(donation("Yad Eliezer", 500F, day(3, 1)))
+            listOf(donation("Yad Eliezer", 500.0, day(3, 1)))
         )
         assertEquals(1, result.matched.size)
         assertEquals(500.0, result.documentTotal, 0.0)
@@ -70,7 +70,7 @@ class ReconciliationTest {
     fun `names match despite legal-form words and containment`() {
         val result = compare(
             listOf(item("עזר מציון ע\"ר", 180.0, day(5, 10))),
-            listOf(donation("עזר מציון", 180F, day(5, 10)))
+            listOf(donation("עזר מציון", 180.0, day(5, 10)))
         )
         assertEquals(1, result.matched.size)
     }
@@ -79,7 +79,7 @@ class ReconciliationTest {
     fun `a remembered rename makes names match`() {
         val result = compare(
             listOf(item("Jerusalem Charity Fund", 100.0, day(6, 1))),
-            listOf(donation("Kupat", 100F, day(6, 20))),
+            listOf(donation("Kupat", 100.0, day(6, 20))),
             aliases = mapOf(aliasKey(true, "Jerusalem Charity Fund") to "Kupat")
         )
         assertEquals(1, result.dateDiffers.size)
@@ -93,8 +93,8 @@ class ReconciliationTest {
                 item("Lev Echad", 200.0, day(4, 1))
             ),
             listOf(
-                donation("Yad Eliezer", 500F, day(3, 2)),
-                donation("Lev Echad", 200F, day(4, 30))
+                donation("Yad Eliezer", 500.0, day(3, 2)),
+                donation("Lev Echad", 200.0, day(4, 30))
             )
         )
         assertEquals(listOf("Yad Eliezer"), result.amountDiffers.map { it.record.name })
@@ -106,7 +106,7 @@ class ReconciliationTest {
     fun `a name in another script pairs by amount and date`() {
         val result = compare(
             listOf(item("עזר מציון", 180.0, day(7, 7))),
-            listOf(donation("Ezer Mizion", 180F, day(7, 8)))
+            listOf(donation("Ezer Mizion", 180.0, day(7, 8)))
         )
         assertEquals(1, result.nameDiffers.size)
     }
@@ -119,7 +119,7 @@ class ReconciliationTest {
                 item("Shul", 100.0, day(2, 1)),
                 item("Shul", 100.0, day(3, 1))
             ),
-            listOf(donation("Shul", 100F, day(1, 1)), donation("Shul", 100F, day(2, 1)))
+            listOf(donation("Shul", 100.0, day(1, 1)), donation("Shul", 100.0, day(2, 1)))
         )
         assertEquals(2, result.matched.size)
         assertEquals(listOf(day(3, 1)), result.onlyInDocument.map { it.date })
@@ -129,7 +129,7 @@ class ReconciliationTest {
     fun `a donation logged without the tax credit mark is found`() {
         val result = compare(
             listOf(item("Lev Echad", 250.0, day(8, 1))),
-            listOf(donation("Lev Echad", 250F, day(8, 1), taxCredit = false))
+            listOf(donation("Lev Echad", 250.0, day(8, 1), taxCredit = false))
         )
         assertEquals(1, result.notMarkedTaxCredit.size)
         assertEquals(0.0, result.recordsTotal, 0.0)
@@ -142,7 +142,7 @@ class ReconciliationTest {
                 item("Friends", 50.0, day(9, 1), currency = "USD"),
                 item("New", 20.0, day(9, 1), currency = "ils")
             ),
-            listOf(donation("Old", 10F, day(9, 1, year = 2025)), donation("New", 20F, day(9, 1)))
+            listOf(donation("Old", 10.0, day(9, 1, year = 2025)), donation("New", 20.0, day(9, 1)))
         )
         assertEquals(1, result.otherCurrency.size)
         assertEquals(20.0, result.documentTotal, 0.0)
@@ -153,12 +153,12 @@ class ReconciliationTest {
     @Test
     fun `a yearly tax report against the app, as on the device`() {
         val records = listOf(
-            donation("Yad Eliezer", 500F, day(1, 15)),
-            donation("Kupat Ha'ir", 360F, day(2, 2)),
-            donation("Lev Echad", 1000F, day(3, 3), taxCredit = false),
-            donation("Ezer Mizion", 180F, day(4, 4)),
-            donation("Shul", 1200F, day(5, 5)),
-            donation("Gemach", 50F, day(6, 6), taxCredit = false, taxOnly = true)
+            donation("Yad Eliezer", 500.0, day(1, 15)),
+            donation("Kupat Ha'ir", 360.0, day(2, 2)),
+            donation("Lev Echad", 1000.0, day(3, 3), taxCredit = false),
+            donation("Ezer Mizion", 180.0, day(4, 4)),
+            donation("Shul", 1200.0, day(5, 5)),
+            donation("Gemach", 50.0, day(6, 6), taxCredit = false, taxOnly = true)
         )
         val report = listOf(
             item("יד אליעזר", 500.0, day(1, 15)),
@@ -183,9 +183,9 @@ class ReconciliationTest {
         val result = compare(
             listOf(item("Shul", 100.0, day(3, 5)), item("Gemach", 70.0, day(4, 5))),
             listOf(
-                donation("Shul", 100F, day(3, 5)),
-                donation("Kollel", 40F, day(3, 31)),
-                donation("Lev Echad", 60F, day(4, 1))
+                donation("Shul", 100.0, day(3, 5)),
+                donation("Kollel", 40.0, day(3, 31)),
+                donation("Lev Echad", 60.0, day(4, 1))
             ),
             set = RecordSet.AllDonations,
             from = day(3, 1),
@@ -203,8 +203,8 @@ class ReconciliationTest {
         val result = compare(
             listOf(item("Shul", 100.0, day(1, 1)), item("Gemach", 70.0, day(4, 5))),
             listOf(
-                donation("Shul", 100F, day(12, 31, year = 2025)),
-                donation("Gemach", 70F, day(4, 5))
+                donation("Shul", 100.0, day(12, 31, year = 2025)),
+                donation("Gemach", 70.0, day(4, 5))
             )
         )
         assertEquals(listOf("Gemach"), result.matched.map { it.record.name })
@@ -217,8 +217,8 @@ class ReconciliationTest {
         val result = compare(
             listOf(item("Shul", 100.0, day(1, 5)), item("Gemach", 70.0, day(1, 5))),
             listOf(
-                donation("Shul", 100F, day(12, 1, year = 2025)),
-                donation("Gemach", 70F, day(11, 10, year = 2025))
+                donation("Shul", 100.0, day(12, 1, year = 2025)),
+                donation("Gemach", 70.0, day(11, 10, year = 2025))
             )
         )
         assertEquals(listOf("Shul"), result.dateDiffers.map { it.record.name })
@@ -229,9 +229,9 @@ class ReconciliationTest {
     @Test
     fun `a single receipt is compared only with its own entry`() {
         val records = listOf(
-            donation("Shul", 100F, day(3, 5)),
-            donation("Kollel", 40F, day(3, 6)),
-            donation("Lev Echad", 60F, day(8, 1))
+            donation("Shul", 100.0, day(3, 5)),
+            donation("Kollel", 40.0, day(3, 6)),
+            donation("Lev Echad", 60.0, day(8, 1))
         )
         listOf(RecordSet.TaxCredit, RecordSet.AllDonations).forEach { set ->
             val result = compare(listOf(item("Shul", 100.0, day(3, 5))), records, set)
@@ -247,9 +247,9 @@ class ReconciliationTest {
         val result = compare(
             listOf(item("Shul", 100.0, day(3, 5)), item("Kollel", 45.0, day(3, 6))),
             listOf(
-                donation("Shul", 100F, day(3, 5)),
-                donation("Kollel", 40F, day(3, 6)),
-                donation("Lev Echad", 60F, day(8, 1))
+                donation("Shul", 100.0, day(3, 5)),
+                donation("Kollel", 40.0, day(3, 6)),
+                donation("Lev Echad", 60.0, day(8, 1))
             ),
             set = RecordSet.AllDonations
         )
@@ -262,8 +262,8 @@ class ReconciliationTest {
         val result = compare(
             listOf(item("Shul", 100.0, day(3, 3))),
             listOf(
-                donation("Shul", 100F, day(3, 20)),
-                donation("Shul", 100F, day(3, 3), taxCredit = false)
+                donation("Shul", 100.0, day(3, 20)),
+                donation("Shul", 100.0, day(3, 3), taxCredit = false)
             )
         )
         assertEquals(listOf(day(3, 3)), result.notMarkedTaxCredit.map { it.item.date })
@@ -273,7 +273,7 @@ class ReconciliationTest {
     @Test
     fun `an undated item doesn't take the record of a dated one`() {
         val records =
-            listOf(donation("Shul", 100F, day(3, 1)), donation("Shul", 100F, day(1, 1)))
+            listOf(donation("Shul", 100.0, day(3, 1)), donation("Shul", 100.0, day(1, 1)))
         listOf(day(3, 3), day(3, 14)).forEach { date ->
             val result = compare(
                 listOf(item("Shul", 100.0, null), item("Shul", 100.0, date)),
@@ -288,14 +288,14 @@ class ReconciliationTest {
     fun `an undated item needs both the name and the amount`() {
         val result = compare(
             listOf(item("עזר מציון", 180.0, null), item("Shul", 1200.0, null)),
-            listOf(donation("Gemach", 180F, day(7, 8)), donation("Shul", 100F, day(7, 8)))
+            listOf(donation("Gemach", 180.0, day(7, 8)), donation("Shul", 100.0, day(7, 8)))
         )
         assertEquals(0, result.nameDiffers.size)
         assertEquals(0, result.amountDiffers.size)
         assertEquals(2, result.onlyInDocument.size)
         val unmarked = compare(
             listOf(item("Shul", 100.0, null)),
-            listOf(donation("Shul", 100F, day(7, 8), taxCredit = false))
+            listOf(donation("Shul", 100.0, day(7, 8), taxCredit = false))
         )
         assertEquals(1, unmarked.notMarkedTaxCredit.size)
     }
@@ -305,7 +305,7 @@ class ReconciliationTest {
         val logged = listOf(day(12, 10, year = 2025)) + (2..6).map { day(it, 10) }
         val result = compare(
             (1..6).map { item("Shul", 100.0, day(it, 10)) },
-            logged.map { donation("Shul", 100F, it) }
+            logged.map { donation("Shul", 100.0, it) }
         )
         assertEquals(5, result.matched.size)
         assertEquals(0, result.dateDiffers.size)
@@ -316,7 +316,7 @@ class ReconciliationTest {
     fun `a monthly donation logged late in its own month is still a date difference`() {
         val result = compare(
             (1..3).map { item("Shul", 100.0, day(it, 10)) },
-            listOf(day(1, 10), day(2, 22), day(3, 10)).map { donation("Shul", 100F, it) }
+            listOf(day(1, 10), day(2, 22), day(3, 10)).map { donation("Shul", 100.0, it) }
         )
         assertEquals(listOf(day(2, 10)), result.dateDiffers.map { it.item.date })
     }
@@ -325,10 +325,10 @@ class ReconciliationTest {
     fun `each record set holds its own kind of entries`() {
         val date = day(3, 5)
         val records = listOf(
-            donation("Marked", 1F, date),
-            donation("Maser", 2F, date, taxCredit = false),
-            donation("Tax only", 4F, date, taxCredit = false, taxOnly = true),
-            History(timeStamp = donation("", 0F, date).timeStamp, name = "Acme", amount = 8F)
+            donation("Marked", 1.0, date),
+            donation("Maser", 2.0, date, taxCredit = false),
+            donation("Tax only", 4.0, date, taxCredit = false, taxOnly = true),
+            History(timeStamp = donation("", 0.0, date).timeStamp, name = "Acme", amount = 8.0)
         )
         val totals = RecordSet.entries.associateWith { set ->
             val result =
@@ -356,12 +356,12 @@ class ReconciliationTest {
                 item("Hatzalah", 720.0, day(9, 9))
             ),
             listOf(
-                donation("שחר טוב", 600F, day(1, 10)),
-                donation("שחר טוב", 600F, day(2, 10)),
-                donation("שחר טוב", 100F, day(3, 10), taxCredit = false),
-                donation("עזר מציון", 180F, day(7, 8)),
-                donation("עזר מציון", 180F, day(8, 8)),
-                donation("Shul", 50F, day(5, 5))
+                donation("שחר טוב", 600.0, day(1, 10)),
+                donation("שחר טוב", 600.0, day(2, 10)),
+                donation("שחר טוב", 100.0, day(3, 10), taxCredit = false),
+                donation("עזר מציון", 180.0, day(7, 8)),
+                donation("עזר מציון", 180.0, day(8, 8)),
+                donation("Shul", 50.0, day(5, 5))
             )
         )
         assertEquals(
@@ -386,7 +386,7 @@ class ReconciliationTest {
             dates.zip(listOf(100.0, 250.0, 300.0)) { date, amount ->
                 item("Hatzalah", amount, date)
             },
-            listOf(donation("Shul", 100F, day(3, 2)))
+            listOf(donation("Shul", 100.0, day(3, 2)))
         )
         assertEquals(1, result.nameDiffers.size)
         assertEquals(
@@ -399,7 +399,7 @@ class ReconciliationTest {
     fun `a name the document has itself doesn't take in another one`() {
         val result = compare(
             listOf(item("Shul", 1200.0, day(1, 5)), item("Hatzalah", 100.0, day(3, 1))),
-            listOf(donation("Shul", 1200F, day(1, 5)), donation("Shul", 100F, day(3, 2)))
+            listOf(donation("Shul", 1200.0, day(1, 5)), donation("Shul", 100.0, day(3, 2)))
         )
         assertEquals(
             listOf(Triple("Shul", 1200.0, 1300.0), Triple("Hatzalah", 100.0, 0.0)),
@@ -411,7 +411,7 @@ class ReconciliationTest {
     fun `a forgotten month goes with the name in another script its other months have`() {
         val result = compare(
             (1..3).map { item("עזר מציון", 180.0, day(it, 7)) },
-            (1..2).map { donation("Ezer Mizion", 180F, day(it, 7)) }
+            (1..2).map { donation("Ezer Mizion", 180.0, day(it, 7)) }
         )
         assertEquals(listOf(Triple("Ezer Mizion", 540.0, 360.0)), result.totals())
     }
@@ -421,8 +421,8 @@ class ReconciliationTest {
         val result = compare(
             listOf(item("Chabad", 500.0, day(3, 1)), item("Chabad", 500.0, day(5, 1))),
             listOf(
-                donation("Chabad Haifa", 500F, day(3, 1)),
-                donation("Chabad Tel Aviv", 500F, day(5, 1))
+                donation("Chabad Haifa", 500.0, day(3, 1)),
+                donation("Chabad Tel Aviv", 500.0, day(5, 1))
             )
         )
         assertEquals(2, result.matched.size)
@@ -437,7 +437,7 @@ class ReconciliationTest {
         listOf("חב\"ד" to "חב״ד", "שחר טוב" to "עמותת שחר טוב").forEach { [name, other] ->
             val result = compare(
                 listOf(item(name, 1000.0, day(12, 31))),
-                listOf(donation(name, 600F, day(1, 10)), donation(other, 600F, day(5, 10))),
+                listOf(donation(name, 600.0, day(1, 10)), donation(other, 600.0, day(5, 10))),
                 from = day(1, 1),
                 to = day(12, 31)
             )
@@ -449,7 +449,7 @@ class ReconciliationTest {
     fun `a rename joins a name's totals even when nothing pairs`() {
         val result = compare(
             listOf(item("Jerusalem Charity Fund", 1300.0, day(12, 31))),
-            listOf(donation("Kupat", 600F, day(1, 10)), donation("Kupat", 600F, day(5, 10))),
+            listOf(donation("Kupat", 600.0, day(1, 10)), donation("Kupat", 600.0, day(5, 10))),
             aliases = mapOf(aliasKey(true, "Jerusalem Charity Fund") to "Kupat"),
             from = day(1, 1),
             to = day(12, 31)
@@ -461,10 +461,10 @@ class ReconciliationTest {
     @Test
     fun `names of records that aren't compared are left out`() {
         val records = listOf(
-            donation("Shul", 100F, day(3, 5)),
-            donation("Shul", 70F, day(8, 5), taxCredit = false),
-            donation("Kollel", 40F, day(3, 6)),
-            donation("Gemach", 30F, day(3, 6), taxCredit = false)
+            donation("Shul", 100.0, day(3, 5)),
+            donation("Shul", 70.0, day(8, 5), taxCredit = false),
+            donation("Kollel", 40.0, day(3, 6)),
+            donation("Gemach", 30.0, day(3, 6), taxCredit = false)
         )
         val receipt = compare(listOf(item("Shul", 100.0, day(3, 5))), records)
         assertEquals(listOf(Triple("Shul", 100.0, 100.0)), receipt.totals())
@@ -488,8 +488,8 @@ class ReconciliationTest {
         val result = compare(
             listOf(item("Acme Ltd", 9000.0, day(3, 9))),
             listOf(
-                donation("Acme", 9000F, day(3, 9)),
-                donation("Acme", 9000F, day(3, 10)).copy(isDonation = false, taxCredit = false)
+                donation("Acme", 9000.0, day(3, 9)),
+                donation("Acme", 9000.0, day(3, 10)).copy(isDonation = false, taxCredit = false)
             ),
             set = RecordSet.Income
         )
@@ -503,9 +503,9 @@ class ReconciliationTest {
             val result = compare(
                 (1..3).map { item("Shul", 100.0, day(it, 2)) },
                 listOf(
-                    donation("Shul", 100F, day(1, 2)),
-                    donation("Shul", 100F, day(2, 27), taxCredit = marked),
-                    donation("Shul", 100F, day(3, 2))
+                    donation("Shul", 100.0, day(1, 2)),
+                    donation("Shul", 100.0, day(2, 27), taxCredit = marked),
+                    donation("Shul", 100.0, day(3, 2))
                 )
             )
             val late = if (marked) result.dateDiffers else result.notMarkedTaxCredit
@@ -518,12 +518,12 @@ class ReconciliationTest {
     fun `separate receipts are compared only with the organisations on them`() {
         val items = listOf(item("Shul", 100.0, day(1, 5)), item("Gemach", 1200.0, day(12, 31)))
         val records = listOf(
-            donation("Shul", 100F, day(1, 5)),
-            donation("Shul", 70F, day(6, 5)),
-            donation("Gemach", 600F, day(2, 5)),
-            donation("Gemach", 600F, day(8, 5)),
-            donation("Kollel", 40F, day(3, 6)),
-            donation("Lev Echad", 60F, day(3, 6), taxCredit = false)
+            donation("Shul", 100.0, day(1, 5)),
+            donation("Shul", 70.0, day(6, 5)),
+            donation("Gemach", 600.0, day(2, 5)),
+            donation("Gemach", 600.0, day(8, 5)),
+            donation("Kollel", 40.0, day(3, 6)),
+            donation("Lev Echad", 60.0, day(3, 6), taxCredit = false)
         )
         val receipts = compare(items, records, receipts = true)
         assertEquals(
@@ -540,7 +540,7 @@ class ReconciliationTest {
         listOf(true, false).forEach { marked ->
             val result = compare(
                 listOf(item("Shul", 100.0, null)),
-                listOf(donation("Shul", 100F, day(4, 10), taxCredit = marked)),
+                listOf(donation("Shul", 100.0, day(4, 10), taxCredit = marked)),
                 from = day(3, 1),
                 to = day(3, 31)
             )
@@ -554,8 +554,8 @@ class ReconciliationTest {
         val result = compare(
             listOf(item("Old Charity", 1300.0, day(12, 31))),
             listOf(
-                donation("Old Charity", 600F, day(1, 10)),
-                donation("New Charity", 600F, day(5, 10))
+                donation("Old Charity", 600.0, day(1, 10)),
+                donation("New Charity", 600.0, day(5, 10))
             ),
             aliases = mapOf(aliasKey(true, "Old Charity") to "New Charity"),
             from = day(1, 1),
@@ -569,7 +569,7 @@ class ReconciliationTest {
         listOf("עמותת שחר טוב", "שחר טוב").forEach { january ->
             val result = compare(
                 listOf(item(january, 100.0, day(1, 2)), item("שחר טוב", 100.0, day(2, 2))),
-                listOf(donation("שחר טוב", 100F, day(3, 1)))
+                listOf(donation("שחר טוב", 100.0, day(3, 1)))
             )
             assertEquals(0, result.dateDiffers.size)
             assertEquals(2, result.onlyInDocument.size)
@@ -581,8 +581,8 @@ class ReconciliationTest {
         val result = compare(
             listOf(item("Yad Sarah", 500.0, null)),
             listOf(
-                donation("Yad Sarah", 500F, day(1, 10)),
-                donation("Yad Sarah Haifa", 500F, day(5, 10))
+                donation("Yad Sarah", 500.0, day(1, 10)),
+                donation("Yad Sarah Haifa", 500.0, day(5, 10))
             ),
             from = day(1, 1),
             to = day(12, 31)
@@ -593,8 +593,8 @@ class ReconciliationTest {
 
     @Test
     fun `the same receipt number decides which of several alike donations an item is`() {
-        val first = donation("Yad Eliezer", 100F, day(3, 1)).copy(receipt = "0071")
-        val second = donation("Yad Eliezer", 100F, day(3, 5))
+        val first = donation("Yad Eliezer", 100.0, day(3, 1)).copy(receipt = "0071")
+        val second = donation("Yad Eliezer", 100.0, day(3, 5))
         val result = compare(
             listOf(item("Yad Eliezer", 100.0, day(3, 5)).copy(reference = "71")),
             listOf(second, first),
@@ -607,9 +607,9 @@ class ReconciliationTest {
 
     @Test
     fun `a receipt number finds its donation even when that one isn't marked`() {
-        val marked = donation("Yad Eliezer", 100F, day(3, 5))
+        val marked = donation("Yad Eliezer", 100.0, day(3, 5))
         val unmarked =
-            donation("Yad Eliezer", 100F, day(3, 1), taxCredit = false).copy(receipt = "71")
+            donation("Yad Eliezer", 100.0, day(3, 1), taxCredit = false).copy(receipt = "71")
         val result = compare(
             listOf(item("Yad Eliezer", 100.0, day(3, 5)).copy(reference = "71")),
             listOf(marked, unmarked),
@@ -623,8 +623,8 @@ class ReconciliationTest {
 
     @Test
     fun `a receipt number finds an undated item's donation, not the latest one like it`() {
-        val older = donation("Yad Eliezer", 100F, day(3, 1)).copy(receipt = "71")
-        val latest = donation("Yad Eliezer", 100F, day(6, 1))
+        val older = donation("Yad Eliezer", 100.0, day(3, 1)).copy(receipt = "71")
+        val latest = donation("Yad Eliezer", 100.0, day(6, 1))
         val result = compare(
             listOf(item("Yad Eliezer", 100.0, null).copy(reference = "71")),
             listOf(latest, older),
@@ -637,9 +637,9 @@ class ReconciliationTest {
     @Test
     fun `items with the same receipt number still show what differs`() {
         val records = listOf(
-            donation("Yad Eliezer", 100F, day(3, 1)).copy(receipt = "71"),
-            donation("Yad Eliezer", 100F, day(5, 1)).copy(receipt = "72"),
-            donation("Yad Eliezer", 300F, day(7, 1), taxCredit = false).copy(receipt = "73")
+            donation("Yad Eliezer", 100.0, day(3, 1)).copy(receipt = "71"),
+            donation("Yad Eliezer", 100.0, day(5, 1)).copy(receipt = "72"),
+            donation("Yad Eliezer", 300.0, day(7, 1), taxCredit = false).copy(receipt = "73")
         )
         val result = compare(
             listOf(
@@ -657,8 +657,8 @@ class ReconciliationTest {
     @Test
     fun `another organisation's receipt number, or one from another year, means nothing`() {
         val records = listOf(
-            donation("Kupat Ha'ir", 100F, day(3, 1)).copy(receipt = "12"),
-            donation("Yad Eliezer", 100F, day(9, 1)).copy(receipt = "12")
+            donation("Kupat Ha'ir", 100.0, day(3, 1)).copy(receipt = "12"),
+            donation("Yad Eliezer", 100.0, day(9, 1)).copy(receipt = "12")
         )
         val result = compare(
             listOf(item("Yad Eliezer", 100.0, day(3, 20)).copy(reference = "12")),
@@ -673,8 +673,8 @@ class ReconciliationTest {
     @Test
     fun `a bank's own reference isn't taken for a receipt number`() {
         val items = listOf(item("Shul", 100.0, day(3, 5)).copy(reference = "71"))
-        val other = donation("Shul", 500F, day(3, 1)).copy(receipt = "71")
-        val same = donation("Shul", 100F, day(3, 5))
+        val other = donation("Shul", 500.0, day(3, 1)).copy(receipt = "71")
+        val same = donation("Shul", 100.0, day(3, 5))
         val statement = compare(
             items,
             listOf(other, same),
@@ -693,10 +693,10 @@ class ReconciliationTest {
     @Test
     fun `the same entries never cover donations under two names`() {
         val records = listOf(
-            donation("Chabad", 600F, day(1, 1)),
-            donation("Chabad", 400F, day(2, 1)),
-            donation("Chabad Haifa", 50F, day(5, 1)),
-            donation("Chabad Tel Aviv", 60F, day(6, 1))
+            donation("Chabad", 600.0, day(1, 1)),
+            donation("Chabad", 400.0, day(2, 1)),
+            donation("Chabad Haifa", 50.0, day(5, 1)),
+            donation("Chabad Tel Aviv", 60.0, day(6, 1))
         )
         val result = compare(
             listOf(

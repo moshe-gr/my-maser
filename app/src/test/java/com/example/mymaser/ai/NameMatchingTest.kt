@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.core.toExact
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.Prefill
@@ -17,7 +18,7 @@ class NameMatchingTest {
     private val zone = ZoneId.of("Asia/Jerusalem")
     private val now = ZonedDateTime.of(2026, 11, 13, 12, 0, 0, 0, zone)
 
-    private fun donation(name: String, amount: Float, date: LocalDate) = History(
+    private fun donation(name: String, amount: Double, date: LocalDate) = History(
         timeStamp = date.atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
         name = name,
         amount = amount,
@@ -26,12 +27,12 @@ class NameMatchingTest {
     )
 
     /** One entry on the 10th of each of the last six months. */
-    private fun monthly(name: String, amount: Float) =
+    private fun monthly(name: String, amount: Double) =
         (1L..6L).map { donation(name, amount, LocalDate.of(2026, 10, 10).minusMonths(it - 1)) }
 
     private fun extracted(
         name: String,
-        amount: Float = 100F,
+        amount: Double = 100.0,
         date: LocalDate? = null,
         knownName: String? = null
     ) = ExtractedEntry(true, name, amount, "ILS", date, knownName)
@@ -62,24 +63,24 @@ class NameMatchingTest {
     @Test
     fun `a quick-add entry opens the form under the user's own name, with its tax credit`() {
         val history =
-            listOf(donation("עזר מציון", 100F, LocalDate.of(2026, 9, 3)).copy(taxCredit = true))
+            listOf(donation("עזר מציון", 100.0, LocalDate.of(2026, 9, 3)).copy(taxCredit = true))
         val aliases = mapOf(aliasKey(true, "Ezer Fund") to "עזר מציון")
         assertEquals(
-            Prefill("עזר מציון", 180F, "ILS", isDonation = true, taxCredit = true),
-            formPrefill(extracted("Ezer Fund", 180F), history, aliases, now)
+            Prefill("עזר מציון", 180.0, "ILS", isDonation = true, taxCredit = true),
+            formPrefill(extracted("Ezer Fund", 180.0), history, aliases, now)
         )
         assertEquals(
-            Prefill("New Fund", 180F, "ILS", isDonation = true),
-            formPrefill(extracted("New Fund", 180F), history, aliases, now)
+            Prefill("New Fund", 180.0, "ILS", isDonation = true),
+            formPrefill(extracted("New Fund", 180.0), history, aliases, now)
         )
         // The form has no place for these, so they go to the review.
-        val dated = extracted("New Fund", 180F, now.toLocalDate().minusDays(3))
+        val dated = extracted("New Fund", 180.0, now.toLocalDate().minusDays(3))
         assertNull(formPrefill(dated, history, aliases, now))
-        val numbered = extracted("New Fund", 180F).copy(receipt = "77")
+        val numbered = extracted("New Fund", 180.0).copy(receipt = "77")
         assertNull(formPrefill(numbered, history, aliases, now))
         val monthly =
-            (1L..4L).map { donation("Rent Fund", 50F, LocalDate.of(2026, 11, 3).minusMonths(it)) }
-        val usual = extracted("Rent Fund", 50F, now.toLocalDate()).copy(dateEstimated = true)
+            (1L..4L).map { donation("Rent Fund", 50.0, LocalDate.of(2026, 11, 3).minusMonths(it)) }
+        val usual = extracted("Rent Fund", 50.0, now.toLocalDate()).copy(dateEstimated = true)
         assertNull(formPrefill(usual, monthly, aliases, now))
     }
 
@@ -95,24 +96,24 @@ class NameMatchingTest {
 
     @Test
     fun `a monthly amount on its usual day finds an unrelated name`() {
-        val history = monthly("בירנצוויג", 500F) + monthly("כולל עמוד היומי", 300F)
+        val history = monthly("בירנצוויג", 500.0) + monthly("כולל עמוד היומי", 300.0)
         assertEquals(
             "בירנצוויג",
-            resolve(extracted("הוראת קבע 8812", 500F, LocalDate.of(2026, 11, 10)), history)
+            resolve(extracted("הוראת קבע 8812", 500.0, LocalDate.of(2026, 11, 10)), history)
         )
         assertEquals(
             "הוראת קבע 8812",
-            resolve(extracted("הוראת קבע 8812", 500F, LocalDate.of(2026, 11, 22)), history)
+            resolve(extracted("הוראת קבע 8812", 500.0, LocalDate.of(2026, 11, 22)), history)
         )
         assertEquals(
             "הוראת קבע 8812",
-            resolve(extracted("הוראת קבע 8812", 450F, LocalDate.of(2026, 11, 10)), history)
+            resolve(extracted("הוראת קבע 8812", 450.0, LocalDate.of(2026, 11, 10)), history)
         )
     }
 
     @Test
     fun `the model's pick is used only when it names an existing source`() {
-        val history = listOf(donation("קופת העיר", 100F, LocalDate.of(2026, 4, 10)))
+        val history = listOf(donation("קופת העיר", 100.0, LocalDate.of(2026, 4, 10)))
         assertEquals(
             "קופת העיר",
             resolve(extracted("City Fund", knownName = "קופת העיר"), history)
@@ -122,9 +123,9 @@ class NameMatchingTest {
 
     @Test
     fun `an entry already logged under the user's name is found and unticked`() {
-        val logged = donation("שחר טוב", 1000F, LocalDate.of(2026, 11, 10))
+        val logged = donation("שחר טוב", 1000.0, LocalDate.of(2026, 11, 10))
         val review = prepareReview(
-            listOf(extracted("שחר טוב עזרה הדדית (ע\"ר)", 1000F, LocalDate.of(2026, 11, 10))),
+            listOf(extracted("שחר טוב עזרה הדדית (ע\"ר)", 1000.0, LocalDate.of(2026, 11, 10))),
             listOf(logged),
             emptyMap(),
             now
@@ -137,9 +138,9 @@ class NameMatchingTest {
     @Test
     fun `a receipt's number finds its donation though a tax report rounds the amount`() {
         val day = LocalDate.of(2026, 11, 22)
-        val logged = donation("Shul", 852.6F, day).copy(receipt = "0115412")
+        val logged = donation("Shul", 852.6, day).copy(receipt = "0115412")
 
-        fun loggedAs(receipt: String, amount: Float = 853F) = prepareReview(
+        fun loggedAs(receipt: String, amount: Double = 853.0) = prepareReview(
             listOf(extracted("Shul", amount, day).copy(receipt = receipt)),
             listOf(logged),
             emptyMap(),
@@ -147,30 +148,30 @@ class NameMatchingTest {
         ).single().loggedAs
         assertEquals(logged, loggedAs("115412"))
         assertNull(loggedAs("115413"))
-        assertNull(loggedAs("115412", amount = 900F))
+        assertNull(loggedAs("115412", amount = 900.0))
         // The same number a year later is another receipt.
-        val yearAgo = donation("Shul", 853F, day.minusYears(1)).copy(receipt = "115412")
-        val again = extracted("Shul", 853F, day).copy(receipt = "115412")
+        val yearAgo = donation("Shul", 853.0, day.minusYears(1)).copy(receipt = "115412")
+        val again = extracted("Shul", 853.0, day).copy(receipt = "115412")
         assertNull(prepareReview(listOf(again), listOf(yearAgo), emptyMap(), now).single().loggedAs)
     }
 
     @Test
     fun `other amounts, far dates and undated entries aren't treated as logged`() {
-        val history = listOf(donation("שחר טוב", 1000F, LocalDate.of(2026, 11, 10)))
+        val history = listOf(donation("שחר טוב", 1000.0, LocalDate.of(2026, 11, 10)))
 
-        fun loggedAs(amount: Float, date: LocalDate?) =
+        fun loggedAs(amount: Double, date: LocalDate?) =
             prepareReview(listOf(extracted("שחר טוב", amount, date)), history, emptyMap(), now)
                 .single()
                 .loggedAs
-        assertNull(loggedAs(100F, LocalDate.of(2026, 11, 10)))
-        assertNull(loggedAs(1000F, LocalDate.of(2026, 10, 10)))
-        assertNull(loggedAs(1000F, null))
+        assertNull(loggedAs(100.0, LocalDate.of(2026, 11, 10)))
+        assertNull(loggedAs(1000.0, LocalDate.of(2026, 10, 10)))
+        assertNull(loggedAs(1000.0, null))
     }
 
     @Test
     fun `a known name's tax credit carries over to the review`() {
         val history =
-            listOf(donation("שחר טוב", 100F, LocalDate.of(2026, 9, 10)).copy(taxCredit = true))
+            listOf(donation("שחר טוב", 100.0, LocalDate.of(2026, 9, 10)).copy(taxCredit = true))
         val review = prepareReview(
             listOf(extracted("שחר טוב עזרה הדדית"), extracted("Other")),
             history,
@@ -183,9 +184,9 @@ class NameMatchingTest {
 
     @Test
     fun `the same entry twice in one review is marked as a repeat`() {
-        val slip = extracted("Acme", 9000F, LocalDate.of(2026, 10, 31))
+        val slip = extracted("Acme", 9000.0, LocalDate.of(2026, 10, 31))
         val review =
-            prepareReview(listOf(slip, slip, slip.copy(amount = 1F)), emptyList(), emptyMap(), now)
+            prepareReview(listOf(slip, slip, slip.copy(amount = 1.0)), emptyList(), emptyMap(), now)
         assertFalse(review[0].repeat)
         assertTrue(review[1].repeat)
         assertFalse(review[2].repeat)
@@ -194,7 +195,7 @@ class NameMatchingTest {
     @Test
     fun `a rename is remembered, and keeping the document's name undoes an earlier one`() {
         val renamed =
-            NewEntry("Acme", 100F, "ILS", isDonation = false, documentName = "Acme Payroll Ltd")
+            NewEntry("Acme", 100.0, "ILS", isDonation = false, documentName = "Acme Payroll Ltd")
         assertEquals(
             mapOf("i:acme payroll ltd" to "Acme"),
             aliasesFrom(listOf(renamed), emptyMap())
@@ -220,7 +221,7 @@ class NameMatchingTest {
 
     @Test
     fun `an estimated date moves to the source's usual day nearest to it`() {
-        val history = monthly("Acme", 9000F)
+        val history = monthly("Acme", 9000.0)
         // The email arrived on the 8th; Acme always comes on the 10th.
         assertEquals(
             LocalDate.of(2026, 11, 10),
@@ -236,17 +237,17 @@ class NameMatchingTest {
     @Test
     fun `the usual day is found under the user's name for the source`() {
         val entry = estimated("Acme Ltd", LocalDate.of(2026, 11, 8))
-        assertEquals(LocalDate.of(2026, 11, 10), reviewDate(entry, monthly("Acme", 9000F)))
+        assertEquals(LocalDate.of(2026, 11, 10), reviewDate(entry, monthly("Acme", 9000.0)))
     }
 
     @Test
     fun `an estimated date stays when the source has no usual day, and never goes past today`() {
         assertEquals(
             LocalDate.of(2026, 11, 8),
-            reviewDate(estimated("New", LocalDate.of(2026, 11, 8)), monthly("Acme", 9F))
+            reviewDate(estimated("New", LocalDate.of(2026, 11, 8)), monthly("Acme", 9.0))
         )
         val lateInMonth =
-            (1L..6L).map { donation("Late", 50F, LocalDate.of(2026, 10, 20).minusMonths(it - 1)) }
+            (1L..6L).map { donation("Late", 50.0, LocalDate.of(2026, 10, 20).minusMonths(it - 1)) }
         assertEquals(
             now.toLocalDate(),
             reviewDate(estimated("Late", LocalDate.of(2026, 11, 12)), lateInMonth)
@@ -257,7 +258,7 @@ class NameMatchingTest {
     fun `a printed date is never moved`() {
         assertEquals(
             LocalDate.of(2026, 11, 8),
-            reviewDate(extracted("Acme", date = LocalDate.of(2026, 11, 8)), monthly("Acme", 9000F))
+            reviewDate(extracted("Acme", date = LocalDate.of(2026, 11, 8)), monthly("Acme", 9000.0))
         )
     }
 
@@ -266,7 +267,7 @@ class NameMatchingTest {
         val printed = extracted("Acme", date = LocalDate.of(2026, 11, 10))
         val guessed = estimated("Acme", LocalDate.of(2026, 11, 8))
         val review =
-            prepareReview(listOf(printed, guessed), monthly("Acme", 9000F), emptyMap(), now)
+            prepareReview(listOf(printed, guessed), monthly("Acme", 9000.0), emptyMap(), now)
         assertEquals(LocalDate.of(2026, 11, 10), review[1].entry.date)
         assertFalse(review[1].repeat)
     }
@@ -336,8 +337,8 @@ class NameMatchingTest {
     @Test
     fun `the review fills in a sure name and asks about a likely one`() {
         val history = listOf(
-            donation("Yad Eliezer", 180F, LocalDate.of(2026, 6, 3)),
-            donation("Yad Sarah", 50F, LocalDate.of(2026, 7, 9)).copy(taxCredit = true)
+            donation("Yad Eliezer", 180.0, LocalDate.of(2026, 6, 3)),
+            donation("Yad Sarah", 50.0, LocalDate.of(2026, 7, 9)).copy(taxCredit = true)
         )
         val [sure, likely, unknown] = prepareReview(
             listOf(extracted("יד אליעזר"), extracted("יד שרה"), extracted("מכבי")),
@@ -352,8 +353,23 @@ class NameMatchingTest {
         assertEquals(listOf(NameSuggestion("Yad Sarah", true)), likely.suggestions)
         assertTrue(unknown.suggestions.isEmpty())
         // What the user picks is remembered like any other rename.
-        val saved = NewEntry("Yad Sarah", 50F, "ILS", true, documentName = "יד שרה")
+        val saved = NewEntry("Yad Sarah", 50.0, "ILS", true, documentName = "יד שרה")
         val aliases = aliasesFrom(listOf(saved), emptyMap())
         assertEquals("Yad Sarah", resolve(extracted("יד שרה"), history, aliases))
+    }
+
+    @Test
+    fun `an entry logged when amounts were Floats is found by its exact amount`() {
+        val day = LocalDate.of(2026, 11, 10)
+        val logged = donation("Shul", 250_000.57f.toExact(), day)
+
+        fun loggedAs(amount: Double) =
+            prepareReview(listOf(extracted("Shul", amount, day)), listOf(logged), emptyMap(), now)
+                .single().loggedAs
+        assertEquals(logged, loggedAs(250_000.57))
+        assertNull(loggedAs(250_000.67))
+
+        val monthly = monthly("Shul", 250_000.57f.toExact())
+        assertEquals("Shul", resolve(extracted("Order 8812", 250_000.57, day), monthly))
     }
 }

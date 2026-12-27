@@ -62,7 +62,7 @@ data class NameComparison(
     val notMarkedTaxCredit: List<History>
 ) {
     val documentTotal: Double get() = items.sumOf { it.amount }
-    val recordsTotal: Double get() = records.sumOf { it.amount.toDouble() }
+    val recordsTotal: Double get() = records.sumOf { it.amount }
 }
 
 /** How a document's items line up with the records in [from]..[to], when it covers a period. */
@@ -223,7 +223,7 @@ fun reconcile(
             from = start,
             to = end,
             documentTotal = comparable.sumOf { it.amount },
-            recordsTotal = compared.sumOf { it.amount.toDouble() },
+            recordsTotal = compared.sumOf { it.amount },
             matched = matched,
             dateDiffers = dateDiffers.byDate(),
             amountDiffers = amountDiffers.byDate(),
@@ -373,7 +373,7 @@ internal fun Reconciliation.splitMoney(
                 (inTime + listOfNotNull(own)).sortedBy { it.timeStamp }
                     .groupBy { dayOf(it).year }.values
                     .firstNotNullOfOrNull { year ->
-                        year.neighboursOf(item.amount, own) { it.amount.toDouble() }
+                        year.neighboursOf(item.amount, own) { it.amount }
                     }
             } else {
                 sameReceipt + listOfNotNull(own)
@@ -386,7 +386,7 @@ internal fun Reconciliation.splitMoney(
             items.filter {
                 it !in found && (it === own || it !in recordOf) &&
                     (it.date == null || it.date.year == dayOf(record).year)
-            }.neighboursOf(record.amount.toDouble(), own) { it.amount }?.let { together ->
+            }.neighboursOf(record.amount, own) { it.amount }?.let { together ->
                 together.forEach { found[it] = SplitMoney(together, listOf(record)) }
                 take(listOf(record))
             }
@@ -395,7 +395,7 @@ internal fun Reconciliation.splitMoney(
         val left = items.filter { it !in found }
         val logged = free + left.mapNotNull { recordOf[it] }
         val sameTotals =
-            abs(left.sumOf { it.amount } - logged.sumOf { it.amount.toDouble() }) <=
+            abs(left.sumOf { it.amount } - logged.sumOf { it.amount }) <=
                 AMOUNT_TOLERANCE
         if (complete && sameTotals && logged.size > left.size) {
             left.forEach { found[it] = SplitMoney(left, logged) }

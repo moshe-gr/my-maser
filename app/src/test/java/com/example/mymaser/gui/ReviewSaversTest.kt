@@ -41,7 +41,7 @@ class ReviewSaversTest {
         ChangeReview(emptyList(), emptyList(), deletes.toList(), emptyList())
 
     private fun added(name: String) =
-        ReviewEntry(ExtractedEntry(true, name, 100F, "ILS", date = null), documentName = name)
+        ReviewEntry(ExtractedEntry(true, name, 100.0, "ILS", date = null), documentName = name)
 
     @Test
     fun `choices come back for the same review only`() {
@@ -115,6 +115,19 @@ class ReviewSaversTest {
     }
 
     @Test
+    fun `an amount the form can't hold isn't added`() {
+        val row = ReviewRow(added("Shul"))
+        assertEquals(
+            999_999_999_999.99,
+            row.copy(amountText = "999999999999.99").toNewEntry(0)!!.amount,
+            0.0
+        )
+        // As a number, that's 1,000,000,000,000.
+        assertNull(row.copy(amountText = "999999999999.99999").toNewEntry(0))
+        assertNull(row.copy(amountText = "0").toNewEntry(0))
+    }
+
+    @Test
     fun `a suggested name brings its tax credit, and never takes one away`() {
         val row = ReviewRow(added("Shul"))
         val credited = row.named(NameSuggestion("My shul", taxCredit = true))
@@ -124,7 +137,7 @@ class ReviewSaversTest {
 
     @Test
     fun `the parts of a split are chosen together, and nothing else with them`() {
-        val changes = listOf(1, 2).map { EntryChange(History(it), History(it, amount = 5F)) }
+        val changes = listOf(1, 2).map { EntryChange(History(it), History(it, amount = 5.0)) }
         val items = listOf(added("Vaad").copy(splitOf = 1), added("Shul"))
         val review = ChangeReview(items, changes, emptyList(), emptyList())
         val edits = mutableListOf(true, true)

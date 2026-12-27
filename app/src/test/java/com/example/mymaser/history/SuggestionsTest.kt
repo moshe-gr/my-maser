@@ -1,5 +1,6 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.core.toExact
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -15,10 +16,10 @@ class SuggestionsTest {
     private fun at(year: Int, month: Int, day: Int, hour: Int = 12) =
         ZonedDateTime.of(year, month, day, hour, 0, 0, 0, zone).toInstant().toEpochMilli()
 
-    private fun income(name: String, time: Long, amount: Float = 100F) =
+    private fun income(name: String, time: Long, amount: Double = 100.0) =
         History(timeStamp = time, name = name, amount = amount)
 
-    private fun donation(name: String, time: Long, amount: Float = 100F) =
+    private fun donation(name: String, time: Long, amount: Double = 100.0) =
         History(timeStamp = time, name = name, amount = amount, isDonation = true)
 
     private fun date(year: Int, month: Int, day: Int) = LocalDate.of(year, month, day)
@@ -120,73 +121,80 @@ class SuggestionsTest {
 
     @Test
     fun `entries of the other type are ignored`() {
-        val entries = listOf(donation("Salary", at(2026, 10, 10), 999F))
+        val entries = listOf(donation("Salary", at(2026, 10, 10), 999.0))
         assertNull(suggestedAmount(entries, "Salary", isDonation = false, now = now))
     }
 
     @Test
     fun `name matching ignores case and spaces`() {
-        val entries = listOf(income("Salary ", at(2026, 10, 10), 12000F))
-        assertEquals(12000F, suggestedAmount(entries, "salary", false, now))
+        val entries = listOf(income("Salary ", at(2026, 10, 10), 12000.0))
+        assertEquals(12000.0, suggestedAmount(entries, "salary", false, now))
     }
 
     @Test
     fun `entries around today's date win over other days`() {
         val entries = listOf(
-            donation("Charity", at(2026, 11, 3), 50F),
-            donation("Charity", at(2026, 11, 1), 50F),
-            donation("Charity", at(2026, 10, 9), 180F)
+            donation("Charity", at(2026, 11, 3), 50.0),
+            donation("Charity", at(2026, 11, 1), 50.0),
+            donation("Charity", at(2026, 10, 9), 180.0)
         )
-        assertEquals(180F, suggestedAmount(entries, "Charity", true, now))
+        assertEquals(180.0, suggestedAmount(entries, "Charity", true, now))
     }
 
     @Test
     fun `month-end payment is found on the first of the month`() {
         val firstOfDecember = ZonedDateTime.of(2026, 12, 1, 9, 0, 0, 0, zone)
         val entries = listOf(
-            income("Salary", at(2026, 11, 30), 12000F),
-            income("Salary", at(2026, 11, 15), 500F),
-            income("Salary", at(2026, 11, 16), 500F)
+            income("Salary", at(2026, 11, 30), 12000.0),
+            income("Salary", at(2026, 11, 15), 500.0),
+            income("Salary", at(2026, 11, 16), 500.0)
         )
-        assertEquals(12000F, suggestedAmount(entries, "Salary", false, firstOfDecember))
+        assertEquals(12000.0, suggestedAmount(entries, "Salary", false, firstOfDecember))
     }
 
     @Test
     fun `a raise wins over a more frequent older amount`() {
         val entries = listOf(
-            income("Salary", at(2026, 10, 10), 13000F),
-            income("Salary", at(2026, 9, 10), 12000F),
-            income("Salary", at(2026, 8, 10), 12000F)
+            income("Salary", at(2026, 10, 10), 13000.0),
+            income("Salary", at(2026, 9, 10), 12000.0),
+            income("Salary", at(2026, 8, 10), 12000.0)
         )
-        assertEquals(13000F, suggestedAmount(entries, "Salary", false, now))
+        assertEquals(13000.0, suggestedAmount(entries, "Salary", false, now))
     }
 
     @Test
     fun `a one-off is outvoted by a regular amount`() {
         val entries = listOf(
-            income("Salary", at(2026, 10, 10), 20000F),
-            income("Salary", at(2026, 9, 10), 12000F),
-            income("Salary", at(2026, 8, 10), 12000F),
-            income("Salary", at(2026, 7, 10), 12000F)
+            income("Salary", at(2026, 10, 10), 20000.0),
+            income("Salary", at(2026, 9, 10), 12000.0),
+            income("Salary", at(2026, 8, 10), 12000.0),
+            income("Salary", at(2026, 7, 10), 12000.0)
         )
-        assertEquals(12000F, suggestedAmount(entries, "Salary", false, now))
+        assertEquals(12000.0, suggestedAmount(entries, "Salary", false, now))
     }
 
     @Test
     fun `old entries beyond the lookback do not vote`() {
-        val recent = (1..6).map { income("Salary", at(2026, 10 - it + 1, 10), 13000F) }
-        val old = (1..6).map { income("Salary", at(2025, it, 10), 12000F) }
-        assertEquals(13000F, suggestedAmount(recent + old, "Salary", false, now))
+        val recent = (1..6).map { income("Salary", at(2026, 10 - it + 1, 10), 13000.0) }
+        val old = (1..6).map { income("Salary", at(2025, it, 10), 12000.0) }
+        assertEquals(13000.0, suggestedAmount(recent + old, "Salary", false, now))
     }
 
     @Test
     fun `input order does not matter`() {
         val entries = listOf(
-            income("Salary", at(2026, 8, 10), 12000F),
-            income("Salary", at(2026, 10, 10), 13000F),
-            income("Salary", at(2026, 9, 10), 12000F)
+            income("Salary", at(2026, 8, 10), 12000.0),
+            income("Salary", at(2026, 10, 10), 13000.0),
+            income("Salary", at(2026, 9, 10), 12000.0)
         )
-        assertEquals(13000F, suggestedAmount(entries, "Salary", false, now))
-        assertEquals(13000F, suggestedAmount(entries.reversed(), "Salary", false, now))
+        assertEquals(13000.0, suggestedAmount(entries, "Salary", false, now))
+        assertEquals(13000.0, suggestedAmount(entries.reversed(), "Salary", false, now))
+    }
+
+    @Test
+    fun `an amount typed again exactly is suggested from then on`() {
+        val old = (6..9).map { income("Salary", at(2026, it, 10), 250_000.57f.toExact()) }
+        val exact = income("Salary", at(2026, 10, 10), 250_000.57)
+        assertEquals(250_000.57, suggestedAmount(old + exact, "Salary", false, now)!!, 0.0)
     }
 }

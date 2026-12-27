@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.core.roundedToCents
 import com.example.mymaser.history.TaxYearCredit
 import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.forecastYearEnd
@@ -73,9 +74,10 @@ fun answerLocally(question: SuggestedQuestion, data: ChatData): LocalAnswer = wh
         val best = data.entries.filter { it.isDonation }
             .groupBy { YearMonth.from(it.localDate(data.now.zone)) }
             .map { [month, donations] ->
-                Triple(month, donations.sumOf { it.amount.toDouble() }, donations.size)
+                Triple(month, donations.sumOf { it.amount }, donations.size)
             }
-            .maxWithOrNull(compareBy({ it.second }, { it.first }))
+            // As they are shown, as equal sums may differ by a hair.
+            .maxWithOrNull(compareBy({ it.second.roundedToCents() }, { it.first }))
         LocalAnswer.BestMonth(
             best?.first,
             best?.second ?: 0.0,

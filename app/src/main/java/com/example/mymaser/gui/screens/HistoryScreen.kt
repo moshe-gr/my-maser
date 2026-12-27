@@ -406,12 +406,12 @@ private fun periodLabel(period: HistoryPeriod): String = when (period) {
 }
 
 private val sampleHistory = listOf(
-    History(1, System.currentTimeMillis(), "Salary", 12000F, false),
+    History(1, System.currentTimeMillis(), "Salary", 12000.0, false),
     History(
         id = 2,
         timeStamp = System.currentTimeMillis(),
         name = "Local charity",
-        amount = 180F,
+        amount = 180.0,
         isDonation = true,
         note = "Not in the 2026 tax report",
         followUp = true
@@ -420,7 +420,7 @@ private val sampleHistory = listOf(
         id = 3,
         timeStamp = System.currentTimeMillis(),
         name = "Hospital fund",
-        amount = 250F,
+        amount = 250.0,
         isDonation = true,
         isTaxOnly = true,
         taxCredit = true,

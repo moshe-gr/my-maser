@@ -36,7 +36,7 @@ fun EntryWarningDialog(
             stringResource(
                 R.string.guard_unusual_body,
                 amount,
-                formatCurrency(warning.usual.toDouble(), currencyCode = warning.currency),
+                formatCurrency(warning.usual, currencyCode = warning.currency),
                 name
             )
     }

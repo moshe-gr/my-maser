@@ -1,5 +1,6 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.core.toExact
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -18,9 +19,9 @@ class EntryChecksAndForecastTest {
         ZonedDateTime.of(year, month, day, hour, 0, 0, 0, zone).toInstant().toEpochMilli()
 
     private val charity = listOf(
-        History(timeStamp = at(2026, 8, 1), name = "Charity", amount = 100F, isDonation = true),
-        History(timeStamp = at(2026, 9, 1), name = "Charity", amount = 120F, isDonation = true),
-        History(timeStamp = at(2026, 10, 1), name = "Charity", amount = 100F, isDonation = true)
+        History(timeStamp = at(2026, 8, 1), name = "Charity", amount = 100.0, isDonation = true),
+        History(timeStamp = at(2026, 9, 1), name = "Charity", amount = 120.0, isDonation = true),
+        History(timeStamp = at(2026, 10, 1), name = "Charity", amount = 100.0, isDonation = true)
     )
 
     @Test
@@ -29,23 +30,23 @@ class EntryChecksAndForecastTest {
             History(
                 timeStamp = nowMillis - 3_600_000,
                 name = "Charity ",
-                amount = 180F,
+                amount = 180.0,
                 isDonation = true
             )
-        val warning = checkEntry(listOf(earlier), "charity", 180F, "ILS", true, nowMillis)
+        val warning = checkEntry(listOf(earlier), "charity", 180.0, "ILS", true, nowMillis)
         assertEquals(EntryWarning.Duplicate(earlier), warning)
     }
 
     @Test
     fun `an imported entry dated before an existing one is still a duplicate`() {
-        val logged = History(timeStamp = nowMillis, name = "Acme", amount = 9000F)
+        val logged = History(timeStamp = nowMillis, name = "Acme", amount = 9000.0)
         val docTime = nowMillis - 3 * 3_600_000
         assertEquals(
             EntryWarning.Duplicate(logged),
-            checkEntry(listOf(logged), "Acme", 9000F, "ILS", false, docTime)
+            checkEntry(listOf(logged), "Acme", 9000.0, "ILS", false, docTime)
         )
         assertNull(
-            checkEntry(listOf(logged), "Acme", 9000F, "ILS", false, nowMillis - 48 * 3_600_000)
+            checkEntry(listOf(logged), "Acme", 9000.0, "ILS", false, nowMillis - 48 * 3_600_000)
         )
     }
 
@@ -55,32 +56,42 @@ class EntryChecksAndForecastTest {
             History(
                 timeStamp = nowMillis - 3_600_000,
                 name = "Charity",
-                amount = 180F,
+                amount = 180.0,
                 isDonation = true
             )
-        assertNull(checkEntry(listOf(earlier), "Charity", 181F, "ILS", true, nowMillis))
-        assertNull(checkEntry(listOf(earlier), "Charity", 180F, "USD", true, nowMillis))
-        assertNull(checkEntry(listOf(earlier), "Charity", 180F, "ILS", false, nowMillis))
+        assertNull(checkEntry(listOf(earlier), "Charity", 181.0, "ILS", true, nowMillis))
+        assertNull(checkEntry(listOf(earlier), "Charity", 180.0, "USD", true, nowMillis))
+        assertNull(checkEntry(listOf(earlier), "Charity", 180.0, "ILS", false, nowMillis))
+    }
+
+    @Test
+    fun `an entry saved when amounts were Floats is still a duplicate`() {
+        val logged = History(timeStamp = nowMillis, name = "Acme", amount = 250_000.57f.toExact())
+        assertEquals(
+            EntryWarning.Duplicate(logged),
+            checkEntry(listOf(logged), "Acme", 250_000.57, "ILS", false, nowMillis)
+        )
+        assertNull(checkEntry(listOf(logged), "Acme", 250_000.67, "ILS", false, nowMillis))
     }
 
     @Test
     fun `an extra zero is flagged against the usual amount`() {
-        val warning = checkEntry(charity, "Charity", 1000F, "ILS", true, nowMillis)
-        assertEquals(EntryWarning.UnusualAmount(100F, "ILS"), warning)
+        val warning = checkEntry(charity, "Charity", 1000.0, "ILS", true, nowMillis)
+        assertEquals(EntryWarning.UnusualAmount(100.0, "ILS"), warning)
         assertTrue(
-            checkEntry(charity, "Charity", 10F, "ILS", true, nowMillis) is
+            checkEntry(charity, "Charity", 10.0, "ILS", true, nowMillis) is
                 EntryWarning.UnusualAmount
         )
     }
 
     @Test
     fun `normal amounts and short histories are not flagged`() {
-        assertNull(checkEntry(charity, "Charity", 300F, "ILS", true, nowMillis))
-        assertNull(checkEntry(charity.take(2), "Charity", 5000F, "ILS", true, nowMillis))
+        assertNull(checkEntry(charity, "Charity", 300.0, "ILS", true, nowMillis))
+        assertNull(checkEntry(charity.take(2), "Charity", 5000.0, "ILS", true, nowMillis))
     }
 
     private val salary = (6..10).map {
-        History(timeStamp = at(2026, it, 20), name = "Salary", amount = 10000F)
+        History(timeStamp = at(2026, it, 20), name = "Salary", amount = 10000.0)
     }
 
     @Test
@@ -93,7 +104,12 @@ class EntryChecksAndForecastTest {
     @Test
     fun `recurring donations reduce the forecast`() {
         val pledge = (6..10).map {
-            History(timeStamp = at(2026, it, 25), name = "Pledge", amount = 300F, isDonation = true)
+            History(
+                timeStamp = at(2026, it, 25),
+                name = "Pledge",
+                amount = 300.0,
+                isDonation = true
+            )
         }
         val forecast = forecastYearEnd(salary + pledge, currentBalance = 0.0, now = now)!!
         assertEquals(2 * 1000.0 - 2 * 300.0, forecast.balance, 0.001)
@@ -102,7 +118,7 @@ class EntryChecksAndForecastTest {
     @Test
     fun `a salary paid early this month is not counted again`() {
         val paidEarly =
-            salary + History(timeStamp = at(2026, 11, 17), name = "Salary", amount = 10000F)
+            salary + History(timeStamp = at(2026, 11, 17), name = "Salary", amount = 10000.0)
         val nov18 = ZonedDateTime.of(2026, 11, 18, 15, 0, 0, 0, zone)
         val forecast = forecastYearEnd(paidEarly, 0.0, nov18)!!
         assertEquals(1000.0, forecast.balance, 0.001)
@@ -111,7 +127,7 @@ class EntryChecksAndForecastTest {
     @Test
     fun `a late salary not logged yet still counts this month`() {
         val onThe5th =
-            (6..10).map { History(timeStamp = at(2026, it, 5), name = "Salary", amount = 10000F) }
+            (6..10).map { History(timeStamp = at(2026, it, 5), name = "Salary", amount = 10000.0) }
         val forecast = forecastYearEnd(onThe5th, 0.0, now)!!
         assertEquals(2 * 1000.0, forecast.balance, 0.001)
     }
@@ -119,9 +135,9 @@ class EntryChecksAndForecastTest {
     @Test
     fun `a salary logged late this month is not counted again`() {
         val onThe1st =
-            (6..10).map { History(timeStamp = at(2026, it, 1), name = "Salary", amount = 10000F) }
+            (6..10).map { History(timeStamp = at(2026, it, 1), name = "Salary", amount = 10000.0) }
         val loggedLate =
-            onThe1st + History(timeStamp = at(2026, 11, 8), name = "Salary", amount = 10000F)
+            onThe1st + History(timeStamp = at(2026, 11, 8), name = "Salary", amount = 10000.0)
         val forecast = forecastYearEnd(loggedLate, 0.0, now)!!
         assertEquals(1000.0, forecast.balance, 0.001)
     }
@@ -132,7 +148,7 @@ class EntryChecksAndForecastTest {
             History(
                 timeStamp = at(2026, it, 25),
                 name = "Pledge",
-                amount = 300F,
+                amount = 300.0,
                 isDonation = true,
                 isTaxOnly = true
             )
@@ -150,7 +166,7 @@ class EntryChecksAndForecastTest {
 
     @Test
     fun `a one-off on today's day of the month doesn't set the amount`() {
-        val bonus = History(timeStamp = at(2026, 7, 10), name = "Salary", amount = 30000F)
+        val bonus = History(timeStamp = at(2026, 7, 10), name = "Salary", amount = 30000.0)
         val forecast = forecastYearEnd(salary + bonus, 0.0, now)!!
         assertEquals(2 * 1000.0, forecast.balance, 0.001)
     }
@@ -162,13 +178,13 @@ class EntryChecksAndForecastTest {
                 History(
                     timeStamp = at(2026, it, 10),
                     name = "Fund",
-                    amount = 200F,
+                    amount = 200.0,
                     isDonation = true
                 ),
                 History(
                     timeStamp = at(2026, it, 21),
                     name = "Fund",
-                    amount = 500F,
+                    amount = 500.0,
                     isDonation = true
                 )
             )
@@ -176,7 +192,7 @@ class EntryChecksAndForecastTest {
             History(
                 timeStamp = at(2026, 10, 14),
                 name = "Fund",
-                amount = 50F,
+                amount = 50.0,
                 isDonation = true,
                 isTaxOnly = true
             )

@@ -19,11 +19,11 @@ fun yearPace(history: List<History>, now: ZonedDateTime): YearPace? {
     val year = yearRange(now)
     val inYear = history.filter { it.timeStamp in year }
     val incomes = inYear.filter { !it.isDonation }
-    val income = incomes.sumOf { it.amount.toDouble() }
+    val income = incomes.sumOf { it.amount }
     if (income <= 0) return null
     return YearPace(
         income = income,
-        given = inYear.filter { it.isMaserDonation }.sumOf { it.amount.toDouble() },
-        owed = incomes.sumOf { it.maserDelta.toDouble() }
+        given = inYear.filter { it.isMaserDonation }.sumOf { it.amount },
+        owed = incomes.sumOf { it.maserDelta }
     )
 }

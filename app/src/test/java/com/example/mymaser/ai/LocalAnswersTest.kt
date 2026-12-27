@@ -17,7 +17,7 @@ class LocalAnswersTest {
     private fun donation(
         year: Int,
         month: Int,
-        amount: Float,
+        amount: Double,
         taxOnly: Boolean = false,
         taxCredit: Boolean = false
     ) = History(
@@ -45,9 +45,9 @@ class LocalAnswersTest {
         val given = answerLocally(
             SuggestedQuestion.GivenThisYear,
             data(
-                donation(2025, 12, 999F),
-                donation(2026, 1, 100F),
-                donation(2026, 3, 40F, taxOnly = true)
+                donation(2025, 12, 999.0),
+                donation(2026, 1, 100.0),
+                donation(2026, 3, 40.0, taxOnly = true)
             )
         )
         assertEquals(LocalAnswer.GivenThisYear(2026, 140.0, 40.0, 2, waitingForRates = 2), given)
@@ -63,7 +63,7 @@ class LocalAnswersTest {
 
     @Test
     fun `the tax credit is worked out in shekels, as the chat's tool gives it`() {
-        val data = data(donation(2026, 1, 1000F, taxCredit = true), donation(2026, 2, 500F))
+        val data = data(donation(2026, 1, 1000.0, taxCredit = true), donation(2026, 2, 500.0))
         val answer = answerLocally(SuggestedQuestion.TaxCredit, data) as LocalAnswer.TaxCredit
         val tool = ChatTools.run(ChatTools.TAX_CREDIT, emptyMap(), data)
         assertEquals(350.0, answer.current.credit, 0.001)
@@ -75,15 +75,35 @@ class LocalAnswersTest {
     @Test
     fun `the best month is over all years, the latest one when several are equal`() {
         val data = data(
-            donation(2025, 5, 100F),
-            donation(2025, 5, 200F),
-            donation(2026, 5, 250F),
-            donation(2026, 6, 300F)
+            donation(2025, 5, 100.0),
+            donation(2025, 5, 200.0),
+            donation(2026, 5, 250.0),
+            donation(2026, 6, 300.0)
         )
         assertEquals(
             LocalAnswer.BestMonth(YearMonth.of(2026, 6), 300.0, 1, waitingForRates = 2),
             answerLocally(SuggestedQuestion.BestMonth, data)
         )
+    }
+
+    @Test
+    fun `months with the same donations are equal, whatever order they were given in`() {
+        val given = listOf(listOf(19.99, 49.90, 30.10), listOf(30.10, 49.90, 19.99))
+        assertTrue(given[0].reduce(Double::plus) > given[1].reduce(Double::plus))
+        val donations = given.flatMapIndexed { index, amounts ->
+            amounts.map { donation(2026, 5 + index, it) }
+        }
+        val best = answerLocally(SuggestedQuestion.BestMonth, data(*donations.toTypedArray()))
+        assertEquals(YearMonth.of(2026, 6), (best as LocalAnswer.BestMonth).month)
+    }
+
+    @Test
+    fun `the best month is the one shown with more`() {
+        val best = answerLocally(
+            SuggestedQuestion.BestMonth,
+            data(donation(2026, 5, 1.005), donation(2026, 6, 1.004))
+        )
+        assertEquals(YearMonth.of(2026, 5), (best as LocalAnswer.BestMonth).month)
     }
 
     @Test

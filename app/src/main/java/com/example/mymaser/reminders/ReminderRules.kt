@@ -148,7 +148,7 @@ fun computeReminders(input: ReminderInput): List<Reminder> {
     if (settings.yearInReview && today.monthValue == 1 && today.dayOfMonth in REVIEW_WINDOW) {
         fun donatedIn(year: Int) = input.history
             .filter { it.isDonation && it.date(input).year == year }
-            .sumOf { it.amount.toDouble() }
+            .sumOf { it.amount }
         val total = donatedIn(today.year - 1)
         if (total > 0) {
             reminders += Reminder.YearInReview(

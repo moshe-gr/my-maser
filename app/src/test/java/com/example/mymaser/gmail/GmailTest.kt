@@ -157,9 +157,9 @@ class GmailTest {
     @Test
     fun `entries survive storage`() {
         val entries = listOf(
-            ExtractedEntry(false, "Acme", 9000F, "ILS", LocalDate.of(2026, 10, 31)),
-            ExtractedEntry(true, "יד אליעזר", 180F, "USD", null, knownName = "Yad Eliezer"),
-            ExtractedEntry(true, "Shul", 50F, "ILS", null, onPhone = true)
+            ExtractedEntry(false, "Acme", 9000.0, "ILS", LocalDate.of(2026, 10, 31)),
+            ExtractedEntry(true, "יד אליעזר", 180.0, "USD", null, knownName = "Yad Eliezer"),
+            ExtractedEntry(true, "Shul", 50.0, "ILS", null, onPhone = true)
         )
         assertEquals(entries, entriesFromJson(entriesToJson(entries)))
     }
@@ -331,7 +331,7 @@ class GmailTest {
         val stored = store.items.values.single()
         assertEquals(PendingImport.PENDING, stored.status)
         val entry = entriesFromJson(stored.entriesJson).single()
-        assertEquals(180f, entry.amount)
+        assertEquals(180.0, entry.amount, 0.0)
         assertTrue(entry.onPhone)
     }
 
@@ -430,7 +430,7 @@ class GmailTest {
         val run = runPartly(listOf(AiInput.Text("Dear donor")), store)
         assertEquals(GmailRun(found = 1), run)
         assertEquals(PendingImport.PENDING, store.items.values.single().status)
-        assertEquals(180f, store.entries().single().amount)
+        assertEquals(180.0, store.entries().single().amount, 0.0)
     }
 
     @Test

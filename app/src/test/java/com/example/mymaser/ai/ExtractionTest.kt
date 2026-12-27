@@ -25,14 +25,14 @@ class ExtractionTest {
 
     @Test
     fun `payslip uses net or gross per the chosen basis`() {
-        assertEquals(12000F, parse(payslip, MaserBasis.Net).single().amount)
-        assertEquals(15000F, parse(payslip, MaserBasis.Gross).single().amount)
+        assertEquals(12000.0, parse(payslip, MaserBasis.Net).single().amount, 0.0)
+        assertEquals(15000.0, parse(payslip, MaserBasis.Gross).single().amount, 0.0)
     }
 
     @Test
     fun `income without the chosen figure falls back to amount`() {
         val json = """{"entries":[{"kind":"income","name":"Acme","amount":900,"netAmount":900}]}"""
-        assertEquals(900F, parse(json, MaserBasis.Gross).single().amount)
+        assertEquals(900.0, parse(json, MaserBasis.Gross).single().amount, 0.0)
     }
 
     @Test
@@ -54,6 +54,16 @@ class ExtractionTest {
         val entries = parse(json)
         assertEquals(listOf(true, false, false), entries.map { it.taxCredit })
         assertEquals(entries, entriesFromJson(entriesToJson(entries)))
+    }
+
+    @Test
+    fun `an email found before amounts were exact is offered with what it said`() {
+        val [stored] = entriesFromJson(
+            """[{"isDonation":true,"name":"X","amount":19.989999771118164,"currency":"ILS"}]"""
+        )
+        assertEquals(19.99, stored.amount, 0.0)
+        val exact = stored.copy(amount = 1_234_567.89)
+        assertEquals(listOf(exact), entriesFromJson(entriesToJson(listOf(exact))))
     }
 
     @Test
@@ -193,6 +203,17 @@ class ExtractionTest {
             {"kind":"refund","name":"X","amount":5},
             {"kind":"income","name":"OK","amount":5}]}"""
         assertEquals(listOf("OK"), parse(json).map { it.name })
+    }
+
+    @Test
+    fun `an amount is kept exactly, and one that can't be saved counts as missing`() {
+        fun amountOf(amount: String) =
+            parse("""{"entries":[{"kind":"income","name":"X","amount":$amount}]}""")
+                .singleOrNull()?.amount
+        assertEquals(1_234_567.89, amountOf("1234567.89")!!, 0.0)
+        assertEquals(999_999_999_999.99, amountOf("999999999999.99")!!, 0.0)
+        assertEquals(300.3, amountOf("300.29999999999995")!!, 0.0)
+        listOf("1e12", "1e300", "0.000009", "0", "-5").forEach { assertNull(it, amountOf(it)) }
     }
 
     @Test

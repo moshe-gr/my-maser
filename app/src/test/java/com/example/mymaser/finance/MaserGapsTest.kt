@@ -53,7 +53,7 @@ class MaserGapsTest {
     )
 
     private fun entry(
-        amount: Float,
+        amount: Double,
         isDonation: Boolean,
         day: LocalDate = DAY,
         name: String = "Name"
@@ -67,7 +67,7 @@ class MaserGapsTest {
         currency = "ILS"
     )
 
-    private val old = entry(1f, isDonation = true, day = DAY.minusMonths(6))
+    private val old = entry(1.0, isDonation = true, day = DAY.minusMonths(6))
 
     private fun gaps(
         txns: List<SortedTxn>,
@@ -103,8 +103,8 @@ class MaserGapsTest {
         val donation = txn(-18_000, Category.Donations)
         val gaps = gaps(
             listOf(salary, donation),
-            entry(9_000.5f, isDonation = false, day = DAY.minusDays(9)),
-            entry(180f, isDonation = true, day = DAY.minusDays(2))
+            entry(9_000.5, isDonation = false, day = DAY.minusDays(9)),
+            entry(180.0, isDonation = true, day = DAY.minusDays(2))
         )
         assertEquals(emptyList<SortedTxn>(), gaps.missing)
         assertEquals(setOf(salary.txn.id, donation.txn.id), gaps.recorded)
@@ -114,16 +114,16 @@ class MaserGapsTest {
     fun `one entry stands for one transaction, the nearest`() {
         val first = txn(-18_000, Category.Donations, day = DAY.minusDays(3))
         val second = txn(-18_000, Category.Donations)
-        val gaps = gaps(listOf(first, second), entry(180f, isDonation = true))
+        val gaps = gaps(listOf(first, second), entry(180.0, isDonation = true))
         assertEquals(listOf(first), gaps.missing)
         // An income of the same amount is something else.
-        assertEquals(2, gaps(listOf(first, second), entry(180f, false)).missing.size)
+        assertEquals(2, gaps(listOf(first, second), entry(180.0, false)).missing.size)
     }
 
     @Test
     fun `what the user decided isn't suggested again`() {
         // Its amount was corrected in the records since.
-        val entry = entry(47f, isDonation = false)
+        val entry = entry(47.0, isDonation = false)
         val added = txn(5_000, null).let { it.copy(txn = it.txn.copy(maserEntry = entry.id)) }
         val ignored = txn(5_000, null).let { it.copy(txn = it.txn.copy(isNotMaser = true)) }
         assertEquals(
@@ -143,7 +143,7 @@ class MaserGapsTest {
         val bank = txn(-18_000, null, day = DAY.plusDays(2), description = "יד שרה").txn
         val card = txn(-18_000, null, description = "יד שרה").txn
             .copy(accountId = 2, chargeDay = DAY.plusDays(1))
-        val entry = entry(180f, isDonation = true, day = DAY.plusDays(2))
+        val entry = entry(180.0, isDonation = true, day = DAY.plusDays(2))
 
         fun gapsOf(vararg txns: Txn) =
             gaps(sortTxns(accounts, emptyList(), txns.toList(), emptyList()), entry)
@@ -155,7 +155,7 @@ class MaserGapsTest {
         val ignored = gapsOf(bank.copy(isNotMaser = true), card, other)
         assertEquals(emptyList<SortedTxn>(), ignored.missing)
         // Each was added, as before the two were known to be one: neither entry is free.
-        val second = entry(180f, isDonation = true)
+        val second = entry(180.0, isDonation = true)
         val twice = sortTxns(
             accounts,
             emptyList(),
@@ -176,7 +176,7 @@ class MaserGapsTest {
                 )
             }
         }
-        val entry = entry(1_200f, isDonation = true, day = first.countedOn)
+        val entry = entry(1_200.0, isDonation = true, day = first.countedOn)
         val linked = first.copy(txn = first.txn.copy(maserEntry = entry.id))
         assertEquals(emptyList<SortedTxn>(), gaps(listOf(linked, second), entry).missing)
         // Nor does it matter whose statement was imported first, or who wrote the entry.
@@ -185,7 +185,7 @@ class MaserGapsTest {
         val other = first.copy(txn = first.txn.copy(id = 1_000))
         assertEquals(listOf(other), gaps(listOf(other, linked, second), entry).missing)
         // An entry for one of them says nothing of the next.
-        val one = entry(100f, isDonation = true, day = first.countedOn)
+        val one = entry(100.0, isDonation = true, day = first.countedOn)
         assertEquals(listOf(second), gaps(listOf(first, second), one).missing)
     }
 
@@ -227,27 +227,27 @@ class MaserGapsTest {
             assertEquals(txn.copy(maserEntry = restored.maserEntry), restored)
             return restored.maserEntry != null
         }
-        val donation = entry(180f, isDonation = true, day = DAY.minusDays(2)).copy(id = 50)
+        val donation = entry(180.0, isDonation = true, day = DAY.minusDays(2)).copy(id = 50)
         assertTrue(isKept(added, donation))
         // Corrected since, or in the currency the card was charged for.
-        assertTrue(isKept(added, donation.copy(amount = 200f)))
+        assertTrue(isKept(added, donation.copy(amount = 200.0)))
         val dollars = added.copy(originalAmount = 5_000, originalCurrency = "USD")
-        assertTrue(isKept(dollars, donation.copy(amount = 50f, currency = "USD")))
-        assertTrue(isKept(salary, entry(12_000f, isDonation = false).copy(id = 50)))
-        assertTrue(isKept(installment, entry(1_200f, isDonation = true).copy(id = 50)))
+        assertTrue(isKept(dollars, donation.copy(amount = 50.0, currency = "USD")))
+        assertTrue(isKept(salary, entry(12_000.0, isDonation = false).copy(id = 50)))
+        assertTrue(isKept(installment, entry(1_200.0, isDonation = true).copy(id = 50)))
         assertFalse(isKept(added.copy(maserEntry = null, isNotMaser = true)))
 
         assertFalse(isKept(added))
         assertFalse(isKept(added, donation.copy(id = 51)))
         assertFalse(isKept(added, donation.copy(isDonation = false)))
         assertFalse(isKept(added, donation.copy(currency = "USD")))
-        assertFalse(isKept(added, donation.copy(amount = 5_000f)))
+        assertFalse(isKept(added, donation.copy(amount = 5_000.0)))
         // The same as every month, but another month's.
-        assertFalse(isKept(added, entry(180f, true, DAY.minusMonths(1)).copy(id = 50)))
-        assertFalse(isKept(salary, entry(220f, isDonation = false).copy(id = 50)))
+        assertFalse(isKept(added, entry(180.0, true, DAY.minusMonths(1)).copy(id = 50)))
+        assertFalse(isKept(salary, entry(220.0, isDonation = false).copy(id = 50)))
 
         // So it's offered again, rather than never.
-        val other = entry(180f, true, DAY.minusMonths(1)).copy(id = 50)
+        val other = entry(180.0, true, DAY.minusMonths(1)).copy(id = 50)
         val sorted = SortedTxn(added, StatementKind.Bank, Category.Donations)
         assertEquals(emptyList<SortedTxn>(), gaps(listOf(sorted), other).missing)
         val restored = withoutLostEntries(backupOf(added), listOf(other), ZONE)
@@ -259,7 +259,7 @@ class MaserGapsTest {
         val donation = txn(-37_000, Category.Donations, kind = StatementKind.Card).let {
             it.copy(txn = it.txn.copy(originalAmount = 10_000, originalCurrency = "USD"))
         }
-        val entry = entry(100f, isDonation = true)
+        val entry = entry(100.0, isDonation = true)
         assertEquals(1, gaps(listOf(donation), entry).missing.size)
         assertEquals(0, gaps(listOf(donation), entry.copy(currency = "USD")).missing.size)
     }
@@ -279,7 +279,7 @@ class MaserGapsTest {
             }
         }
         assertEquals(3, gaps(parts).missing.size)
-        assertEquals(0, gaps(parts, entry(1_000f, isDonation = true)).missing.size)
+        assertEquals(0, gaps(parts, entry(1_000.0, isDonation = true)).missing.size)
     }
 
     @Test
@@ -289,14 +289,14 @@ class MaserGapsTest {
             txn(-10_000, Category.Donations, kind = StatementKind.Card)
                 .let { it.copy(txn = it.txn.copy(installment = number, installments = 12)) }
         }
-        val entry = entry(1_200f, isDonation = true)
+        val entry = entry(1_200.0, isDonation = true)
         assertEquals(parts, gaps(listOf(single) + parts, entry).missing)
         assertEquals(emptyList<SortedTxn>(), gaps(parts, entry).missing)
 
         // Two such donations on one day.
         val again = parts.map { it.copy(txn = it.txn.copy(id = it.txn.id + 1_000)) }
         assertEquals(2, gaps(parts + again, entry).missing.size)
-        val other = entry(1_200f, isDonation = true)
+        val other = entry(1_200.0, isDonation = true)
         assertEquals(emptyList<SortedTxn>(), gaps(parts + again, entry, other).missing)
     }
 
@@ -310,17 +310,17 @@ class MaserGapsTest {
             emptyList(),
             TODAY.atStartOfDay(ZONE)
         ).single()
-        assertEquals(200f, row.entry.amount)
+        assertEquals(200.0, row.entry.amount, 0.0)
         assertTrue(row.isUnsure)
     }
 
     @Test
     fun `what a card company paid is known whole or without its refunds`() {
         val paid = txn(120_000, null).copy(counted = 10_000)
-        listOf(1_200f, 100f).forEach {
+        listOf(1_200.0, 100.0).forEach {
             assertEquals(1, gaps(listOf(paid), entry(it, isDonation = false)).recorded.size)
         }
-        assertEquals(1, gaps(listOf(paid), entry(1_100f, isDonation = false)).missing.size)
+        assertEquals(1, gaps(listOf(paid), entry(1_100.0, isDonation = false)).missing.size)
     }
 
     @Test
@@ -343,13 +343,13 @@ class MaserGapsTest {
             loanTerms = emptyList()
         )
 
-        fun link(amount: Float) = withoutLostEntries(
+        fun link(amount: Double) = withoutLostEntries(
             backup,
             listOf(entry(amount, isDonation = false).copy(id = 50)),
             ZONE
         ).txns.first().maserEntry
-        assertEquals(50, link(100f))
-        assertNull(link(300f))
+        assertEquals(50, link(100.0))
+        assertNull(link(300.0))
     }
 
     @Test
@@ -358,7 +358,7 @@ class MaserGapsTest {
             txn(-18_000, Category.Donations, kind = StatementKind.Card)
                 .let { it.copy(txn = it.txn.copy(installment = 1, installments = 1)) }
         }
-        assertEquals(1, gaps(two, entry(180f, isDonation = true)).missing.size)
+        assertEquals(1, gaps(two, entry(180.0, isDonation = true)).missing.size)
     }
 
     @Test
@@ -376,7 +376,7 @@ class MaserGapsTest {
         val both = review(listOf(first, second), emptyList(), emptySet())
         assertEquals(listOf(false, false), both.map { it.repeat })
 
-        val stored = entry(50f, isDonation = true).copy(name = both.first().entry.name)
+        val stored = entry(50.0, isDonation = true).copy(name = both.first().entry.name)
         val gaps = gaps(listOf(first, second), stored)
         assertEquals(1, gaps.missing.size)
         assertEquals(null, review(gaps.missing, listOf(stored), gaps.entries).single().loggedAs)
@@ -389,7 +389,7 @@ class MaserGapsTest {
         val rent = txn(1_200_000, Category.OtherIncome, day = DAY.minusDays(1))
         val gaps = gaps(
             listOf(salary, rent),
-            entry(12_000f, isDonation = false),
+            entry(12_000.0, isDonation = false),
             basis = MaserBasis.Gross
         )
         assertEquals(listOf(salary), gaps.salaries)
@@ -409,7 +409,7 @@ class MaserGapsTest {
         val gaps = gaps(listOf(salary, benefit), basis = MaserBasis.Gross)
         assertEquals(listOf(salary), gaps.salaries)
         assertEquals(listOf(benefit), gaps.missing)
-        val payslip = entry(12_500f, isDonation = false, day = DAY.minusDays(9))
+        val payslip = entry(12_500.0, isDonation = false, day = DAY.minusDays(9))
         val recorded = gaps(listOf(salary, benefit), payslip, basis = MaserBasis.Gross)
         assertEquals(emptyList<SortedTxn>(), recorded.salaries)
         assertEquals(setOf(salary.txn.id), recorded.recorded)
@@ -429,7 +429,7 @@ class MaserGapsTest {
         assertEquals(parts, gaps(parts).missing)
         assertEquals(
             emptyList<SortedTxn>(),
-            gaps(parts, entry(1_200f, isDonation = true)).missing
+            gaps(parts, entry(1_200.0, isDonation = true)).missing
         )
     }
 
@@ -441,6 +441,17 @@ class MaserGapsTest {
             listOf(recent),
             findMaserGaps(all, emptyList(), MaserBasis.Net, TODAY, ZONE).missing
         )
+    }
+
+    @Test
+    fun `a large transaction is offered to the agora, and known once it's added`() {
+        val bonus = txn(123_456_789, Category.Salary)
+        val row =
+            toReview(listOf(bonus), emptyList(), emptyMap(), emptyList(), TODAY.atStartOfDay(ZONE))
+                .single()
+        assertEquals(1_234_567.89, row.entry.amount, 0.0)
+        val added = entry(row.entry.amount, isDonation = false)
+        assertTrue(gaps(listOf(bonus), added).missing.isEmpty())
     }
 
     @Test
@@ -464,7 +475,7 @@ class MaserGapsTest {
             listOf("משכורת לדוגמה", "זיכוי", "My charity"),
             rows.map { it.entry.name }
         )
-        assertEquals(listOf(9_000f, 50f, 180.5f), rows.map { it.entry.amount })
+        assertEquals(listOf(9_000.0, 50.0, 180.5), rows.map { it.entry.amount })
         assertEquals(listOf(false, false, true), rows.map { it.entry.isDonation })
         assertEquals(listOf(DAY, DAY, DAY), rows.map { it.entry.date })
         assertEquals(listOf(salary, unknown, donation).map { it.txn.id }, rows.map { it.sourceId })

@@ -20,7 +20,7 @@ class NotePatternsTest {
     private fun learned(
         note: String,
         name: String = "Tzedaka box",
-        amount: Float = 50F,
+        amount: Double = 50.0,
         currency: String = "ILS",
         readAs: Prefill? = null,
         before: List<NotePattern> = emptyList(),
@@ -38,7 +38,7 @@ class NotePatternsTest {
     fun `a wording saved once is read without Gemini, with any amount`() {
         val patterns = learned("tzedaka box 50")
         assertEquals(
-            QuickAdd.Parsed(Prefill("Tzedaka box", 1200.5F, null, isDonation = true)),
+            QuickAdd.Parsed(Prefill("Tzedaka box", 1200.5, null, isDonation = true)),
             read("Tzedaka box:  1,200.50", patterns)
         )
         assertEquals(LocalDate.of(2026, 11, 11), read("tzedaka box 20 yesterday", patterns)?.date)
@@ -57,10 +57,10 @@ class NotePatternsTest {
         fun learned(note: String) = emptyList<NotePattern>().learning(
             NewEntry(
                 "May",
-                50F,
+                50.0,
                 "ILS",
                 true,
-                typedAs = Prefill("May", 50F, "ILS", isDonation = true)
+                typedAs = Prefill("May", 50.0, "ILS", isDonation = true)
                     .withNote(note, names, today, readAs = null).note
             )
         )
@@ -96,8 +96,8 @@ class NotePatternsTest {
             "50 ₪ to"
         ).forEach { assertEquals(it, emptyList<NotePattern>(), learned(it)) }
         // Read as another amount than the note's, or changed by the user.
-        assertTrue(learned("tzedaka box 5", amount = 50F).isEmpty())
-        assertTrue(learned("tzedaka box 50") { it.copy(amount = 60F) }.isEmpty())
+        assertTrue(learned("tzedaka box 5", amount = 50.0).isEmpty())
+        assertTrue(learned("tzedaka box 50") { it.copy(amount = 60.0) }.isEmpty())
         assertTrue(learned("tzedaka box 50") { it.copy(currency = "USD") }.isEmpty())
         assertTrue(learned("tzedaka box 50") { it.copy(typedAs = null) }.isEmpty())
     }
@@ -105,14 +105,14 @@ class NotePatternsTest {
     @Test
     fun `the name saved last wins, and one the app reads by itself isn't kept`() {
         val first = learned("tzedaka box 50")
-        val second = learned("tzedaka box 20", amount = 20F, before = first) {
+        val second = learned("tzedaka box 20", amount = 20.0, before = first) {
             it.copy(name = "Yad Eliezer ", isDonation = false)
         }
         assertEquals(
             listOf(NotePattern("tzedaka box {amount}", "Yad Eliezer", isDonation = false)),
             second
         )
-        val same = Prefill("Tzedaka box", 50F, null, isDonation = true)
+        val same = Prefill("Tzedaka box", 50.0, null, isDonation = true)
         assertTrue(learned("tzedaka box 50", readAs = same, before = second).isEmpty())
         val corrected = learned("tzedaka box 50", readAs = same) { it.copy(name = "Shul") }
         assertEquals("Shul", corrected.single().name)
@@ -120,14 +120,14 @@ class NotePatternsTest {
 
     @Test
     fun `a note outlives the form it opened, and its wording means the type that's saved`() {
-        val readAs = Prefill("Refund", 50F, "ILS", isDonation = true)
-        val opened = Prefill("Refund", 50F, "ILS", isDonation = true)
+        val readAs = Prefill("Refund", 50.0, "ILS", isDonation = true)
+        val opened = Prefill("Refund", 50.0, "ILS", isDonation = true)
             .withNote("refund 50", names, today, readAs)
         val input = AmountInput("50", "ILS", "50", opened.note)
         val saved = with(AmountInput.Saver) { SaverScope { true }.save(input) }
         val note = AmountInput.Saver.restore(saved!!)?.note
         assertEquals(opened.note?.template, note?.template)
-        val income = NewEntry("Refund", 50F, "ILS", isDonation = false, typedAs = note)
+        val income = NewEntry("Refund", 50.0, "ILS", isDonation = false, typedAs = note)
         assertEquals(false, emptyList<NotePattern>().learning(income).single().isDonation)
         // As it was read, so there is nothing to learn.
         assertTrue(emptyList<NotePattern>().learning(income.copy(isDonation = true)).isEmpty())
@@ -139,7 +139,7 @@ class NotePatternsTest {
 
     @Test
     fun `an amount from a note is the user's own, also when its wording can't be learned`() {
-        val prefill = Prefill("Route 66", 180F, null, isDonation = true)
+        val prefill = Prefill("Route 66", 180.0, null, isDonation = true)
         assertFalse(prefill.isStated)
         for (note in listOf("tzedaka box 180", "180 to Route 66")) {
             assertTrue(note, prefill.withNote(note, emptyList(), today, readAs = null).isStated)
@@ -150,7 +150,7 @@ class NotePatternsTest {
     @Test
     fun `a currency is the user's own only when the note says one`() {
         fun stated(note: String, currency: String?, fallback: String? = "ILS") =
-            Prefill("Yad Eliezer", 500F, currency, isDonation = true)
+            Prefill("Yad Eliezer", 500.0, currency, isDonation = true)
                 .withNote(note, emptyList(), today, readAs = null, fallback).isCurrencyStated
 
         assertFalse(stated("gave five hundred to Yad Eliezer", "ILS"))

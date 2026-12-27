@@ -36,7 +36,7 @@ class ReminderRulesTest {
         name = "Salary",
         isDonation = false,
         expectedDate = LocalDate.of(2026, 11, 10),
-        amount = 12000F,
+        amount = 12000.0,
         currency = "ILS",
         status = status
     )
@@ -62,14 +62,14 @@ class ReminderRulesTest {
 
     @Test
     fun `monthly balance reminder early in the month when no recent donation`() {
-        val old = History(timeStamp = at(2026, 9, 1), amount = 10F, isDonation = true)
+        val old = History(timeStamp = at(2026, 9, 1), amount = 10.0, isDonation = true)
         val result = computeReminders(input(now(2026, 11, 3), listOf(old), balance = 500.0))
         assertEquals(listOf("balance|2026-11"), result.map { it.key })
     }
 
     @Test
     fun `no monthly balance reminder after a recent donation or late in the month`() {
-        val recent = History(timeStamp = at(2026, 10, 25), amount = 10F, isDonation = true)
+        val recent = History(timeStamp = at(2026, 10, 25), amount = 10.0, isDonation = true)
         assertTrue(
             computeReminders(input(now(2026, 11, 3), listOf(recent), balance = 500.0)).isEmpty()
         )
@@ -79,7 +79,12 @@ class ReminderRulesTest {
     @Test
     fun `a recent tax-only donation doesn't hold back the monthly balance reminder`() {
         val taxOnly =
-            History(timeStamp = at(2026, 10, 25), amount = 10F, isDonation = true, isTaxOnly = true)
+            History(
+                timeStamp = at(2026, 10, 25),
+                amount = 10.0,
+                isDonation = true,
+                isTaxOnly = true
+            )
         val result = computeReminders(input(now(2026, 11, 3), listOf(taxOnly), balance = 500.0))
         assertEquals(listOf("balance|2026-11"), result.map { it.key })
     }
@@ -100,9 +105,9 @@ class ReminderRulesTest {
     @Test
     fun `year in review in early January`() {
         val history = listOf(
-            History(timeStamp = at(2026, 6, 1), amount = 300F, isDonation = true),
-            History(timeStamp = at(2025, 6, 1), amount = 200F, isDonation = true),
-            History(timeStamp = at(2026, 6, 1), amount = 9000F)
+            History(timeStamp = at(2026, 6, 1), amount = 300.0, isDonation = true),
+            History(timeStamp = at(2025, 6, 1), amount = 200.0, isDonation = true),
+            History(timeStamp = at(2026, 6, 1), amount = 9000.0)
         )
         val result = computeReminders(input(now(2027, 1, 3), history))
         assertEquals(listOf(Reminder.YearInReview(2026, 300.0, 200.0, "ILS")), result)
@@ -170,7 +175,7 @@ class ReminderRulesTest {
         fun marked(id: Int, day: LocalDate) = History(
             id = id,
             name = "Fund $id",
-            amount = 50F,
+            amount = 50.0,
             isDonation = true,
             followUp = true,
             followUpOn = day.toEpochDay()

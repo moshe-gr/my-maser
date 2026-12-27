@@ -60,7 +60,7 @@ private fun DueCard(
     onOpen: (Prediction) -> Unit,
     onSkip: (Prediction) -> Unit
 ) {
-    val amount = formatCurrency(prediction.amount.toDouble(), currencyCode = prediction.currency)
+    val amount = formatCurrency(prediction.amount, currencyCode = prediction.currency)
     var menuOpen by remember { mutableStateOf(false) }
     var logged by remember { mutableStateOf(false) }
 

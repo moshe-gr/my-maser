@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.core.formatAmountInput
+import com.example.mymaser.core.isUsableAmount
 import com.example.mymaser.core.sanitizeAmountInput
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.currency.formatCurrency
@@ -49,8 +50,8 @@ fun EditEntryDialog(
     var note by rememberSaveable(entry.id) { mutableStateOf(entry.note) }
     var followUp by rememberSaveable(entry.id) { mutableStateOf(entry.followUp) }
     var remindOn by rememberSaveable(entry.id) { mutableStateOf(entry.followUpDay) }
-    val amount = amountText.toFloatOrNull() ?: 0F
-    val isValid = amount > 0F && name.isNotBlank()
+    val amount = amountText.toDoubleOrNull() ?: 0.0
+    val isValid = isUsableAmount(amount) && name.isNotBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -77,7 +78,7 @@ fun EditEntryDialog(
                     singleLine = true,
                     shape = MaterialTheme.shapes.small,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    supportingText = if (entry.isDonation || amount <= 0F) {
+                    supportingText = if (entry.isDonation || amount <= 0) {
                         null
                     } else {
                         {
@@ -85,7 +86,7 @@ fun EditEntryDialog(
                                 stringResource(
                                     R.string.adds_to_maser,
                                     formatCurrency(
-                                        maserDelta(amount, false, rate).toDouble(),
+                                        maserDelta(amount, false, rate),
                                         currencyCode = entry.currency
                                     )
                                 )

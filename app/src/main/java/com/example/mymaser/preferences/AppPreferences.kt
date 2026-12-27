@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.example.mymaser.core.dataStore
 import com.example.mymaser.core.formatAmountInput
+import com.example.mymaser.core.toExact
 import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.currency.SupportedCurrency
 import kotlinx.coroutines.flow.Flow
@@ -117,4 +118,4 @@ fun Context.aiEnabledFlow(): Flow<Boolean> = dataStore.data
 fun isValidMaserPercentage(value: Float) = value in MIN_MASER_PERCENTAGE..MAX_MASER_PERCENTAGE
 
 /** "10%" for whole values, "12.5%" otherwise. */
-fun formatPercentage(value: Float): String = "${formatAmountInput(value)}%"
+fun formatPercentage(value: Float): String = "${formatAmountInput(value.toExact())}%"

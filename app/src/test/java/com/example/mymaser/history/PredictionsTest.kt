@@ -19,7 +19,7 @@ class PredictionsTest {
 
     /** Salary on the 10th of Jul–Oct 2026. */
     private val salary = (7..10).map {
-        History(timeStamp = at(2026, it, 10), name = "Salary", amount = 12000F)
+        History(timeStamp = at(2026, it, 10), name = "Salary", amount = 12000.0)
     }
 
     @Test
@@ -27,7 +27,7 @@ class PredictionsTest {
         val due = predictDueEntries(salary, emptySet(), now(11, 10)).single()
         assertEquals(DueStatus.DueNow, due.status)
         assertEquals(LocalDate.of(2026, 11, 10), due.expectedDate)
-        assertEquals(12000F, due.amount)
+        assertEquals(12000.0, due.amount, 0.0)
         assertEquals("ILS", due.currency)
         assertEquals(false, due.isDonation)
         assertEquals(false, due.isTaxOnly)
@@ -39,7 +39,7 @@ class PredictionsTest {
             History(
                 timeStamp = at(2026, it, 10),
                 name = "Fund",
-                amount = 100F,
+                amount = 100.0,
                 isDonation = true,
                 isTaxOnly = true
             )
@@ -73,7 +73,8 @@ class PredictionsTest {
 
     @Test
     fun `already logged this month means nothing is due`() {
-        val logged = salary + History(timeStamp = at(2026, 11, 9), name = "salary", amount = 12000F)
+        val logged =
+            salary + History(timeStamp = at(2026, 11, 9), name = "salary", amount = 12000.0)
         assertTrue(predictDueEntries(logged, emptySet(), now(11, 12)).isEmpty())
     }
 
@@ -94,7 +95,12 @@ class PredictionsTest {
     fun `logging late into the next month clears it too`() {
         val rent =
             (7..10).map {
-                History(timeStamp = at(2026, it, 28), name = "Rent", amount = 1F, isDonation = true)
+                History(
+                    timeStamp = at(2026, it, 28),
+                    name = "Rent",
+                    amount = 1.0,
+                    isDonation = true
+                )
             }
         assertEquals(
             LocalDate.of(2026, 11, 28),
@@ -102,16 +108,17 @@ class PredictionsTest {
         )
         val logged =
             rent +
-                History(timeStamp = at(2026, 12, 5), name = "Rent", amount = 1F, isDonation = true)
+                History(timeStamp = at(2026, 12, 5), name = "Rent", amount = 1.0, isDonation = true)
         assertTrue(predictDueEntries(logged, emptySet(), now(12, 5)).isEmpty())
     }
 
     @Test
     fun `a one-off on today's day doesn't set an overdue amount`() {
-        val bonus = History(timeStamp = at(2026, 8, 19), name = "Salary", amount = 2000F)
+        val bonus = History(timeStamp = at(2026, 8, 19), name = "Salary", amount = 2000.0)
         assertEquals(
-            12000F,
-            predictDueEntries(salary + bonus, emptySet(), now(11, 19)).single().amount
+            12000.0,
+            predictDueEntries(salary + bonus, emptySet(), now(11, 19)).single().amount,
+            0.0
         )
     }
 
@@ -124,9 +131,9 @@ class PredictionsTest {
     @Test
     fun `month-end sources are found across the month boundary`() {
         val rent = listOf(
-            History(timeStamp = at(2026, 8, 31), name = "Rent", amount = 1F, isDonation = true),
-            History(timeStamp = at(2026, 9, 30), name = "Rent", amount = 1F, isDonation = true),
-            History(timeStamp = at(2026, 10, 31), name = "Rent", amount = 1F, isDonation = true)
+            History(timeStamp = at(2026, 8, 31), name = "Rent", amount = 1.0, isDonation = true),
+            History(timeStamp = at(2026, 9, 30), name = "Rent", amount = 1.0, isDonation = true),
+            History(timeStamp = at(2026, 10, 31), name = "Rent", amount = 1.0, isDonation = true)
         )
         val due = predictDueEntries(rent, emptySet(), now(11, 29)).single()
         assertEquals(LocalDate.of(2026, 11, 30), due.expectedDate)
@@ -135,24 +142,24 @@ class PredictionsTest {
 
     @Test
     fun `non-recurring sources are never predicted`() {
-        val oneOff = listOf(History(timeStamp = at(2026, 10, 10), name = "Bonus", amount = 5F))
+        val oneOff = listOf(History(timeStamp = at(2026, 10, 10), name = "Bonus", amount = 5.0))
         assertTrue(predictDueEntries(oneOff, emptySet(), now(11, 10)).isEmpty())
     }
 
     private val fund = (1..10).flatMap {
         listOf(
-            History(timeStamp = at(2026, it, 10), name = "Fund", amount = 200F, isDonation = true),
-            History(timeStamp = at(2026, it, 21), name = "Fund", amount = 500F, isDonation = true)
+            History(timeStamp = at(2026, it, 10), name = "Fund", amount = 200.0, isDonation = true),
+            History(timeStamp = at(2026, it, 21), name = "Fund", amount = 500.0, isDonation = true)
         )
     }
 
     @Test
     fun `each occurrence of a twice-monthly source is predicted with its own amount`() {
         val first = predictDueEntries(fund, emptySet(), now(11, 10)).single()
-        assertEquals(200F, first.amount)
+        assertEquals(200.0, first.amount, 0.0)
         val second = predictDueEntries(fund, emptySet(), now(11, 21)).single()
         assertEquals(LocalDate.of(2026, 11, 21), second.expectedDate)
-        assertEquals(500F, second.amount)
+        assertEquals(500.0, second.amount, 0.0)
     }
 
     @Test
@@ -162,7 +169,7 @@ class PredictionsTest {
                 History(
                     timeStamp = at(2026, 11, 10),
                     name = "Fund",
-                    amount = 200F,
+                    amount = 200.0,
                     isDonation = true
                 )
         val second = predictDueEntries(loggedFirst, emptySet(), now(11, 20)).single()

@@ -78,12 +78,12 @@ class RecordActionTest {
             Triple(
                 "Change my last donation to 200",
                 """"action":"change",$lastDonation,"set_amount":200""",
-                RecordAction.Change(last, EntryPatch(amount = 200F))
+                RecordAction.Change(last, EntryPatch(amount = 200.0))
             ),
             Triple(
                 "שנה את התרומה האחרונה ל-200 שקל",
                 """"action":"change",$lastDonation,"set_amount":200,"currency":"ILS"""",
-                RecordAction.Change(last, EntryPatch(amount = 200F), "ILS")
+                RecordAction.Change(last, EntryPatch(amount = 200.0), "ILS")
             ),
             Triple(
                 "The last donation was actually to N2",
@@ -149,6 +149,15 @@ class RecordActionTest {
             assertEquals(request, expected, plan.action)
             assertNull(request, plan.query)
         }
+    }
+
+    @Test
+    fun `an amount is kept exactly, without the noise of the model's sums`() {
+        fun amountOf(amount: String) =
+            (plan(""""action":"add","name":"N1","set_amount":$amount""").action as RecordAction.Add)
+                .amount
+        assertEquals(1_234_567.89, amountOf("1234567.89"), 0.0)
+        assertEquals(300.3, amountOf("300.29999999999995"), 0.0)
     }
 
     @Test

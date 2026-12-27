@@ -1,5 +1,7 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.core.usableAmount
+import com.example.mymaser.core.withoutFloatNoise
 import com.example.mymaser.document.LearnedLayout
 import com.example.mymaser.document.PdfCell
 import com.example.mymaser.document.normalizeCurrency
@@ -19,7 +21,7 @@ import org.json.JSONObject
 data class ExtractedEntry(
     val isDonation: Boolean,
     val name: String,
-    val amount: Float,
+    val amount: Double,
     val currency: String,
     val date: LocalDate?,
     /** The model's pick among the user's names, in emails read by versions that still sent those. */
@@ -60,7 +62,7 @@ fun entriesToJson(entries: List<ExtractedEntry>): String = JSONArray(
         JSONObject()
             .put("isDonation", it.isDonation)
             .put("name", it.name)
-            .put("amount", it.amount.toDouble())
+            .put("amount", it.amount)
             .put("currency", it.currency)
             .put("date", it.date?.toString() ?: JSONObject.NULL)
             .put("knownName", it.knownName ?: JSONObject.NULL)
@@ -77,7 +79,7 @@ fun entriesFromJson(json: String): List<ExtractedEntry> = try {
         ExtractedEntry(
             isDonation = it.getBoolean("isDonation"),
             name = it.getString("name"),
-            amount = it.getDouble("amount").toFloat(),
+            amount = it.getDouble("amount").withoutFloatNoise(),
             currency = it.getString("currency"),
             date = it.text("date")?.let(::parseDate),
             knownName = it.text("knownName"),
@@ -260,7 +262,7 @@ private fun DocumentEntry.toExtracted(
     return ExtractedEntry(
         isDonation = isDonation,
         name = name,
-        amount = amount.toFloat(),
+        amount = amount,
         currency = normalizeCurrency(currency) ?: fallbackCurrency,
         date = shownDate?.let { minOf(it, today) },
         taxCredit = isDonation && taxCredit,
@@ -274,8 +276,7 @@ private fun DocumentEntry.toExtracted(
 private fun JSONObject.text(key: String): String? =
     if (isNull(key)) null else optString(key).trim().takeIf { it.isNotEmpty() }
 
-private fun JSONObject.positive(key: String): Double? =
-    optDouble(key).takeIf { !it.isNaN() && it > 0 }
+private fun JSONObject.positive(key: String): Double? = usableAmount(optDouble(key))
 
 /** With no date printed: the day it was sent, else a payslip's pay month's last day; see [parseExtraction]. */
 private fun DocumentEntry.estimatedDate(sentOn: LocalDate?): LocalDate? {
