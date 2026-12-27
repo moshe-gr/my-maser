@@ -90,7 +90,7 @@ Gate on what the scope touches. Path → category hints for this codebase (packa
 | `ai-gemini` | Review Gemini AI | `ai/**`, `document/**`, `gmail/GmailImporter.kt`, `src/debug|release/**/AppCheckSetup.kt`, Firebase deps |
 | `privacy-security` | Review privacy/security | `ai/**`, `document/**`, `gmail/**`, `preferences/PdfPasswords.kt`, any `Log.`, manifest, backup rules, intents/PendingIntent, anything that sends data off the phone |
 | `background-work` | Review background work | `gmail/GmailImportWorker.kt`, `reminders/**`, WorkManager, notifications, `BroadcastReceiver`, `PendingIntent`, deep links |
-| `networking` | Review networking | `HttpURLConnection`/`URL`, `currency/CurrencyRepository.kt`, `gmail/GmailApi.kt`, `gmail/GmailAuth.kt`, token handling |
+| `networking` | Review networking | `HttpURLConnection`/`URL`, `data/CurrencyRepository.kt`, `gmail/GmailApi.kt`, `gmail/GmailAuth.kt`, token handling |
 | `localization-rtl` | Review localization/RTL | `res/values*/strings.xml`, any user-facing text, number/currency/date formatting, Hebrew text handling |
 | `performance` | Review performance | composables with computation, ViewModel `combine`/`map` over the whole history, list rendering, PDF/bitmap/file reading, DAO calls in loops |
 | `wiring-leaks` | Review wiring/leaks | new classes holding `Context`, `getInstance` singletons, `AndroidViewModel` changes, listeners/callbacks, `object` state |

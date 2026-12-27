@@ -5,7 +5,7 @@ Mission: make the app's HTTP calls and Gmail token handling correct and resilien
 
 ## App specifics
 
-- No Retrofit/OkHttp. Plain `HttpURLConnection` in `currency/CurrencyRepository.fetchRange` (frankfurter.dev, `Accept: application/json`) and `gmail/GmailApi.get` (Gmail REST v1, `Authorization: Bearer`), both inside `withContext(Dispatchers.IO)`, `TIMEOUT_MS = 20_000` connect + read, `disconnect()` in `finally`, non-200 → `IOException` (Gmail 401 → `GmailUnauthorizedException`), error body capped at `ERROR_BODY_CHARS`.
+- No Retrofit/OkHttp. Plain `HttpURLConnection` in `data/CurrencyRepository.fetchRange` (frankfurter.dev, `Accept: application/json`) and `gmail/GmailApi.get` (Gmail REST v1, `Authorization: Bearer`), both inside `withContext(Dispatchers.IO)`, `TIMEOUT_MS = 20_000` connect + read, `disconnect()` in `finally`, non-200 → `IOException` (Gmail 401 → `GmailUnauthorizedException`), error body capped at `ERROR_BODY_CHARS`.
 - Query values escaped with `Uri.encode`; message/attachment ids come from Gmail.
 - Gmail tokens: `silentGmailToken` (Play Services `AuthorizationClient.authorize`) → token, `null` when the user must approve again (`hasResolution()`), or `IOException` for transient failures (`TRANSIENT_STATUS_CODES`). A rejected token is cleared (`clearGmailToken`) and retried up to `MAX_AUTH_RETRIES`, then the user is asked to reconnect. Tokens are never stored.
 - Rates: `ensureRates` downloads once a day (`LAST_RATES_FETCH_DAY`) and back-fills history (`downloadStart`, `LEAD_DAYS`), status `Idle/Loading/Failed` with a Retry in the UI.
