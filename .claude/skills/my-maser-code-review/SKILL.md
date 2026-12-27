@@ -95,7 +95,7 @@ Gate on what the scope touches. Path → category hints for this codebase (packa
 | `performance` | Review performance | composables with computation, ViewModel `combine`/`map` over the whole history, list rendering, PDF/bitmap/file reading, DAO calls in loops |
 | `wiring-leaks` | Review wiring/leaks | new classes holding `Context`, `getInstance` singletons, `AndroidViewModel` changes, listeners/callbacks, `object` state |
 | `resources-build` | Review resources/build | `AndroidManifest.xml`, `res/**` (non-strings), `*.gradle.kts`, `gradle/libs.versions.toml`, `proguard-rules.pro`, `lint.xml`, debug/release source sets, new libraries, API-level gated calls |
-| `tests` | Review tests | any change to pure logic (`history/`, `currency/`, `ai/` parsing, `gmail/` parsing/importer, `reminders/` rules/scheduler, `settings/` pure functions) or to `src/test`/`src/androidTest` |
+| `tests` | Review tests | any change to pure logic (`history/`, `currency/`, `data/`, `finance/`, `ai/` parsing, `gmail/` parsing/importer, `reminders/` rules/scheduler, `gui/viewmodels/` and `settings/` pure functions) or to `src/test`/`src/androidTest` |
 
 When in doubt, launch — a skipped category is a silent blind spot. `--full` launches all 17. Record every skipped category with a one-line reason for the coverage table.
 

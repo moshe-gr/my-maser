@@ -21,6 +21,7 @@ private val LAYERS = listOf(
     setOf("finance"),
     setOf("reminders"),
     setOf("gmail"),
+    setOf("gui.viewmodels"),
     setOf("gui", "settings"),
     setOf("app")
 )
@@ -38,18 +39,21 @@ private val ALLOWED = setOf("reminders/DeepLink.kt -> MainActivity")
 private val NOT_CODE = Regex("(?s:/\\*.*?\\*/)|(?m:^\\s*//.*$)|\"[^\"\\n]*\"")
 private val REFERENCE = Regex("${Regex.escape(APP)}((?:\\.[a-z]\\w*)*)(?:\\.(\\w+))?")
 
-/** The layer's name for a [path] of packages, such as `finance/domain`. */
+/**
+ * The layer's name for a [path] of packages, such as `finance/domain`. ViewModels come below the
+ * screens: they hold what is shown, and know nothing of how.
+ */
 private fun unitOf(path: List<String>): String = when {
     path.isEmpty() -> "app"
     path[0] == "finance" && path.getOrNull(1) in FINANCE_CORE -> "finance.core"
+    path.take(2) == listOf("gui", "viewmodels") -> "gui.viewmodels"
     else -> path[0]
 }
 
 private fun layerOf(unit: String): Int = LAYERS.indexOfFirst { unit in it }
 
 class ArchitectureTest {
-    private val root = File("src/main/java/com/example/mymaser")
-    private val files = root.walk().filter { it.extension == "kt" }.toList()
+    private val files = appSources()
 
     @Test
     fun `every package has its place among the layers`() {
@@ -65,14 +69,14 @@ class ArchitectureTest {
             val expected = (listOf(APP) + file.packages()).joinToString(".")
             file.readLines().firstOrNull { it.startsWith("package ") } != "package $expected"
         }
-        assertEquals(emptyList<String>(), wrong.map { it.relativeTo(root).invariantSeparatorsPath })
+        assertEquals(emptyList<String>(), wrong.map { it.path })
     }
 
     @Test
     fun `packages import only from the layers below them`() {
         val wrong = files.flatMap { file ->
             val own = layerOf(unitOf(file.packages()))
-            val name = file.relativeTo(root).invariantSeparatorsPath
+            val name = file.inApp().invariantSeparatorsPath
             file.references().filter { [path, _] -> layerOf(unitOf(path)) > own }
                 .map { [path, symbol] ->
                     "$name -> ${(path + symbol).filter { it.isNotEmpty() }.joinToString(".")}"
@@ -82,7 +86,7 @@ class ArchitectureTest {
     }
 
     private fun File.packages(): List<String> =
-        relativeTo(root).invariantSeparatorsPath.split('/').dropLast(1)
+        inApp().invariantSeparatorsPath.split('/').dropLast(1)
 
     /** What of the app the file names in full, imported or not, as packages and a symbol. */
     private fun File.references(): List<Pair<List<String>, String>> {
@@ -92,7 +96,8 @@ class ArchitectureTest {
             val path = match.groupValues[1].split('.').filter { it.isNotEmpty() }
             val symbol = match.groupValues[2]
             // An import of a function looks like one more package.
-            val isPackage = File(root, path.joinToString("/")).isDirectory
+            val folder = path.joinToString("/")
+            val isPackage = SOURCE_ROOTS.any { File(it, folder).isDirectory }
             if (isPackage) path to symbol else path.dropLast(1) to path.last()
         }.filterNot { [path, symbol] -> path.isEmpty() && symbol in GENERATED }.toList()
     }

@@ -39,7 +39,6 @@ import com.example.mymaser.history.YearPace
 import com.example.mymaser.history.applyEdit
 import com.example.mymaser.history.balanceSetupFlow
 import com.example.mymaser.history.checkEntry
-import com.example.mymaser.history.countable
 import com.example.mymaser.history.dismissPrediction
 import com.example.mymaser.history.dismissStep
 import com.example.mymaser.history.dismissedPredictionsFlow

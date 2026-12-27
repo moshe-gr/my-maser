@@ -9,7 +9,6 @@ import com.example.mymaser.data.HistoryDb
 import com.example.mymaser.data.HistoryRepository
 import com.example.mymaser.history.TaxYearCredit
 import com.example.mymaser.history.claimedTaxYearsFlow
-import com.example.mymaser.history.countable
 import com.example.mymaser.history.dismissedPredictionsFlow
 import com.example.mymaser.history.forecastYearEnd
 import com.example.mymaser.history.projectedTaxCredit
