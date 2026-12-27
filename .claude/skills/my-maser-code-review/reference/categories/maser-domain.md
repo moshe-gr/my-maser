@@ -19,6 +19,7 @@ Mission: make sure every number the user sees or saves is right — the maser ba
 
 **Arithmetic**
 - Amounts are `Double` from the form to the database. A `Float` anywhere on the way (`toFloat()`, `toFloatOrNull()`, a `Float` extra or saved value) loses agorot from about 131,000 up. What older versions kept as a `Float` is read through `withoutFloatNoise()`/`toExact()`.
+- An amount from Gemini goes through `usableAmount()`, which drops the noise of its sums. Whether an entry is already logged, or of a usual amount, is told by `isSameAmount()`, as a large one from an older version may be a few agorot off; never use it where an amount is being changed.
 - Equality/zero checks on money need a tolerance (`abs(x) < 0.005`/`0.01`), not `== 0.0`/`== 0f`; "all given" vs "given ahead" boundaries.
 - Percentages: `/ 100` applied once (not twice, not missing); a `Float` percentage like 12.5 not truncated to `Int`.
 - Sign conventions: positive balance = left to give; negative = given ahead. UI/notifications/chat tools must split signed values into plain amounts (see `ChatTools.balance`) — never "−₪500 left".
