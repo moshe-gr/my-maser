@@ -234,7 +234,20 @@ class FinanceRulesTest {
     @Test
     fun `nothing that talks to Gemini, Gmail or notifications can reach finance data`() {
         val root = File("src/main/java/com/example/mymaser")
-        val outside = listOf("ai", "gmail", "reminders", "history", "settings")
+        val packages = listOf(
+            "ai",
+            "core",
+            "currency",
+            "document",
+            "gmail",
+            "history",
+            "preferences",
+            "reminders",
+            "settings"
+        )
+        // One that was renamed would be left out without a word.
+        packages.forEach { assertTrue(it, File(root, it).isDirectory) }
+        val outside = packages
             .flatMap { File(root, it).walk().filter { file -> file.extension == "kt" } }
         assertTrue(outside.size > 20)
         // The guard needs only to tell what a statement looks like.

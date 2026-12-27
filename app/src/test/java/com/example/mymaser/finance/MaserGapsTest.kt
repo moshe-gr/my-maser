@@ -16,7 +16,7 @@ import com.example.mymaser.finance.domain.withoutLostEntries
 import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.history.History
-import com.example.mymaser.settings.MaserBasis
+import com.example.mymaser.preferences.MaserBasis
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals

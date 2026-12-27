@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
 import com.example.mymaser.currency.SupportedCurrency
+import com.example.mymaser.document.MONTH_NAMES
 import com.example.mymaser.history.Prefill
 import java.time.LocalDate
 

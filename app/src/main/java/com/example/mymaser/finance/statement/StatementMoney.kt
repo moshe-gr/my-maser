@@ -1,6 +1,6 @@
 package com.example.mymaser.finance.statement
 
-import com.example.mymaser.ai.normalizeCurrency
+import com.example.mymaser.document.normalizeCurrency
 import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlin.math.abs

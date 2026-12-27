@@ -1,5 +1,8 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.document.MONTH_NAMES
+import com.example.mymaser.document.PDF_TEXT_CUT
+
 private const val MIN_PASSWORD_LENGTH_TO_REDACT = 4
 
 /**

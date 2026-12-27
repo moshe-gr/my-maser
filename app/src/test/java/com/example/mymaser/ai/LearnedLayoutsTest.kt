@@ -1,6 +1,15 @@
 package com.example.mymaser.ai
 
-import com.example.mymaser.settings.MaserBasis
+import com.example.mymaser.document.LayoutLesson
+import com.example.mymaser.document.LearnedLayout
+import com.example.mymaser.document.MIME_PDF
+import com.example.mymaser.document.PdfCell
+import com.example.mymaser.document.PdfGlyph
+import com.example.mymaser.document.PdfOpen
+import com.example.mymaser.document.PdfUnlocker
+import com.example.mymaser.document.after
+import com.example.mymaser.document.cellsOf
+import com.example.mymaser.preferences.MaserBasis
 import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.assertEquals

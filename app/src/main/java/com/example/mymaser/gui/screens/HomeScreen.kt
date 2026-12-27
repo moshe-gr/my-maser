@@ -63,8 +63,8 @@ import com.example.mymaser.history.HomeStats
 import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.YearPace
 import com.example.mymaser.history.computeHomeStats
-import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
-import com.example.mymaser.settings.formatPercentage
+import com.example.mymaser.preferences.DEFAULT_MASER_PERCENTAGE
+import com.example.mymaser.preferences.formatPercentage
 import java.time.ZonedDateTime
 
 /** How many of the newest entries Home shows. */

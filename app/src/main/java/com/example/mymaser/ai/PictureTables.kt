@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
 import android.content.Context
+import com.example.mymaser.document.UNREADABLE_CELL
 import com.google.firebase.ai.type.RequestOptions
 import com.google.firebase.ai.type.Schema
 import kotlinx.coroutines.Dispatchers
@@ -17,9 +18,6 @@ private const val MAX_TABLE_ROWS = 5_000
 private const val MAX_TABLE_CELLS = 60
 private const val MAX_TABLE_CELL_CHARS = 500
 private const val ROWS = "rows"
-
-/** What the model writes for a cell it can't read for certain. */
-const val UNREADABLE_CELL = "?"
 
 /** Instructions sent with pictures of a statement's pages; the reply has the table's rows. */
 internal const val TABLE_PROMPT = """

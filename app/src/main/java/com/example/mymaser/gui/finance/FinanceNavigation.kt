@@ -32,7 +32,7 @@ import com.example.mymaser.gui.components.EntriesReviewSheet
 import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.NewEntry
-import com.example.mymaser.settings.MaserBasis
+import com.example.mymaser.preferences.MaserBasis
 import java.time.YearMonth
 
 private const val OVERVIEW = "finance/overview"

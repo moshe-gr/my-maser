@@ -1,5 +1,8 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.document.MIME_PDF
+import com.example.mymaser.document.PdfOpen
+import com.example.mymaser.document.PdfUnlocker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -1,4 +1,4 @@
-package com.example.mymaser.ai
+package com.example.mymaser.document
 
 import kotlin.math.abs
 

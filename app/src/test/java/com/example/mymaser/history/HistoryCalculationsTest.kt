@@ -1,5 +1,7 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.core.formatAmountInput
+import com.example.mymaser.core.sanitizeAmountInput
 import java.time.DayOfWeek
 import java.time.YearMonth
 import java.time.ZoneId

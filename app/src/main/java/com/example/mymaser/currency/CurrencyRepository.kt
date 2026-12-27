@@ -2,10 +2,10 @@ package com.example.mymaser.currency
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
-import com.example.mymaser.dataStore
+import com.example.mymaser.core.dataStore
 import com.example.mymaser.history.HistoryDb
-import com.example.mymaser.settings.SettingsKeys
-import com.example.mymaser.settings.displayCurrency
+import com.example.mymaser.preferences.SettingsKeys
+import com.example.mymaser.preferences.displayCurrency
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL

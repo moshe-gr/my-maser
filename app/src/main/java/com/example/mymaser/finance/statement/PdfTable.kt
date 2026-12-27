@@ -1,8 +1,8 @@
 package com.example.mymaser.finance.statement
 
-import com.example.mymaser.ai.PdfCell
-import com.example.mymaser.ai.cellOf
-import com.example.mymaser.ai.words
+import com.example.mymaser.document.PdfCell
+import com.example.mymaser.document.cellOf
+import com.example.mymaser.document.words
 import kotlin.math.abs
 
 /** Lines of a PDF, each its cells from left to right. */

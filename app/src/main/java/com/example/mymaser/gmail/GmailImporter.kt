@@ -5,12 +5,12 @@ import com.example.mymaser.ai.AiInput
 import com.example.mymaser.ai.AiResult
 import com.example.mymaser.ai.DocumentImporter
 import com.example.mymaser.ai.MAX_FILE_BYTES
-import com.example.mymaser.ai.MIME_PDF
 import com.example.mymaser.ai.Unlocked
 import com.example.mymaser.ai.entriesToJson
 import com.example.mymaser.ai.mayHoldAmount
 import com.example.mymaser.ai.toExtracted
-import com.example.mymaser.settings.MaserBasis
+import com.example.mymaser.document.MIME_PDF
+import com.example.mymaser.preferences.MaserBasis
 import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId

@@ -9,14 +9,13 @@ import com.example.mymaser.ai.DocumentEntry
 import com.example.mymaser.ai.DocumentImporter
 import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.MAX_FILE_BYTES
-import com.example.mymaser.ai.PdfOpen
 import com.example.mymaser.ai.Unlocked
 import com.example.mymaser.ai.entriesFromJson
 import com.example.mymaser.ai.entriesToJson
 import com.example.mymaser.ai.unlockPdfs
-import com.example.mymaser.settings.MaserBasis
-import com.example.mymaser.settings.SettingsKeys
-import com.example.mymaser.settings.gmailSettings
+import com.example.mymaser.document.PdfOpen
+import com.example.mymaser.preferences.MaserBasis
+import com.example.mymaser.preferences.SettingsKeys
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId

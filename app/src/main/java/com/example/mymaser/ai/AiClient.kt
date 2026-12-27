@@ -2,6 +2,7 @@ package com.example.mymaser.ai
 
 import android.content.Context
 import android.util.Log
+import com.example.mymaser.document.PAY_MONTH
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.FirebaseAI

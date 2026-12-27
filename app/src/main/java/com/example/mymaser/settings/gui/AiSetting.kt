@@ -20,7 +20,7 @@ import com.example.mymaser.gui.components.SegmentedChoice
 import com.example.mymaser.gui.components.SwitchRow
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
-import com.example.mymaser.settings.MaserBasis
+import com.example.mymaser.preferences.MaserBasis
 
 @Composable
 fun AiSetting(

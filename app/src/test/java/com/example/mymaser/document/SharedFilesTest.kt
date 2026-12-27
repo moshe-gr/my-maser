@@ -1,5 +1,10 @@
-package com.example.mymaser.ai
+package com.example.mymaser.document
 
+import com.example.mymaser.ai.MAX_FILE_BYTES
+import com.example.mymaser.ai.TEXT_ROOM_BYTES
+import com.example.mymaser.ai.documentTimeStamp
+import com.example.mymaser.core.copyAtMost
+import com.example.mymaser.core.readAtMost
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
@@ -12,7 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class SharedContentTest {
+class SharedFilesTest {
 
     @Test
     fun `photos and pdfs are supported, other files are not`() {

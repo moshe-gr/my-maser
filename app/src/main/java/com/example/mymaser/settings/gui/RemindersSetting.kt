@@ -32,11 +32,11 @@ import com.example.mymaser.gui.components.SwitchRow
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.reminders.ReminderSettings
 import com.example.mymaser.reminders.canPostNotifications
+import com.example.mymaser.reminders.minuteOfDayToTime
 import com.example.mymaser.reminders.needsNotificationPermission
 import com.example.mymaser.reminders.openNotificationSettings
+import com.example.mymaser.reminders.toMinuteOfDay
 import com.example.mymaser.settings.ReminderToggle
-import com.example.mymaser.settings.minuteOfDayToTime
-import com.example.mymaser.settings.toMinuteOfDay
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle

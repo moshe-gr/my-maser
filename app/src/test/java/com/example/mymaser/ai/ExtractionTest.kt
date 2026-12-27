@@ -1,6 +1,9 @@
 package com.example.mymaser.ai
 
-import com.example.mymaser.settings.MaserBasis
+import com.example.mymaser.document.normalizeCurrency
+import com.example.mymaser.document.parseDate
+import com.example.mymaser.document.parseYearMonth
+import com.example.mymaser.preferences.MaserBasis
 import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.assertEquals

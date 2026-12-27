@@ -14,10 +14,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.example.mymaser.gui.LocalDisplayCurrency
-import com.example.mymaser.settings.Appearance
-import com.example.mymaser.settings.ThemeMode
-import com.example.mymaser.settings.appearanceFlow
-import com.example.mymaser.settings.applyThemeMode
+import com.example.mymaser.preferences.Appearance
+import com.example.mymaser.preferences.ThemeMode
+import com.example.mymaser.preferences.appearanceFlow
+import com.example.mymaser.preferences.applyThemeMode
 
 private val LightNavigationScrim = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
 private val DarkNavigationScrim = Color.argb(0x80, 0x1B, 0x1B, 0x1B)

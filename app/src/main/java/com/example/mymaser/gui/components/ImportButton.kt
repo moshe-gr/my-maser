@@ -31,9 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.ai.MIME_PDF
-import com.example.mymaser.ai.deleteOldScans
-import com.example.mymaser.awaitOrNull
+import com.example.mymaser.core.awaitOrNull
+import com.example.mymaser.document.MIME_PDF
+import com.example.mymaser.document.deleteOldScans
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult

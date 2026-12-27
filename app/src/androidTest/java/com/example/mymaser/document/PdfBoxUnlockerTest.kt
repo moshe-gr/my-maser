@@ -1,8 +1,13 @@
-package com.example.mymaser.ai
+package com.example.mymaser.document
 
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.mymaser.ai.NoteDay
+import com.example.mymaser.ai.findDay
+import com.example.mymaser.ai.mayHoldAmount
+import com.example.mymaser.ai.redactMessage
+import com.example.mymaser.ai.redactPdfText
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSStream
 import com.tom_roush.pdfbox.pdmodel.PDDocument
