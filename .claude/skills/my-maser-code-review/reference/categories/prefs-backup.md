@@ -5,10 +5,10 @@ Mission: protect settings and small stored state — DataStore keys and their me
 
 ## App specifics
 
-- `Context.dataStore` (`AppDataStore.kt`, file `datastore/my_maser_prefs.preferences_pb`); keys in `settings/SettingsKeys.kt`; typed reads (`Preferences.maserPercentage()`, `gmailSettings()`, …) and flows (`Context.xFlow()` + `distinctUntilChanged()`) in `settings/AppPreferences.kt`; writes via `setPreference` or `dataStore.edit {}`.
+- `Context.dataStore` (`core/AppDataStore.kt`, file `datastore/my_maser_prefs.preferences_pb`); keys in `preferences/SettingsKeys.kt`; typed reads (`Preferences.maserPercentage()`, `gmailSettings()`, …) and flows (`Context.xFlow()` + `distinctUntilChanged()`) in `preferences/AppPreferences.kt`, or in the feature's own `*Preferences.kt`; writes via `setPreference` or `dataStore.edit {}`.
 - Legacy keys (`LEGACY_CURRENCY_SYMBOL` = `"currency_symbol"`, `LEGACY_TOTAL_MASER` = `"total maser"`) are read once by `migrateToMultiCurrency`, gated by `MULTI_CURRENCY_MIGRATED`.
 - `theme_mirror` SharedPreferences: written by `applyThemeMode`, read synchronously in `MaserApplication.onCreate` so the right night mode applies before Compose.
-- `PDF_PASSWORD`: AES-GCM with an AndroidKeyStore key (`settings/PdfPasswords.kt`); IV prepended; Base64 `NO_WRAP`. If the key is gone (restore to another phone) the stored value is removed so Settings asks again.
+- `PDF_PASSWORD`: AES-GCM with an AndroidKeyStore key (`preferences/PdfPasswords.kt`); IV prepended; Base64 `NO_WRAP`. If the key is gone (restore to another phone) the stored value is removed so Settings asks again.
 - Backup: `res/xml/backup_rules.xml` (Android 11) and `res/xml/data_extraction_rules.xml` (cloud backup + device transfer, 12+) include the DB, the DataStore file, the AppCompat locale file and `theme_mirror.xml`; Firebase/Google identifiers are deliberately excluded. Manifest: `allowBackup="true"`, both rule files referenced.
 - Finance data is deliberately outside Google's backup (`noBackupFilesDir`). Its copy is a file the user exports (`FinanceStore.export`/`readBackup`/`restore`), an SQLCipher database under their own password; `FINANCE_BACKED_UP_DAY` is the day of the last one.
 - Sets stored as `stringSetPreferencesKey` are pruned (`pruneDismissed`, `pruneSentKeys`) so they don't grow forever.

@@ -1,7 +1,7 @@
 package com.example.mymaser.finance.paper
 
-import com.example.mymaser.ai.PdfCell
-import com.example.mymaser.ai.UNREADABLE_CELL
+import com.example.mymaser.document.PdfCell
+import com.example.mymaser.document.UNREADABLE_CELL
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.parseMoney
 import com.example.mymaser.finance.statement.printedLines

@@ -1,7 +1,7 @@
 package com.example.mymaser.finance.statement
 
-import com.example.mymaser.ai.UNREADABLE_CELL
-import com.example.mymaser.ai.normalizeCurrency
+import com.example.mymaser.document.UNREADABLE_CELL
+import com.example.mymaser.document.normalizeCurrency
 import java.time.LocalDate
 import kotlin.math.abs
 

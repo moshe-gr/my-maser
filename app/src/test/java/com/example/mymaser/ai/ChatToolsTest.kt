@@ -2,7 +2,7 @@ package com.example.mymaser.ai
 
 import com.example.mymaser.currency.DisplayHistory
 import com.example.mymaser.history.History
-import com.example.mymaser.settings.MaserBasis
+import com.example.mymaser.preferences.MaserBasis
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.serialization.json.JsonArray

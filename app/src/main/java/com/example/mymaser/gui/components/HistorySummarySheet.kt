@@ -74,7 +74,7 @@ import com.example.mymaser.history.entriesToCsv
 import com.example.mymaser.history.followUpDay
 import com.example.mymaser.history.isTaxOnlyDonation
 import com.example.mymaser.history.nameKey
-import com.example.mymaser.settings.formatPercentage
+import com.example.mymaser.preferences.formatPercentage
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter

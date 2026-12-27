@@ -1,8 +1,8 @@
 package com.example.mymaser.finance.statement
 
 import com.example.mymaser.ai.Page
-import com.example.mymaser.ai.PdfCell
-import com.example.mymaser.ai.cellsOf
+import com.example.mymaser.document.PdfCell
+import com.example.mymaser.document.cellsOf
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

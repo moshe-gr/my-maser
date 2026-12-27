@@ -10,8 +10,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.example.mymaser.ai.ImportViewModel
-import com.example.mymaser.ai.deleteOldScans
-import com.example.mymaser.ai.isDocumentShare
+import com.example.mymaser.document.deleteOldScans
+import com.example.mymaser.document.isDocumentShare
 import com.example.mymaser.finance.FinanceLock
 import com.example.mymaser.finance.FinanceViewModel
 import com.example.mymaser.gmail.GmailScheduler

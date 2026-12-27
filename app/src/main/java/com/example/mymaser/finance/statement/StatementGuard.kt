@@ -1,6 +1,6 @@
 package com.example.mymaser.finance.statement
 
-import com.example.mymaser.ai.PdfCell
+import com.example.mymaser.document.PdfCell
 import com.example.mymaser.finance.paper.looksLikeLoan
 import com.example.mymaser.finance.paper.paperOf
 

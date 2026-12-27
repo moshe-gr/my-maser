@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.document.normalizeCurrency
 import java.time.DateTimeException
 import java.time.LocalDate
 import kotlinx.serialization.json.JsonObject

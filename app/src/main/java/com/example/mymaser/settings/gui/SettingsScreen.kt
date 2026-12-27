@@ -45,19 +45,19 @@ import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mymaser.R
+import com.example.mymaser.core.formatAmountInput
+import com.example.mymaser.core.sanitizeAmountInput
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.ScreenColumn
 import com.example.mymaser.gui.components.SegmentedChoice
 import com.example.mymaser.gui.screens.topBarColors
 import com.example.mymaser.gui.theme.MaserMotion
-import com.example.mymaser.history.formatAmountInput
-import com.example.mymaser.history.sanitizeAmountInput
-import com.example.mymaser.settings.PRESET_MASER_PERCENTAGES
+import com.example.mymaser.preferences.PRESET_MASER_PERCENTAGES
+import com.example.mymaser.preferences.ThemeMode
+import com.example.mymaser.preferences.formatPercentage
+import com.example.mymaser.preferences.isValidMaserPercentage
 import com.example.mymaser.settings.SettingsViewModel
-import com.example.mymaser.settings.ThemeMode
-import com.example.mymaser.settings.formatPercentage
-import com.example.mymaser.settings.isValidMaserPercentage
 
 private const val LANGUAGE_SYSTEM = ""
 private const val LANGUAGE_ENGLISH = "en"

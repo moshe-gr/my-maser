@@ -1,11 +1,11 @@
-package com.example.mymaser.settings
+package com.example.mymaser.preferences
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.datastore.preferences.core.edit
-import com.example.mymaser.dataStore
+import com.example.mymaser.core.dataStore
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.AEADBadTagException

@@ -1,5 +1,8 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.document.MONTH_NAMES
+import com.example.mymaser.document.fullYear
+import com.example.mymaser.document.parseDate
 import java.time.DateTimeException
 import java.time.LocalDate
 
@@ -12,23 +15,6 @@ internal sealed interface NoteDay {
 
     /** [range] is where the note says it. */
     data class Found(val date: LocalDate, val range: IntRange) : NoteDay
-}
-
-/** Month names as typed, in English also shortened, to their number. */
-internal val MONTH_NAMES: Map<String, Int> = buildMap {
-    listOf(
-        "january", "february", "march", "april", "may", "june", "july", "august", "september",
-        "october", "november", "december"
-    ).forEachIndexed { index, name ->
-        put(name, index + 1)
-        put(name.take(3), index + 1)
-    }
-    put("sept", 9)
-    listOf(
-        "ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר",
-        "נובמבר", "דצמבר"
-    ).forEachIndexed { index, name -> put(name, index + 1) }
-    put("מרס", 3)
 }
 
 private const val NOT_IN_WORD = "(?<![\\p{L}\\d.,/-])"

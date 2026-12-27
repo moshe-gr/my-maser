@@ -55,9 +55,9 @@ import com.example.mymaser.R
 import com.example.mymaser.gui.label
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
-import com.example.mymaser.settings.CHOMESH_PERCENTAGE
-import com.example.mymaser.settings.formatPercentage
-import com.example.mymaser.settings.incomeRateOptions
+import com.example.mymaser.preferences.CHOMESH_PERCENTAGE
+import com.example.mymaser.preferences.formatPercentage
+import com.example.mymaser.preferences.incomeRateOptions
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset

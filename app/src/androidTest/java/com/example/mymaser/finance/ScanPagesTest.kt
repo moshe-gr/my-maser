@@ -14,7 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mymaser.ai.MAX_FILE_BYTES
-import com.example.mymaser.ai.deleteOldScans
+import com.example.mymaser.document.deleteOldScans
 import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.PagePoint

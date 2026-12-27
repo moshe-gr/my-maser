@@ -1,7 +1,7 @@
 package com.example.mymaser.finance
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.example.mymaser.ai.PdfOpen
+import com.example.mymaser.document.PdfOpen
 import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.readStatementFile
 import java.io.ByteArrayOutputStream

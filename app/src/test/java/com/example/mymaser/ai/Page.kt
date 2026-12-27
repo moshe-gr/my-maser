@@ -1,5 +1,7 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.document.PdfGlyph
+
 private const val LETTER = 5f
 private const val SPACE = 2.5f
 

@@ -2,11 +2,11 @@ package com.example.mymaser.history
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import com.example.mymaser.core.dataStore
 import com.example.mymaser.currency.DEFAULT_CURRENCY
 import com.example.mymaser.currency.openingAdjustment
-import com.example.mymaser.dataStore
-import com.example.mymaser.settings.SettingsKeys
-import com.example.mymaser.settings.displayCurrency
+import com.example.mymaser.preferences.SettingsKeys
+import com.example.mymaser.preferences.displayCurrency
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 

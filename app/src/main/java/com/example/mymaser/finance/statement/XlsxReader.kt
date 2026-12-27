@@ -1,6 +1,6 @@
 package com.example.mymaser.finance.statement
 
-import com.example.mymaser.ai.readAtMost
+import com.example.mymaser.core.readAtMost
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.StringReader

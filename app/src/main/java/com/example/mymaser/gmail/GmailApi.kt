@@ -3,8 +3,8 @@ package com.example.mymaser.gmail
 import android.net.Uri
 import android.util.Base64
 import com.example.mymaser.ai.MAX_FILE_BYTES
-import com.example.mymaser.ai.MIME_PDF
 import com.example.mymaser.ai.objects
+import com.example.mymaser.document.MIME_PDF
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL

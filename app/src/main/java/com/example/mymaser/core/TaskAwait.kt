@@ -1,4 +1,4 @@
-package com.example.mymaser
+package com.example.mymaser.core
 
 import com.google.android.gms.tasks.Task
 import kotlin.coroutines.resume

@@ -14,7 +14,7 @@ import com.example.mymaser.finance.statement.minorToAmount
 import com.example.mymaser.finance.statement.visible
 import com.example.mymaser.history.History
 import com.example.mymaser.history.localDate
-import com.example.mymaser.settings.MaserBasis
+import com.example.mymaser.preferences.MaserBasis
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime

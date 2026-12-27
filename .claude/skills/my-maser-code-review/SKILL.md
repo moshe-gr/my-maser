@@ -81,14 +81,14 @@ Gate on what the scope touches. Path → category hints for this codebase (packa
 |---|---|---|
 | `crashes-anr` | Review crashes/ANR | **always** for any `.kt` |
 | `bugs-logic` | Review bugs/logic | **always** for any `.kt` |
-| `maser-domain` | Review maser math | `history/`, `currency/`, `reminders/ReminderRules.kt`, `ai/Extraction.kt`, `ai/QuickAdd.kt`, `ai/NameMatching.kt`, `ai/ChatTools.kt`, `settings/AppPreferences.kt`, or any code using `amount`, `maserDelta`, `maserPercentage`, `isTaxOnly`, `taxCredit`, `currency`, `timeStamp`, `ZoneId`, `LocalDate` |
+| `maser-domain` | Review maser math | `history/`, `currency/`, `reminders/ReminderRules.kt`, `ai/Extraction.kt`, `ai/QuickAdd.kt`, `ai/NameMatching.kt`, `ai/ChatTools.kt`, `core/AmountInput.kt`, `document/DocumentValues.kt`, `preferences/AppPreferences.kt`, or any code using `amount`, `maserDelta`, `maserPercentage`, `isTaxOnly`, `taxCredit`, `currency`, `timeStamp`, `ZoneId`, `LocalDate` |
 | `lifecycle-state` | Review lifecycle/state | `*ViewModel.kt`, `MainActivity.kt`, `SettingsActivity.kt`, `gui/**`, `settings/gui/**`, intents/deep links |
 | `compose-ui` | Review Compose UI | `gui/**`, `settings/gui/**`, any `@Composable` |
 | `concurrency` | Review concurrency | coroutines, `Flow`/`StateFlow`, `Mutex`, `NonCancellable`, workers, receivers (`goAsync`), `suspendCancellableCoroutine` |
 | `room` | Review Room | `HistoryDb.kt`, any `@Entity`/`@Dao`, `History.kt`, `ExchangeRate.kt`, `PendingImport.kt`, `app/schemas/**`, migration tests |
-| `prefs-backup` | Review prefs/backup | `settings/SettingsKeys.kt`, `settings/AppPreferences.kt`, `settings/PdfPasswords.kt`, `AppDataStore.kt`, `MultiCurrencyMigration.kt`, any `dataStore.edit`/`SharedPreferences`, `res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml` |
-| `ai-gemini` | Review Gemini AI | `ai/**`, `gmail/GmailImporter.kt`, `src/debug|release/**/AppCheckSetup.kt`, Firebase deps |
-| `privacy-security` | Review privacy/security | `ai/**`, `gmail/**`, `settings/PdfPasswords.kt`, any `Log.`, manifest, backup rules, intents/PendingIntent, anything that sends data off the phone |
+| `prefs-backup` | Review prefs/backup | `preferences/**`, `*Preferences.kt`, `core/AppDataStore.kt`, `MultiCurrencyMigration.kt`, any `dataStore.edit`/`SharedPreferences`, `res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml` |
+| `ai-gemini` | Review Gemini AI | `ai/**`, `document/**`, `gmail/GmailImporter.kt`, `src/debug|release/**/AppCheckSetup.kt`, Firebase deps |
+| `privacy-security` | Review privacy/security | `ai/**`, `document/**`, `gmail/**`, `preferences/PdfPasswords.kt`, any `Log.`, manifest, backup rules, intents/PendingIntent, anything that sends data off the phone |
 | `background-work` | Review background work | `gmail/GmailImportWorker.kt`, `reminders/**`, WorkManager, notifications, `BroadcastReceiver`, `PendingIntent`, deep links |
 | `networking` | Review networking | `HttpURLConnection`/`URL`, `currency/CurrencyRepository.kt`, `gmail/GmailApi.kt`, `gmail/GmailAuth.kt`, token handling |
 | `localization-rtl` | Review localization/RTL | `res/values*/strings.xml`, any user-facing text, number/currency/date formatting, Hebrew text handling |

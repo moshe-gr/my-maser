@@ -1,5 +1,7 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.document.MONTH_NAMES
+import com.example.mymaser.document.parseDate
 import com.example.mymaser.history.nameKey
 import java.time.LocalDate
 import kotlinx.serialization.json.Json

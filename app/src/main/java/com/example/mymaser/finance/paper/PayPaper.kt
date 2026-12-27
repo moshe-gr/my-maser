@@ -1,10 +1,10 @@
 package com.example.mymaser.finance.paper
 
-import com.example.mymaser.ai.PAYSLIP_TITLE
-import com.example.mymaser.ai.PAY_MONTH
-import com.example.mymaser.ai.TAX_FILE
-import com.example.mymaser.ai.UNREADABLE_CELL
-import com.example.mymaser.ai.payMonth
+import com.example.mymaser.document.PAYSLIP_TITLE
+import com.example.mymaser.document.PAY_MONTH
+import com.example.mymaser.document.TAX_FILE
+import com.example.mymaser.document.UNREADABLE_CELL
+import com.example.mymaser.document.payMonth
 import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.statement.currencyIn
 import com.example.mymaser.finance.statement.parseMoney

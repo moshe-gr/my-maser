@@ -1,7 +1,7 @@
 package com.example.mymaser.finance.statement
 
 import com.example.mymaser.ai.Page
-import com.example.mymaser.ai.cellsOf
+import com.example.mymaser.document.cellsOf
 import java.time.LocalDate
 import java.util.Locale
 import org.junit.Assert.assertEquals

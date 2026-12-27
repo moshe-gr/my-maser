@@ -1,7 +1,13 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.document.LearnedLayout
+import com.example.mymaser.document.PAYSLIP_TITLE
+import com.example.mymaser.document.PAY_MONTH
+import com.example.mymaser.document.PdfCell
+import com.example.mymaser.document.TAX_FILE
+import com.example.mymaser.document.parseDate
+import com.example.mymaser.document.payMonth
 import com.example.mymaser.finance.statement.looksLikeStatement
-import java.time.YearMonth
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -199,21 +205,6 @@ internal fun TaxReport.asText(): String = buildString {
 
 // Payslips made by Hilan.
 
-internal val PAY_MONTH = Regex("(\\p{L}+) (20\\d{2})")
-
-/** The month of a [match] of [PAY_MONTH], when its word is a month's name. */
-internal fun payMonth(match: MatchResult): YearMonth? {
-    val [name, year] = match.destructured
-    return MONTH_NAMES[name.lowercase()]?.let { YearMonth.of(year.toInt(), it) }
-}
-
-/** The employer's number at the Tax Authority, printed under its name and address. */
-internal const val TAX_FILE = "תיק ניכויים"
-
-internal val PAYSLIP_TITLE = Regex(
-    "(?<!\\p{L})תלוש ה?(?:שכר|משכורת)(?!\\p{L})|\\b(?:pay ?slip|pay ?stub|salary slip)\\b",
-    RegexOption.IGNORE_CASE
-)
 private val NET_LABEL = Regex(
     "^(?:(?:סה\"כ |שכר |סכום |משכורת )?נטו|לתשלום נטו|סכום לתשלום)(?!\\p{L})|" +
         "^(?:net (?:pay|payment|salary|earnings)|total net|take home pay)\\b|^net(?! ?\\p{L})",

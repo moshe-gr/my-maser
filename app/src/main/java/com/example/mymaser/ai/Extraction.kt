@@ -1,14 +1,16 @@
 package com.example.mymaser.ai
 
-import com.example.mymaser.currency.SupportedCurrency
+import com.example.mymaser.document.LearnedLayout
+import com.example.mymaser.document.PdfCell
+import com.example.mymaser.document.normalizeCurrency
+import com.example.mymaser.document.parseDate
+import com.example.mymaser.document.parseYearMonth
 import com.example.mymaser.history.nameKey
-import com.example.mymaser.settings.MaserBasis
-import java.time.DateTimeException
+import com.example.mymaser.preferences.MaserBasis
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
-import java.time.format.DateTimeParseException
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -285,64 +287,6 @@ private fun DocumentEntry.estimatedDate(sentOn: LocalDate?): LocalDate? {
 /** Pay goes out during the pay month or the one after it. */
 private fun LocalDate.couldPay(payMonth: YearMonth): Boolean =
     !isBefore(payMonth.atDay(1)) && !isAfter(payMonth.plusMonths(1).atEndOfMonth())
-
-/** `08/12/2026`, `8.12.26` or `08-12-2026`: day first, as Israeli documents print dates. */
-private val DAY_FIRST = Regex("(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4}|\\d{2})")
-
-/** `2026-11`, or `11/2026` and `11.26` as a payslip prints its month. */
-private val YEAR_MONTH = Regex("(\\d{4})-(\\d{1,2})|(\\d{1,2})[/.-](\\d{4}|\\d{2})")
-
-/**
- * The model is asked for YYYY-MM-DD but sometimes copies a date as the document prints it; those
- * are read day first. A time after the date is ignored.
- */
-internal fun parseDate(text: String): LocalDate? {
-    val dateOnly = text.trim().substringBefore('T').substringBefore(' ')
-    try {
-        return LocalDate.parse(dateOnly)
-    } catch (_: DateTimeParseException) {
-        // Not ISO; maybe printed day first.
-    }
-    val (day, month, year) = DAY_FIRST.matchEntire(dateOnly)?.destructured ?: return null
-    return try {
-        LocalDate.of(fullYear(year), month.toInt(), day.toInt())
-    } catch (_: DateTimeException) {
-        null
-    }
-}
-
-internal fun parseYearMonth(text: String): YearMonth? {
-    val (isoYear, isoMonth, month, year) = YEAR_MONTH.matchEntire(text.trim())?.destructured
-        ?: return null
-    return try {
-        if (isoYear.isNotEmpty()) {
-            YearMonth.of(isoYear.toInt(), isoMonth.toInt())
-        } else {
-            YearMonth.of(fullYear(year), month.toInt())
-        }
-    } catch (_: DateTimeException) {
-        null
-    }
-}
-
-internal fun fullYear(year: String): Int =
-    if (year.length == 2) 2000 + year.toInt() else year.toInt()
-
-/** With any mark in the middle, or none: files often hold two apostrophes for the quote. */
-private val SHEKEL = Regex("ש[\"״'׳]{0,2}ח")
-
-/** ISO code, symbol or a common local spelling, mapped to a supported currency code. */
-fun normalizeCurrency(raw: String?): String? {
-    val text = raw?.trim()?.uppercase().orEmpty()
-    if (text.isEmpty()) return null
-    SupportedCurrency.fromCode(text)?.let { return it.code }
-    SupportedCurrency.fromSymbol(text)?.let { return it.code }
-    if (SHEKEL.matches(text)) return SupportedCurrency.ILS.code
-    return when (text) {
-        "NIS", "שקל", "שקלים" -> SupportedCurrency.ILS.code
-        else -> null
-    }
-}
 
 /** The existing spelling of [name] when the user already has it, ignoring case and spacing. */
 fun matchKnownName(name: String, known: List<String>): String {

@@ -1,6 +1,7 @@
 package com.example.mymaser.ai
 
-import com.example.mymaser.settings.MaserBasis
+import com.example.mymaser.document.MIME_PDF
+import com.example.mymaser.preferences.MaserBasis
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals

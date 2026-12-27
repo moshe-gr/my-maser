@@ -6,11 +6,11 @@ import androidx.compose.runtime.toMutableStateList
 import com.example.mymaser.ai.ChangeReview
 import com.example.mymaser.ai.EntryChange
 import com.example.mymaser.ai.ExtractedEntry
-import com.example.mymaser.ai.LayoutLesson
-import com.example.mymaser.ai.LearnedAmount
-import com.example.mymaser.ai.LearnedLayout
 import com.example.mymaser.ai.NameSuggestion
 import com.example.mymaser.ai.ReviewEntry
+import com.example.mymaser.document.LayoutLesson
+import com.example.mymaser.document.LearnedAmount
+import com.example.mymaser.document.LearnedLayout
 import com.example.mymaser.gui.components.ReviewRow
 import com.example.mymaser.gui.components.reviewRows
 import com.example.mymaser.gui.components.reviewRowsSaver

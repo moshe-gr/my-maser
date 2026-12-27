@@ -1,8 +1,8 @@
 package com.example.mymaser.finance.statement
 
-import com.example.mymaser.ai.PdfOpen
-import com.example.mymaser.ai.PdfUnlocker
-import com.example.mymaser.ai.cellsOf
+import com.example.mymaser.document.PdfOpen
+import com.example.mymaser.document.PdfUnlocker
+import com.example.mymaser.document.cellsOf
 import com.example.mymaser.finance.paper.paperOf
 
 /**

@@ -1,7 +1,7 @@
 package com.example.mymaser.history
 
-import com.example.mymaser.ai.LayoutLesson
 import com.example.mymaser.ai.QuickNote
+import com.example.mymaser.document.LayoutLesson
 import java.time.LocalDate
 
 /** Values to open the income or donation form with. */

@@ -62,7 +62,7 @@ import com.example.mymaser.history.groupByPeriod
 import com.example.mymaser.history.isMissingReceipt
 import com.example.mymaser.history.localDate
 import com.example.mymaser.history.toEdit
-import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
+import com.example.mymaser.preferences.DEFAULT_MASER_PERCENTAGE
 import java.time.YearMonth
 import java.time.ZonedDateTime
 import java.time.temporal.WeekFields

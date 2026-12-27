@@ -1,4 +1,4 @@
-package com.example.mymaser
+package com.example.mymaser.core
 
 import android.content.Context
 import androidx.datastore.core.DataStore

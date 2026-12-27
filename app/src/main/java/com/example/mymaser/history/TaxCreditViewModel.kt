@@ -6,9 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.mymaser.currency.CurrencyRepository
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.currency.toDisplay
-import com.example.mymaser.settings.claimedTaxYearsFlow
-import com.example.mymaser.settings.dismissedPredictionsFlow
-import com.example.mymaser.settings.setTaxYearClaimed
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.SharingStarted

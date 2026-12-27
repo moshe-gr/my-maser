@@ -1,4 +1,4 @@
-package com.example.mymaser.settings
+package com.example.mymaser.preferences
 
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -24,7 +24,7 @@ object SettingsKeys {
     /** Comma-separated words the daily email search looks for. */
     val GMAIL_KEYWORDS = stringPreferencesKey("gmail_keywords")
 
-    /** How the last finished check went, see [com.example.mymaser.settings.GmailLastCheck]. */
+    /** How the last finished check went, see [com.example.mymaser.gmail.GmailLastCheck]. */
     val GMAIL_LAST_CHECK_AT = longPreferencesKey("gmail_last_check_at")
     val GMAIL_LAST_OUTCOME = stringPreferencesKey("gmail_last_outcome")
     val GMAIL_LAST_FOUND = intPreferencesKey("gmail_last_found")
@@ -41,7 +41,7 @@ object SettingsKeys {
     /** Questions the phone can answer without Gemini, see [com.example.mymaser.ai.QuestionPattern]. */
     val QUESTION_PATTERNS = stringPreferencesKey("question_patterns")
 
-    /** Documents the phone can read by itself, see [com.example.mymaser.ai.LearnedLayout]. */
+    /** Documents the phone can read by itself, see [com.example.mymaser.document.LearnedLayout]. */
     val LEARNED_LAYOUTS = stringPreferencesKey("learned_layouts")
 
     /** Quick-add wordings the phone knows, see [com.example.mymaser.ai.NotePattern]. */

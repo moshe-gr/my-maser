@@ -1,6 +1,6 @@
 package com.example.mymaser.finance.statement
 
-import com.example.mymaser.ai.normalizeCurrency
+import com.example.mymaser.document.normalizeCurrency
 import java.time.LocalDate
 
 /** Which columns to read a statement by; null [columns] are those its titles name. */

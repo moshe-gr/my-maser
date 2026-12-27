@@ -12,8 +12,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.room3.useReaderConnection
 import androidx.room3.withWriteTransaction
-import com.example.mymaser.ai.copyAtMost
-import com.example.mymaser.ai.fromOtherApp
+import com.example.mymaser.core.copyAtMost
+import com.example.mymaser.core.fromOtherApp
 import java.io.File
 import java.io.IOException
 import java.io.InputStream

@@ -1,4 +1,4 @@
-package com.example.mymaser.settings
+package com.example.mymaser.preferences
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

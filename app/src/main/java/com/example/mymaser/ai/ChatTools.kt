@@ -2,6 +2,8 @@ package com.example.mymaser.ai
 
 import com.example.mymaser.currency.DisplayHistory
 import com.example.mymaser.currency.SupportedCurrency
+import com.example.mymaser.document.normalizeCurrency
+import com.example.mymaser.document.parseDate
 import com.example.mymaser.history.History
 import com.example.mymaser.history.TAX_CLAIM_YEARS
 import com.example.mymaser.history.TAX_CREDIT_INCOME_CAP
@@ -15,8 +17,8 @@ import com.example.mymaser.history.maserDelta
 import com.example.mymaser.history.nameKey
 import com.example.mymaser.history.predictionKey
 import com.example.mymaser.history.taxYearCredit
-import com.example.mymaser.settings.DEFAULT_MASER_PERCENTAGE
-import com.example.mymaser.settings.MaserBasis
+import com.example.mymaser.preferences.DEFAULT_MASER_PERCENTAGE
+import com.example.mymaser.preferences.MaserBasis
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.Month

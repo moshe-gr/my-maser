@@ -1,10 +1,10 @@
 package com.example.mymaser.finance
 
 import android.content.Context
-import com.example.mymaser.dataStore
+import com.example.mymaser.core.dataStore
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceStore
-import com.example.mymaser.settings.SettingsKeys
+import com.example.mymaser.preferences.SettingsKeys
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

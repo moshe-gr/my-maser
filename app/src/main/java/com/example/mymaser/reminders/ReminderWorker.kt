@@ -4,18 +4,17 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.example.mymaser.core.dataStore
 import com.example.mymaser.currency.CurrencyRepository
 import com.example.mymaser.currency.RateTable
 import com.example.mymaser.currency.maserBalance
 import com.example.mymaser.currency.toDisplay
-import com.example.mymaser.dataStore
 import com.example.mymaser.history.HistoryDb
+import com.example.mymaser.history.balanceSetupFlow
 import com.example.mymaser.history.migrateToMultiCurrency
 import com.example.mymaser.history.predictDueEntries
-import com.example.mymaser.settings.SettingsKeys
-import com.example.mymaser.settings.balanceSetupFlow
-import com.example.mymaser.settings.displayCurrencyFlow
-import com.example.mymaser.settings.reminderSettingsFlow
+import com.example.mymaser.preferences.SettingsKeys
+import com.example.mymaser.preferences.displayCurrencyFlow
 import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.first
 

@@ -1,5 +1,7 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.document.MIME_PDF
+import com.example.mymaser.document.PdfOpen
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.FunctionResponsePart

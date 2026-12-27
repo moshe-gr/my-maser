@@ -1,7 +1,7 @@
 package com.example.mymaser.finance.statement
 
-import com.example.mymaser.ai.fullYear
-import com.example.mymaser.ai.parseDate
+import com.example.mymaser.document.fullYear
+import com.example.mymaser.document.parseDate
 import java.time.LocalDate
 import java.time.YearMonth
 

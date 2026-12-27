@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.document.UNREADABLE_CELL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

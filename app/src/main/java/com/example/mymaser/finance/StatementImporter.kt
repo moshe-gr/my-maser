@@ -5,9 +5,9 @@ import android.util.Log
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.ai.AiResult
 import com.example.mymaser.ai.GeminiTableReader
-import com.example.mymaser.ai.PdfBoxUnlocker
 import com.example.mymaser.ai.PictureContent
-import com.example.mymaser.dataStore
+import com.example.mymaser.core.dataStore
+import com.example.mymaser.document.PdfBoxUnlocker
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceStore
@@ -42,10 +42,10 @@ import com.example.mymaser.finance.statement.layoutKey
 import com.example.mymaser.finance.statement.parseStatement
 import com.example.mymaser.finance.statement.readStatementFile
 import com.example.mymaser.finance.statement.titles
-import com.example.mymaser.settings.SettingsKeys
-import com.example.mymaser.settings.aiEnabledFlow
-import com.example.mymaser.settings.displayCurrencyFlow
-import com.example.mymaser.settings.pdfPasswords
+import com.example.mymaser.preferences.SettingsKeys
+import com.example.mymaser.preferences.aiEnabledFlow
+import com.example.mymaser.preferences.displayCurrencyFlow
+import com.example.mymaser.preferences.pdfPasswords
 import java.security.MessageDigest
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope

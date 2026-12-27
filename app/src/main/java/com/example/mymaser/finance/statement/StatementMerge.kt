@@ -1,6 +1,6 @@
 package com.example.mymaser.finance.statement
 
-import com.example.mymaser.ai.UNREADABLE_CELL
+import com.example.mymaser.document.UNREADABLE_CELL
 import com.example.mymaser.history.nameKey
 import java.time.LocalDate
 
