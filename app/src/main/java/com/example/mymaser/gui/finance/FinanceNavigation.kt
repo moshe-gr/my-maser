@@ -47,6 +47,8 @@ private const val BUDGETS = "finance/budgets"
 private const val GOALS = "finance/goals"
 private const val NET_WORTH = "finance/worth"
 private const val HOLDING = "$NET_WORTH/{$ACCOUNT}"
+private const val PAY = "finance/pay"
+private const val PAYSLIP = "$PAY/{$ACCOUNT}"
 
 /** The title of a page opened over the Finances tab, or null for any other screen. */
 @StringRes
@@ -56,6 +58,7 @@ internal fun financePageTitle(route: String?): Int? = when (route) {
     BUDGETS -> R.string.finance_budgets
     GOALS -> R.string.finance_goals
     NET_WORTH, HOLDING -> R.string.finance_net_worth
+    PAY, PAYSLIP -> R.string.finance_pay_title
     else -> null
 }
 
@@ -124,7 +127,8 @@ internal fun NavGraphBuilder.financeGraph(
                 planLinks = PlanLinks(
                     onOpenBudgets = { navController.openOnce(BUDGETS) },
                     onOpenGoals = { navController.openOnce(GOALS) },
-                    onOpenNetWorth = { navController.openOnce(NET_WORTH) }
+                    onOpenNetWorth = { navController.openOnce(NET_WORTH) },
+                    onOpenPay = { navController.openOnce(PAY) }
                 ),
                 onRestore = backup.onRestore,
                 onDeleteAll = viewModel::deleteAll
@@ -164,6 +168,12 @@ internal fun NavGraphBuilder.financeGraph(
                     onChoosePaper = importer::chooseLoanPaper,
                     onChange = importer::changeLoan,
                     onSave = { importer.saveLoans(onSaved) }
+                ),
+                payslips = plans?.payslips.orEmpty(),
+                payslip = PayslipActions(
+                    onChange = importer::changePayslip,
+                    onReplace = importer::replacePayslip,
+                    onSave = { importer.savePayslip(onSaved) }
                 ),
                 onReadAs = importer::readAs
             )
@@ -211,6 +221,7 @@ internal fun NavGraphBuilder.financeGraph(
         }
     }
     planPages(navController, viewModel)
+    payPages(navController, viewModel)
 }
 
 /** The pages for planning ahead, each reached from the overview. */
@@ -280,6 +291,43 @@ private fun NavGraphBuilder.planPages(
                         planner.deleteHolding(holding)
                     }
                 )
+            )
+        }
+    }
+}
+
+/** The pay of each year, and a payslip of it. */
+private fun NavGraphBuilder.payPages(
+    navController: NavHostController,
+    viewModel: FinanceViewModel
+) {
+    val planner = viewModel.planner
+    composable(PAY) {
+        Planned(viewModel) { _, plans ->
+            PayScreen(plans.payslips, onOpen = { navController.openOnce("$PAY/$it") })
+        }
+    }
+    composable(
+        PAYSLIP,
+        arguments = listOf(navArgument(ACCOUNT) { type = NavType.LongType })
+    ) { entry ->
+        val id = entry.arguments?.getLong(ACCOUNT)
+        Planned(viewModel) { _, plans ->
+            val payslip = plans.payslips.firstOrNull { it.payslip.id == id }
+            if (payslip == null) {
+                LaunchedEffect(Unit) { navController.popBackStack(PAYSLIP, inclusive = true) }
+                return@Planned
+            }
+            PayslipScreen(
+                payslip,
+                onSave = {
+                    navController.popBackStack(PAYSLIP, inclusive = true)
+                    planner.changePayslip(payslip.payslip.id, it)
+                },
+                onDelete = {
+                    navController.popBackStack(PAYSLIP, inclusive = true)
+                    planner.deletePayslip(payslip.payslip.id)
+                }
             )
         }
     }

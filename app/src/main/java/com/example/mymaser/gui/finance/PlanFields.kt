@@ -49,13 +49,16 @@ internal fun MoneyField(
     label: String,
     currency: String,
     onCurrency: ((String) -> Unit)? = null,
-    problem: String? = null
+    problem: String? = null,
+    canBeMinus: Boolean = false
 ) {
     val amount = typedToMinor(text)
     val isUnclear = amount == null && text.isNotEmpty()
     OutlinedTextField(
         value = text,
-        onValueChange = { if (isAmountTyping(it)) onChange(it) },
+        onValueChange = {
+            if (isAmountTyping(if (canBeMinus) it.removePrefix("-") else it)) onChange(it)
+        },
         label = { Text(label) },
         suffix = if (onCurrency == null) {
             { Text(SupportedCurrency.symbolFor(currency)) }

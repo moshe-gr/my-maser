@@ -72,6 +72,12 @@ sealed interface ImportState {
     data class Unchecked(val count: Int) : ImportState
 }
 
+/**
+ * [count] of the documents under review are payslips, whose other details can be kept in Finances.
+ * It opens them once the review is closed, if the user [isWanted].
+ */
+data class PayslipOffer(val count: Int, val isWanted: Boolean = false)
+
 val AiError.canRetry: Boolean
     get() = this == AiError.Network || this == AiError.Failed || this == AiError.QuotaExceeded ||
         this == AiError.Busy
@@ -91,13 +97,15 @@ internal fun afterFailure(
  * What the user already said about documents, for when they're read again: with [readHere] off
  * Gemini reads even what the phone can, and [allowStatements] says they're no statements or may be
  * sent all the same. [sendWhole] are files the phone couldn't check that may be sent as they are.
- * [before] is the review to go back to if that fails.
+ * [before] is the review to go back to if that fails. [keepPayslips] is what they said of a
+ * [PayslipOffer].
  */
 internal data class ReadOptions(
     val readHere: Boolean = true,
     val allowStatements: Boolean = false,
     val before: ImportState.Review? = null,
-    val sendWhole: Set<AiInput.File> = emptySet()
+    val sendWhole: Set<AiInput.File> = emptySet(),
+    val keepPayslips: Boolean = false
 ) {
     fun anyway() = copy(allowStatements = true)
 
@@ -140,7 +148,9 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         val documents: ReadDocuments,
         val locked: Int,
         val note: String?,
-        val options: ReadOptions
+        val options: ReadOptions,
+        /** Already opened, so they're no longer among [documents] as files. */
+        val payslips: List<AiInput.File>
     )
 
     /** Kept only while a retryable failure is on screen. */
@@ -161,6 +171,29 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     private var held: Held? = null
+
+    /** The payslips among what was read, kept while their review is open. */
+    private var payslips: List<AiInput.File> = emptyList()
+    private val _payslipOffer = MutableStateFlow<PayslipOffer?>(null)
+
+    /** Null while there are no payslips to offer. */
+    val payslipOffer: StateFlow<PayslipOffer?> = _payslipOffer.asStateFlow()
+
+    fun keepPayslips(isWanted: Boolean) {
+        _payslipOffer.value = _payslipOffer.value?.copy(isWanted = isWanted)
+    }
+
+    /** The payslips the user wants in Finances, to be asked for before the review is closed. */
+    fun takePayslips(): List<AiInput.File> {
+        val isWanted = _payslipOffer.value?.isWanted == true
+        return if (isWanted) payslips.also { offerPayslips(emptyList()) } else emptyList()
+    }
+
+    private fun offerPayslips(found: List<AiInput.File>, isWanted: Boolean = false) {
+        payslips = found
+        _payslipOffer.value =
+            if (found.isEmpty()) null else PayslipOffer(found.size, isWanted)
+    }
 
     fun readShare(intent: Intent) = start { readShare(app, intent) }
 
@@ -216,7 +249,8 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
     fun retry() {
         val retry = pendingRetry ?: return
-        start(retry.note, retry.locked, retry.options) { retry.documents }
+        val options = retry.options.copy(keepPayslips = arePayslipsWanted)
+        start(retry.note, retry.locked, options, retry.payslips) { retry.documents }
     }
 
     /** The user doubts what the phone read, so a layout it learned for that is dropped too. */
@@ -227,8 +261,11 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             .filter { it.entry.onPhone }.mapNotNull { it.entry.layout }
             .map { LayoutLesson(it, wasRight = false, wasOnPhone = true) }
         learn(doubted)
-        start(options = read.options.withGemini(shown)) { read.documents }
+        val options = read.options.withGemini(shown).copy(keepPayslips = arePayslipsWanted)
+        start(options = options) { read.documents }
     }
+
+    private val arePayslipsWanted get() = _payslipOffer.value?.isWanted == true
 
     /** Hands over the statements for Finances, and goes on with the other documents, if any. */
     fun takeStatements(): List<AiInput.File> {
@@ -335,6 +372,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         pendingRetry = null
         readOnPhone = null
         held = null
+        offerPayslips(emptyList())
     }
 
     /**
@@ -344,6 +382,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         note: String? = null,
         lockedBefore: Int = 0,
         options: ReadOptions = ReadOptions(),
+        payslipsBefore: List<AiInput.File> = emptyList(),
         load: suspend () -> ReadDocuments
     ) {
         clear()
@@ -373,6 +412,8 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 opened.page ?: loaded.page
             )
             val locked = lockedBefore + opened.locked
+            val payslips = payslipsBefore + opened.payslips
+            offerPayslips(payslips, options.keepPayslips)
             val basis = app.maserBasisFlow().first()
             val currency = app.displayCurrencyFlow().first()
             val onPhone = documents.entries
@@ -420,7 +461,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             _state.value = when (result) {
                 is AiResult.Error -> {
                     if (result.reason.canRetry) {
-                        pendingRetry = Retry(documents, locked, note, options)
+                        pendingRetry = Retry(documents, locked, note, options, payslips)
                     }
                     val read = if (onPhone.isEmpty()) null else review(onPhone)
                     afterFailure(result.reason, options.before, read)

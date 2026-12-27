@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -80,7 +81,6 @@ import com.example.mymaser.finance.scan.changed
 import com.example.mymaser.finance.scan.placeOf
 import com.example.mymaser.finance.scan.toBitmap
 import com.example.mymaser.gui.components.Note
-import com.example.mymaser.gui.components.SegmentedChoice
 import com.example.mymaser.gui.components.SheetTitle
 import com.example.mymaser.gui.components.messageRes
 import com.example.mymaser.gui.theme.MaserPreview
@@ -210,12 +210,16 @@ private fun CoverControls(
         )
     }
     Text(stringResource(R.string.finance_scan_kind), style = MaterialTheme.typography.titleSmall)
-    SegmentedChoice(
-        options = PaperKind.entries.map { it to stringResource(it.labelRes()) },
-        selected = state.kind,
-        onSelect = onChooseKind,
-        maxLines = 2
-    )
+    // Three wouldn't fit beside each other in large text.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PaperKind.entries.forEach { kind ->
+            FilterChip(
+                selected = kind == state.kind,
+                onClick = { onChooseKind(kind) },
+                label = { Text(stringResource(kind.labelRes())) }
+            )
+        }
+    }
     SheetTitle(stringResource(R.string.finance_scan_title))
     Text(stringResource(R.string.finance_scan_text))
     if (state.pages.size > 1) Note(stringResource(R.string.finance_scan_order))

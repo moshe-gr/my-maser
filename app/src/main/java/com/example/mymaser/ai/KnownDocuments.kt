@@ -199,7 +199,34 @@ internal fun TaxReport.asText(): String = buildString {
 
 // Payslips made by Hilan.
 
-private val PAY_MONTH = Regex("(\\p{L}+) (20\\d{2})")
+internal val PAY_MONTH = Regex("(\\p{L}+) (20\\d{2})")
+
+/** The month of a [match] of [PAY_MONTH], when its word is a month's name. */
+internal fun payMonth(match: MatchResult): YearMonth? {
+    val [name, year] = match.destructured
+    return MONTH_NAMES[name.lowercase()]?.let { YearMonth.of(year.toInt(), it) }
+}
+
+/** The employer's number at the Tax Authority, printed under its name and address. */
+internal const val TAX_FILE = "תיק ניכויים"
+
+internal val PAYSLIP_TITLE = Regex(
+    "(?<!\\p{L})תלוש ה?(?:שכר|משכורת)(?!\\p{L})|\\b(?:pay ?slip|pay ?stub|salary slip)\\b",
+    RegexOption.IGNORE_CASE
+)
+private val NET_LABEL = Regex(
+    "^(?:(?:סה\"כ |שכר |סכום |משכורת )?נטו|לתשלום נטו|סכום לתשלום)(?!\\p{L})|^net (?:pay|salary)\\b",
+    RegexOption.IGNORE_CASE
+)
+
+/** A longer text only mentions a payslip, as a letter may. */
+private const val MAX_PAY_TITLE_CHARS = 80
+
+/** Whether they're a payslip's, of whatever layout, to offer keeping the rest of what it says. */
+internal fun looksLikePayslip(cells: List<PdfCell>): Boolean =
+    cells.any { it.text.length <= MAX_PAY_TITLE_CHARS && PAYSLIP_TITLE.containsMatchIn(it.text) } &&
+        cells.any { NET_LABEL.containsMatchIn(it.text) }
+
 private const val NET_PAY = "נטו לתשלום"
 private const val TOTAL_PAY = "סך-כל התשלומים"
 private const val PAY_SUMMARY = "ריכוז הנתונים בתלוש"
@@ -216,8 +243,7 @@ internal fun readPayslip(cells: List<PdfCell>): DocumentEntry? {
         firstPage.singleOrNull { it.text.startsWith("תלוש שכר לחודש") } ?: return null
     val month = lineOf(monthLabel).filter { it.right <= monthLabel.right }.asReversed()
         .joinToString(" ") { it.text }
-        .let { PAY_MONTH.find(it.substringAfter("לחודש")) }?.destructured
-        ?.let { (name, year) -> MONTH_NAMES[name]?.let { YearMonth.of(year.toInt(), it) } }
+        .let { PAY_MONTH.find(it.substringAfter("לחודש")) }?.let(::payMonth)
         ?: return null
 
     val summary =
@@ -254,7 +280,7 @@ internal fun readPayslip(cells: List<PdfCell>): DocumentEntry? {
 
 /** The employer is printed with its address on the first page, and alone on the second. */
 private fun employerOn(cells: List<PdfCell>, firstPage: List<PdfCell>): String? {
-    val taxFile = firstPage.singleOrNull { it.text.startsWith("תיק ניכויים") } ?: return null
+    val taxFile = firstPage.singleOrNull { it.text.startsWith(TAX_FILE) } ?: return null
     val name = firstPage
         .lastOrNull { it.y < taxFile.y && abs(it.right - taxFile.right) < ALIGNED }
         ?.text?.substringBefore(',')?.trim()

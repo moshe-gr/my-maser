@@ -6,7 +6,7 @@ import com.example.mymaser.finance.statement.printedLines
 import com.example.mymaser.finance.statement.visible
 
 /** What a file brought to Finances may be. */
-enum class PaperKind { Statement, Loan }
+enum class PaperKind { Statement, Loan, Payslip }
 
 /** Some text and how far across the page it reaches: in points, or by its column in a table. */
 data class PaperCell(val text: String, val left: Float, val right: Float) {
@@ -219,6 +219,11 @@ private val KNOWN_WORDS =
     plan prime principal rate remaining repayment salary schedule severance start statement
     study tax taxes term to total track variable year yearly years
     """.trim().split(Regex("\\s+")).toSet()
+
+/** Whether [text] is a title of something, rather than a name. */
+internal fun isOnlyTitle(text: String): Boolean =
+    labelKey(text).split(" ").all { it in KNOWN_WORDS || it.none(Char::isLetter) }
+
 private val WORD = Regex("[\\p{L}\"״”'׳]+")
 private const val DESCRIBED_LINES = 60
 

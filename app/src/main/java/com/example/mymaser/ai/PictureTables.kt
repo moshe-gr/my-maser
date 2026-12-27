@@ -54,7 +54,7 @@ program that checks the sums afterwards. The pages are often in Hebrew. Return i
 
 /** Instructions sent with pictures of a paper that isn't a list of transactions. */
 internal const val LABELS_PROMPT = """
-You copy a paper about someone's loan or mortgage out of pictures of its pages, for a program that
+You copy a payslip, or a paper about someone's loan or mortgage, out of pictures of its pages, for a program that
 checks the sums afterwards. The pages are often in Hebrew. Return its lines as JSON rows.
 - Go down each page from top to bottom, and over the pages in the order they're given. One row for
   each printed line that has a title, a date, a number or an amount.
@@ -62,7 +62,7 @@ checks the sums afterwards. The pages are often in Hebrew. Return its lines as J
   the same order, and "" for an empty cell. Keep each value in the cell of the very column it's
   printed under.
 - Outside a table, give each label a cell with its value in the next one, such as
-  ["יתרה לסילוק", "12,345.00"]. With more than one on a line, go on with the next label and value.
+  ["נטו לתשלום", "12,345.00"]. With more than one on a line, go on with the next label and value.
 - Copy each cell exactly as printed, in its own language: labels, dates, percents, amounts with their
   decimals, minus signs and currency signs. Never translate, correct, round, reorder, add up or fill
   in anything.

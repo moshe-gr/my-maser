@@ -7,16 +7,21 @@ import com.example.mymaser.finance.data.FinanceStore
 import com.example.mymaser.finance.data.Goal
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.LoanTerms
+import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.loanSchedules
+import com.example.mymaser.finance.domain.withDeposits
 import com.example.mymaser.finance.domain.worthOf
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
-/** The budgets, goals and net worth: the bank's balances, loans' papers and what the user typed. */
+/**
+ * The budgets, goals and net worth: the bank's balances, loans' papers and what the user typed. And
+ * the payslips, which add to none of these.
+ */
 class PlanKeeper internal constructor(
     store: FinanceStore,
     money: Flow<Money?>,
@@ -44,17 +49,27 @@ class PlanKeeper internal constructor(
             schedules
     }
 
+    private val payslips = combine(
+        store.observe { it.observePayslips() },
+        store.observe { it.observePayDeposits() }
+    ) { payslips, deposits ->
+        if (payslips == null || deposits == null) null else withDeposits(payslips, deposits)
+    }
+
     /** Null until read. */
     internal val plans: Flow<Plans?> = combine(
         store.observe { it.observeBudgets() },
         store.observe { it.observeGoals() },
         worth,
-        store.observe { it.observeLoanTerms() }
-    ) { budgets, goals, worth, terms ->
-        if (budgets == null || goals == null || worth == null || terms == null) {
+        store.observe { it.observeLoanTerms() },
+        payslips
+    ) { budgets, goals, worth, terms, payslips ->
+        if (budgets == null || goals == null || worth == null || terms == null ||
+            payslips == null
+        ) {
             null
         } else {
-            Plans(budgets, goals, worth.first, terms, worth.second)
+            Plans(budgets, goals, worth.first, terms, worth.second, payslips)
         }
     }
 
@@ -80,6 +95,13 @@ class PlanKeeper internal constructor(
     fun deleteLoanPlan(holding: Holding) = change { it.deleteLoanPlan(holding.id) }
 
     fun deleteHolding(holding: Holding) = change { it.deleteHolding(holding.id) }
+
+    /** Does nothing when it was deleted since. */
+    fun changePayslip(id: Long, changed: PayslipWithDeposits) = change {
+        it.savePayslip(changed.payslip, changed.deposits, replaces = id, dataVersion = { 0 })
+    }
+
+    fun deletePayslip(id: Long) = change { it.deletePayslip(id) }
 
     fun setBalance(balance: BalancePoint) = change { it.saveBalances(listOf(balance)) }
 

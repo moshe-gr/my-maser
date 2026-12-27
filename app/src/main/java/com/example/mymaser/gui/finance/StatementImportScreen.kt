@@ -60,6 +60,7 @@ import com.example.mymaser.finance.PaperSource
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Holding
+import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.isBeingSaved
 import com.example.mymaser.finance.minusForOutIf
 import com.example.mymaser.finance.paper.PaperKind
@@ -109,6 +110,8 @@ internal fun StatementImportScreen(
     onSave: (accountName: String) -> Unit,
     holdings: List<Holding>,
     loans: LoanActions,
+    payslips: List<PayslipWithDeposits>,
+    payslip: PayslipActions,
     onReadAs: (PaperKind) -> Unit
 ) {
     var isLeaving by rememberSaveable { mutableStateOf(false) }
@@ -153,6 +156,9 @@ internal fun StatementImportScreen(
         )
 
         is StatementImport.LoanReview -> LoanReviewScreen(state, holdings, loans, onReadAs)
+
+        is StatementImport.PayslipReview ->
+            PayslipReviewScreen(state, payslips, payslip, onReadAs)
     }
     if (isLeaving) {
         MessageDialog(
@@ -740,6 +746,8 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
             {},
             emptyList(),
             LoanActions({}, { _, _ -> }, {}),
+            emptyList(),
+            PayslipActions({}, {}, {}),
             {}
         )
     }

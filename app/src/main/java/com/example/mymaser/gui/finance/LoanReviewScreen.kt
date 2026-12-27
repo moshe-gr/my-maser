@@ -256,7 +256,7 @@ private fun LoanTarget(
 
 /** Marks what's missing, as the button under it all only says that something is. */
 @Composable
-private fun needed(text: String): String? =
+internal fun needed(text: String): String? =
     if (text.isBlank()) stringResource(R.string.finance_needed) else null
 
 /** The currency of a loan that's here already can't be another. */
@@ -299,7 +299,7 @@ private fun ColumnScope.BalanceDetails(
 }
 
 @Composable
-private fun NeededNote() = Text(
+internal fun NeededNote() = Text(
     stringResource(R.string.finance_needed),
     color = MaterialTheme.colorScheme.error,
     style = MaterialTheme.typography.bodySmall
@@ -455,6 +455,7 @@ private fun PlanResult(loan: LoanDraft, paper: LoanPaperKind, today: LocalDate) 
 internal fun PaperKind.labelRes(): Int = when (this) {
     PaperKind.Statement -> R.string.finance_paper_statement
     PaperKind.Loan -> R.string.finance_paper_loan
+    PaperKind.Payslip -> R.string.finance_paper_payslip
 }
 
 private val sampleLoan = LoanDraft(

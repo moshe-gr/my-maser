@@ -46,6 +46,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.mymaser.R
+import com.example.mymaser.ai.AiInput
 import com.example.mymaser.ai.AppAction
 import com.example.mymaser.ai.ChatViewModel
 import com.example.mymaser.ai.ChosenChanges
@@ -150,6 +151,7 @@ fun MainScreen(
     val maserPercentage by viewModel.maserPercentage.collectAsStateWithLifecycle()
     val aiEnabled by importViewModel.aiEnabled.collectAsStateWithLifecycle()
     val importState by importViewModel.state.collectAsStateWithLifecycle()
+    val payslipOffer by importViewModel.payslipOffer.collectAsStateWithLifecycle()
     var remindersOff by rememberSaveable { mutableStateOf(false) }
 
     val undoLabel = stringResource(R.string.undo)
@@ -190,13 +192,25 @@ fun MainScreen(
 
     fun saveEntry(entry: NewEntry) = save(listOf(entry), savedMessage)
 
+    /** To be opened there once the review of what they give the maser records is closed. */
+    fun openInFinances(files: List<AiInput.File>) =
+        financeViewModel.importFiles(files.map { StatementFile(it.bytes, name = null) })
+
+    fun closeImport() {
+        val payslips = importViewModel.takePayslips()
+        importViewModel.dismiss()
+        openInFinances(payslips)
+    }
+
     fun saveImported(entries: List<NewEntry>) {
+        val payslips = importViewModel.takePayslips()
         val emailIds = importViewModel.finishReview(entries)
         save(
             entries,
             resources.getQuantityString(R.plurals.import_saved, entries.size, entries.size),
             emailIds
         )
+        openInFinances(payslips)
     }
 
     fun statementSaved(result: ImportSaved) {
@@ -321,15 +335,13 @@ fun MainScreen(
             importViewModel.dismiss()
             openSettings()
         },
-        onOpenInFinances = {
-            financeViewModel.importFiles(
-                importViewModel.takeStatements().map { StatementFile(it.bytes, name = null) }
-            )
-        },
+        onOpenInFinances = { openInFinances(importViewModel.takeStatements()) },
         onReadStatements = importViewModel::readStatementsAnyway,
         onSendUnchecked = importViewModel::sendUnchecked,
         onSkipUnchecked = importViewModel::skipUnchecked,
-        onDismiss = importViewModel::dismiss
+        payslips = payslipOffer,
+        onKeepPayslips = importViewModel::keepPayslips,
+        onDismiss = ::closeImport
     )
 
     val openReview by chatViewModel.review.collectAsStateWithLifecycle()

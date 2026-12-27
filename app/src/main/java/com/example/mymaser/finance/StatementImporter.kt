@@ -15,11 +15,14 @@ import com.example.mymaser.finance.data.SavedImport
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
 import com.example.mymaser.finance.domain.accountFor
+import com.example.mymaser.finance.domain.withDeposits
 import com.example.mymaser.finance.paper.LoanPaperKind
 import com.example.mymaser.finance.paper.PaperKind
+import com.example.mymaser.finance.paper.PayTotals
 import com.example.mymaser.finance.paper.describe
 import com.example.mymaser.finance.paper.paperKindOf
 import com.example.mymaser.finance.paper.readLoans
+import com.example.mymaser.finance.paper.readPayslip
 import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.ScanPage
@@ -60,7 +63,7 @@ private const val SAMPLES = 3
 private val PaperKind.content: PictureContent
     get() = when (this) {
         PaperKind.Statement -> PictureContent.Transactions
-        PaperKind.Loan -> PictureContent.Labels
+        PaperKind.Loan, PaperKind.Payslip -> PictureContent.Labels
     }
 
 /** How saving what was imported went. */
@@ -159,6 +162,7 @@ class StatementImporter internal constructor(
         when (kind) {
             PaperKind.Statement -> understand(source.table, source.documentHash)
             PaperKind.Loan -> reviewLoans(source)
+            PaperKind.Payslip -> reviewPayslip(source)
         }
 
     /** The user says that it's something else than what it was taken for. */
@@ -192,6 +196,33 @@ class StatementImporter internal constructor(
 
     private fun updateLoans(change: (StatementImport.LoanReview) -> StatementImport.LoanReview) =
         queue.update { if (it is StatementImport.LoanReview && !it.isSaving) change(it) else it }
+
+    private suspend fun reviewPayslip(source: PaperSource): StatementImport {
+        val currency = app.displayCurrencyFlow().first()
+        return withContext(Dispatchers.Default) {
+            val read = readPayslip(source.table.paper)
+            Log.i(TAG, "Read ${if (read == null) "no" else "a"} payslip")
+            StatementImport.PayslipReview(
+                table = source.table,
+                documentHash = source.documentHash,
+                draft =
+                    read?.toDraft(currency, LocalDate.now()) ?: PayslipDraft(currency = currency),
+                totals = read?.totals ?: PayTotals(),
+                hasMore = read?.hasMore == true,
+                layout = if (read == null) source.table.paper.describe() else null
+            )
+        }
+    }
+
+    fun changePayslip(change: (PayslipDraft) -> PayslipDraft) =
+        updatePayslip { it.copy(draft = change(it.draft)) }
+
+    /** Null is to keep it beside the ones of the same month. */
+    fun replacePayslip(id: Long?) = updatePayslip { it.copy(replaces = id, isAnother = id == null) }
+
+    private fun updatePayslip(
+        change: (StatementImport.PayslipReview) -> StatementImport.PayslipReview
+    ) = queue.update { if (it is StatementImport.PayslipReview && !it.isSaving) change(it) else it }
 
     private suspend fun askToCover(file: StatementFile, documentHash: String): StatementImport {
         val scanned = if (file.photos > MAX_SCAN_PAGES) {
@@ -406,6 +437,8 @@ class StatementImporter internal constructor(
         }
         if (isGoingOn) return
         review?.takeIf { !it.isSaving }?.let { compareAgain(it, ::inNewData) }
+        // The one to replace is of the data that's gone.
+        updatePayslip { it.copy(replaces = null, isAnother = false) }
         (state.value as? StatementImport.LoanReview)?.let { shown ->
             queue.run(meanwhile = shown) {
                 shown.copy(loans = shown.loans.matchedWith(store.ask { it.holdings() }))
@@ -506,6 +539,19 @@ class StatementImporter internal constructor(
         saveShown(saving, onSaved, giveBack = { queue.update { shown } }) { dao ->
             shown.updates(dao.holdings(), LocalDate.now())
                 ?.let { dao.saveLoans(it, store::dataVersion) }?.also { noteChange() }
+        }
+    }
+
+    /** Saves the payslip, and goes on to the next. */
+    fun savePayslip(onSaved: (ImportSaved) -> Unit) {
+        val shown = state.value as? StatementImport.PayslipReview ?: return
+        if (shown.isSaving) return
+        val saving = shown.copy(isSaving = true)
+        queue.update { saving }
+        saveShown(saving, onSaved, giveBack = { queue.update { shown } }) { dao ->
+            shown.toSave(withDeposits(dao.payslips(), emptyList()))?.let { [one, replaces] ->
+                dao.savePayslip(one.payslip, one.deposits, replaces, store::dataVersion)
+            }?.also { noteChange() }
         }
     }
 

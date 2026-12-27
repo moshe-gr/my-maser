@@ -1,5 +1,8 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.finance.paper.PayTotals
+import com.example.mymaser.finance.paper.paperOf
+import com.example.mymaser.finance.paper.readPayslip
 import com.example.mymaser.finance.statement.looksLikeStatement
 import com.example.mymaser.settings.MaserBasis
 import java.time.LocalDate
@@ -491,6 +494,31 @@ class KnownDocumentsTest {
             assertEquals(listOf(file), unlockPdfs(listOf(file), open, emptyList()).statements)
         }
         assertFalse(looksLikeStatement(cellsOf(report)))
+    }
+
+    @Test
+    fun `payslips are told of, to offer keeping their details in Finances`() {
+        val other = Page().apply {
+            right(1, 40f, 500f, "תלוש משכורת 11/2026")
+            right(1, 60f, 500f, "שכר נטו 7,000.00")
+        }.glyphs
+        val letter = Page().apply { right(1, 40f, 500f, "מצורף תלוש שכר") }.glyphs
+        val all = listOf(payslip(), other, letter, receipt())
+        val files = all.indices.map { AiInput.File(byteArrayOf(it.toByte()), MIME_PDF) }
+        val open = FakeUnlocker(all.indices.associate { it.toByte() to all[it] })
+        val opened = unlockPdfs(files, open, emptyList(), redactAll = true)
+        assertEquals(files.take(2), opened.payslips)
+        // The maser import gets what it always did.
+        assertEquals(listOf(7_700.5, null), opened.entries.map { it.net })
+        assertEquals(2, opened.inputs.size)
+    }
+
+    @Test
+    fun `Finances reads the rest of a payslip the maser import knows`() {
+        val read = readPayslip(paperOf(cellsOf(payslip())))!!
+        assertEquals("מפעלי דוגמה" to YearMonth.of(2026, 11), read.employer to read.month)
+        assertEquals(1_000_000L to 770_050L, read.gross to read.net)
+        assertEquals(PayTotals(229_950, 150_000, 60_000), read.totals)
     }
 
     @Test

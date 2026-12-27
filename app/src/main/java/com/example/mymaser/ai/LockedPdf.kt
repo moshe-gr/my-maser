@@ -60,6 +60,7 @@ fun interface PdfUnlocker {
  * which may be statements too: the phone couldn't read all of what would be sent. A file may be in
  * both, when a page that could be read is a statement's. [partlyRead] of the [unreadable] are locked
  * PDFs that may be as well, but can't be sent whatever the user says, as Gemini can't open them.
+ * [payslips] are among those that were read, on the phone or to be sent.
  */
 data class Unlocked(
     val inputs: List<AiInput>,
@@ -69,7 +70,8 @@ data class Unlocked(
     val page: List<PdfCell>? = null,
     val statements: List<AiInput.File> = emptyList(),
     val unchecked: List<AiInput.File> = emptyList(),
-    val partlyRead: Int = 0
+    val partlyRead: Int = 0,
+    val payslips: List<AiInput.File> = emptyList()
 )
 
 /** For imports and the Gmail check, whose payslips and receipts are short. */
@@ -182,7 +184,8 @@ fun unlockPdfs(
         },
         statements = statements.toList(),
         unchecked = unchecked.toList(),
-        partlyRead = partlyRead.size
+        partlyRead = partlyRead.size,
+        payslips = pdfs.filterValues { it.cells?.let(::looksLikePayslip) == true }.keys.toList()
     )
 }
 
