@@ -9,9 +9,15 @@ import com.example.mymaser.finance.statement.minorToAmount
 import com.example.mymaser.history.MonthTotal
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.math.abs
 
 /** What something came to on a day, negative when it's owed. */
-data class WorthPoint(val day: LocalDate, val amount: Long)
+data class WorthPoint(
+    val day: LocalDate,
+    val amount: Long,
+    /** By a loan's payment schedule, and not something the user or a bank said. */
+    val isPlanned: Boolean = false
+)
 
 /** A part of the net worth: a bank account, or something the user typed in. */
 data class Worth(
@@ -23,6 +29,11 @@ data class Worth(
 ) {
     val latest: WorthPoint get() = points.last()
 
+    /** What the user or a paper said it came to, without what a schedule makes of it. */
+    val known: List<BalancePoint>
+        get() = points.filterNot { it.isPlanned }
+            .map { BalancePoint(holding?.id ?: 0, it.day, abs(it.amount)) }
+
     /**
      * Before the first day it's known for it counts as it was then, or adding what the user always
      * had would look like a gain.
@@ -30,15 +41,21 @@ data class Worth(
     fun on(day: LocalDate): Long = (points.lastOrNull { it.day <= day } ?: points.first()).amount
 }
 
-/** Bank accounts by the balances of their statements, then what the user typed in. */
+/**
+ * Bank accounts by the balances of their statements, then what the user typed in. A loan with one
+ * of the [schedules] goes down by it, up to [today].
+ */
 fun worthOf(
     accounts: List<Account>,
     statements: List<Statement>,
     holdings: List<Holding>,
-    balances: List<BalancePoint>
+    balances: List<BalancePoint>,
+    today: LocalDate,
+    schedules: List<LoanSchedule> = emptyList()
 ): List<Worth> {
     val statementsOf = statements.groupBy { it.accountId }
     val balancesOf = balances.groupBy { it.holdingId }
+    val scheduleOf = schedules.associateBy { it.plan.holdingId }
     val inBank = accounts.filter { it.kind == StatementKind.Bank }.mapNotNull { account ->
         val points = statementsOf[account.id].orEmpty()
             .filter { it.closingCurrency == null || it.closingCurrency == account.currency }
@@ -50,8 +67,15 @@ fun worthOf(
         Worth(account = account, currency = account.currency, points = points)
     }
     val typed = holdings.mapNotNull { holding ->
-        val points = balancesOf[holding.id].orEmpty().sortedBy { it.day }
-            .map { WorthPoint(it.day, if (holding.kind.isOwed) -it.amount else it.amount) }
+        val known = balancesOf[holding.id].orEmpty()
+        val planned = scheduleOf[holding.id]?.pointsUntil(today, known).orEmpty()
+        val points = (known.map { it to false } + planned.map { it to true })
+            // What was found out on a day counts more than what was planned for it.
+            .distinctBy { it.first.day }.sortedBy { it.first.day }
+            .map { [point, isPlanned] ->
+                val amount = if (holding.kind.isOwed) -point.amount else point.amount
+                WorthPoint(point.day, amount, isPlanned)
+            }
         if (points.isEmpty()) return@mapNotNull null
         Worth(holding = holding, currency = holding.currency, points = points)
     }

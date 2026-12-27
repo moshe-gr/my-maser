@@ -82,7 +82,8 @@ internal class OverviewCards(
 internal class PlanLinks(
     val onOpenBudgets: () -> Unit,
     val onOpenGoals: () -> Unit,
-    val onOpenNetWorth: () -> Unit
+    val onOpenNetWorth: () -> Unit,
+    val onOpenPay: () -> Unit
 )
 
 /** A month's money, and the accounts as their last statements left them. Null isn't read yet. */
@@ -248,6 +249,18 @@ private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
             },
             onClick = links.onOpenNetWorth
         )
+        val payslips = plans.payslips.size
+        PlanItem(
+            index = 3,
+            icon = Icons.Outlined.Payments,
+            title = stringResource(R.string.finance_pay_title),
+            text = if (payslips == 0) {
+                stringResource(R.string.finance_pay_hint)
+            } else {
+                pluralStringResource(R.plurals.finance_pay_count, payslips, payslips)
+            },
+            onClick = links.onOpenPay
+        )
     }
 }
 
@@ -256,7 +269,7 @@ private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
 internal fun withoutRateText(count: Int): String? = count.takeIf { it > 0 }
     ?.let { pluralStringResource(R.plurals.finance_without_rate, it, it) }
 
-private const val PLAN_ITEMS = 3
+private const val PLAN_ITEMS = 4
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -431,7 +444,7 @@ private fun FinanceOverviewPreview() {
             gaps = MaserGaps(missing = listOf(sampleSorted, sampleSorted)),
             suggestBackup = true,
             isImporting = false,
-            {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}), {}, {}
+            {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}), {}, {}
         )
     }
 }
@@ -442,7 +455,7 @@ private fun FinanceIntroductionPreview() {
     MaserPreview {
         FinanceOverview(
             emptyList(), null, Plans(), null, false, false,
-            {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}), {}, {}
+            {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}), {}, {}
         )
     }
 }

@@ -108,4 +108,32 @@ class FinanceMigrationTest {
             }
         }
     }
+
+    @Test
+    fun loansStayWhenSchedulesAndPayslipsAreAdded() = runBlocking {
+        helper.createDatabase(3).use { db ->
+            db.execSQL(
+                "INSERT INTO Holding(id, kind, name, currency) VALUES (1, 'Loan', 'Car', 'ILS')"
+            )
+            db.execSQL("INSERT INTO BalancePoint(holdingId, day, amount) VALUES (1, 20000, 900)")
+            db.execSQL("INSERT INTO LoanTerms(holdingId, payment, yearlyRate) VALUES (1, 50, 4250)")
+        }
+        helper.runMigrationsAndValidate(4).use { db ->
+            db.prepare(
+                "SELECT name, lastDigits, amount, payment FROM Holding " +
+                    "JOIN BalancePoint ON BalancePoint.holdingId = id " +
+                    "JOIN LoanTerms ON LoanTerms.holdingId = id"
+            ).use { row ->
+                assertTrue(row.step())
+                assertEquals("Car", row.getText(0))
+                assertTrue(row.isNull(1))
+                assertEquals(900, row.getLong(2))
+                assertEquals(50, row.getLong(3))
+                assertFalse(row.step())
+            }
+            listOf("LoanPlan", "LoanPayment", "Payslip", "PayDeposit").forEach {
+                assertEquals(0, db.count(it))
+            }
+        }
+    }
 }

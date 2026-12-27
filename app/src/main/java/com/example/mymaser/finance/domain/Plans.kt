@@ -3,21 +3,25 @@ package com.example.mymaser.finance.domain
 import com.example.mymaser.finance.data.Budget
 import com.example.mymaser.finance.data.Goal
 import com.example.mymaser.finance.data.LoanTerms
+import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.statement.MINOR_DIGITS
 import com.example.mymaser.finance.statement.parseMoney
 import java.math.BigDecimal
 import java.time.LocalDate
 
-/** What the user plans, and what they own and owe. */
+/** What the user plans, what they own and owe, and their payslips. */
 data class Plans(
     val budgets: List<Budget> = emptyList(),
     val goals: List<Goal> = emptyList(),
     val worth: List<Worth> = emptyList(),
-    val loanTerms: List<LoanTerms> = emptyList()
+    val loanTerms: List<LoanTerms> = emptyList(),
+    val schedules: List<LoanSchedule> = emptyList(),
+    val payslips: List<PayslipWithDeposits> = emptyList()
 ) {
-    /** Whether the user typed anything in. */
+    /** Whether there's anything beside the accounts. */
     val hasAny: Boolean
-        get() = budgets.isNotEmpty() || goals.isNotEmpty() || worth.any { it.holding != null }
+        get() = budgets.isNotEmpty() || goals.isNotEmpty() || payslips.isNotEmpty() ||
+            worth.any { it.holding != null }
 
     /** What exchange rates are needed for; goals are never converted. */
     val currencies: Set<String> get() = (budgets.map { it.currency } + worth.map { it.currency })

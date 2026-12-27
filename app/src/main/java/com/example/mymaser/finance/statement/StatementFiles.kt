@@ -3,6 +3,7 @@ package com.example.mymaser.finance.statement
 import com.example.mymaser.ai.PdfOpen
 import com.example.mymaser.ai.PdfUnlocker
 import com.example.mymaser.ai.cellsOf
+import com.example.mymaser.finance.paper.paperOf
 
 /**
  * Reads a statement into rows, on the phone alone. What it is goes by its first bytes, as banks name
@@ -38,8 +39,13 @@ private fun isPicture(bytes: ByteArray): Boolean = bytes.startsWith(0xFF, 0xD8, 
 /** Readers stop just past [MAX_ROWS]; leaving the rest out must not look like a whole file. */
 private fun StatementTable.orUnknown(): StatementRead = when {
     rows.size > MAX_ROWS -> StatementRead.Failed(StatementRead.Reason.TooLarge)
+
     hasCells -> StatementRead.Table(this)
-    else -> StatementRead.Failed(StatementRead.Reason.Unknown)
+
+    else -> StatementRead.Failed(
+        StatementRead.Reason.Unknown,
+        takeIf { rows.any { row -> row.any(String::isNotBlank) } }
+    )
 }
 
 private fun readSpreadsheet(bytes: ByteArray): StatementRead = try {
@@ -75,7 +81,7 @@ private fun readPdf(
             }
         )
     }
-    return pdfTable(cells).orUnknown()
+    return pdfTable(cells).copy(printed = paperOf(cells)).orUnknown()
 }
 
 private const val MIN_PDF_CELLS = 10

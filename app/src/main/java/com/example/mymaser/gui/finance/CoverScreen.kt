@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -69,6 +70,7 @@ import androidx.core.graphics.createBitmap
 import com.example.mymaser.R
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.finance.StatementImport
+import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.PagePlace
 import com.example.mymaser.finance.scan.PagePoint
@@ -89,6 +91,7 @@ import kotlinx.coroutines.withContext
 
 /** What the user does with a photo or scan before it may be sent. */
 internal class CoverActions(
+    val onChooseKind: (PaperKind) -> Unit,
     val onCover: (page: Int, PageCover) -> Unit,
     val onUncover: (page: Int) -> Unit,
     val onSend: () -> Unit,
@@ -131,6 +134,7 @@ internal fun CoverScreen(state: StatementImport.Covering, isAiOn: Boolean?, acti
             isAiOn = isAiOn,
             isBusy = isDrawing,
             onShow = { shown = it },
+            onChooseKind = actions.onChooseKind,
             onUncover = { actions.onUncover(index) },
             onSend = { isAsking = true },
             onOpenSettings = actions.onOpenSettings,
@@ -182,6 +186,7 @@ private fun CoverControls(
     isAiOn: Boolean?,
     isBusy: Boolean,
     onShow: (Int) -> Unit,
+    onChooseKind: (PaperKind) -> Unit,
     onUncover: () -> Unit,
     onSend: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -203,6 +208,17 @@ private fun CoverControls(
             stringResource(it.messageRes(R.string.finance_scan_failed)),
             isProblem = true
         )
+    }
+    Text(stringResource(R.string.finance_scan_kind), style = MaterialTheme.typography.titleSmall)
+    // Three wouldn't fit beside each other in large text.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PaperKind.entries.forEach { kind ->
+            FilterChip(
+                selected = kind == state.kind,
+                onClick = { onChooseKind(kind) },
+                label = { Text(stringResource(kind.labelRes())) }
+            )
+        }
     }
     SheetTitle(stringResource(R.string.finance_scan_title))
     Text(stringResource(R.string.finance_scan_text))
@@ -389,7 +405,7 @@ private fun CoverSample(isAiOn: Boolean, problem: AiError?) = MaserPreview {
             problem = problem
         ),
         isAiOn,
-        CoverActions({ _, _ -> }, {}, {}, {})
+        CoverActions({}, { _, _ -> }, {}, {}, {})
     )
 }
 

@@ -2,10 +2,19 @@ package com.example.mymaser.finance
 
 import com.example.mymaser.ai.AiError
 import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.Holding
+import com.example.mymaser.finance.data.LoanUpdate
+import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.accountFor
+import com.example.mymaser.finance.domain.typedToMinor
+import com.example.mymaser.finance.paper.LoanPaperKind
+import com.example.mymaser.finance.paper.PaperKind
+import com.example.mymaser.finance.paper.PayTotals
+import com.example.mymaser.finance.paper.ReadLoans
+import com.example.mymaser.finance.paper.ReadPayslip
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.ScanPage
 import com.example.mymaser.finance.statement.ColumnMap
@@ -19,6 +28,7 @@ import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.mergeStatement
 import java.time.LocalDate
+import kotlin.math.abs
 
 /** Where importing a statement stands. */
 sealed interface StatementImport {
@@ -27,8 +37,12 @@ sealed interface StatementImport {
     data object Reading : StatementImport
 
     /** [layout] describes a table no transactions were found in, without what it says. */
-    data class Failed(val reason: StatementRead.Reason, val layout: String? = null) :
-        StatementImport
+    data class Failed(
+        val reason: StatementRead.Reason,
+        val layout: String? = null,
+        /** What was read, if anything, as it may be another kind of paper. */
+        val source: PaperSource? = null
+    ) : StatementImport
 
     /** A photo or a scan, whose private parts the user covers before any of it may be sent. */
     data class Covering(
@@ -36,6 +50,8 @@ sealed interface StatementImport {
         val documentHash: String,
         /** What's covered on each of [pages]. */
         val covers: List<List<PageCover>> = pages.map { emptyList() },
+        /** What the user says the pages are. */
+        val kind: PaperKind = PaperKind.Statement,
         /** Why Gemini didn't read it the last time it was sent. */
         val problem: AiError? = null
     ) : StatementImport {
@@ -111,7 +127,110 @@ sealed interface StatementImport {
                 row.state == RowState.New || (row.state == RowState.Unsure && index in added)
             }
     }
+
+    /** Loans as a paper tells of them, or an empty one to fill in when it couldn't be read. */
+    data class LoanReview(
+        val table: StatementTable,
+        val documentHash: String,
+        val kind: LoanPaperKind,
+        val loans: List<LoanDraft>,
+        /** See [ReadLoans.total]. */
+        val total: Long? = null,
+        /** Describes a paper nothing was read from, without what it says. */
+        val layout: String? = null,
+        val isSaving: Boolean = false,
+        /** The data the loans were matched with, as in any other the same ids are others'. */
+        val dataVersion: Int = 0,
+        /** The user corrected or filled in something, which reading it again would lose. */
+        val isEdited: Boolean = false
+    ) : StatementImport {
+        /**
+         * How far the balances are now from the paper's own [total], the ones left out as well.
+         * Null when there's nothing to compare.
+         */
+        val offBy: Long?
+            get() = total?.takeIf { kind == LoanPaperKind.Balance }
+                ?.let { all -> abs(all - loans.sumOf { typedToMinor(it.balance) ?: 0L }) }
+
+        fun changing(index: Int, change: (LoanDraft) -> LoanDraft) = copy(
+            loans = loans.mapIndexed { i, loan -> if (i == index) change(loan) else loan },
+            isEdited = true
+        )
+
+        /** What saving adds and changes among [holdings], or null while something is missing. */
+        fun updates(holdings: List<Holding>, today: LocalDate): List<LoanUpdate>? {
+            val updates = loans.filter { it.isIncluded }
+                .map { it.toUpdate(kind, holdings, today) ?: return null }
+            val known = updates.map { it.holding.id }.filter { it != 0L }
+            return updates.takeIf { it.isNotEmpty() && known.distinct().size == known.size }
+        }
+    }
+
+    /** A payslip as it was read, or an empty one to fill in when it couldn't be. */
+    data class PayslipReview(
+        val table: StatementTable,
+        val documentHash: String,
+        val draft: PayslipDraft,
+        /** What it prints itself, to check [draft] by. */
+        val totals: PayTotals = PayTotals(),
+        /** See [ReadPayslip.hasMore]. */
+        val hasMore: Boolean = false,
+        /** The one already kept that the user wants this in place of. */
+        val replaces: Long? = null,
+        /** The user says that it's another one of the same month. */
+        val isAnother: Boolean = false,
+        /** Describes a payslip nothing was read from, without what it says. */
+        val layout: String? = null,
+        val isSaving: Boolean = false,
+        /** The data [replaces] was chosen in, as in any other the same id is another's. */
+        val dataVersion: Int = 0,
+        /** See [LoanReview.isEdited]. */
+        val isEdited: Boolean = false
+    ) : StatementImport {
+        fun changing(change: (PayslipDraft) -> PayslipDraft) =
+            copy(draft = change(draft), isEdited = true)
+
+        /** What to save among those already [kept], or null while something isn't answered yet. */
+        fun toSave(kept: List<PayslipWithDeposits>): PayslipToSave? {
+            val payslip = draft.toPayslip() ?: return null
+            val same = draft.sameAmong(kept).map { it.payslip.id }
+            val replaced = replaces?.takeIf { it in same }
+            return PayslipToSave(payslip, replaced)
+                .takeIf { same.isEmpty() || isAnother || replaced != null }
+        }
+    }
 }
+
+/** [replaces] is the id of the one it's in place of. */
+data class PayslipToSave(val payslip: PayslipWithDeposits, val replaces: Long?)
+
+/** What a file was read into, to read it as something else when it was taken for the wrong kind. */
+data class PaperSource(val table: StatementTable, val documentHash: String)
+
+/** Null when there's nothing to read again, or it's too late to. */
+internal val StatementImport.source: PaperSource?
+    get() = when (this) {
+        is StatementImport.Failed -> source
+        is StatementImport.Columns -> PaperSource(table, documentHash)
+        is StatementImport.Review -> PaperSource(table, documentHash).takeIf { !isSaving }
+        is StatementImport.LoanReview -> PaperSource(table, documentHash).takeIf { !isSaving }
+        is StatementImport.PayslipReview -> PaperSource(table, documentHash).takeIf { !isSaving }
+        else -> null
+    }
+
+/** Nothing was read from it, not even words to tell how it's laid out. */
+internal val StatementImport.isEmpty: Boolean
+    get() = this is StatementImport.Failed ||
+        (this is StatementImport.LoanReview && layout?.isEmpty() == true) ||
+        (this is StatementImport.PayslipReview && layout?.isEmpty() == true)
+
+internal val StatementImport.isBeingSaved: Boolean
+    get() = when (this) {
+        is StatementImport.Review -> isSaving
+        is StatementImport.LoanReview -> isSaving
+        is StatementImport.PayslipReview -> isSaving
+        else -> false
+    }
 
 /** What a card's minus means when [ParsedStatement.signExample] is a purchase, or money back. */
 internal fun ParsedStatement.minusForOutIf(isPurchase: Boolean): Boolean {

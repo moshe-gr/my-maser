@@ -43,6 +43,7 @@ import com.example.mymaser.ai.ExtractedEntry
 import com.example.mymaser.ai.ImportState
 import com.example.mymaser.ai.LayoutLesson
 import com.example.mymaser.ai.NameSuggestion
+import com.example.mymaser.ai.PayslipOffer
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.ai.canRetry
 import com.example.mymaser.ai.documentTimeStamp
@@ -163,6 +164,8 @@ fun ImportReviewSheet(
     onReadStatements: () -> Unit,
     onSendUnchecked: () -> Unit,
     onSkipUnchecked: () -> Unit,
+    payslips: PayslipOffer?,
+    onKeepPayslips: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     if (state == ImportState.Idle) return
@@ -209,7 +212,9 @@ fun ImportReviewSheet(
                     onConfirm,
                     onRetry,
                     onReadWithGemini,
-                    onDismiss
+                    onDismiss,
+                    payslips = payslips,
+                    onKeepPayslips = onKeepPayslips
                 )
             }
         }
@@ -357,7 +362,9 @@ private fun ColumnScope.Review(
     onRetry: () -> Unit,
     onReadWithGemini: () -> Unit,
     onDismiss: () -> Unit,
-    note: String? = null
+    note: String? = null,
+    payslips: PayslipOffer? = null,
+    onKeepPayslips: (Boolean) -> Unit = {}
 ) {
     val rows = rememberSaveable(state, saver = reviewRowsSaver(state.entries)) {
         reviewRows(state.entries, corrected).toMutableStateList()
@@ -392,6 +399,8 @@ private fun ColumnScope.Review(
                 onChange = { rows[index] = it }
             )
         }
+        // In the list, as beside it on a small screen it would leave the entries no room.
+        payslips?.let { offer -> item { KeepPayslips(offer, onKeepPayslips) } }
     }
     Row(modifier = Modifier.align(Alignment.End)) {
         TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
@@ -403,6 +412,15 @@ private fun ColumnScope.Review(
         }
     }
 }
+
+/** Only the pay itself is for the maser records; Finances reads the rest, on the phone. */
+@Composable
+private fun KeepPayslips(offer: PayslipOffer, onChange: (Boolean) -> Unit) = SwitchRow(
+    title = stringResource(R.string.import_keep_payslips),
+    subtitle = stringResource(R.string.import_keep_payslips_hint),
+    checked = offer.isWanted,
+    onCheckedChange = onChange
+)
 
 /** Says when Gemini didn't read a document, and lets the user have it read there instead. */
 @Composable
@@ -455,6 +473,12 @@ private fun StatementFoundPreview() {
 @Composable
 private fun UncheckedFoundPreview() {
     MaserPreview { Column { UncheckedFound(count = 1, {}, {}) } }
+}
+
+@ScreenPreviews
+@Composable
+private fun KeepPayslipsPreview() {
+    MaserPreview { Column { KeepPayslips(PayslipOffer(1, isWanted = true)) {} } }
 }
 
 @ScreenPreviews

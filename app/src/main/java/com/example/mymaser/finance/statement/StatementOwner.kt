@@ -118,6 +118,17 @@ internal fun withoutOwners(text: String): String = withoutIbans(text)
         if ('\n' in withoutDates(number)) it.value else label + lastDigitsOf(number)
     }
 
+private val LONG_NUMBER = Regex("\\d(?:[ /\\-־–]?\\d){4,}")
+
+/**
+ * [text] with no more than the last digits of any long number in it but a day. For the name of a
+ * loan, an employer or a fund, which may have a number with nothing to say whose it is.
+ */
+internal fun withoutLongNumbers(text: String): String =
+    changedBetweenDates(withoutOwners(text)) { between ->
+        between.replace(LONG_NUMBER) { lastDigitsOf(it.value) }
+    }
+
 private val INSTITUTIONS: List<Regex> = listOf(
     "לאומי|\\bleumi\\b",
     "הפועלים|\\bhapoalim\\b",

@@ -7,27 +7,69 @@ import com.example.mymaser.finance.data.FinanceStore
 import com.example.mymaser.finance.data.Goal
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.LoanTerms
+import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Plans
+import com.example.mymaser.finance.domain.loanSchedules
+import com.example.mymaser.finance.domain.withDeposits
 import com.example.mymaser.finance.domain.worthOf
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 
-/** The budgets, goals and net worth, all typed in by the user but for the bank's balances. */
+private const val DAY_CHECK_MS = 60_000L
+
+/**
+ * Today, and the next day once it comes. It's looked at often, as a wait until midnight would stand
+ * still while the phone sleeps.
+ */
+private fun days(): Flow<LocalDate> = flow {
+    while (true) {
+        emit(LocalDate.now())
+        delay(DAY_CHECK_MS)
+    }
+}.distinctUntilChanged()
+
+/**
+ * The budgets, goals and net worth: the bank's balances, loans' papers and what the user typed. And
+ * the payslips, which add to none of these.
+ */
 class PlanKeeper internal constructor(
     store: FinanceStore,
     money: Flow<Money?>,
     private val change: (suspend (FinanceDao) -> Unit) -> Unit
 ) {
+    private val schedules = combine(
+        store.observe { it.observeLoanPlans() },
+        store.observe { it.observeLoanPayments() }
+    ) { plans, payments ->
+        if (plans == null || payments == null) null else loanSchedules(plans, payments)
+    }
+
+    /** With the schedules it goes by. */
     private val worth = combine(
         money,
         store.observe { it.observeHoldings() },
-        store.observe { it.observeBalances() }
-    ) { money, holdings, balances ->
-        if (money == null || holdings == null || balances == null) return@combine null
-        worthOf(money.accounts, money.statements, holdings, balances)
+        store.observe { it.observeBalances() },
+        schedules,
+        days()
+    ) { money, holdings, balances, schedules, today ->
+        if (money == null || holdings == null || balances == null || schedules == null) {
+            return@combine null
+        }
+        worthOf(money.accounts, money.statements, holdings, balances, today, schedules) to
+            schedules
+    }
+
+    private val payslips = combine(
+        store.observe { it.observePayslips() },
+        store.observe { it.observePayDeposits() }
+    ) { payslips, deposits ->
+        if (payslips == null || deposits == null) null else withDeposits(payslips, deposits)
     }
 
     /** Null until read. */
@@ -35,12 +77,15 @@ class PlanKeeper internal constructor(
         store.observe { it.observeBudgets() },
         store.observe { it.observeGoals() },
         worth,
-        store.observe { it.observeLoanTerms() }
-    ) { budgets, goals, worth, terms ->
-        if (budgets == null || goals == null || worth == null || terms == null) {
+        store.observe { it.observeLoanTerms() },
+        payslips
+    ) { budgets, goals, worth, terms, payslips ->
+        if (budgets == null || goals == null || worth == null || terms == null ||
+            payslips == null
+        ) {
             null
         } else {
-            Plans(budgets, goals, worth, terms)
+            Plans(budgets, goals, worth.first, terms, worth.second, payslips)
         }
     }
 
@@ -62,7 +107,18 @@ class PlanKeeper internal constructor(
     fun changeHolding(holding: Holding, name: String, terms: LoanTerms?) =
         change { it.changeHolding(holding.id, name, terms?.copy(holdingId = holding.id)) }
 
+    /** The loan stays, and goes back to the last balance that was imported or typed in. */
+    fun deleteLoanPlan(holding: Holding) = change { it.deleteLoanPlan(holding.id) }
+
     fun deleteHolding(holding: Holding) = change { it.deleteHolding(holding.id) }
+
+    /** Does nothing when it was deleted since. */
+    fun changePayslip(id: Long, changed: PayslipWithDeposits) = change {
+        // Whether the data is still the same is checked for any change before it's made.
+        it.savePayslip(changed.payslip, changed.deposits, replaces = id, 0) { 0 }
+    }
+
+    fun deletePayslip(id: Long) = change { it.deletePayslip(id) }
 
     fun setBalance(balance: BalancePoint) = change { it.saveBalances(listOf(balance)) }
 

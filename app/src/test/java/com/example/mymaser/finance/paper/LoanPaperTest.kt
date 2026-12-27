@@ -1,0 +1,602 @@
+package com.example.mymaser.finance.paper
+
+import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.statement.StatementTable
+import java.time.LocalDate
+import java.time.YearMonth
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Rows as a spreadsheet has them, or as Gemini copies them out of a picture. */
+internal fun table(vararg rows: String): Paper =
+    paperOf(StatementTable(rows.map { row -> row.split("|").map { it.trim() } }))
+
+/** The same out of pictures, where a cell may be missing or `?`. */
+internal fun pictured(vararg rows: String): Paper = paperOf(
+    StatementTable(rows.map { row -> row.split("|").map { it.trim() } }, isFromPictures = true)
+)
+
+/** The same as printed in Hebrew: the first column is the one on the right. */
+internal fun printed(vararg rows: String): Paper = Paper(
+    rows.map { row ->
+        val cells = row.split("|").map { it.trim() }
+        cells.mapIndexedNotNull { index, text ->
+            val right = 560f - index * 100
+            if (text.isEmpty()) null else PaperCell(text, right - 60, right)
+        }.asReversed()
+    },
+    isPrinted = true
+)
+
+class LoanPaperTest {
+
+    @Test
+    fun `a schedule gives every payment, printed or in a spreadsheet`() {
+        val rows = arrayOf(
+            "לוח סילוקין להלוואה",
+            "מספר הלוואה: 12-345-678901",
+            "מס' תשלום | תאריך | תשלום | קרן | ריבית | יתרה",
+            "1 | 10/01/2026 | 1,010.00 | 1,000.00 | 10.00 | 2,000.00",
+            "2 | 10/02/2026 | 1,006.67 | 1,000.00 | 6.67 | 1,000.00",
+            "3 | 10/03/2026 | 1,003.33 | 1,000.00 | 3.33 | 0.00",
+            "סה\"כ | | 3,020.00 | 3,000.00 | 20.00 |"
+        )
+        listOf(table(*rows), printed(*rows)).forEach { paper ->
+            val read = readLoans(paper)!!
+            assertEquals(LoanPaperKind.Schedule, read.kind)
+            assertEquals(HoldingKind.Loan, read.holding)
+            val loan = read.loans.single()
+            assertEquals("8901", loan.lastDigits)
+            val schedule = loan.schedule!!
+            assertEquals(300_000L, schedule.opening)
+            assertEquals(ScheduleCheck.AddsUp, schedule.check)
+            assertEquals(
+                PrintedPayment(LocalDate.of(2026, 2, 10), 100_667, 667, 100_000),
+                schedule.payments[1]
+            )
+            assertEquals(3 to 0, schedule.payments.size to schedule.unread)
+        }
+    }
+
+    @Test
+    fun `an English schedule without a payment column, from the day the loan was given`() {
+        val schedule = readLoans(
+            table(
+                "Amortization schedule",
+                "No. | Payment date | Principal | Interest | Balance",
+                "0 | 2026-01-01 | 0 | 0 | 2,000.00",
+                "1 | 2026-02-01 | 1,000.00 | 10.00 | 1,000.00",
+                "2 | 2026-03-01 | 1,000.00 | 5.00 | 0"
+            )
+        )!!.loans.single().schedule!!
+        assertEquals(200_000L, schedule.opening)
+        assertEquals(listOf(101_000L, 100_500L), schedule.payments.map { it.payment })
+        assertEquals(ScheduleCheck.AddsUp, schedule.check)
+    }
+
+    @Test
+    fun `a schedule that doesn't add up says where, and what couldn't be read`() {
+        val schedule = readLoans(
+            table(
+                "תאריך | תשלום | קרן | ריבית | יתרה",
+                "10/01/2026 | 110.00 | 100.00 | 10.00 | 900.00",
+                "10/02/2026 | 109.00 | 100.00 | 9.00 | 850.00",
+                "10/03/2026 | 108.00 | 100.00 | ? | ?",
+                "10/04/2026 | 107.00 | 100.00 | 7.00 | 650.00"
+            )
+        )!!.loans.single().schedule!!
+        assertEquals(ScheduleCheck.Off(2, 2), schedule.check)
+        assertEquals(1, schedule.unread)
+    }
+
+    @Test
+    fun `an indexed schedule can't be checked by what's left`() {
+        val loan = readLoans(
+            table(
+                "תאריך | תשלום | קרן | ריבית | הצמדה | יתרה",
+                "10/01/2026 | 112.00 | 100.00 | 10.00 | 2.00 | 905.00",
+                "10/02/2026 | 112.00 | 100.00 | 9.00 | 3.00 | 810.00"
+            )
+        )!!.loans.single()
+        assertTrue(loan.isLinked)
+        val schedule = loan.schedule!!
+        assertEquals(ScheduleCheck.None, schedule.check)
+        assertEquals(listOf(1_000L, 900L), schedule.payments.map { it.interest })
+    }
+
+    @Test
+    fun `titles printed again on the next page, and over two lines, are the same table`() {
+        fun line(y: Int, vararg cells: Pair<String, Int>) =
+            y to cells.map { [text, left] -> PaperCell(text, left.toFloat(), left + 50f) }
+        val paper = Paper(
+            listOf(
+                line(1, "יתרת" to 40, "ריבית" to 140, "קרן" to 240, "תאריך" to 340),
+                line(2, "הלוואה" to 45, "תשלום" to 345),
+                line(3, "900.00" to 40, "10.00" to 140, "100.00" to 240, "10/01/2026" to 340),
+                line(4, "עמוד 1" to 200),
+                line(5, "יתרת הלוואה" to 60, "ריבית" to 160, "קרן" to 260, "תאריך" to 360),
+                line(6, "800.00" to 60, "9.00" to 160, "100.00" to 260, "10/02/2026" to 360)
+            ).map { it.second },
+            isPrinted = true
+        )
+        val schedule = readLoans(paper)!!.loans.single().schedule!!
+        assertEquals(listOf(90_000L, 80_000L), schedule.payments.map { it.balance })
+        assertEquals(ScheduleCheck.AddsUp, schedule.check)
+    }
+
+    @Test
+    fun `a balance report has a loan for each track, checked by its total`() {
+        val rows = arrayOf(
+            "דוח יתרות משכנתא",
+            "נכון ליום: 30/11/2026",
+            "מסלול | יתרה לסילוק | ריבית | תשלום חודשי",
+            "קבועה לא צמודה | 400,000.00 | 4.25% | 2,500.00",
+            "פריים | 200,000.00 | פריים + 0.5% | 1,300.00",
+            "סה\"כ | 600,000.00 | | 3,800.00"
+        )
+        listOf(table(*rows), printed(*rows)).forEach { paper ->
+            val read = readLoans(paper)!!
+            assertEquals(LoanPaperKind.Balance to HoldingKind.Mortgage, read.kind to read.holding)
+            assertEquals(LocalDate.of(2026, 11, 30), read.day)
+            assertEquals(60_000_000L, read.total)
+            val [fixed, prime] = read.loans
+            assertEquals(
+                ReadLoan("קבועה לא צמודה", null, 40_000_000, 4_250, 250_000, isLinked = false),
+                fixed
+            )
+            assertEquals(20_000_000L to 130_000L, prime.balance to prime.payment)
+            assertTrue(prime.isLinked && prime.yearlyRate == null)
+        }
+    }
+
+    @Test
+    fun `a report of labels gives the amount to pay it off, not the principal beside it`() {
+        val rows = arrayOf(
+            "אישור יתרה לסילוק הלוואה",
+            "מספר הלוואה | 55-1234567",
+            "יתרת קרן | 48,000.00 ₪",
+            "יתרה לסילוק | 48,350.20 ₪",
+            "ריבית | 5.5%",
+            "ליום | 01/12/2026"
+        )
+        listOf(table(*rows), printed(*rows)).forEach { paper ->
+            val read = readLoans(paper)!!
+            val loan = read.loans.single()
+            assertEquals(4_835_020L to 5_500, loan.balance to loan.yearlyRate)
+            assertEquals("4567", loan.lastDigits)
+            assertEquals("ILS" to LocalDate.of(2026, 12, 1), read.currency to read.day)
+        }
+    }
+
+    @Test
+    fun `loans one under the other are told apart by their labels coming again`() {
+        val read = readLoans(
+            table(
+                "Loans summary as of 30/11/2026",
+                "Loan number: 111-2222",
+                "Outstanding balance: 1,000.00",
+                "Interest rate: 3%",
+                "Loan number: 111-3333",
+                "Outstanding balance: 2,000.00",
+                "Interest rate: 4%"
+            )
+        )!!
+        assertEquals(LocalDate.of(2026, 11, 30), read.day)
+        assertEquals(
+            listOf("2222" to 100_000L, "3333" to 200_000L),
+            read.loans.map { it.lastDigits to it.balance }
+        )
+        assertEquals(listOf(3_000, 4_000), read.loans.map { it.yearlyRate })
+    }
+
+    @Test
+    fun `a paper with the total, the number of payments and the interest`() {
+        val rows = arrayOf(
+            "תנאי ההלוואה",
+            "סכום ההלוואה | 60,000.00",
+            "מספר תשלומים | 48",
+            "ריבית שנתית | 6.00%",
+            "תאריך תשלום ראשון | 10/01/2026"
+        )
+        listOf(table(*rows), printed(*rows)).forEach { paper ->
+            val read = readLoans(paper)!!
+            assertEquals(LoanPaperKind.Terms, read.kind)
+            assertEquals(
+                ReadLoan(
+                    yearlyRate = 6_000,
+                    borrowed = 6_000_000,
+                    count = 48,
+                    firstDay = LocalDate.of(2026, 1, 10)
+                ),
+                read.loans.single()
+            )
+        }
+        val unclear = readLoans(
+            table("Loan agreement", "Total: 5,000.00", "Term: 3 years", "Rate: 5%")
+        )!!.loans.single()
+        assertEquals(500_000L to 36, unclear.total to unclear.count)
+        assertNull(unclear.borrowed)
+    }
+
+    @Test
+    fun `two labels on a printed line each have their own value`() {
+        // From left to right on the page: a value, then its label on its right.
+        val line = listOf("4.5%", "ריבית", "80,000.00", "יתרת הלוואה")
+            .mapIndexed { index, text -> PaperCell(text, index * 100f, index * 100f + 60) }
+        val loan = readLoans(Paper(listOf(line), isPrinted = true))!!.loans.single()
+        assertEquals(8_000_000L to 4_500, loan.balance to loan.yearlyRate)
+    }
+
+    @Test
+    fun `other papers are no loan's`() {
+        listOf(
+            table(
+                "דף חשבון",
+                "תאריך | תיאור | חובה | זכות | יתרה",
+                "01/12/2026 | החזר הלוואה | 950.00 | | 4,000.00",
+                "02/12/2026 | משכורת | | 9,000.00 | 13,000.00"
+            ),
+            table("קבלה על תרומה מספר 12", "סה\"כ: 180.00", "תאריך | 01/12/2026"),
+            table("תלוש שכר לחודש 11/2026", "נטו לתשלום | 9,000.00", "החזר הלוואה | 200.00")
+        ).forEach { assertNull(readLoans(it)) }
+    }
+
+    @Test
+    fun `a rate is read only when it's surely one`() {
+        assertEquals(
+            listOf(4_250, 4_250, 3_000, 1_125),
+            listOf("4.25%", "%4.25", "3", "1.1250%").map(::rateIn)
+        )
+        listOf("P + 1%", "פריים 1.5%", "2,500.00", "450", "").forEach { assertNull(it, rateIn(it)) }
+    }
+
+    @Test
+    fun `the report of a layout tells no names or numbers`() {
+        val layout = table("שם: ישראל ישראלי | 123456789", "יתרת הלוואה | 48,000.50").describe()
+        assertEquals("שם: xxxxx xxxxxx | 999999999\nיתרת הלוואה | 99,999.99", layout)
+        assertFalse("ישראל" in layout)
+    }
+
+    /** A schedule's rows from [first] on, paid each month, as [number] and [day] say. */
+    private fun payments(count: Int, row: (index: Int, left: Int) -> String) =
+        Array(count) { row(it, count - 1 - it) }
+
+    @Test
+    fun `a schedule out of order, or of several tracks, isn't a loan for each payment`() {
+        val titles = arrayOf("לוח סילוקין להלוואה", "תאריך | תשלום | קרן | ריבית | יתרה")
+        val first = "10/01/2026 | 110.00 | 100.00 | 10.00 | 900.00"
+        val second = "10/02/2026 | 109.00 | 100.00 | 9.00 | 800.00"
+        val third = "10/03/2026 | 108.00 | 100.00 | 8.00 | 700.00"
+        val track = payments(240) { index, left ->
+            val month = YearMonth.of(2026, 1).plusMonths(index.toLong())
+            "10/%02d/%d | 1,010.00 | 1,000.00 | 10.00 | %d.00"
+                .format(month.monthValue, month.year, left * 1000)
+        }
+        listOf(
+            table(*titles, third, first, second),
+            table(*titles, first, second.replace("10/02", "10/01")),
+            table(*titles, *track, *track, *track),
+            printed(*titles, *track, *track, *track),
+            // The track is named in each row, and what's paid may be the rate.
+            table(
+                "לוח סילוקין משכנתא",
+                "מסלול | ${titles[1]}",
+                *track.map { "קבועה | $it" }.toTypedArray(),
+                *track.map { "פריים | $it" }.toTypedArray()
+            ),
+            table(*titles, *(track + track).map { it.replace("10.00 |", "4.25% |") }.toTypedArray())
+        ).forEach { paper ->
+            assertNull(readLoans(paper))
+            assertTrue(looksLikeLoan(paper, isPart = false))
+        }
+        val table = StatementTable(
+            (titles.toList() + track + track).map { row -> row.split("|").map { it.trim() } }
+        )
+        assertEquals(PaperKind.Loan, paperKindOf(table))
+    }
+
+    @Test
+    fun `no paper gives more loans than there can be`() {
+        fun report(count: Int) = table(
+            "דוח יתרות הלוואות",
+            "מסלול | יתרה לסילוק | ריבית",
+            *Array(count) { "מסלול $it | 1,000.00 | 4%" }
+        )
+        assertEquals(5, readLoans(report(5))!!.loans.size)
+        assertNull(readLoans(report(200)))
+        assertTrue(looksLikeLoan(report(200), isPart = false))
+    }
+
+    @Test
+    fun `a balance report may have the titles of a schedule`() {
+        val named = table(
+            "דוח יתרות משכנתא",
+            "מסלול | מספר | קרן | ריבית | תשלום חודשי | יתרה לסילוק",
+            "קבועה | 1 | 400,000.00 | 4.25% | 2,500.00 | 390,000.00",
+            "פריים | 2 | 200,000.00 | 5.5% | 1,300.00 | 190,000.00"
+        )
+        val byRates = table(
+            "דוח יתרות משכנתא",
+            "מספר | קרן | ריבית | תשלום חודשי | יתרה לסילוק",
+            "1 | 400,000.00 | 4.25% | 2,500.00 | 390,000.00",
+            "2 | 210,000.00 | פריים + 0.5% | 1,300.00 | 190,000.00"
+        )
+        val sameDay = table(
+            "דוח יתרות הלוואות",
+            "מספר הלוואה | תאריך | קרן | ריבית | יתרה",
+            "11-2222 | 01/12/2026 | 400,000.00 | 4.25 | 390,000.00",
+            "11-3333 | 01/12/2026 | 200,000.00 | 5.5 | 190,000.00"
+        )
+        listOf(named, byRates, sameDay).forEach { paper ->
+            val read = readLoans(paper)!!
+            assertEquals(paper.texts[1], LoanPaperKind.Balance, read.kind)
+            assertEquals(listOf(39_000_000L, 19_000_000L), read.loans.map { it.balance })
+        }
+    }
+
+    @Test
+    fun `days that may be read either way are the ones a month apart`() {
+        fun days(vararg days: String) = readLoans(
+            table(
+                "Date | Payment | Principal | Interest | Balance",
+                *Array(days.size) {
+                    "${days[it]} | 11.00 | 10.00 | 1.00 | ${(days.size - it) * 10}.00"
+                }
+            )
+        )!!.loans.single().schedule!!.payments.map { it.day.toString() }
+        val year = Array(13) { "%02d/01/%d".format(it % 12 + 1, 2027 + it / 12) }
+        val monthly = List(13) { LocalDate.of(2027, 1, 1).plusMonths(it.toLong()).toString() }
+        assertEquals(monthly, days(*year))
+        val dayFirst = Array(13) { "01/%02d/%d".format(it % 12 + 1, 2027 + it / 12) }
+        assertEquals(monthly, days(*dayFirst))
+        assertEquals(
+            listOf("2027-01-05", "2027-04-05", "2027-07-05"),
+            days("01/05/2027", "04/05/2027", "07/05/2027")
+        )
+    }
+
+    @Test
+    fun `labeled days are in the order of the whole paper, or left for the user`() {
+        fun read(vararg rows: String) = readLoans(
+            table(*rows, "Loan amount | 5,000.00", "Number of payments | 60", "Interest rate | 5%")
+        )!!
+        val american =
+            read("Loan agreement as of 12/15/2026", "First payment date: 11/01/2026")
+        assertEquals(LocalDate.of(2026, 12, 15), american.day)
+        assertEquals(LocalDate.of(2026, 11, 1), american.loans.single().firstDay)
+        val unclear = read("Loan agreement as of 05/05/2026", "First payment date | 11/01/2026")
+        assertEquals(LocalDate.of(2026, 5, 5), unclear.day)
+        assertNull(unclear.loans.single().firstDay)
+        val hebrew = read("הסכם הלוואה", "תאריך תשלום ראשון | 11/01/2026")
+        assertEquals(LocalDate.of(2026, 1, 11), hebrew.loans.single().firstDay)
+    }
+
+    @Test
+    fun `numbered payments keep their numbers, which have to go up`() {
+        val titles = arrayOf("לוח סילוקין", "מס' | תשלום | קרן | ריבית | הצמדה | יתרה")
+        val rows = arrayOf(
+            "13 | 110.00 | 100.00 | 10.00 | 0.00 | 300.00",
+            "14 | 110.00 | 100.00 | 10.00 | 0.00 | ?",
+            "15 | 110.00 | 100.00 | 10.00 | 0.00 | 100.00"
+        )
+        val schedule = readLoans(table(*titles, *rows))!!.loans.single().schedule!!
+        assertEquals(listOf(13, 15), schedule.payments.map { it.number })
+        assertEquals(1, schedule.unread)
+        assertNull(readLoans(table(*titles, *rows, *rows)))
+    }
+
+    @Test
+    fun `payments that can't be read are counted, and a total isn't one`() {
+        fun unread(titles: String, vararg rows: String): Int = readLoans(
+            table(
+                titles,
+                "10/01/2026 | 100.00 | 10.00 | 900.00",
+                "10/02/2026 | 100.00 | 9.00 | 800.00",
+                *rows
+            )
+        )!!.loans.single().schedule!!.unread
+        val titles = "תאריך | קרן | ריבית | יתרה"
+        assertEquals(1, unread(titles, "? | 100.00 | 8.00 | 700.00"))
+        assertEquals(1, unread(titles, "1?/03/2026 | 100.00 | 8.00 | 700.00"))
+        assertEquals(1, unread(titles, "10/03/2026 | 100.00 | ? | 700.00"))
+        assertEquals(1, unread(titles, "10/03/2026 | ? | ? | ?"))
+        assertEquals(0, unread(titles, "סה\"כ 1/2026 | 200.00 | 19.00 | 800.00"))
+        assertEquals(0, unread(titles, "2026 | 200.00 | 19.00 | 800.00", "עמוד 1/2 | | |"))
+    }
+
+    @Test
+    fun `a track whose balance can't be read is still there`() {
+        val read = readLoans(
+            table(
+                "דוח יתרות משכנתא",
+                "מסלול | יתרה לסילוק | ריבית | תשלום חודשי",
+                "קבועה | 400,000.00 | 4.25% | 2,500.00",
+                "פריים | ? | ? | ?",
+                "משתנה | | 5% | 1,000.00",
+                "הערות | | |",
+                "סה\"כ | -600,000.00 | |"
+            )
+        )!!
+        assertEquals(
+            listOf("קבועה" to 40_000_000L, "פריים" to null, "משתנה" to null),
+            read.loans.map { it.name to it.balance }
+        )
+        assertEquals(60_000_000L, read.total)
+    }
+
+    @Test
+    fun `years may have a half, and are never a longer number`() {
+        fun count(line: String) = readLoans(
+            table("Loan agreement", "Loan amount | 5,000.00", "Interest rate | 5%", line)
+        )!!.loans.single().count
+        assertEquals(90, count("תקופה בשנים | 7.5"))
+        assertEquals(300, count("Years | 25 years"))
+        assertEquals(300, count("תקופה בשנים: 25 שנים"))
+        assertEquals(30, count("Term | 2.5 years"))
+        listOf("7.33", "30360", "99999999999", "357913943").forEach {
+            assertNull(it, count("Years | $it"))
+        }
+    }
+
+    @Test
+    fun `details printed again on the next page are of the same loan`() {
+        val page = arrayOf("Loan number: 55-1234567", "Outstanding balance: 48,000.00")
+        val twice = readLoans(table("Payoff letter", *page, *page, "Interest rate: 4%"))!!
+        assertEquals(
+            ReadLoan(lastDigits = "4567", balance = 4_800_000, yearlyRate = 4_000),
+            twice.loans.single()
+        )
+        val numberOnly = readLoans(table(*page, page[0], "Interest rate: 4%"))!!
+        assertEquals(4_000, numberOnly.loans.single().yearlyRate)
+        // As much is owed of both, and they're still two.
+        val two = readLoans(
+            table(*page, "Interest rate: 4%", page[1], "Interest rate: 5%")
+        )!!
+        assertEquals(listOf(4_000, 5_000), two.loans.map { it.yearlyRate })
+    }
+
+    @Test
+    fun `a loan said not to be linked isn't`() {
+        fun isLinked(text: String) = readLoans(
+            table("הלוואה $text", "יתרה לסילוק | 5,000.00")
+        )!!.loans.single().isLinked
+        listOf(
+            "בריבית קבועה לא צמודה למדד",
+            "שאינה צמודה למדד",
+            "אינו צמוד",
+            "בלתי צמודה",
+            "לא-צמודה",
+            "ללא הצמדה למדד",
+            "not linked to the CPI",
+            "non-variable"
+        ).forEach { assertFalse(it, isLinked(it)) }
+        listOf("צמודה למדד", "בריבית פריים", "linked to CPI", "לא צמודה, בריבית משתנה")
+            .forEach { assertTrue(it, isLinked(it)) }
+    }
+
+    @Test
+    fun `the currency may be only in the titles`() {
+        fun currency(titles: String) = readLoans(
+            table(
+                titles,
+                "10/01/2026 | 110.00 | 100.00 | 10.00 | 900.00",
+                "10/02/2026 | 109.00 | 100.00 | 9.00 | 800.00"
+            )
+        )!!.currency
+        assertEquals("ILS", currency("תאריך | תשלום (₪) | קרן (₪) | ריבית (₪) | יתרה (₪)"))
+        assertNull(currency("תאריך | תשלום ($) | קרן (₪) | ריבית | יתרה"))
+        assertNull(currency("תאריך | תשלום | קרן | ריבית | יתרה"))
+    }
+
+    @Test
+    fun `an amount that can't be read isn't another one on its line`() {
+        val read = readLoans(
+            pictured(
+                "אישור יתרת הלוואה",
+                "יתרה לסילוק | ? | 50,000.00",
+                "יתרת קרן | 48,000.00 | ?"
+            )
+        )!!
+        assertEquals(4_800_000L, read.loans.single().balance)
+        assertNull(readLoans(pictured("הלוואה", "50,000.00 | יתרה לסילוק | ?")))
+    }
+
+    @Test
+    fun `cells that Gemini left out don't move the others under wrong titles`() {
+        val tracks = readLoans(
+            pictured(
+                "דוח יתרות משכנתא",
+                "מסלול | סכום מקורי | יתרה לסילוק | ריבית",
+                "קבועה | 500,000.00 | 400,000.00 | 4.25%",
+                "פריים | 200,000.00 | 5%",
+                "הערה | 5.00"
+            )
+        )!!
+        assertEquals(
+            listOf("קבועה" to 40_000_000L, "פריים" to null),
+            tracks.loans.map { it.name to it.balance }
+        )
+        val schedule = readLoans(
+            pictured(
+                "תאריך | תשלום | קרן | ריבית | יתרה",
+                "10/01/2026 | 110.00 | 100.00 | 10.00 | 900.00",
+                "10/02/2026 | 109.00 | 100.00 | 9.00 | 800.00",
+                "10/03/2026 | 100.00 | 8.00 | 700.00",
+                "סה\"כ | 300.00 | 27.00"
+            )
+        )!!.loans.single().schedule!!
+        assertEquals(2 to 1, schedule.payments.size to schedule.unread)
+    }
+
+    @Test
+    fun `what's in a column without a title belongs to no other`() {
+        val read = readLoans(
+            table(
+                "דוח יתרות משכנתא",
+                "מסלול | ריבית | יתרה לסילוק | ",
+                "קבועה | 4.25% | 400,000.00 | 12.00"
+            )
+        )!!
+        assertEquals(40_000_000L, read.loans.single().balance)
+    }
+
+    @Test
+    fun `only the last digits of a loan's number are kept, also in its name`() {
+        listOf(
+            "הלוואה מספר 12-345-678901",
+            "הלוואה מס' 12-345-678901",
+            "Loan ID 12345678901"
+        ).forEach { line ->
+            val loan = readLoans(table(line, "Loan balance | 5,000.00"))!!.loans.single()
+            assertEquals(line, "8901", loan.lastDigits)
+            assertNull(line, loan.name)
+        }
+
+        fun name(line: String) =
+            readLoans(table(line, "Loan balance | 5,000.00"))!!.loans.single().name
+        assertEquals("לדיור •••8901", name("הלוואה לדיור 12-345-678901"))
+        assertEquals("מיום 10/01/2024 •••6789", name("הלוואה מיום 10/01/2024 123456789"))
+        assertEquals("קבועה 5 שנים", name("מסלול | קבועה 5 שנים"))
+    }
+
+    @Test
+    fun `a balance report that doesn't come to its total still gives both`() {
+        val read = readLoans(
+            table(
+                "דוח יתרות משכנתא",
+                "מסלול | יתרה לסילוק | ריבית",
+                "קבועה | -400,000.00 | 4.25%",
+                "פריים | -200,000.00 | פריים + 0.5%",
+                "סה\"כ | -610,000.00 |"
+            )
+        )!!
+        assertEquals(61_000_000L, read.total)
+        assertEquals(listOf(40_000_000L, 20_000_000L), read.loans.map { it.balance })
+    }
+
+    @Test
+    fun `a schedule may print only the month, or what was owed before each payment`() {
+        val schedule = readLoans(
+            table(
+                "חודש | יתרת פתיחה | קרן | ריבית | יתרת סגירה",
+                "01/2026 | 1,050.00 | 100.00 | 10.00 | 900.00",
+                "02/2026 | 900.00 | 100.00 | 9.00 | 800.00"
+            )
+        )!!.loans.single().schedule!!
+        assertEquals(
+            listOf(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 2, 1)),
+            schedule.payments.map { it.day }
+        )
+        assertEquals(105_000L, schedule.opening)
+        assertEquals(ScheduleCheck.Off(1, 1), schedule.check)
+    }
+
+    @Test
+    fun `the report of a layout doesn't tell which bank it is`() {
+        val layout = table("בנק לאומי | ביטוח לאומי | לאומי למשכנתאות").describe()
+        assertEquals("xxx xxxxx | ביטוח לאומי | xxxxx xxxxxxxxx", layout)
+    }
+}

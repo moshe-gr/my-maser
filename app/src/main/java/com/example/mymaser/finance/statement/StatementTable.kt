@@ -1,13 +1,21 @@
 package com.example.mymaser.finance.statement
 
+import com.example.mymaser.finance.paper.Paper
+import com.example.mymaser.finance.paper.paperOf
+
 /** A statement as rows of text, whatever kind of file it came from. */
 data class StatementTable(
     val rows: List<List<String>>,
     /** Copied out of pictures by Gemini, which may misread a digit. */
     val isFromPictures: Boolean = false,
     /** Whether there were several, so that two may show the same lines. */
-    val mayOverlap: Boolean = isFromPictures
+    val mayOverlap: Boolean = isFromPictures,
+    /** The same as it's printed, when it's a PDF's. */
+    private val printed: Paper? = null
 ) {
+    /** For a paper of labels rather than a list of transactions. */
+    val paper: Paper by lazy { printed ?: paperOf(this) }
+
     val width: Int get() = rows.maxOfOrNull { it.size } ?: 0
 
     /** Whether anything in it is beside something else; without that it's only text. */
@@ -18,7 +26,8 @@ data class StatementTable(
 sealed interface StatementRead {
     data class Table(val table: StatementTable) : StatementRead
 
-    data class Failed(val reason: Reason) : StatementRead
+    /** [table] is what was read when it's no table of anything, but may be a paper of labels. */
+    data class Failed(val reason: Reason, val table: StatementTable? = null) : StatementRead
 
     enum class Reason {
         /** A PDF the saved password doesn't open. */

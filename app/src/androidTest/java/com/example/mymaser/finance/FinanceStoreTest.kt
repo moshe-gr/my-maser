@@ -25,6 +25,7 @@ import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.Budget
 import com.example.mymaser.finance.data.DecidedTxns
+import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceDb
@@ -33,7 +34,12 @@ import com.example.mymaser.finance.data.FinanceStore
 import com.example.mymaser.finance.data.Goal
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.data.LoanPayment
+import com.example.mymaser.finance.data.LoanPlan
 import com.example.mymaser.finance.data.LoanTerms
+import com.example.mymaser.finance.data.LoanUpdate
+import com.example.mymaser.finance.data.PayDeposit
+import com.example.mymaser.finance.data.Payslip
 import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
@@ -117,7 +123,29 @@ class FinanceStoreTest {
             BalancePoint(holdingId = 0, day = DAY, amount = 90_000_000),
             LoanTerms(holdingId = 0, payment = 450_000, yearlyRate = 4_250)
         )
+        dao.saveLoans(
+            listOf(update(dao.holdings().last(), 90_000_000)),
+            store.dataVersion,
+            store::dataVersion
+        )
+        dao.savePayslip(
+            Payslip(employer = "Work", month = DAY, currency = "ILS", gross = 900, net = 700),
+            listOf(PayDeposit(0, 0, DepositKind.Pension, "Fund", 54, 58, 74)),
+            replaces = null,
+            store.dataVersion,
+            store::dataVersion
+        )
     }
+
+    /** A loan's paper with a schedule of two payments. */
+    private fun update(holding: Holding, balance: Long) = LoanUpdate(
+        holding.copy(lastDigits = "1234"),
+        BalancePoint(holdingId = 0, day = DAY, amount = balance),
+        plan = LoanPlan(0, balance, isCalculated = false, isLinked = true),
+        payments = List(2) {
+            LoanPayment(0, DAY.plusMonths(it.toLong()), balance / 2, 0, balance / 2 * (1 - it))
+        }
+    )
 
     private suspend fun read(bytes: ByteArray, password: String = PASSWORD) =
         store.readBackup(ByteArrayInputStream(bytes), password)
@@ -451,7 +479,8 @@ class FinanceStoreTest {
         val full = dao.snapshot()
         listOf(
             full.accounts, full.statements, full.txns, full.layouts, full.rules, full.budgets,
-            full.goals, full.holdings, full.balances, full.loanTerms
+            full.goals, full.holdings, full.balances, full.loanTerms, full.loanPlans,
+            full.loanPayments, full.payslips, full.payDeposits
         ).forEach { assertTrue(it.isNotEmpty()) }
     }
 
@@ -616,6 +645,83 @@ class FinanceStoreTest {
         assertTrue(dao.undo(fill(), store::dataVersion))
         assertTrue(dao.txns().isEmpty() && dao.accounts().isEmpty())
         assertEquals(1, dao.layouts().size)
+    }
+
+    @Test
+    fun undoingLoansRemovesTheNewAndGivesTheOthersBackWhatTheyHad() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        val known = before.holdings.single()
+        val new = Holding(kind = HoldingKind.Loan, name = "New", currency = "ILS")
+        val saved = dao.saveLoans(
+            listOf(
+                update(known, 80_000_000).copy(terms = LoanTerms(0, 7, 7)),
+                update(new, 5_000)
+            ),
+            store.dataVersion,
+            store::dataVersion
+        )!!
+        assertEquals(2, saved.count)
+        assertEquals(listOf(80_000_000L, 5_000L), dao.balances().map { it.amount })
+        assertEquals(4, dao.loanPayments().size)
+        assertTrue(dao.undoLoans(saved, store::dataVersion))
+        assertEquals(before, dao.snapshot())
+        // One that was deleted meanwhile stops all of them.
+        dao.deleteHolding(known.id)
+        val without = dao.snapshot()
+        val both = listOf(update(new, 5_000), update(known, 70_000_000))
+        assertNull(dao.saveLoans(both, store.dataVersion, store::dataVersion))
+        assertEquals(without, dao.snapshot())
+    }
+
+    @Test
+    fun loansMatchedWithOtherDataAreNotSaved() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        val matched = listOf(update(before.holdings.single(), 5_000))
+        assertNull(dao.saveLoans(matched, store.dataVersion - 1, store::dataVersion))
+        assertEquals(before, dao.snapshot())
+    }
+
+    @Test
+    fun removingAScheduleLeavesTheLoan() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        dao.deleteLoanPlan(before.holdings.single().id)
+        assertTrue(dao.loanPayments().isEmpty())
+        assertEquals(before.balances to before.loanTerms, dao.balances() to dao.loanTerms())
+    }
+
+    @Test
+    fun undoingAPayslipGivesBackTheOneItReplaced() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        val old = before.payslips.single()
+
+        suspend fun save(replaces: Long?, chosenIn: Int = store.dataVersion) = dao.savePayslip(
+            old.copy(id = 0, net = 650),
+            listOf(PayDeposit(0, 0, DepositKind.StudyFund, "", 1, 2, 0)),
+            replaces,
+            chosenIn,
+            store::dataVersion
+        )
+
+        // Chosen in other data, where the same id was another's.
+        assertNull(save(old.id, store.dataVersion - 1))
+        assertEquals(before, dao.snapshot())
+        val saved = save(old.id)!!
+        assertEquals(650L, dao.payslips().single().net)
+        assertEquals(DepositKind.StudyFund, dao.payDeposits().single().kind)
+        assertTrue(dao.undoPayslip(saved, store::dataVersion))
+        assertEquals(before, dao.snapshot())
+
+        val second = save(replaces = null)!!
+        assertEquals(2, dao.payslips().size)
+        assertTrue(dao.undoPayslip(second, store::dataVersion))
+        assertEquals(before, dao.snapshot())
+        dao.deletePayslip(old.id)
+        assertTrue(dao.payDeposits().isEmpty())
+        assertNull(save(old.id))
     }
 
     @Test

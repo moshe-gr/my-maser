@@ -1,5 +1,8 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.finance.paper.PayTotals
+import com.example.mymaser.finance.paper.paperOf
+import com.example.mymaser.finance.paper.readPayslip
 import com.example.mymaser.finance.statement.looksLikeStatement
 import com.example.mymaser.settings.MaserBasis
 import java.time.LocalDate
@@ -326,6 +329,76 @@ class KnownDocumentsTest {
     )
 
     @Test
+    fun `a loan's paper is kept on the phone like a statement`() {
+        fun page(vararg rows: List<String>) = Page().apply {
+            rows.forEachIndexed { line, cells ->
+                cells.forEachIndexed { index, text ->
+                    right(1, 40f + line * 15f, 550f - index * 130f, text)
+                }
+            }
+        }.let { cellsOf(it.glyphs) }
+        val balance = page(
+            listOf("אישור יתרה לסילוק הלוואה"),
+            listOf("יתרה לסילוק:", "12,345.67"),
+            listOf("נכון ליום", "01/12/2026")
+        )
+        val terms = page(
+            listOf("תנאי ההלוואה"),
+            listOf("סכום ההלוואה", "50,000.00"),
+            listOf("מספר תשלומים", "36"),
+            listOf("ריבית שנתית", "5.5%")
+        )
+        listOf(balance, terms).forEach { assertTrue(looksLikeStatement(it)) }
+        // Without the rate too.
+        listOf(
+            listOf("Loan amount", "10,000.00"),
+            listOf("Total repayment", "11,500.00")
+        ).forEach { amount ->
+            val short = page(listOf("Loan terms"), amount, listOf("Number of payments", "24"))
+            assertTrue("$amount", looksLikeStatement(short))
+        }
+        // One that speaks of a receipt or a payslip is a loan's all the same.
+        listOf(
+            "אין לראות במסמך זה קבלה על תשלום",
+            "מסמך זה אינו קבלה",
+            "Interest accrues daily until receipt of payment.",
+            "Receipt of this letter is not required",
+            "יש לצרף תלוש שכר"
+        ).forEach { line ->
+            val letter = page(
+                listOf("אישור יתרה לסילוק הלוואה"),
+                listOf("יתרה לסילוק:", "48,350.20"),
+                listOf(line)
+            )
+            assertTrue(line, looksLikeStatement(letter))
+        }
+        val upon = page(
+            listOf("Upon receipt of payment we send a letter"),
+            listOf("Loan balance", "1,000.00")
+        )
+        assertTrue(looksLikeStatement(upon))
+        // These only name a loan.
+        val receipt = page(
+            listOf("קבלה על החזר הלוואה"),
+            listOf("יתרת הלוואה", "1,000.00"),
+            listOf("סה\"כ", "500.00")
+        )
+        val slip = page(
+            listOf("תלוש שכר לחודש 11/2026"),
+            listOf("ניכוי הלוואה", "500.00"),
+            listOf("יתרת הלוואה", "4,000.00"),
+            listOf("נטו לתשלום", "9,000.00")
+        )
+        val donation = page(
+            listOf("תודה על תרומתך לקרן ההלוואות"),
+            listOf("סכום", "500.00"),
+            listOf("תשלומים", "1")
+        )
+        listOf(receipt, slip, donation).forEach { assertFalse(looksLikeStatement(it)) }
+        assertTrue(looksLikeStatement(page(listOf("דוח יתרות הלוואה")), isPart = true))
+    }
+
+    @Test
     fun `a list without known titles is a statement when it's long enough`() {
         val days = Array(8) { "0${it + 1}/12/2026" }
         assertTrue(looksLikeStatement(listing("הבנק", "יתרה", *days)))
@@ -449,6 +522,43 @@ class KnownDocumentsTest {
             assertEquals(listOf(file), unlockPdfs(listOf(file), open, emptyList()).statements)
         }
         assertFalse(looksLikeStatement(cellsOf(report)))
+    }
+
+    @Test
+    fun `payslips are told of, to offer keeping their details in Finances`() {
+        val other = Page().apply {
+            right(1, 40f, 500f, "תלוש משכורת 11/2026")
+            right(1, 60f, 500f, "שכר נטו 7,000.00")
+        }.glyphs
+        val letter = Page().apply { right(1, 40f, 500f, "מצורף תלוש שכר") }.glyphs
+        val all = listOf(payslip(), other, letter, receipt())
+        val files = all.indices.map { AiInput.File(byteArrayOf(it.toByte()), MIME_PDF) }
+        val open = FakeUnlocker(all.indices.associate { it.toByte() to all[it] })
+        val opened = unlockPdfs(files, open, emptyList(), redactAll = true)
+        assertEquals(files.take(2), opened.payslips)
+        // The maser import gets what it always did.
+        assertEquals(listOf(7_700.5, null), opened.entries.map { it.net })
+        assertEquals(2, opened.inputs.size)
+
+        fun isPayslip(net: String) = looksLikePayslip(
+            cellsOf(
+                Page().apply {
+                    right(1, 40f, 500f, "Payslip")
+                    right(1, 60f, 500f, net)
+                }.glyphs
+            )
+        )
+        listOf("Net", "Net: 4,150.00", "Net pay", "Total net", "Take home pay")
+            .forEach { assertTrue(it, isPayslip(it)) }
+        listOf("Network", "Net of tax", "Internet").forEach { assertFalse(it, isPayslip(it)) }
+    }
+
+    @Test
+    fun `Finances reads the rest of a payslip the maser import knows`() {
+        val read = readPayslip(paperOf(cellsOf(payslip())))!!
+        assertEquals("מפעלי דוגמה" to YearMonth.of(2026, 11), read.employer to read.month)
+        assertEquals(1_000_000L to 770_050L, read.gross to read.net)
+        assertEquals(PayTotals(229_950, 150_000, 60_000), read.totals)
     }
 
     @Test

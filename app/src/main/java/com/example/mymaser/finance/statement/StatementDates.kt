@@ -177,6 +177,27 @@ private val MONTH_IN_TEXT = Regex(
 )
 private val STATEMENT_YEARS = 2000..2049
 
+/** Of a loan's payments, which may be long over or go on for decades. */
+private val LOAN_YEARS = 1970..2099
+
+/** The days that [texts] print, for the order all of a loan's paper is in. */
+internal fun datesIn(texts: List<String>): List<String> =
+    texts.flatMap { DATE_IN_TEXT.findAll(it.visible()) }.map { it.value }
+        .filter { anyDate(it)?.year in LOAN_YEARS }
+
+/** [text] with [change] made to what's between the days, months and years in it. */
+internal fun changedBetweenDates(text: String, change: (String) -> String): String = buildString {
+    val days = DATE_IN_TEXT.findAll(text).filter { anyDate(it.value)?.year in STATEMENT_YEARS }
+    var at = 0
+    (days + MONTH_IN_TEXT.findAll(text)).map { it.range }.sortedBy { it.first }.forEach { date ->
+        if (date.first < at) return@forEach
+        append(change(text.substring(at, date.first)))
+        append(text, date.first, date.last + 1)
+        at = date.last + 1
+    }
+    append(change(text.substring(at)))
+}
+
 /** [text] with a line break for every day, month and year, whose digits are no account's. */
 internal fun withoutDates(text: String): String = text.replace('\n', ' ')
     .replace(DATE_IN_TEXT) { if (anyDate(it.value)?.year in STATEMENT_YEARS) "\n" else it.value }

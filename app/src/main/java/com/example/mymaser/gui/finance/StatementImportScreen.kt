@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,9 +56,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.finance.PaperSource
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.Holding
+import com.example.mymaser.finance.data.PayslipWithDeposits
+import com.example.mymaser.finance.isBeingSaved
 import com.example.mymaser.finance.minusForOutIf
+import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
 import com.example.mymaser.finance.statement.ColumnMap
 import com.example.mymaser.finance.statement.KnownRow
@@ -101,7 +107,13 @@ internal fun StatementImportScreen(
     onChooseAccount: (Account?) -> Unit,
     onNameAccount: (String) -> Unit,
     onSetAdded: (Int, Boolean) -> Unit,
-    onSave: (accountName: String) -> Unit
+    onSave: (accountName: String) -> Unit,
+    /** Null until they're known, like [payslips]. */
+    holdings: List<Holding>?,
+    loans: LoanActions,
+    payslips: List<PayslipWithDeposits>?,
+    payslip: PayslipActions,
+    onReadAs: (PaperKind) -> Unit
 ) {
     var isLeaving by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = state != StatementImport.Idle) {
@@ -109,7 +121,7 @@ internal fun StatementImportScreen(
             state is StatementImport.Failed -> onSkip()
 
             // It's over in a moment, and can be undone.
-            (state as? StatementImport.Review)?.isSaving == true -> Unit
+            state.isBeingSaved -> Unit
 
             else -> isLeaving = true
         }
@@ -124,9 +136,14 @@ internal fun StatementImportScreen(
 
         is StatementImport.Covering -> CoverScreen(state, isAiOn, cover)
 
-        is StatementImport.Failed -> Failure(state, onSkip)
+        is StatementImport.Failed -> Failure(state, onReadAs, onSkip)
 
-        is StatementImport.Columns -> ColumnChoice(state, onChooseColumns, onUseColumns)
+        is StatementImport.Columns -> ColumnChoice(
+            state,
+            onChooseColumns,
+            onReadAs,
+            onUseColumns
+        )
 
         is StatementImport.Review -> Review(
             state,
@@ -135,8 +152,22 @@ internal fun StatementImportScreen(
             onChooseAccount,
             onNameAccount,
             onSetAdded,
+            onReadAs,
             onSave
         )
+
+        // Without those there are already, one of them would look like a new one.
+        is StatementImport.LoanReview -> if (holdings == null) {
+            Working(stringResource(R.string.finance_reading))
+        } else {
+            LoanReviewScreen(state, holdings, loans, onReadAs)
+        }
+
+        is StatementImport.PayslipReview -> if (payslips == null) {
+            Working(stringResource(R.string.finance_reading))
+        } else {
+            PayslipReviewScreen(state, payslips, payslip, onReadAs)
+        }
     }
     if (isLeaving) {
         MessageDialog(
@@ -177,7 +208,7 @@ private fun StatementRead.Reason.text(): Int = when (this) {
 
 /** How a table that couldn't be read is built, for the user to report. */
 @Composable
-private fun LayoutReport(layout: String) {
+internal fun LayoutReport(layout: String) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,8 +231,47 @@ private fun LayoutReport(layout: String) {
     }
 }
 
+/**
+ * For the user to say what it is when it was taken for a [current] one. It's read from the start
+ * then, so with [isEdited] they're asked first.
+ */
 @Composable
-private fun Failure(state: StatementImport.Failed, onClose: () -> Unit) {
+internal fun OtherKinds(
+    current: PaperKind?,
+    onReadAs: (PaperKind) -> Unit,
+    isEdited: Boolean = false
+) {
+    var asked by rememberSaveable { mutableStateOf<PaperKind?>(null) }
+    Column {
+        Note(stringResource(R.string.finance_paper_other))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PaperKind.entries.filter { it != current }.forEach { kind ->
+                TextButton(onClick = { if (isEdited) asked = kind else onReadAs(kind) }) {
+                    Text(stringResource(kind.labelRes()))
+                }
+            }
+        }
+    }
+    asked?.let { kind ->
+        MessageDialog(
+            title = stringResource(R.string.finance_read_again_title),
+            text = stringResource(R.string.finance_read_again_text),
+            confirm = stringResource(R.string.finance_read_again),
+            onConfirm = {
+                asked = null
+                onReadAs(kind)
+            },
+            onDismiss = { asked = null }
+        )
+    }
+}
+
+@Composable
+private fun Failure(
+    state: StatementImport.Failed,
+    onReadAs: (PaperKind) -> Unit,
+    onClose: () -> Unit
+) {
     ScreenColumn {
         SheetTitle(stringResource(R.string.finance_failed_title))
         Text(
@@ -209,6 +279,7 @@ private fun Failure(state: StatementImport.Failed, onClose: () -> Unit) {
             stringResource(state.reason.text(), MAX_SCAN_PAGES),
             style = MaterialTheme.typography.bodyLarge
         )
+        if (state.source != null) OtherKinds(PaperKind.Statement, onReadAs)
         state.layout?.takeIf { it.isNotEmpty() }?.let { LayoutReport(it) }
         Button(onClick = onClose, modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.close))
@@ -240,12 +311,14 @@ private fun StatementColumn?.label(): Int = when (this) {
 private fun ColumnChoice(
     state: StatementImport.Columns,
     onChoose: (ColumnMap, StatementKind) -> Unit,
+    onReadAs: (PaperKind) -> Unit,
     onDone: () -> Unit
 ) {
     val columns = state.columns
     ScreenColumn {
         SheetTitle(stringResource(R.string.finance_columns_title))
         Text(stringResource(R.string.finance_columns_text))
+        OtherKinds(PaperKind.Statement, onReadAs)
         SegmentedChoice(
             options = listOf(
                 StatementKind.Bank to stringResource(R.string.finance_kind_bank),
@@ -328,6 +401,7 @@ private fun Review(
     onChooseAccount: (Account?) -> Unit,
     onNameAccount: (String) -> Unit,
     onSetAdded: (Int, Boolean) -> Unit,
+    onReadAs: (PaperKind) -> Unit,
     onSave: (String) -> Unit
 ) {
     var showsNew by rememberSaveable { mutableStateOf(false) }
@@ -370,6 +444,7 @@ private fun Review(
                 showsKnown,
                 R.string.finance_show_known
             ) { showsKnown = !showsKnown }
+            if (!state.isSaving) item { OtherKinds(PaperKind.Statement, onReadAs) }
         }
         val count = state.chosen.size
         Button(
@@ -691,7 +766,7 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
             ),
             true,
             {},
-            CoverActions({ _, _ -> }, {}, {}, {}),
+            CoverActions({}, { _, _ -> }, {}, {}, {}),
             { _, _ -> },
             {},
             {},
@@ -699,6 +774,11 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
             {},
             {},
             { _, _ -> },
+            {},
+            emptyList(),
+            LoanActions({}, { _, _ -> }, {}),
+            emptyList(),
+            PayslipActions({}, {}, {}),
             {}
         )
     }
@@ -730,7 +810,8 @@ private fun ColumnChoicePreview() {
                 titles = listOf("א", "ב", "ג"),
                 samples = listOf(listOf("01/12/2026", "Shop", "4.00"))
             ),
-            { _, _ -> }
+            { _, _ -> },
+            {}
         ) {}
     }
 }
@@ -739,6 +820,13 @@ private fun ColumnChoicePreview() {
 @Composable
 private fun FailurePreview() {
     MaserPreview {
-        Failure(StatementImport.Failed(StatementRead.Reason.Unknown, "תאריך | סכום")) {}
+        Failure(
+            StatementImport.Failed(
+                StatementRead.Reason.Unknown,
+                "תאריך | סכום",
+                PaperSource(StatementTable(emptyList()), "")
+            ),
+            {}
+        ) {}
     }
 }

@@ -147,13 +147,18 @@ enum class HoldingKind(val isOwed: Boolean = false) {
     OtherOwed(isOwed = true)
 }
 
-/** Something owned or owed that no statement here tells of, so the user types what it comes to. */
+/**
+ * Something owned or owed that no bank statement here tells of. The user types what it comes to, or
+ * imports a loan's papers.
+ */
 @Entity
 data class Holding(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val kind: HoldingKind,
     val name: String,
-    val currency: String
+    val currency: String,
+    /** Of a loan's own number, to know it when another paper of it comes. */
+    val lastDigits: String? = null
 )
 
 /** What a [Holding] came to on a day, never negative: its kind says whether it's owed. */
@@ -187,6 +192,92 @@ data class LoanTerms(
     val payment: Long,
     /** In thousandths of a percent, so 4.25% is 4250. */
     val yearlyRate: Int
+)
+
+/** Tells that a loan's balance goes down by its [LoanPayment]s. */
+@Entity(
+    foreignKeys = [
+        ForeignKey(
+            entity = Holding::class,
+            parentColumns = ["id"],
+            childColumns = ["holdingId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class LoanPlan(
+    @PrimaryKey val holdingId: Long,
+    /** What's owed before the first of the payments. */
+    val opening: Long,
+    /** Worked out here for equal payments, and not printed on a schedule. */
+    val isCalculated: Boolean,
+    /** Goes by an index or the prime rate, so what's ahead will be different. */
+    val isLinked: Boolean
+)
+
+/** A payment of a [LoanPlan], made already or still ahead. */
+@Entity(
+    primaryKeys = ["holdingId", "day"],
+    foreignKeys = [
+        ForeignKey(
+            entity = LoanPlan::class,
+            parentColumns = ["holdingId"],
+            childColumns = ["holdingId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class LoanPayment(
+    val holdingId: Long,
+    val day: LocalDate,
+    val payment: Long,
+    /** The part of [payment] that isn't taken off the loan. */
+    val interest: Long,
+    /** What's owed after it. */
+    val balance: Long
+)
+
+/** What a payslip says. What it doesn't, or what couldn't be read, is null. */
+@Entity
+data class Payslip(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val employer: String,
+    /** The first day of the month it's for. */
+    val month: LocalDate,
+    val currency: String,
+    val gross: Long,
+    val net: Long,
+    val incomeTax: Long? = null,
+    val nationalInsurance: Long? = null,
+    val healthTax: Long? = null
+)
+
+/** Stored by name, so a rename needs a migration. */
+enum class DepositKind { Pension, StudyFund }
+
+/** What was paid into a fund with a [Payslip]. It says nothing of what the fund is worth. */
+@Entity(
+    foreignKeys = [
+        ForeignKey(
+            entity = Payslip::class,
+            parentColumns = ["id"],
+            childColumns = ["payslipId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("payslipId")]
+)
+data class PayDeposit(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val payslipId: Long,
+    val kind: DepositKind,
+    /** As the payslip calls it, if it does. */
+    val fund: String = "",
+    /** Taken off the pay. */
+    val employee: Long,
+    /** Paid by the employer on top of it. */
+    val employer: Long,
+    val severance: Long
 )
 
 class FinanceConverters {

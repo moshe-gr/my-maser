@@ -9,12 +9,12 @@ Mission: make sure the user's financial and personal data only leaves the phone 
 |---|---|---|
 | frankfurter.dev | currency codes and date ranges only | always |
 | Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; **redacted text** of shared text, matching Gmail messages and every PDF that has text (scans and photos as files); chat questions and requests, and the forms of earlier ones; for questions that don't fit the form, chat tool results from `ChatTools` (totals and the entries a question is about, at most `MAX_ROWS` entries or `MAX_GROUPS` totals in a list); files the user attaches to a chat question | `AI_ENABLED` on (and Gmail connected for email) |
-| Gemini, from Finances | pictures of a statement's pages, with what the user covered painted over, and no metadata | `AI_ENABLED` on, and the user agrees in a dialog each time |
+| Gemini, from Finances | pictures of a statement's, loan paper's or payslip's pages, with what the user covered painted over, and no metadata | `AI_ENABLED` on, and the user agrees in a dialog each time |
 | Gmail API | read-only search/read with the user's token | user connected Gmail |
 | A backup file of Finances | everything in `finance.db`, encrypted with the user's password | the user picks the password and the place |
 | Google backup | DB, DataStore, locale file, theme mirror (no Firebase/Google ids) | Android backup |
 
-Never: anything from `finance.db` to Gemini, Google backup, notifications or logs; a recognized statement without asking; a full account or card number stored; entries a chat question isn't about, unredacted locked-PDF text or files, unredacted email text, PDF passwords, tokens, email subjects stored, mail/document content or amounts-with-names in logs.
+Never: anything from `finance.db` to Gemini, Google backup, notifications or logs; a recognized statement or loan paper without asking; a full account or card number stored; entries a chat question isn't about, unredacted locked-PDF text or files, unredacted email text, PDF passwords, tokens, email subjects stored, mail/document content or amounts-with-names in logs.
 
 ## Checklist
 

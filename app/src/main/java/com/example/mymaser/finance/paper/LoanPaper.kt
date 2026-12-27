@@ -1,0 +1,863 @@
+package com.example.mymaser.finance.paper
+
+import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.domain.MAX_LOAN_PAYMENTS
+import com.example.mymaser.finance.domain.typedToRate
+import com.example.mymaser.finance.statement.DateOrder
+import com.example.mymaser.finance.statement.currencyIn
+import com.example.mymaser.finance.statement.dateOrder
+import com.example.mymaser.finance.statement.datesIn
+import com.example.mymaser.finance.statement.institutionIn
+import com.example.mymaser.finance.statement.isDate
+import com.example.mymaser.finance.statement.parseMoney
+import com.example.mymaser.finance.statement.readDate
+import com.example.mymaser.finance.statement.visible
+import com.example.mymaser.finance.statement.withoutLongNumbers
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlin.math.abs
+
+/** Which of a loan's papers it is. */
+enum class LoanPaperKind {
+    /** What's owed on a day, maybe of several tracks. */
+    Balance,
+
+    /** A row for each payment, with what's left after it. */
+    Schedule,
+
+    /** How much it is, for how many payments and at what interest. */
+    Terms
+}
+
+/** A payment as a schedule prints it: with its [day], or with its [number] when it has no days. */
+data class PrintedPayment(
+    val day: LocalDate?,
+    val payment: Long,
+    val interest: Long,
+    val balance: Long,
+    val number: Int? = null
+)
+
+/** Whether a schedule's own numbers agree. */
+sealed interface ScheduleCheck {
+    data object AddsUp : ScheduleCheck
+
+    /** It lacks what's needed to tell, or is linked to an index, which changes what's left. */
+    data object None : ScheduleCheck
+
+    /** So many payments don't, the first of them being number [first]. */
+    data class Off(val count: Int, val first: Int) : ScheduleCheck
+}
+
+data class PrintedSchedule(
+    val opening: Long,
+    val payments: List<PrintedPayment>,
+    val check: ScheduleCheck,
+    /** Rows that look like payments and couldn't be read. */
+    val unread: Int
+)
+
+/** A loan, or one track of it, as a paper tells of it. What it doesn't say is null. */
+data class ReadLoan(
+    val name: String? = null,
+    val lastDigits: String? = null,
+    val balance: Long? = null,
+    /** In thousandths of a percent. */
+    val yearlyRate: Int? = null,
+    val payment: Long? = null,
+    val isLinked: Boolean = false,
+    val borrowed: Long? = null,
+    /** All that's paid back, with the interest. */
+    val paidBack: Long? = null,
+    /** A total that doesn't say which of the two it is. */
+    val total: Long? = null,
+    val count: Int? = null,
+    val firstDay: LocalDate? = null,
+    val schedule: PrintedSchedule? = null
+)
+
+data class ReadLoans(
+    val kind: LoanPaperKind,
+    val holding: HoldingKind,
+    val institution: String?,
+    /** The day the balances are of. */
+    val day: LocalDate?,
+    /** Null when it prints none, which leaves the one the user uses. */
+    val currency: String?,
+    val loans: List<ReadLoan>,
+    /** What the paper itself says all of the balances come to, if it does. */
+    val total: Long? = null
+)
+
+private enum class LoanField {
+    Name,
+    Number,
+    Balance,
+    Rate,
+    Payment,
+    Borrowed,
+    PaidBack,
+    Total,
+    Count,
+    Years,
+    FirstDay,
+    Day,
+    Linkage
+}
+
+/** What only a loan's paper calls a balance; just `יתרה` may be an account's. */
+private val LOAN_BALANCES = labels(
+    """
+    יתרה לסילוק, יתרה לסילוק מוקדם, יתרת סילוק, סכום לסילוק, סך הכל לסילוק, יתרת הלוואה,
+    יתרת ההלוואה, יתרת הלואה, יתרת ההלואה, יתרת הלוואות, יתרת משכנתא, יתרת המשכנתא, יתרת חוב,
+    יתרת החוב, יתרת קרן, יתרת הקרן, יתרת קרן משוערכת, קרן משוערכת, יתרת קרן נוכחית, payoff amount,
+    payoff balance, loan balance, mortgage balance, outstanding balance, outstanding principal,
+    principal balance, remaining principal, remaining balance, unpaid principal balance,
+    unpaid principal, balance outstanding
+    """
+)
+private val BALANCES = LOAN_BALANCES + labels(
+    """
+    יתרה משוערכת, יתרה, היתרה, יתרה נוכחית, balance, current balance
+    """
+)
+private val RATES = labels(
+    """
+    ריבית, שיעור ריבית, שיעור הריבית, ריבית שנתית, ריבית נומינלית, ריבית נומינלית שנתית,
+    שיעור ריבית שנתית, אחוז ריבית, אחוז הריבית, % ריבית, ריבית %, ריבית נוכחית, ריבית מתואמת,
+    interest rate, annual interest rate, yearly interest, rate, current interest rate, interest,
+    annual rate, apr
+    """
+)
+private val PAYMENTS = labels(
+    """
+    תשלום חודשי, החזר חודשי, סכום תשלום חודשי, סכום החזר חודשי, תשלום חודשי נוכחי,
+    סכום התשלום החודשי, סכום התשלום, תשלום אחרון, גובה תשלום, החזר חודשי נוכחי, monthly payment,
+    monthly repayment, payment amount, monthly installment, regular payment
+    """
+)
+private val NUMBERS = labels(
+    """
+    מספר הלוואה, מספר ההלוואה, מספר הלואה, מס הלוואה, מס ההלוואה, מס הלואה, מספר תיק, מספר משכנתא,
+    מספר חשבון הלוואה, הלוואה מספר, הלוואה מס, הלואה מספר, הלואה מס, loan id, loan reference,
+    loan number, loan no, loan account, loan account number, mortgage number,
+    mortgage account number
+    """
+)
+private val NAMES = labels(
+    """
+    מסלול, שם מסלול, שם המסלול, סוג מסלול, סוג הלוואה, סוג ההלוואה, סוג הלואה, שם הלוואה,
+    שם ההלוואה, תיאור הלוואה, מטרת הלוואה, מטרת ההלוואה, הלוואה, חלק, track, loan type,
+    type of loan, loan, loan name, loan purpose, part
+    """
+)
+
+private val LOAN_LABELS = Labels(
+    LoanField.Balance to BALANCES,
+    LoanField.Rate to RATES,
+    LoanField.Payment to PAYMENTS,
+    LoanField.Number to NUMBERS,
+    LoanField.Name to NAMES,
+    LoanField.Borrowed to labels(
+        """
+        סכום ההלוואה, סכום הלוואה, סכום ההלואה, סכום הלואה, קרן ההלוואה, קרן הלוואה, סכום המשכנתא,
+        סכום משכנתא, סכום ההלוואה המקורי, סכום מקורי, קרן מקורית, סכום קרן, קרן, loan amount,
+        amount borrowed, original loan amount, original principal, principal amount,
+        mortgage amount, amount financed, principal
+        """
+    ),
+    LoanField.PaidBack to labels(
+        """
+        סך כל התשלומים, סהכ תשלומים, סהכ לתשלום, סהכ החזר, סהכ להחזר, סך ההחזר, סך הכל לתשלום,
+        סך הכל תשלומים, סך כל ההחזרים, סהכ החזרים, סך הכל להחזר, total of payments,
+        total repayment, total to repay, total payable, total amount payable, total payments,
+        total to pay
+        """
+    ),
+    LoanField.Total to labels(
+        """
+        סהכ, סך הכל, סך הכול, סכום כולל, סכום, סכום סופי, total, total amount, amount
+        """
+    ),
+    LoanField.Count to labels(
+        """
+        מספר תשלומים, מספר התשלומים, מס תשלומים, מס התשלומים, כמות תשלומים, תשלומים,
+        תקופה בחודשים, תקופת ההלוואה בחודשים, תקופת הלוואה בחודשים, מספר חודשים, תקופת ההלוואה,
+        תקופת הלוואה, תקופה, number of payments, no of payments, payments, number of installments,
+        installments, term in months, loan term, term, months
+        """
+    ),
+    LoanField.Years to labels(
+        """
+        תקופה בשנים, תקופת ההלוואה בשנים, תקופת הלוואה בשנים, מספר שנים, term in years, years
+        """
+    ),
+    LoanField.FirstDay to labels(
+        """
+        תאריך תשלום ראשון, מועד תשלום ראשון, תשלום ראשון, תאריך התשלום הראשון, מועד התשלום הראשון,
+        תחילת תשלומים, תאריך תחילת תשלומים, first payment, first payment date,
+        date of first payment, first installment date
+        """
+    ),
+    LoanField.Day to labels(
+        """
+        ליום, נכון ליום, נכון לתאריך, יתרות ליום, יתרה ליום, תאריך הדוח, תאריך דוח, תאריך הפקה,
+        תאריך הפקת הדוח, תאריך סילוק, מועד סילוק, תאריך, as of, as of date, statement date,
+        report date, payoff date, date
+        """
+    ),
+    LoanField.Linkage to labels(
+        """
+        הצמדה, סוג הצמדה, בסיס הצמדה, סוג ריבית, linkage, linked to, rate type
+        """
+    )
+)
+
+private enum class ScheduleColumn {
+    Number,
+    Day,
+    Payment,
+    Principal,
+    Interest,
+    Linkage,
+    Fee,
+    Opening,
+    Balance
+}
+
+private val SCHEDULE_LABELS = Labels(
+    ScheduleColumn.Number to labels(
+        """
+        מס, מסד, מספר, מספר תשלום, מס תשלום, תשלום מס, תשלום מספר, #, no, number, payment no,
+        payment number, pmt no, period, month
+        """
+    ),
+    ScheduleColumn.Day to labels(
+        """
+        תאריך, תאריך תשלום, מועד תשלום, תאריך פירעון, תאריך פרעון, מועד פירעון, מועד פרעון, מועד,
+        חודש, date, payment date, due date
+        """
+    ),
+    ScheduleColumn.Payment to labels(
+        """
+        תשלום, סכום תשלום, סכום התשלום, תשלום חודשי, החזר חודשי, החזר, סהכ תשלום, סהכ לתשלום,
+        תשלום כולל, סהכ תשלום חודשי, סהכ, payment, total payment, payment amount, monthly payment,
+        scheduled payment, installment, total
+        """
+    ),
+    ScheduleColumn.Principal to labels(
+        """
+        קרן, תשלום קרן, עח קרן, על חשבון קרן, תשלום על חשבון קרן, החזר קרן, סכום קרן, principal,
+        principal payment, principal paid
+        """
+    ),
+    ScheduleColumn.Interest to labels(
+        """
+        ריבית, תשלום ריבית, עח ריבית, על חשבון ריבית, תשלום על חשבון ריבית, סכום ריבית, interest,
+        interest payment, interest paid
+        """
+    ),
+    ScheduleColumn.Linkage to labels(
+        """
+        הצמדה, הפרשי הצמדה, הצמדה קרן, הצמדת קרן, הצמדה ריבית, linkage, indexation
+        """
+    ),
+    ScheduleColumn.Fee to labels(
+        """
+        עמלה, עמלות, ביטוח, fee, fees, insurance, escrow
+        """
+    ),
+    ScheduleColumn.Opening to labels(
+        """
+        יתרת פתיחה, יתרה לפני תשלום, יתרת קרן לפני תשלום, beginning balance, opening balance,
+        starting balance
+        """
+    ),
+    ScheduleColumn.Balance to labels(
+        """
+        יתרה, יתרת קרן, יתרת הקרן, יתרה לאחר תשלום, יתרת קרן לאחר תשלום, יתרת סגירה, יתרת הלוואה,
+        יתרת ההלוואה, יתרה לסילוק, יתרה בסוף תקופה, balance, ending balance, remaining balance,
+        closing balance, loan balance, principal balance, remaining principal, outstanding balance
+        """
+    )
+)
+
+private fun isScheduleHeader(columns: List<ScheduleColumn>): Boolean =
+    ScheduleColumn.Balance in columns &&
+        (ScheduleColumn.Day in columns || ScheduleColumn.Number in columns) &&
+        (ScheduleColumn.Principal in columns || ScheduleColumn.Interest in columns) &&
+        listOf(ScheduleColumn.Payment, ScheduleColumn.Principal, ScheduleColumn.Interest)
+            .count { it in columns } >= 2
+
+/** One row tells nothing of how it goes on. */
+private const val MIN_PAYMENTS = 2
+
+/** Amounts of a row are each rounded by themselves. */
+private const val ROUNDED_BY = 3L
+
+private val MONTH = Regex("(\\d{1,2})[/.-](\\d{4})")
+
+/** The first of the month, when that's all a schedule says of a payment's day. */
+private fun firstOfMonth(text: String): LocalDate? =
+    MONTH.matchEntire(text.visible())?.destructured?.let { [month, year] ->
+        month.toInt().takeIf { it in 1..12 }?.let { YearMonth.of(year.toInt(), it).atDay(1) }
+    }
+
+private typealias ScheduleRow = Map<ScheduleColumn, String>
+
+private fun ScheduleRow.money(column: ScheduleColumn): Long? = get(column)?.let(::parseMoney)?.minor
+
+/** Whether there's an amount that can't be read, rather than words or nothing. */
+private fun ScheduleRow.isUnclear(column: ScheduleColumn): Boolean =
+    get(column)?.let { parseMoney(it) == null && (isUnreadable(it) || it.any(Char::isDigit)) } ==
+        true
+
+private fun ScheduleRow.isTotal(): Boolean = values.any(TOTAL_LINE::containsMatchIn)
+
+/** A table of payments. [read] is null when it isn't one loan's, in order, so it can't be used. */
+private class FoundSchedule(
+    val read: PrintedSchedule?,
+    /** The order of its days, when they tell. */
+    val order: DateOrder?,
+    val isLinked: Boolean
+)
+
+/** What tells one loan or track in a table from another. */
+private val NAMING = listOf(LoanField.Number, LoanField.Name)
+
+private fun Paper.schedule(): FoundSchedule? {
+    val rows = mutableListOf<ScheduleRow>()
+    val names = mutableListOf<String?>()
+    var shifted = 0
+    var header: PaperHeader<ScheduleColumn>? = null
+    var nameTitles: PaperHeader<LoanField>? = null
+    var at = 0
+    while (at < lines.size) {
+        // Printed again on each page, where it may be placed differently.
+        val found = headerAt(at, SCHEDULE_LABELS, ::isScheduleHeader)
+        if (found != null) {
+            header = found
+            nameTitles = headerAt(at, LOAN_LABELS) { titles -> NAMING.any { it in titles } }
+            at = found.firstRow
+            continue
+        }
+        if (header != null) {
+            val line = lines[at]
+            when {
+                isInPlace(header, at) -> {
+                    rows += header.row(line)
+                    names +=
+                        nameTitles?.row(line)?.let { row -> NAMING.firstNotNullOfOrNull(row::get) }
+                }
+
+                line.any { TOTAL_LINE.containsMatchIn(it.text) } -> Unit
+
+                isShifted(header, at) -> shifted++
+            }
+        }
+        at++
+    }
+    val columns = header?.columns?.toSet() ?: return null
+    val days = rows.mapNotNull { it[ScheduleColumn.Day] }
+    val bySteps = orderBySteps(days)
+    val order = dateOrder(days, otherwise = bySteps ?: dateOrder(datesIn(texts)))
+    val listed = rows.map { it.toListed(columns, order) }
+    if (listed.count { it != Listed.No } + shifted < MIN_PAYMENTS) return null
+    val payments = rows.indices.filter { listed[it] == Listed.Payment }
+    if (isTrackReport(payments.map { rows[it] }, payments.map { names[it] }, order)) return null
+    val lost = listed.count { it == Listed.Lost } + shifted
+    val read = scheduleOf(payments.map { rows[it] }, columns, order, lost)
+    return FoundSchedule(read, bySteps, isLinked = ScheduleColumn.Linkage in columns)
+}
+
+private const val SHORTEST_MONTH = 28L
+
+private fun stepsOfMonths(days: List<String>, order: DateOrder): Int =
+    days.mapNotNull { readDate(it, order) }.zipWithNext()
+        .count { [one, next] -> next >= one.plusDays(SHORTEST_MONTH) }
+
+/**
+ * The order by which payments are at least a month apart. Paid on one of the first days of a month,
+ * as most are, each may be read either way, and the wrong one gives days right after each other.
+ */
+private fun orderBySteps(days: List<String>): DateOrder? {
+    val dayFirst = stepsOfMonths(days, DateOrder.DayFirst)
+    val monthFirst = stepsOfMonths(days, DateOrder.MonthFirst)
+    return when {
+        dayFirst > monthFirst -> DateOrder.DayFirst
+        monthFirst > dayFirst -> DateOrder.MonthFirst
+        else -> null
+    }
+}
+
+/**
+ * Whether these [rows] are a loan's tracks rather than its payments, as a balance report may have
+ * the same titles: more than half of the [names] are of different ones, or in place of what was
+ * paid of the interest there are different rates, and nothing goes from one row to the next.
+ */
+private fun isTrackReport(
+    rows: List<ScheduleRow>,
+    names: List<String?>,
+    order: DateOrder
+): Boolean {
+    if (rows.isNotEmpty() && null !in names) return names.distinct().size * 2 > rows.size
+    val rates = rows.mapNotNull { it[ScheduleColumn.Interest] }
+    val areRates = rates.distinct().size > 1 && rates.all { '%' in it || isLinked(it) }
+    if (!areRates) return false
+    val followed = rows.zipWithNext().count { [one, next] ->
+        val before = one.money(ScheduleColumn.Balance)
+        val after = next.money(ScheduleColumn.Balance)
+        val principal = next.money(ScheduleColumn.Principal)
+        before != null && after != null && principal != null &&
+            abs(before - principal - after) <= ROUNDED_BY
+    }
+    val monthly = stepsOfMonths(rows.mapNotNull { it[ScheduleColumn.Day] }, order)
+    return maxOf(followed, monthly) * 2 < rows.size
+}
+
+private fun ScheduleRow.day(order: DateOrder): LocalDate? =
+    get(ScheduleColumn.Day)?.let { readDate(it, order) ?: firstOfMonth(it) }
+
+private fun ScheduleRow.number(): Int? = get(ScheduleColumn.Number)?.visible()?.toIntOrNull()
+
+/** What a line under a schedule's titles is. */
+private enum class Listed {
+    Payment,
+
+    /** A payment whose day or number can't be read. */
+    Lost,
+
+    /** A total has neither, and a sentence no amounts. */
+    No
+}
+
+private fun ScheduleRow.toListed(columns: Set<ScheduleColumn>, order: DateOrder): Listed {
+    val hasAmounts = ScheduleColumn.entries.any {
+        it > ScheduleColumn.Day && (money(it) != null || get(it)?.let(::isUnreadable) == true)
+    }
+    if (!hasAmounts) return Listed.No
+    val isDated = ScheduleColumn.Day in columns
+    if ((if (isDated) day(order) else number()) != null) return Listed.Payment
+    val printed = get(if (isDated) ScheduleColumn.Day else ScheduleColumn.Number).orEmpty()
+    // The year alone is of what the year comes to.
+    val isLost = isUnreadable(printed) ||
+        (printed.any(Char::isDigit) && (!isDated || printed.any { it in "/.-" }))
+    return if (isLost && !isTotal()) Listed.Lost else Listed.No
+}
+
+/** Null when [rows] can't be the payments of one loan. [lost] are those left out of them. */
+private fun scheduleOf(
+    rows: List<ScheduleRow>,
+    columns: Set<ScheduleColumn>,
+    order: DateOrder,
+    lost: Int
+): PrintedSchedule? {
+    val payments = mutableListOf<PrintedPayment>()
+    var opening: Long? = null
+    var last: Long? = null
+    var unread = lost
+    val off = mutableListOf<Int>()
+    var isChecked = false
+    val hasOthers = ScheduleColumn.Linkage in columns || ScheduleColumn.Fee in columns
+    rows.forEach { row ->
+        val balance = row.money(ScheduleColumn.Balance)
+        val principal = row.money(ScheduleColumn.Principal)
+        val interest = row.money(ScheduleColumn.Interest)
+        val others =
+            (row.money(ScheduleColumn.Linkage) ?: 0L) + (row.money(ScheduleColumn.Fee) ?: 0L)
+        val printed = row.money(ScheduleColumn.Payment)
+        // A part that's there and can't be read is missing from their sum.
+        val isUnclear = if (printed == null) {
+            PARTS.any(row::isUnclear)
+        } else {
+            principal == null && row[ScheduleColumn.Interest]?.let(::isUnreadable) == true
+        }
+        val payment = printed ?: principal?.let { it + (interest ?: 0L) + others }
+        if (balance == null || payment == null || balance < 0 || payment < 0 || isUnclear) {
+            unread++
+            return@forEach
+        }
+        if (payments.isEmpty() && payment == 0L) {
+            // The day the loan was given.
+            opening = balance
+            last = balance
+            return@forEach
+        }
+        val paidOff = principal ?: (payment - (interest ?: 0L) - others)
+        val before = last ?: row.money(ScheduleColumn.Opening) ?: (balance + paidOff)
+        if (opening == null) opening = before
+        val isWhole = principal != null && interest != null
+        val isSum = !isWhole || abs(principal + interest + others - payment) <= ROUNDED_BY
+        // What an index adds isn't in the payments.
+        val isNext = ScheduleColumn.Linkage in columns ||
+            abs(before - paidOff - balance) <= ROUNDED_BY
+        if (!isSum || !isNext) off += payments.size + 1
+        if (last != null && !hasOthers) isChecked = true
+        payments += PrintedPayment(
+            row.day(order),
+            payment,
+            (interest ?: (payment - paidOff - others)).coerceIn(0L, payment),
+            balance,
+            number = if (ScheduleColumn.Day in columns) null else row.number()
+        )
+        last = balance
+    }
+    // Two on one day, or out of order, are of several loans, or of pages in the wrong order.
+    val isInOrder = payments.zipWithNext().all { [one, next] ->
+        if (one.day != null && next.day != null) {
+            one.day < next.day
+        } else {
+            one.number != null && next.number != null && one.number < next.number
+        }
+    }
+    if (payments.size !in MIN_PAYMENTS..MAX_LOAN_PAYMENTS || !isInOrder) return null
+    return PrintedSchedule(
+        opening = opening ?: return null,
+        payments = payments,
+        check = when {
+            off.isNotEmpty() -> ScheduleCheck.Off(off.size, off.first())
+            isChecked -> ScheduleCheck.AddsUp
+            else -> ScheduleCheck.None
+        },
+        unread = unread
+    )
+}
+
+private val PARTS = listOf(ScheduleColumn.Interest, ScheduleColumn.Linkage, ScheduleColumn.Fee)
+
+private val PERCENT = Regex("(\\d{1,2}(?:\\.\\d+)?) ?%|% ?(\\d{1,2}(?:\\.\\d+)?)")
+private val RATE_NUMBER = Regex("\\d{1,2}(?:\\.\\d{1,3}0*)?")
+
+/** `4.25%` or, when it's all there is, `4.25`. One given as prime and so much more isn't known. */
+internal fun rateIn(text: String): Int? {
+    val shown = text.visible()
+    if (isLinked(shown) || '+' in shown) return null
+    val number = PERCENT.matchEntire(shown)?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
+        ?: shown.takeIf { RATE_NUMBER.matches(it) } ?: return null
+    return typedToRate(number) ?: typedToRate(number.trimEnd('0'))
+}
+
+private val COUNT = Regex("(\\d{1,4})(?: ?(?:תשלומים|חודשים|חודש|months?|payments|installments))?")
+private val YEARS =
+    Regex("(\\d{1,2}(?:\\.\\d{1,2})?)(?: ?(?:שנים|שנה|years?))?", RegexOption.IGNORE_CASE)
+private val MONTHS_IN_YEAR = BigDecimal(12)
+
+private fun countIn(text: String): Int? {
+    val shown = text.visible().lowercase()
+    val count = COUNT.matchEntire(shown)?.groupValues?.get(1)?.toInt()
+        ?: shown.takeIf { it.any(Char::isLetter) }?.let(::yearsIn)
+    return count?.takeIf { it in 1..MAX_LOAN_PAYMENTS }
+}
+
+/** `7.5` is 90 months, and a number that's no whole number of them isn't how long a loan is. */
+private fun yearsIn(text: String): Int? {
+    val years = YEARS.matchEntire(text.visible())?.groupValues?.get(1) ?: return null
+    val months = (BigDecimal(years) * MONTHS_IN_YEAR).stripTrailingZeros()
+    return months.takeIf { it.scale() <= 0 }?.toInt()?.takeIf { it in 1..MAX_LOAN_PAYMENTS }
+}
+
+private val LINKED = Regex(
+    "צמוד|(?<!\\p{L})[בלה]?מדד(?!\\p{L})|פריים|\\bprime\\b|\\bcpi\\b|\\bvariable\\b|משתנה",
+    RegexOption.IGNORE_CASE
+)
+
+private val NOT_LINKED = Regex(
+    "(?<!\\p{L})(?:לא|ש?אינ[הוםן]|בלתי|ללא)[ \\-־–](?:צמוד\\p{L}*|הצמדה|משתנה)(?: ?[בל]?ה?מדד)?|" +
+        "\\bnot (?:linked|indexed) to [^,.;]*|\\b(?:not|non)[ -]variable\\b",
+    RegexOption.IGNORE_CASE
+)
+
+/** Whether [text] says that a loan goes by an index or the prime rate. */
+private fun isLinked(text: String): Boolean = LINKED.containsMatchIn(text.replace(NOT_LINKED, ""))
+
+private val LAST_DIGITS = Regex("(\\d{4})\\D*$")
+
+private fun digitsOf(number: String): String? =
+    LAST_DIGITS.find(number.visible())?.groupValues?.get(1)
+
+private val LETTERS = Regex("\\p{L}{2,}")
+
+/** Whether [text] can be what a label of [field] names. */
+private fun isValue(field: LoanField, text: String): Boolean = when (field) {
+    LoanField.Name -> LETTERS.containsMatchIn(text)
+
+    LoanField.Number -> digitsOf(text) != null && !LETTERS.containsMatchIn(text)
+
+    LoanField.Rate -> rateIn(text) != null || isLinked(text)
+
+    LoanField.Count -> countIn(text) != null
+
+    LoanField.Years -> yearsIn(text) != null
+
+    LoanField.FirstDay, LoanField.Day -> isDate(text)
+
+    LoanField.Linkage -> LETTERS.containsMatchIn(text)
+
+    LoanField.Balance, LoanField.Payment, LoanField.Borrowed, LoanField.PaidBack,
+    LoanField.Total -> parseMoney(text) != null
+}
+
+private const val MAX_NAME_CHARS = 60
+
+private typealias LabeledLoan = Labeled<LoanField>
+
+private fun nameIn(text: String): String = withoutLongNumbers(text).take(MAX_NAME_CHARS).trim()
+
+/** [found] has one value for each field, or several of which the best counts. */
+private fun loanOf(found: List<LabeledLoan>, order: DateOrder): ReadLoan {
+    fun text(field: LoanField) = found.best(field)
+
+    fun money(field: LoanField) = text(field)?.let(::parseMoney)?.minor?.let(::abs)
+    return ReadLoan(
+        name = text(LoanField.Name)?.let(::nameIn),
+        lastDigits = text(LoanField.Number)?.let(::digitsOf),
+        balance = money(LoanField.Balance),
+        yearlyRate = text(LoanField.Rate)?.let(::rateIn),
+        payment = money(LoanField.Payment)?.takeIf { it > 0 },
+        isLinked = listOf(LoanField.Name, LoanField.Rate, LoanField.Linkage)
+            .any { field -> text(field)?.let(::isLinked) == true },
+        borrowed = money(LoanField.Borrowed),
+        paidBack = money(LoanField.PaidBack),
+        total = money(LoanField.Total),
+        count = text(LoanField.Count)?.let(::countIn) ?: text(LoanField.Years)?.let(::yearsIn),
+        firstDay = text(LoanField.FirstDay)?.let { readDate(it, order) }
+    )
+}
+
+private val TOTAL_LINE =
+    Regex("^(?:סה[\"״”'׳]{0,2}כ|סך הכל|סך הכול|total)(?!\\p{L})", RegexOption.IGNORE_CASE)
+
+private class Tracks(val loans: List<ReadLoan>, val total: Long?)
+
+/** What a loan has beside its name and balance, which words under the table don't. */
+private val TRACK_DETAILS = setOf(LoanField.Rate, LoanField.Payment, LoanField.Borrowed)
+
+/** A table with a loan or a track in each row. One whose balance can't be read is still a loan. */
+private fun Paper.trackTable(order: DateOrder): Tracks? {
+    fun isHeader(columns: List<LoanField>) = LoanField.Balance in columns &&
+        (TRACK_DETAILS + LoanField.Number + LoanField.Name).count { it in columns } >= 2
+    val header = lines.indices.firstNotNullOfOrNull { headerAt(it, LOAN_LABELS, ::isHeader) }
+        ?: return null
+    val loans = mutableListOf<ReadLoan>()
+    var total: Long? = null
+    for (at in header.firstRow..lines.lastIndex) {
+        val line = lines[at]
+        val isInPlace = isInPlace(header, at)
+        val row = if (isInPlace) header.row(line) else emptyMap()
+        val values = row.filter { [field, text] -> isValue(field, text) }
+        if (line.any { TOTAL_LINE.containsMatchIn(it.text) }) {
+            total = values[LoanField.Balance]?.let(::parseMoney)?.minor?.let(::abs)
+            break
+        }
+        if (!isInPlace) {
+            // Only its name is surely what it is.
+            val name = line.first().text.takeIf(LETTERS::containsMatchIn)?.let(::nameIn)
+            if (isShifted(header, at)) loans += ReadLoan(name)
+            continue
+        }
+        // A number may be printed where the names are.
+        val number = row[LoanField.Name]?.takeIf {
+            LoanField.Name !in values && LoanField.Number !in values && digitsOf(it) != null
+        }?.let { mapOf(LoanField.Number to it) }.orEmpty()
+        val found = values + number
+        val isLoan = if (LoanField.Balance in values) {
+            values.size > 1
+        } else {
+            (LoanField.Name in found || LoanField.Number in found) &&
+                (
+                    row[LoanField.Balance]?.let(::isUnreadable) == true ||
+                        TRACK_DETAILS.any { it in found }
+                    )
+        }
+        if (isLoan) {
+            loans += loanOf(found.map { [field, text] -> Labeled(field, 0, text, 0) }, order)
+        }
+    }
+    return Tracks(loans, total).takeIf { loans.isNotEmpty() }
+}
+
+/** Loans one under the other, each with the same labels again. */
+private fun blocks(found: List<LabeledLoan>): List<List<LabeledLoan>> {
+    val starting = setOf(LoanField.Name, LoanField.Number, LoanField.Balance)
+    val blocks = mutableListOf(mutableListOf<LabeledLoan>())
+    found.forEach { one ->
+        val isAgain = one.field in starting &&
+            blocks.last().any { it.isSameLabelAs(one) } &&
+            blocks.last().any { it.field == LoanField.Balance }
+        if (isAgain) blocks += mutableListOf<LabeledLoan>()
+        blocks.last() += one
+    }
+    // Printed again on the next page, they're of a loan that's here already.
+    val loans = mutableListOf<MutableList<LabeledLoan>>()
+    blocks.forEach { block ->
+        val same = loans.firstOrNull { loan -> isOneLoan(loan, block, starting) }
+        if (same != null) same += block else loans += block
+    }
+    return loans
+}
+
+private fun LabeledLoan.isSameLabelAs(other: LabeledLoan) =
+    field == other.field && rank == other.rank
+
+/** Whether both say the same of one of the [telling] fields, and nothing else of any other. */
+private fun isOneLoan(
+    one: List<LabeledLoan>,
+    other: List<LabeledLoan>,
+    telling: Set<LoanField>
+): Boolean {
+    val pairs = one.flatMap { a -> other.filter { a.isSameLabelAs(it) }.map { a to it } }
+    return pairs.any { [a, b] -> a.field in telling && a.text == b.text } &&
+        pairs.all { [a, b] -> a.text == b.text }
+}
+
+private val LOAN_WORDS = Regex(
+    "(?<!\\p{L})[בלהמש]{0,2}(?:הלוו?אה|הלוו?אות|הלוואתך|משכנת(?:א|אות|ה)|סילוקין)(?!\\p{L})|" +
+        "\\b(?:loans?|mortgages?|amorti[sz]ation)\\b",
+    RegexOption.IGNORE_CASE
+)
+private val MORTGAGE_WORDS =
+    Regex(
+        "(?<!\\p{L})[בלהמש]{0,2}משכנת(?:א|אות|ה)(?!\\p{L})|לדיור|\\bmortgages?\\b",
+        RegexOption.IGNORE_CASE
+    )
+private const val MAX_TITLE_CHARS = 80
+
+/** Whether a heading, and not something a table lists, says it's about a loan. */
+private fun Paper.isAboutLoan(): Boolean = lines.any { line ->
+    line.size <= 2 &&
+        line.any { it.text.length <= MAX_TITLE_CHARS && LOAN_WORDS.containsMatchIn(it.text) }
+} || lines.any { line ->
+    line.any { cell ->
+        // Asked first, as finding a label takes longer.
+        if (!LOAN_WORDS.containsMatchIn(cell.text)) return@any false
+        val found = LOAN_LABELS.find(cell.text) ?: LOAN_LABELS.startOf(cell.text)?.first
+        found != null && found.value != LoanField.Name
+    }
+}
+
+/** The order of the days that labels name; when nothing tells, only Hebrew has the day first. */
+private fun Paper.dayOrder(ofSchedule: DateOrder?): DateOrder = dateOrder(
+    datesIn(texts),
+    otherwise = ofSchedule ?: if (hasHebrew) DateOrder.DayFirst else DateOrder.Unclear
+)
+
+/** Far more tracks than a mortgage has, so they're the rows of something else. */
+private const val MAX_LOANS = 30
+
+/** What [paper] says of loans, or null when it isn't a loan's paper as far as it can be told. */
+fun readLoans(paper: Paper): ReadLoans? = paper.findLoans()?.takeIf { it.loans.size <= MAX_LOANS }
+
+/** Whether it has a loan's payments, also when they can't be read. */
+internal fun Paper.hasSchedule(): Boolean = schedule() != null
+
+/** As many as there are, which may be more than can be loans. */
+internal fun Paper.findLoans(): ReadLoans? {
+    val payments = schedule()
+    val schedule = payments?.read
+    if (schedule == null && !isAboutLoan()) return null
+    val order = dayOrder(payments?.order)
+    val found = labeled(LOAN_LABELS, ::isValue)
+    // The rows of a schedule that can't be read are payments all the same, and not loans.
+    val tracks = if (payments == null) trackTable(order) else null
+    val loans = when {
+        // Over the table are the loan's own details, and each row of it has amounts of its own.
+        schedule != null -> listOf(loanOf(found, order).copy(balance = null, schedule = schedule))
+
+        tracks != null -> tracks.loans.takeIf { loans -> loans.any { it.isEnough } }.orEmpty()
+
+        else -> blocks(found).map { loanOf(it, order) }.filter { it.isEnough }
+    }
+    if (loans.isEmpty()) return null
+    val isLinked = payments?.isLinked == true ||
+        texts.any { it.length <= MAX_TITLE_CHARS && isLinked(it) }
+    return ReadLoans(
+        kind = when {
+            schedule != null -> LoanPaperKind.Schedule
+            tracks != null || loans.any { it.balance != null } -> LoanPaperKind.Balance
+            else -> LoanPaperKind.Terms
+        },
+        holding = holdingKind(),
+        institution = institutionIn(texts),
+        day = found.best(LoanField.Day)?.let { readDate(it, order) }
+            ?: DATED.firstDayIn(texts, order),
+        currency = currency(),
+        loans = if (loans.size == 1) {
+            loans.map { it.copy(isLinked = it.isLinked || isLinked) }
+        } else {
+            loans
+        },
+        total = tracks?.total
+    )
+}
+
+/** What a payslip or a receipt for one payment has none of, though it may name a loan too. */
+private val ReadLoan.isTelling: Boolean
+    get() = schedule != null || balance != null ||
+        (yearlyRate != null && (borrowed ?: paidBack ?: total) != null) ||
+        // A gift to a loan fund may have a sum and one payment too, or say how many it's paid in.
+        (count != null && (borrowed != null || (paidBack != null && count > 1)))
+
+private val NOT_LOANS = Regex(
+    "(?<!\\p{L})(?:תלוש|קבלה)(?!\\p{L})|\\b(?:pay ?slip|pay ?stub|receipt)\\b",
+    RegexOption.IGNORE_CASE
+)
+
+private const val MAX_WORDS_BEFORE = 3
+private val IN_SENTENCE = Regex(
+    "\\b(?:on|in|with|upon|until|after|not)\\b|" +
+        "(?<!\\p{L})(?:על|עם|עד|לאחר|אחרי|לא|אין|אינ[הוםן])(?!\\p{L})",
+    RegexOption.IGNORE_CASE
+)
+
+/** Whether its title says what else it is. What names a loan first may still speak of a receipt. */
+private fun Paper.isNamedOtherwise(): Boolean {
+    val naming =
+        lines.indexOfFirst { line -> line.any { LOAN_WORDS.containsMatchIn(it.text) } }
+    return lines.take(if (naming < 0) lines.size else naming + 1)
+        .any { line -> line.any { it.isOtherTitle() } }
+}
+
+private fun PaperCell.isOtherTitle(): Boolean {
+    val name = NOT_LOANS.find(text) ?: return false
+    val before = text.take(name.range.first)
+    return text.length <= MAX_TITLE_CHARS && !IN_SENTENCE.containsMatchIn(before) &&
+        before.split(' ').count { it.isNotEmpty() } <= MAX_WORDS_BEFORE
+}
+
+/**
+ * Whether [paper] tells what someone owes, which must not be sent anywhere unasked. With [isPart]
+ * it's only the start of a page, where naming a loan is enough.
+ */
+internal fun looksLikeLoan(paper: Paper, isPart: Boolean): Boolean {
+    if (isPart) return paper.isAboutLoan()
+    if (paper.isNamedOtherwise()) return false
+    return paper.hasSchedule() || paper.findLoans()?.loans.orEmpty().any { it.isTelling }
+}
+
+private val ReadLoan.isEnough: Boolean
+    get() = balance != null ||
+        ((borrowed ?: paidBack ?: total) != null && (count != null || yearlyRate != null))
+
+internal fun Paper.holdingKind(): HoldingKind =
+    if (texts.any(MORTGAGE_WORDS::containsMatchIn)) HoldingKind.Mortgage else HoldingKind.Loan
+
+/** The currency of the amounts, when they or what's over them say one and all the same. */
+internal fun Paper.currency(): String? {
+    val cells = lines.flatten()
+    return cells.mapNotNull { parseMoney(it.text)?.currency }
+        .ifEmpty {
+            cells.filter { it.text.length <= MAX_TITLE_CHARS && it.text.none(Char::isDigit) }
+                .mapNotNull { currencyIn(it.text) }
+        }.distinct().singleOrNull()
+}
+
+private val DATED = Regex(
+    "(?:ליום|לתאריך|\\bas of\\b)[: ]{0,3}(\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4})",
+    RegexOption.IGNORE_CASE
+)
+
+private fun Regex.firstDayIn(texts: List<String>, order: DateOrder): LocalDate? =
+    texts.firstNotNullOfOrNull { text ->
+        find(text)?.groupValues?.get(1)?.let { readDate(it, order) }
+    }

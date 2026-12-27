@@ -24,10 +24,18 @@ import net.zetetic.database.sqlcipher.driver.SQLCipherDriver
         Goal::class,
         Holding::class,
         BalancePoint::class,
-        LoanTerms::class
+        LoanTerms::class,
+        LoanPlan::class,
+        LoanPayment::class,
+        Payslip::class,
+        PayDeposit::class
     ],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)]
+    version = 4,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4)
+    ]
 )
 @ColumnTypeConverters(FinanceConverters::class)
 abstract class FinanceDb : RoomDatabase() {

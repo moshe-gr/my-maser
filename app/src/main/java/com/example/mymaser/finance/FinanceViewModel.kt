@@ -19,6 +19,9 @@ import com.example.mymaser.finance.data.DecidedTxns
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.finance.data.SavedImport
+import com.example.mymaser.finance.data.SavedLoans
+import com.example.mymaser.finance.data.SavedPayslip
 import com.example.mymaser.finance.data.SavedStatement
 import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Statement
@@ -265,7 +268,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun importFiles(files: List<StatementFile>) = importer.add(files.map { { it } })
 
     /** Does nothing once a backup was restored, which may have a statement of the same id. */
-    fun undoImport(saved: SavedStatement) = changeIf { dao, version -> dao.undo(saved, version) }
+    fun undoImport(saved: SavedImport) = changeIf { dao, version ->
+        when (saved) {
+            is SavedStatement -> dao.undo(saved, version)
+            is SavedLoans -> dao.undoLoans(saved, version)
+            is SavedPayslip -> dao.undoPayslip(saved, version)
+        }
+    }
 
     // Accounts and transactions.
 
@@ -373,7 +382,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         keeper.keep(affectsImports = true) { change(it, version) }
     }
 
-    /** No import goes by the plans, so one that's being read isn't started over. */
+    /**
+     * An import that's being read isn't started over: only a loan's paper goes by the plans, and
+     * what it's matched with is looked for again when it's saved.
+     */
     private fun changePlans(change: suspend (FinanceDao) -> Unit) =
         keeper.keep(affectsImports = false) {
             change(it)
