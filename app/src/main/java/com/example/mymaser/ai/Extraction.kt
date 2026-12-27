@@ -1,12 +1,10 @@
 package com.example.mymaser.ai
 
 import com.example.mymaser.document.LearnedLayout
-import com.example.mymaser.document.PAY_MONTH
 import com.example.mymaser.document.PdfCell
 import com.example.mymaser.document.normalizeCurrency
 import com.example.mymaser.document.parseDate
 import com.example.mymaser.document.parseYearMonth
-import com.example.mymaser.document.payMonth
 import com.example.mymaser.history.nameKey
 import com.example.mymaser.preferences.MaserBasis
 import java.time.LocalDate

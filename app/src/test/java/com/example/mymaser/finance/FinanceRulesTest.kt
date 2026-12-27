@@ -234,19 +234,12 @@ class FinanceRulesTest {
     @Test
     fun `nothing that talks to Gemini, Gmail or notifications can reach finance data`() {
         val root = File("src/main/java/com/example/mymaser")
-        val packages = listOf(
-            "ai",
-            "core",
-            "currency",
-            "document",
-            "gmail",
-            "history",
-            "preferences",
-            "reminders",
-            "settings"
-        )
-        // One that was renamed would be left out without a word.
-        packages.forEach { assertTrue(it, File(root, it).isDirectory) }
+        // Taken from the folders, so a new package is held to this too.
+        val folders = root.listFiles { file -> file.isDirectory }.orEmpty().map { it.name }
+        val packages = folders.toSet() - setOf("finance", "gui")
+        // What matters most is named, as a list that came out empty would pass.
+        val needed = setOf("ai", "gmail", "history", "reminders", "settings")
+        assertEquals("Not checked", emptySet<String>(), needed - packages)
         val outside = packages
             .flatMap { File(root, it).walk().filter { file -> file.extension == "kt" } }
         assertTrue(outside.size > 20)

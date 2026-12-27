@@ -36,16 +36,35 @@ private val ALLOWED = setOf("reminders/DeepLink.kt -> MainActivity")
 
 /** Still to be untangled. Take out what's fixed, and never add to it. */
 private val KNOWN = setOf(
-    "ai/ImportViewModel.kt -> gmail",
-    "currency/Conversion.kt -> history",
-    "currency/CurrencyRepository.kt -> history",
-    "currency/CurrencyRepository.kt -> preferences",
-    "finance/domain/MaserGaps.kt -> ai",
-    "history/HistoryDb.kt -> gmail",
-    "history/HistoryViewModel.kt -> ai",
-    "history/HistoryViewModel.kt -> reminders",
-    "history/Prefill.kt -> ai",
-    "reminders/Notifications.kt -> gui"
+    "ai/ImportViewModel.kt -> gmail.PendingImport",
+    "currency/Conversion.kt -> history.History",
+    "currency/Conversion.kt -> history.localDate",
+    "currency/Conversion.kt -> history.maserDelta",
+    "currency/CurrencyRepository.kt -> history.HistoryDb",
+    "currency/CurrencyRepository.kt -> preferences.SettingsKeys",
+    "currency/CurrencyRepository.kt -> preferences.displayCurrency",
+    "finance/domain/MaserGaps.kt -> ai.ExtractedEntry",
+    "finance/domain/MaserGaps.kt -> ai.ReviewEntry",
+    "finance/domain/MaserGaps.kt -> ai.aliasKey",
+    "finance/domain/MaserGaps.kt -> ai.names",
+    "finance/domain/MaserGaps.kt -> ai.prepareReview",
+    "history/HistoryDb.kt -> gmail.PendingImport",
+    "history/HistoryDb.kt -> gmail.PendingImportDao",
+    "history/HistoryViewModel.kt -> ai.AppliedChanges",
+    "history/HistoryViewModel.kt -> ai.ChatData",
+    "history/HistoryViewModel.kt -> ai.ChosenChanges",
+    "history/HistoryViewModel.kt -> ai.addsToUndo",
+    "history/HistoryViewModel.kt -> ai.aliasesFrom",
+    "history/HistoryViewModel.kt -> ai.editsToUndo",
+    "history/HistoryViewModel.kt -> ai.nameAliasesFlow",
+    "history/HistoryViewModel.kt -> ai.rememberNameAliases",
+    "history/HistoryViewModel.kt -> ai.restoreNameAliases",
+    "history/HistoryViewModel.kt -> ai.splitsOf",
+    "history/HistoryViewModel.kt -> reminders.ReminderScheduler",
+    "history/HistoryViewModel.kt -> reminders.reminderSettingsFlow",
+    "history/Prefill.kt -> ai.QuickNote",
+    "reminders/Notifications.kt -> gui.formatCurrency",
+    "reminders/Notifications.kt -> gui.formatPercent"
 )
 
 /** Comments and text, which may name anything. */
@@ -72,6 +91,16 @@ class ArchitectureTest {
         assertEquals(emptySet<String>(), units.filter { layerOf(it) < 0 }.toSet())
     }
 
+    /** The layer is told by the folder, so a file that names another package would be misjudged. */
+    @Test
+    fun `every file names the package of its folder`() {
+        val wrong = files.filter { file ->
+            val expected = (listOf(APP) + file.packages()).joinToString(".")
+            file.readLines().firstOrNull { it.startsWith("package ") } != "package $expected"
+        }
+        assertEquals(emptyList<String>(), wrong.map { it.relativeTo(root).invariantSeparatorsPath })
+    }
+
     @Test
     fun `packages import only from the layers below them`() {
         val wrong = files.flatMap { file ->
@@ -79,7 +108,7 @@ class ArchitectureTest {
             val name = file.relativeTo(root).invariantSeparatorsPath
             file.references().filter { [path, _] -> layerOf(unitOf(path)) > own }
                 .map { [path, symbol] ->
-                    "$name -> ${(path + listOf(symbol).filter { path.isEmpty() }).joinToString(".")}"
+                    "$name -> ${(path + symbol).filter { it.isNotEmpty() }.joinToString(".")}"
                 }
         }.toSet() - ALLOWED
         assertEquals("New ones", emptyList<String>(), (wrong - KNOWN).sorted())
@@ -87,7 +116,7 @@ class ArchitectureTest {
     }
 
     private fun File.packages(): List<String> =
-        parentFile.relativeTo(root).invariantSeparatorsPath.split('/').filter { it.isNotEmpty() }
+        relativeTo(root).invariantSeparatorsPath.split('/').dropLast(1)
 
     /** What of the app the file names in full, imported or not, as packages and a symbol. */
     private fun File.references(): List<Pair<List<String>, String>> {
