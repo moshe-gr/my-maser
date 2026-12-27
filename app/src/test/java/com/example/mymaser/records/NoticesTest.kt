@@ -32,6 +32,7 @@ class NoticesTest {
 
         notices.close(posted)
         assertNull(notices.current.value)
+        assertFalse(notices.isWorthShowing(posted))
         assertTrue(notices.isFirstShown(post()))
     }
 

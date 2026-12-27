@@ -44,6 +44,9 @@ class PostedNotice internal constructor(
     internal val postedAt: Long
 ) {
     val canUndo: Boolean get() = undo != null
+
+    /** Kept here, as what [Notices] held on to would keep a closed screen's ViewModel. */
+    internal var wasShown = false
 }
 
 /**
@@ -60,9 +63,6 @@ class Notices internal constructor(private val now: () -> Long) {
     /** A day to be reminded on was saved, and no reminder would come. */
     val remindersOff: StateFlow<Boolean> = _remindersOff.asStateFlow()
 
-    /** The last one that was shown, which isn't new when it's shown again. */
-    private var shown: PostedNotice? = null
-
     /** Takes the place of the one before it. */
     fun post(notice: Notice, undo: (() -> Unit)? = null) {
         _current.value = PostedNotice(notice, undo, now())
@@ -70,15 +70,14 @@ class Notices internal constructor(private val now: () -> Long) {
 
     /** Whether [posted] is still worth showing. If not, it's dropped. */
     fun isWorthShowing(posted: PostedNotice): Boolean {
-        val isRecent = now() - posted.postedAt < NOTICE_KEPT_MS
-        if (!isRecent) close(posted)
-        return isRecent
+        if (now() - posted.postedAt >= NOTICE_KEPT_MS) close(posted)
+        return _current.value === posted
     }
 
     /** Whether [posted] is shown for the first time, rather than again on a new screen. */
     fun isFirstShown(posted: PostedNotice): Boolean {
-        val isFirst = shown !== posted
-        shown = posted
+        val isFirst = !posted.wasShown
+        posted.wasShown = true
         return isFirst
     }
 

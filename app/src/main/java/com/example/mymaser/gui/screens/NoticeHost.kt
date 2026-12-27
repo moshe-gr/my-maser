@@ -11,33 +11,42 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.mymaser.R
 import com.example.mymaser.records.Notice
 import com.example.mymaser.records.Notices
 
-/** Shows the latest of [notices] with its undo, again on a new screen if the phone was turned. */
+/**
+ * Shows the latest of [notices] with its undo. It's shown again if the phone was turned or the app
+ * left meanwhile, as nobody saw it out.
+ */
 @Composable
 internal fun ShowNotices(notices: Notices, hostState: SnackbarHostState) {
     val current by notices.current.collectAsStateWithLifecycle()
     val resources = LocalResources.current
     val haptics = LocalHapticFeedback.current
     val undoLabel = stringResource(R.string.undo)
-    LaunchedEffect(current) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(current, lifecycle) {
         val posted = current ?: return@LaunchedEffect
-        if (!notices.isWorthShowing(posted)) return@LaunchedEffect
-        if (notices.isFirstShown(posted) && posted.notice is Notice.Saved) {
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        }
-        val result = hostState.showSnackbar(
-            message = posted.notice.words(resources),
-            actionLabel = undoLabel.takeIf { posted.canUndo },
-            duration = SnackbarDuration.Short
-        )
-        if (result == SnackbarResult.ActionPerformed) {
-            notices.undo(posted)
-        } else {
-            notices.close(posted)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (!notices.isWorthShowing(posted)) return@repeatOnLifecycle
+            if (notices.isFirstShown(posted) && posted.notice is Notice.Saved) {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            }
+            val result = hostState.showSnackbar(
+                message = posted.notice.words(resources),
+                actionLabel = undoLabel.takeIf { posted.canUndo },
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                notices.undo(posted)
+            } else {
+                notices.close(posted)
+            }
         }
     }
 }

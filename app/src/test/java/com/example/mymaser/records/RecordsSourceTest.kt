@@ -38,7 +38,7 @@ class RecordsSourceTest {
     private val currency = MutableStateFlow("ILS")
     private val rates = MutableStateFlow(RATES)
     private val setup = MutableStateFlow<BalanceSetup?>(BalanceSetup(null))
-    private val dismissed = MutableSharedFlow<Set<String>>(replay = 1)
+    private val dismissed = MutableStateFlow(emptySet<String>())
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val source = RecordsSource(stored, currency, rates, setup, dismissed, scope)
 
@@ -82,9 +82,16 @@ class RecordsSourceTest {
     }
 
     @Test
-    fun `the chat gets the records once all of them were read`() {
-        assertNull(source.chatData())
-        dismissed.tryEmit(emptySet())
+    fun `the chat gets the records as soon as there's a balance`() {
+        val late = MutableSharedFlow<Set<String>>(replay = 1)
+        val loading = RecordsSource(stored, currency, rates, setup, late, scope)
+        assertNull(loading.current.value)
+        assertNull(loading.chatData())
+        late.tryEmit(setOf("key"))
+        assertNotNull(loading.current.value!!.balance)
+        assertNotNull(loading.chatData())
+        assertEquals(setOf("key"), loading.current.value!!.dismissedPredictions)
+
         val data = source.chatData()!!
         assertEquals(listOf(shekels, dollars), data.stored)
         assertEquals(140.0, data.balance, 1e-9)
@@ -98,7 +105,6 @@ class RecordsSourceTest {
 
     @Test
     fun `the chat gets shekels too when another currency is shown`() {
-        dismissed.tryEmit(emptySet())
         currency.value = "USD"
         val data = source.chatData()!!
         assertEquals(listOf(250.0, 100.0), data.entries.map { it.amount })

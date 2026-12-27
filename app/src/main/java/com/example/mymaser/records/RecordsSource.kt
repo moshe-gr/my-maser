@@ -39,8 +39,12 @@ class Records(
     /** The one everything is shown in. */
     val currency: String,
     private val rates: RateTable,
-    setup: BalanceSetup?
+    setup: BalanceSetup?,
+    /** The regular entries that were said not to come, by their keys. */
+    val dismissedPredictions: Set<String>
 ) {
+    private val zone = ZoneId.systemDefault()
+
     /** The entries converted to [currency]. */
     val shown: DisplayHistory = convert(currency)
 
@@ -53,10 +57,10 @@ class Records(
     fun shownIn(other: String): DisplayHistory = if (other == currency) shown else convert(other)
 
     /** The year-end balance from what recurs, or null when nothing does. */
-    fun forecast(dismissed: Set<String>, now: ZonedDateTime): YearEndForecast? =
-        balance?.let { forecastYearEnd(countable, it, now, dismissed) }
+    fun forecast(now: ZonedDateTime): YearEndForecast? =
+        balance?.let { forecastYearEnd(countable, it, now, dismissedPredictions) }
 
-    private fun convert(to: String) = toDisplay(stored, to, rates, ZoneId.systemDefault())
+    private fun convert(to: String) = toDisplay(stored, to, rates, zone)
 }
 
 /** The records as they are now, the same for every screen and the chat. */
@@ -70,11 +74,14 @@ class RecordsSource internal constructor(
 ) {
     /** Null until all of it was read. */
     val current: StateFlow<Records?> =
-        combine(stored.distinctUntilChanged(), currency, rates, setup, ::Records)
-            .stateIn(scope, SharingStarted.Eagerly, null)
-
-    private val dismissed: StateFlow<Set<String>?> =
-        dismissedPredictions.stateIn(scope, SharingStarted.Eagerly, null)
+        combine(
+            stored.distinctUntilChanged(),
+            currency,
+            rates,
+            setup,
+            dismissedPredictions,
+            ::Records
+        ).stateIn(scope, SharingStarted.Eagerly, null)
 
     /** The stored entry behind a converted one shown on screen. */
     fun original(entry: History): History =
@@ -96,7 +103,6 @@ class RecordsSource internal constructor(
     fun chatData(): ChatData? {
         val records = current.value ?: return null
         val balance = records.balance ?: return null
-        val dismissed = dismissed.value ?: return null
         val now = ZonedDateTime.now()
         val shekels = SupportedCurrency.ILS.code
         val inShekels = records.shownIn(shekels)
@@ -104,7 +110,7 @@ class RecordsSource internal constructor(
             records.countable,
             records.currency,
             balance,
-            records.forecast(dismissed, now),
+            records.forecast(now),
             now,
             shekelEntries = inShekels.countable(shekels),
             stored = records.stored,

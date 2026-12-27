@@ -19,7 +19,6 @@ import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.YearPace
 import com.example.mymaser.history.dismissPrediction
 import com.example.mymaser.history.dismissStep
-import com.example.mymaser.history.dismissedPredictionsFlow
 import com.example.mymaser.history.dismissedStepsFlow
 import com.example.mymaser.history.nextSteps
 import com.example.mymaser.history.predictDueEntries
@@ -56,7 +55,6 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
     private val changes = RecordChanges.getInstance(app)
     private val notices = Notices.instance
     private val currencyRepository = CurrencyRepository.getInstance(app)
-    private val dismissedFlow = app.dismissedPredictionsFlow()
 
     private val records: Flow<Records> = source.current.filterNotNull()
 
@@ -74,24 +72,21 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
     val rateStatus: StateFlow<RateStatus> = currencyRepository.status
 
     /** Projected year-end balance from recurring sources, or null when nothing recurs. */
-    val forecast: StateFlow<YearEndForecast?> =
-        combine(records, dismissedFlow) { records, dismissed ->
-            records.forecast(dismissed, ZonedDateTime.now())
-        }.stateIn(viewModelScope, WhileShown, null)
+    val forecast: StateFlow<YearEndForecast?> = records.map { it.forecast(ZonedDateTime.now()) }
+        .stateIn(viewModelScope, WhileShown, null)
 
     /** This year's giving against the maser percentage, or null without income this year. */
     val pace: StateFlow<YearPace?> = records.map { yearPace(it.countable, ZonedDateTime.now()) }
         .stateIn(viewModelScope, WhileShown, null)
 
     /** Recurring entries due around today and not logged yet. */
-    val predictions: StateFlow<List<Prediction>> =
-        combine(records, dismissedFlow) { records, dismissed ->
-            predictDueEntries(records.stored, dismissed, ZonedDateTime.now())
-        }.stateIn(viewModelScope, WhileShown, emptyList())
+    val predictions: StateFlow<List<Prediction>> = records
+        .map { predictDueEntries(it.stored, it.dismissedPredictions, ZonedDateTime.now()) }
+        .stateIn(viewModelScope, WhileShown, emptyList())
 
     /** What's worth doing now, besides what's due. */
     val nextSteps: StateFlow<List<NextStep>> =
-        combine(records, dismissedFlow, app.dismissedStepsFlow()) { records, predictions, steps ->
+        combine(records, app.dismissedStepsFlow()) { records, steps ->
             val balance = records.balance ?: return@combine emptyList()
             nextSteps(
                 NextStepInput(
@@ -99,7 +94,7 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
                     balance = balance,
                     currency = records.currency,
                     balanceKnown = records.shown.unconverted == 0,
-                    dismissedPredictions = predictions,
+                    dismissedPredictions = records.dismissedPredictions,
                     dismissedSteps = steps,
                     now = ZonedDateTime.now()
                 )
