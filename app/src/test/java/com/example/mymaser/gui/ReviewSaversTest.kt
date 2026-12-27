@@ -115,6 +115,19 @@ class ReviewSaversTest {
     }
 
     @Test
+    fun `an amount the form can't hold isn't added`() {
+        val row = ReviewRow(added("Shul"))
+        assertEquals(
+            999_999_999_999.99,
+            row.copy(amountText = "999999999999.99").toNewEntry(0)!!.amount,
+            0.0
+        )
+        // As a number, that's 1,000,000,000,000.
+        assertNull(row.copy(amountText = "999999999999.99999").toNewEntry(0))
+        assertNull(row.copy(amountText = "0").toNewEntry(0))
+    }
+
+    @Test
     fun `a suggested name brings its tax credit, and never takes one away`() {
         val row = ReviewRow(added("Shul"))
         val credited = row.named(NameSuggestion("My shul", taxCredit = true))

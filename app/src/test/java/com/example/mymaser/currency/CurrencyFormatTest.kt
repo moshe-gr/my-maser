@@ -33,6 +33,10 @@ class CurrencyFormatTest {
         assertEquals("10.03", full(income.maserDelta))
         assertTrue(",10.03," in entriesToCsv(listOf(income), ZoneOffset.UTC))
         assertEquals("-10.03", full(-10.025))
+        // 0.6149999999999999 by itself.
+        val small = History(name = "Acme", amount = 4.10, maserPercentage = 15F)
+        assertEquals("0.62", full(small.maserDelta))
+        assertTrue(",0.62," in entriesToCsv(listOf(small), ZoneOffset.UTC))
         assertEquals("0.13", full(0.125))
         assertEquals("1.01", full(1.005))
     }

@@ -44,6 +44,7 @@ import com.example.mymaser.ai.NameSuggestion
 import com.example.mymaser.ai.ReviewEntry
 import com.example.mymaser.ai.documentTimeStamp
 import com.example.mymaser.core.formatAmountInput
+import com.example.mymaser.core.isUsableAmount
 import com.example.mymaser.core.sanitizeAmountInput
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.currency.formatCurrency
@@ -75,7 +76,7 @@ internal data class ReviewRow(
     val entry: ExtractedEntry get() = item.entry
 
     fun toNewEntry(nowMillis: Long): NewEntry? {
-        val amount = amountText.toDoubleOrNull()?.takeIf { it > 0 } ?: return null
+        val amount = amountText.toDoubleOrNull()?.takeIf(::isUsableAmount) ?: return null
         val trimmed = name.trim().takeIf { it.isNotEmpty() } ?: return null
         return NewEntry(
             name = trimmed,

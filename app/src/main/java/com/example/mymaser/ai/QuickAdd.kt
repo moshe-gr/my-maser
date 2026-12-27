@@ -1,6 +1,6 @@
 package com.example.mymaser.ai
 
-import com.example.mymaser.core.isUsableAmount
+import com.example.mymaser.core.usableAmount
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.document.MONTH_NAMES
 import com.example.mymaser.history.Prefill
@@ -27,7 +27,7 @@ internal fun MatchResult.toAmount(): Double? {
     val [grouped, groupedPart, plain, plainPart, commaPart] = groupValues.drop(1)
     val whole = grouped.replace(",", "") + plain
     val part = (groupedPart + plainPart + commaPart).ifEmpty { "0" }
-    return "$whole.$part".toDoubleOrNull()?.takeIf(::isUsableAmount)
+    return "$whole.$part".toDoubleOrNull()?.let(::usableAmount)
 }
 
 internal const val CURRENCY_SYMBOLS = "₪$€£"

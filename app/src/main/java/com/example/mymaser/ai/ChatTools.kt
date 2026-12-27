@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.core.roundedToCents
 import com.example.mymaser.core.usableAmount
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.document.normalizeCurrency
@@ -27,7 +28,6 @@ import java.time.YearMonth
 import java.time.ZonedDateTime
 import java.time.format.DateTimeParseException
 import kotlin.math.abs
-import kotlin.math.roundToLong
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -1776,5 +1776,5 @@ writes them. Don't give halachic rulings; suggest asking a rabbi for those.
         require(it.year in QUERY_YEARS) { "dates must be in $QUERY_YEARS, got $it" }
     }
 
-    private fun round(value: Double): Double = (value * 100).roundToLong() / 100.0
+    private fun round(value: Double): Double = value.roundedToCents().toDouble()
 }

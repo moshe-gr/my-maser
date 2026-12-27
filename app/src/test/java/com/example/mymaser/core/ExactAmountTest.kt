@@ -71,6 +71,18 @@ class ExactAmountTest {
     }
 
     @Test
+    fun `half a cent is rounded up, also when it comes out a hair less`() {
+        fun cents(amount: Double) = amount.roundedToCents().toPlainString()
+        assertEquals("0.62", cents(4.10 * 15 / 100))
+        assertEquals("0.61", cents(0.6149))
+        assertEquals("1234567.89", cents(1_234_567.89))
+        // The sign of a balance goes with the amount shown.
+        assertEquals("0.01" to 1, cents(0.005) to 0.005.roundedToCents().signum())
+        assertEquals("-0.01" to -1, cents(-0.005) to (-0.005).roundedToCents().signum())
+        assertEquals("0.00" to 0, cents(-0.0049) to (-0.0049).roundedToCents().signum())
+    }
+
+    @Test
     fun `an amount is known by what a Float kept of it`() {
         listOf(19.99, 250_000.57, 1_234_567.89, 16_777_217.0).forEach {
             assertTrue(isSameAmount(it, it.toFloat().toExact()))

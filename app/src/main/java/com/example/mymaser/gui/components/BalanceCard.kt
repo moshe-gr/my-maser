@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mymaser.R
+import com.example.mymaser.core.roundedToCents
 import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.gui.theme.MaserPreview
@@ -41,8 +42,6 @@ import com.example.mymaser.gui.theme.tabular
 import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.YearPace
 import kotlin.math.abs
-
-private const val ZERO_TOLERANCE = 0.005
 
 /** How much lighter than the card the forecast at its foot is. */
 private const val FOOTER_ALPHA = 0.1f
@@ -101,11 +100,12 @@ private fun Balance(total: Double, countFrom: Double, onShown: (Double) -> Unit)
 
     // An animation counts in Floats, too coarse for the amount it ends at.
     val shown = if (counted.value == total.toFloat()) total else counted.value.toDouble()
-    val owes = total > ZERO_TOLERANCE
+    val sign = total.roundedToCents().signum()
+    val owes = sign > 0
     val label = stringResource(
         when {
             owes -> R.string.maser_to_give
-            total < -ZERO_TOLERANCE -> R.string.maser_given_ahead
+            sign < 0 -> R.string.maser_given_ahead
             else -> R.string.maser_all_given
         }
     )

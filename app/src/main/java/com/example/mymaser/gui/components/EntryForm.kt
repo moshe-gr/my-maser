@@ -59,8 +59,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.core.formatAmountInput
+import com.example.mymaser.core.isUsableAmount
 import com.example.mymaser.core.sanitizeAmountInput
-import com.example.mymaser.core.withoutFloatNoise
+import com.example.mymaser.core.toExact
 import com.example.mymaser.currency.formatCurrency
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.theme.MaserMotion
@@ -201,7 +202,7 @@ private fun noteFrom(saved: List<Any?>): QuickNote? = if (saved.isEmpty()) {
 } else {
     QuickNote(
         template = saved[0] as String,
-        amount = (saved[1] as Number).toDouble().withoutFloatNoise(),
+        amount = (saved[1] as? Float)?.toExact() ?: saved[1] as Double,
         currency = saved[2] as String?,
         namesCurrency = saved[3] as Boolean,
         readAs = (saved[4] as String?)?.let { Prefill(it, null, null, saved[5] as Boolean) }
@@ -242,7 +243,7 @@ fun EntryForm(
     val currency = amountInput.currency ?: displayCurrency
     val rate = chosenRate ?: maserPercentage
     val amount = amountInput.text.toDoubleOrNull() ?: 0.0
-    val canSave = amount > 0 && name.isNotBlank()
+    val canSave = isUsableAmount(amount) && name.isNotBlank()
     val suggestions = remember(names, name) { matchSuggestions(names, name, MAX_SUGGESTIONS) }
 
     fun followName(newName: String) {

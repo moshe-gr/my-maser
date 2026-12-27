@@ -1,8 +1,7 @@
 package com.example.mymaser.currency
 
 import androidx.core.text.BidiFormatter
-import java.math.BigDecimal
-import java.math.RoundingMode
+import com.example.mymaser.core.roundedToCents
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
@@ -27,7 +26,7 @@ fun formatCurrency(
 internal fun formatNumber(amount: Double, trimWholeDecimals: Boolean): String {
     val format = NumberFormat.getNumberInstance(Locale.getDefault())
     if (!amount.isFinite()) return format.format(amount)
-    val rounded = BigDecimal.valueOf(amount).setScale(2, RoundingMode.HALF_UP)
+    val rounded = amount.roundedToCents()
     val isWhole = rounded.stripTrailingZeros().scale() <= 0
     val fractionDigits = if (trimWholeDecimals && isWhole) 0 else 2
     return format.apply {

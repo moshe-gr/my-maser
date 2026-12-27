@@ -27,8 +27,8 @@ fun sanitizeAmountInput(input: String): String? =
 fun isUsableAmount(amount: Double): Boolean = amount >= 0.00001 && amount < 1e12
 
 /**
- * An [amount] from Gemini as the form would take it, or null when it isn't usable. One it added up
- * may come as 300.29999999999995, which is no longer the same amount as 300.3.
+ * An [amount] from Gemini or a typed note as the form would take it, or null when it isn't usable.
+ * One Gemini added up may come as 300.29999999999995, which is no longer the same amount as 300.3.
  */
 fun usableAmount(amount: Double): Double? = amount.takeIf(::isUsableAmount)
     ?.toFormDecimals()?.toDouble()?.takeIf(::isUsableAmount)
@@ -39,6 +39,16 @@ fun usableAmount(amount: Double): Double? = amount.takeIf(::isUsableAmount)
  * changed, these are two amounts.
  */
 fun isSameAmount(a: Double, b: Double): Boolean = a.toFloat() == b.toFloat()
+
+/** Beyond these decimals, what a sum or a percentage gives is noise. */
+private const val EXACT_DECIMALS = 8
+
+/**
+ * As amounts are shown, with two decimals and half a cent rounded up. 15% of 4.10 comes as
+ * 0.6149999999999999, which is half a cent too.
+ */
+fun Double.roundedToCents(): BigDecimal = BigDecimal.valueOf(this)
+    .setScale(EXACT_DECIMALS, RoundingMode.HALF_EVEN).setScale(2, RoundingMode.HALF_UP)
 
 /**
  * Amounts used to be `Float`s, so 19.99 was kept as 19.989999771118164. Gives back the amount with

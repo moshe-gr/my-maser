@@ -127,6 +127,9 @@ class AmountInputTest {
             listOf(null, null)
         val note = AmountInput.Saver.restore(saved)!!.note!!
         assertEquals(QuickNote("gave {amount}", 19.99, "ILS", true), note)
+        // One saved since is exact already, also when a Float could hold it.
+        val exact = saved.toMutableList().also { it[6] = 1_234_567.875 }
+        assertEquals(1_234_567.875, AmountInput.Saver.restore(exact)!!.note!!.amount, 0.0)
     }
 
     @Test

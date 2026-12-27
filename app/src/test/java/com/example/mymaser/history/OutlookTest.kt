@@ -112,6 +112,30 @@ class OutlookTest {
     }
 
     @Test
+    fun `the yearly minimum counts to the agora, however the total was added up`() {
+        fun year(vararg amounts: Double) = taxYearCredit(
+            amounts.map { donation("Fund", at(2026, 3, 1), it, taxCredit = true) },
+            2026,
+            now
+        )
+        assertTrue(93.04 + 50.0 + 63.96 > 207.0)
+        assertFalse(year(93.04, 50.0, 63.96).reachedMinimum)
+        assertFalse(year(63.96, 50.0, 93.04).reachedMinimum)
+        assertTrue(year(93.04, 50.0, 63.97).reachedMinimum)
+        assertTrue(year(207.00001).reachedMinimum)
+    }
+
+    @Test
+    fun `donations of just the income cap aren't above it`() {
+        val history = listOf(
+            income("Salary", at(2026, 1, 1), 1234.1),
+            donation("Fund", at(2026, 3, 1), 370.23, taxCredit = true)
+        )
+        assertTrue(370.23 > 1234.1 * TAX_CREDIT_INCOME_CAP)
+        assertEquals(0.0, taxYearCredit(history, 2026, now).overCap, 0.0)
+    }
+
+    @Test
     fun `donations above 30 percent of logged income get no credit`() {
         val history = listOf(
             income("Salary", at(2026, 1, 1), 10000.0),

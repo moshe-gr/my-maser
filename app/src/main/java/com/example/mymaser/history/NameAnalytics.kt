@@ -1,5 +1,6 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.core.roundedToCents
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -268,7 +269,7 @@ private fun csvField(value: String): String {
     return "\"" + safe.replace("\"", "\"\"") + "\""
 }
 
-private fun Double.csvNumber() = String.format(Locale.ROOT, "%.2f", this)
+private fun Double.csvNumber() = roundedToCents().toPlainString()
 
 /**
  * CSV of [entries] as shown (converted), oldest first, with each entry's stored amount and

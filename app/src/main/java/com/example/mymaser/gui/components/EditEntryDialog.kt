@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.core.formatAmountInput
+import com.example.mymaser.core.isUsableAmount
 import com.example.mymaser.core.sanitizeAmountInput
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.currency.formatCurrency
@@ -50,7 +51,7 @@ fun EditEntryDialog(
     var followUp by rememberSaveable(entry.id) { mutableStateOf(entry.followUp) }
     var remindOn by rememberSaveable(entry.id) { mutableStateOf(entry.followUpDay) }
     val amount = amountText.toDoubleOrNull() ?: 0.0
-    val isValid = amount > 0 && name.isNotBlank()
+    val isValid = isUsableAmount(amount) && name.isNotBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -116,6 +116,11 @@ class QuickAddTest {
     @Test
     fun `an amount with a dot isn't taken for a date, nor is a day in a known name`() {
         assertEquals(parsed("Yad Eliezer", 5.12, null, true), parse("gave 5.12 to yad eliezer"))
+        // As the form fills it in, or saving it would look like a correction.
+        assertEquals(
+            parsed("Yad Eliezer", 12.12346, null, true),
+            parse("gave 12.123456 to yad eliezer")
+        )
         assertEquals(
             QuickAdd.Parsed(Prefill("Torah Today", 180.0, null, true)),
             parseQuickAdd("gave 180 to torah today", incomes, donations + "Torah Today", today)

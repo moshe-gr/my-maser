@@ -98,6 +98,15 @@ class LocalAnswersTest {
     }
 
     @Test
+    fun `the best month is the one shown with more`() {
+        val best = answerLocally(
+            SuggestedQuestion.BestMonth,
+            data(donation(2026, 5, 1.005), donation(2026, 6, 1.004))
+        )
+        assertEquals(YearMonth.of(2026, 5), (best as LocalAnswer.BestMonth).month)
+    }
+
+    @Test
     fun `without donations there's no best month`() {
         val best = answerLocally(SuggestedQuestion.BestMonth, data()) as LocalAnswer.BestMonth
         assertNull(best.month)
