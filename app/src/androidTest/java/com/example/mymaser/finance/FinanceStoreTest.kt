@@ -124,7 +124,7 @@ class FinanceStoreTest {
             LoanTerms(holdingId = 0, payment = 450_000, yearlyRate = 4_250)
         )
         dao.saveLoans(
-            listOf(update(dao.holdings().single(), 90_000_000)),
+            listOf(update(dao.holdings().last(), 90_000_000)),
             store.dataVersion,
             store::dataVersion
         )
