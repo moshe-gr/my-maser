@@ -12,7 +12,7 @@ import java.time.ZonedDateTime
 data class EntryPatch(
     val name: String? = null,
     /** In the entry's own currency. */
-    val amount: Float? = null,
+    val amount: Double? = null,
     val date: LocalDate? = null,
     val isTaxOnly: Boolean? = null,
     val taxCredit: Boolean? = null,

@@ -94,7 +94,7 @@ fun forecastYearEnd(
 
                         !logged -> {
                             remaining++
-                            changeByMonth.merge(month, delta.toDouble(), Double::plus)
+                            changeByMonth.merge(month, delta, Double::plus)
                         }
                     }
                     month = month.plusMonths(1)
@@ -103,8 +103,8 @@ fun forecastYearEnd(
                     sources += SourceProjection(
                         name = name.trim(),
                         isDonation = isDonation,
-                        amount = amount.toDouble(),
-                        delta = delta.toDouble(),
+                        amount = amount,
+                        delta = delta,
                         remaining = remaining,
                         skipped = skippedCount,
                         taxCredit = latest.isTaxCreditDonation

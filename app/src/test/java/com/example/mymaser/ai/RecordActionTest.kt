@@ -78,12 +78,12 @@ class RecordActionTest {
             Triple(
                 "Change my last donation to 200",
                 """"action":"change",$lastDonation,"set_amount":200""",
-                RecordAction.Change(last, EntryPatch(amount = 200F))
+                RecordAction.Change(last, EntryPatch(amount = 200.0))
             ),
             Triple(
                 "שנה את התרומה האחרונה ל-200 שקל",
                 """"action":"change",$lastDonation,"set_amount":200,"currency":"ILS"""",
-                RecordAction.Change(last, EntryPatch(amount = 200F), "ILS")
+                RecordAction.Change(last, EntryPatch(amount = 200.0), "ILS")
             ),
             Triple(
                 "The last donation was actually to N2",

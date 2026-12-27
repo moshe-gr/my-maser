@@ -1,5 +1,6 @@
 package com.example.mymaser.history
 
+import com.example.mymaser.core.toExact
 import com.example.mymaser.preferences.DEFAULT_MASER_PERCENTAGE
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -30,17 +31,17 @@ fun previousYearRange(now: ZonedDateTime): TimeRange {
 }
 
 fun maserDelta(
-    amount: Float,
+    amount: Double,
     isDonation: Boolean,
     percentage: Float = DEFAULT_MASER_PERCENTAGE,
     isTaxOnly: Boolean = false
-): Float = when {
-    isDonation && isTaxOnly -> 0f
+): Double = when {
+    isDonation && isTaxOnly -> 0.0
     isDonation -> -amount
-    else -> amount * (percentage / 100f)
+    else -> amount * percentage.toExact() / 100
 }
 
-val History.maserDelta: Float get() = maserDelta(amount, isDonation, maserPercentage, isTaxOnly)
+val History.maserDelta: Double get() = maserDelta(amount, isDonation, maserPercentage, isTaxOnly)
 
 val History.isMaserDonation: Boolean get() = isDonation && !isTaxOnly
 
@@ -126,9 +127,9 @@ fun computeHomeStats(history: List<History>, now: ZonedDateTime): HomeStats {
     val year = yearRange(now)
     return HomeStats(
         donatedThisMonth =
-            donations.filter { it.timeStamp in month }.sumOf { it.amount.toDouble() },
-        donatedThisYear = donations.filter { it.timeStamp in year }.sumOf { it.amount.toDouble() },
-        donatedTotal = donations.sumOf { it.amount.toDouble() }
+            donations.filter { it.timeStamp in month }.sumOf { it.amount },
+        donatedThisYear = donations.filter { it.timeStamp in year }.sumOf { it.amount },
+        donatedTotal = donations.sumOf { it.amount }
     )
 }
 
@@ -140,8 +141,8 @@ fun taxYearDonations(history: List<History>, now: ZonedDateTime): TaxYearDonatio
     val donations = history.filter { it.isDonation && it.timeStamp in year }
     return TaxYearDonations(
         year = now.year,
-        total = donations.sumOf { it.amount.toDouble() },
-        taxOnly = donations.filter { it.isTaxOnly }.sumOf { it.amount.toDouble() }
+        total = donations.sumOf { it.amount },
+        taxOnly = donations.filter { it.isTaxOnly }.sumOf { it.amount }
     )
 }
 

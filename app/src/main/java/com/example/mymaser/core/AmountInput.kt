@@ -1,10 +1,41 @@
 package com.example.mymaser.core
 
-fun formatAmountInput(amount: Float): String =
-    if (amount == amount.toLong().toFloat()) amount.toLong().toString() else amount.toString()
+import java.math.BigDecimal
+import java.math.RoundingMode
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.round
+import kotlin.math.ulp
 
-private val AMOUNT_INPUT = Regex("^\\d{0,12}\\.?\\d{0,5}$")
+/** The most decimals the form takes. */
+private const val MAX_DECIMALS = 5
+
+/** As typed in the form: no grouping, no exponent, and no decimals beyond those it takes. */
+fun formatAmountInput(amount: Double): String = BigDecimal.valueOf(amount)
+    .setScale(MAX_DECIMALS, RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString()
+
+private val AMOUNT_INPUT = Regex("^\\d{0,12}\\.?\\d{0,$MAX_DECIMALS}$")
 
 /** Returns the normalized text when [input] is a valid partial amount, otherwise null. */
 fun sanitizeAmountInput(input: String): String? =
     input.replace(',', '.').takeIf { AMOUNT_INPUT.matches(it) }
+
+/** Whether an entry can have the amount: a positive one that the form could show and take. */
+fun isUsableAmount(amount: Double): Boolean = amount >= 0.00001 && amount < 1e12
+
+/**
+ * Amounts used to be `Float`s, so 19.99 was kept as 19.989999771118164. Gives back the amount with
+ * the fewest decimals, two or more, that such a value stands for. Any other value stays as it is.
+ */
+fun Double.withoutFloatNoise(): Double {
+    val float = toFloat()
+    if (float.toDouble() != this || this % 1.0 == 0.0) return this
+    val roundings = (2..MAX_DECIMALS).map { decimals ->
+        val scale = 10.0.pow(decimals)
+        round(this * scale) / scale
+    }
+    return roundings.firstOrNull { abs(it - this) <= float.ulp / 2 } ?: roundings.last()
+}
+
+/** The number that was typed, rather than the nearest one a `Float` can hold. */
+fun Float.toExact(): Double = toDouble().withoutFloatNoise()

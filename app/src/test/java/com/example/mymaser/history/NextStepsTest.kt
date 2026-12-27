@@ -17,7 +17,7 @@ class NextStepsTest {
         id = nextId++,
         timeStamp = LocalDate.parse(day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
         name = name,
-        amount = amount.toFloat(),
+        amount = amount.toDouble(),
         isDonation = donation,
         maserPercentage = 10F
     )
@@ -53,12 +53,21 @@ class NextStepsTest {
             entry("2026-11-18", "Acme", 9000, donation = false)
         val step = nextSteps(input(stored, balance = 900.0)).single() as NextStep.GiveMaser
         assertEquals(900.0, step.owed, 0.0)
-        assertTrue(step.usual.sumOf { (it.amount ?: 0F).toDouble() } <= 900.0)
+        assertTrue(step.usual.sumOf { it.amount ?: 0.0 } <= 900.0)
         assertTrue(step.usual.none { it.name == "Big Fund" })
         assertTrue(step.usual.isNotEmpty() && step.usual.all { it.isDonation && !it.isTaxOnly })
         assertTrue(nextSteps(input(stored, 900.0, setOf(step.key))).isEmpty())
         assertTrue(nextSteps(input(stored, 900.0).copy(balanceKnown = false)).isEmpty())
         assertTrue(nextSteps(input(stored, balance = -50.0)).isEmpty())
+    }
+
+    @Test
+    fun `a donation of just what is owed is suggested, however the sum came out`() {
+        val stored = irregular("Yad Eliezer", 180) +
+            entry("2026-11-18", "Acme", 1800, donation = false)
+        val step = nextSteps(input(stored, balance = 180 - 1e-9)).single() as NextStep.GiveMaser
+        assertEquals(listOf("Yad Eliezer"), step.usual.map { it.name })
+        assertTrue(nextSteps(input(stored, balance = 179.99)).isEmpty())
     }
 
     @Test
@@ -102,12 +111,12 @@ class NextStepsTest {
         val before = monthly("Vaad", 70, day = 15, months = 8..10)
         val changed = entry("2026-11-15", "Vaad", 700)
         val step = nextSteps(input(before + changed)).single()
-        assertEquals(NextStep.AmountChanged(changed, 70F), step)
+        assertEquals(NextStep.AmountChanged(changed, 70.0), step)
         assertTrue(nextSteps(input(before + changed, dismissed = setOf(step.key))).isEmpty())
-        assertTrue(nextSteps(input(before + changed.copy(amount = 70F))).isEmpty())
+        assertTrue(nextSteps(input(before + changed.copy(amount = 70.0))).isEmpty())
         assertTrue(nextSteps(input(before + changed.copy(currency = "USD"))).isEmpty())
         // Pay that differs every month has no usual amount.
-        val varies = before.mapIndexed { index, entry -> entry.copy(amount = 70F + index) }
+        val varies = before.mapIndexed { index, entry -> entry.copy(amount = 70.0 + index) }
         assertTrue(nextSteps(input(varies + changed)).isEmpty())
     }
 
@@ -119,7 +128,7 @@ class NextStepsTest {
             assertTrue(day, nextSteps(input(regular + extra)).isEmpty())
             // Without this month's regular one, it may be that one with another amount.
             val step = nextSteps(input(regular.dropLast(1) + extra)).single()
-            assertEquals(NextStep.AmountChanged(extra, 700F), step)
+            assertEquals(NextStep.AmountChanged(extra, 700.0), step)
         }
     }
 

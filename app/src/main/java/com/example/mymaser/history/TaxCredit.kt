@@ -64,8 +64,8 @@ fun taxYearCredit(
     return TaxYearCredit(
         year = year,
         eligible =
-            inYear.filter { it.isTaxCreditDonation }.sumOf { it.amount.toDouble() } + extraEligible,
-        income = inYear.filter { !it.isDonation }.sumOf { it.amount.toDouble() } + extraIncome
+            inYear.filter { it.isTaxCreditDonation }.sumOf { it.amount } + extraEligible,
+        income = inYear.filter { !it.isDonation }.sumOf { it.amount } + extraIncome
     )
 }
 

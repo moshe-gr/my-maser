@@ -42,7 +42,7 @@ import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.YearPace
 import kotlin.math.abs
 
-private const val ZERO_TOLERANCE = 0.005f
+private const val ZERO_TOLERANCE = 0.005
 
 /** How much lighter than the card the forecast at its foot is. */
 private const val FOOTER_ALPHA = 0.1f
@@ -53,9 +53,9 @@ private const val FOOTER_ALPHA = 0.1f
  */
 @Composable
 fun BalanceCard(
-    total: Float,
-    countFrom: Float,
-    onShown: (Float) -> Unit,
+    total: Double,
+    countFrom: Double,
+    onShown: (Double) -> Unit,
     forecast: YearEndForecast?,
     pace: YearPace?,
     onForecast: () -> Unit,
@@ -92,13 +92,15 @@ fun BalanceCard(
 }
 
 @Composable
-private fun Balance(total: Float, countFrom: Float, onShown: (Float) -> Unit) {
-    val counted = remember { Animatable(countFrom) }
+private fun Balance(total: Double, countFrom: Double, onShown: (Double) -> Unit) {
+    val counted = remember { Animatable(countFrom.toFloat()) }
     LaunchedEffect(total) {
-        counted.animateTo(total, MaserMotion.totalCount)
+        counted.animateTo(total.toFloat(), MaserMotion.totalCount)
         onShown(total)
     }
 
+    // An animation counts in Floats, too coarse for the amount it ends at.
+    val shown = if (counted.value == total.toFloat()) total else counted.value.toDouble()
     val owes = total > ZERO_TOLERANCE
     val label = stringResource(
         when {
@@ -107,7 +109,7 @@ private fun Balance(total: Float, countFrom: Float, onShown: (Float) -> Unit) {
             else -> R.string.maser_all_given
         }
     )
-    val finalAmount = formatCurrency(abs(total).toDouble(), trimWholeDecimals = true)
+    val finalAmount = formatCurrency(abs(total), trimWholeDecimals = true)
     val amountStyle = MaterialTheme.typography.displayLarge
 
     Column(
@@ -130,7 +132,7 @@ private fun Balance(total: Float, countFrom: Float, onShown: (Float) -> Unit) {
             Text(label, style = MaterialTheme.typography.titleMedium)
         }
         BasicText(
-            text = formatCurrency(abs(counted.value).toDouble(), trimWholeDecimals = true),
+            text = formatCurrency(abs(shown), trimWholeDecimals = true),
             modifier = Modifier.fillMaxWidth(),
             style = amountStyle.tabular.copy(color = LocalContentColor.current),
             maxLines = 1,
@@ -185,16 +187,16 @@ private fun BalanceCardPreview() {
     MaserPreview {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             BalanceCard(
-                total = 1234567.5f,
-                countFrom = 1234567.5f,
+                total = 1234567.5,
+                countFrom = 1234567.5,
                 onShown = {},
                 forecast = YearEndForecast(start = 1234.0, balance = 900.0, monthlyToClear = 300.0),
                 pace = YearPace(income = 90000.0, given = 6480.0, owed = 9000.0),
                 onForecast = {}
             )
             BalanceCard(
-                total = 0f,
-                countFrom = 0f,
+                total = 0.0,
+                countFrom = 0.0,
                 onShown = {},
                 forecast = null,
                 pace = null,

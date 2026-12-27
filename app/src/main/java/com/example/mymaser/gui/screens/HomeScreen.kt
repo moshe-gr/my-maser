@@ -73,9 +73,9 @@ private const val RECENT_ENTRIES = 4
 @Composable
 fun HomeScreen(
     history: List<History>?,
-    totalMaser: Float?,
-    lastShownTotal: Float?,
-    onTotalShown: (Float) -> Unit,
+    totalMaser: Double?,
+    lastShownTotal: Double?,
+    onTotalShown: (Double) -> Unit,
     onAddIncome: () -> Unit,
     onAddDonation: () -> Unit,
     onOpenEntry: (History) -> Unit,
@@ -265,11 +265,11 @@ private fun HomePreview() {
     MaserPreview {
         HomeScreen(
             history = listOf(
-                History(1, now, "Yad Eliezer", 180F, isDonation = true, taxCredit = true),
-                History(2, now, "Salary", 12000F),
-                History(3, now, "עזר מציון", 8460.5F, isDonation = true)
+                History(1, now, "Yad Eliezer", 180.0, isDonation = true, taxCredit = true),
+                History(2, now, "Salary", 12000.0),
+                History(3, now, "עזר מציון", 8460.5, isDonation = true)
             ),
-            totalMaser = 1234.5f,
+            totalMaser = 1234.5,
             lastShownTotal = null,
             onTotalShown = {},
             onAddIncome = {},
@@ -294,7 +294,7 @@ private fun HomeEmptyPreview() {
     MaserPreview {
         HomeScreen(
             history = emptyList(),
-            totalMaser = 0f,
+            totalMaser = 0.0,
             lastShownTotal = null,
             onTotalShown = {},
             onAddIncome = {},

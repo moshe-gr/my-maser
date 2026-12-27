@@ -13,7 +13,7 @@ data class Prediction(
     val name: String,
     val isDonation: Boolean,
     val expectedDate: LocalDate,
-    val amount: Float,
+    val amount: Double,
     val currency: String,
     val status: DueStatus,
     val isTaxOnly: Boolean = false,

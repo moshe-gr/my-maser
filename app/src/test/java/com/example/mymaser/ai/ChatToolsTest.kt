@@ -42,21 +42,21 @@ class ChatToolsTest {
             id = 1,
             timeStamp = at(2026, 1, 10),
             name = "Acme",
-            amount = 10_000F,
+            amount = 10_000.0,
             maserPercentage = 10F
         ),
         History(
             id = 2,
             timeStamp = at(2026, 2, 10),
             name = "Acme",
-            amount = 10_000F,
+            amount = 10_000.0,
             maserPercentage = 10F
         ),
         History(
             id = 3,
             timeStamp = at(2026, 2, 15),
             name = "Yad Eliezer",
-            amount = 500F,
+            amount = 500.0,
             isDonation = true,
             maserPercentage = 10F,
             taxCredit = true
@@ -65,7 +65,7 @@ class ChatToolsTest {
             id = 4,
             timeStamp = at(2026, 3, 1),
             name = "Kupat Ha'ir",
-            amount = 300F,
+            amount = 300.0,
             isDonation = true,
             maserPercentage = 10F
         ),
@@ -73,7 +73,7 @@ class ChatToolsTest {
             id = 5,
             timeStamp = at(2025, 12, 31),
             name = "Yad Eliezer",
-            amount = 999F,
+            amount = 999.0,
             isDonation = true,
             maserPercentage = 10F
         )
@@ -82,7 +82,7 @@ class ChatToolsTest {
         id = 6,
         timeStamp = at(2026, 2, 20),
         name = "Shul",
-        amount = 200F,
+        amount = 200.0,
         isDonation = true,
         isTaxOnly = true,
         taxCredit = true
@@ -96,7 +96,7 @@ class ChatToolsTest {
         shekelEntries = entries
     )
 
-    private fun donation(name: String, amount: Float, time: Long, taxCredit: Boolean = false) =
+    private fun donation(name: String, amount: Double, time: Long, taxCredit: Boolean = false) =
         History(
             timeStamp = time,
             name = name,
@@ -162,7 +162,7 @@ class ChatToolsTest {
                 id = 100 + it,
                 timeStamp = at(2026, 5, it),
                 name = "Charity $it",
-                amount = 10F * it,
+                amount = 10.0 * it,
                 isDonation = true
             )
         }
@@ -208,8 +208,8 @@ class ChatToolsTest {
     fun `grouped totals keep names with equal totals apart, and order names inside a month`() {
         val equal = data.copy(
             entries = listOf("A" to 1, "B" to 2, "A" to 3, "B" to 4).map { [name, month] ->
-                donation(name, 50F, at(2026, month, 1))
-            } + donation("C", 70F, at(2026, 1, 5))
+                donation(name, 50.0, at(2026, month, 1))
+            } + donation("C", 70.0, at(2026, 1, 5))
         )
 
         fun groups(first: String, second: String) = ChatTools
@@ -229,9 +229,9 @@ class ChatToolsTest {
     fun `names are counted once whatever quote marks they have, apart when paying and receiving`() {
         val names = data.copy(
             entries = listOf(
-                donation("חב\"ד", 50F, at(2026, 5, 5)),
-                donation("חב״ד", 20F, at(2026, 6, 5)),
-                donation("Acme", 5F, at(2026, 6, 6)),
+                donation("חב\"ד", 50.0, at(2026, 5, 5)),
+                donation("חב״ד", 20.0, at(2026, 6, 5)),
+                donation("Acme", 5.0, at(2026, 6, 6)),
                 entries.first()
             )
         )
@@ -254,10 +254,10 @@ class ChatToolsTest {
     fun `legal forms of one name are totalled together, with the other spellings given`() {
         val names = data.copy(
             entries = listOf(
-                donation("עמותת שחר טוב", 50F, at(2026, 5, 5)),
-                donation("שחר טוב", 20F, at(2026, 6, 5)),
-                donation("Chabad Haifa", 5F, at(2026, 6, 6)),
-                donation("Chabad Tel Aviv", 4F, at(2026, 6, 6))
+                donation("עמותת שחר טוב", 50.0, at(2026, 5, 5)),
+                donation("שחר טוב", 20.0, at(2026, 6, 5)),
+                donation("Chabad Haifa", 5.0, at(2026, 6, 6)),
+                donation("Chabad Tel Aviv", 4.0, at(2026, 6, 6))
             )
         )
         val groups = ChatTools.run(ChatTools.GROUPED, args("group_by" to "name"), names)
@@ -277,7 +277,7 @@ class ChatToolsTest {
     @Test
     fun `lists of more than 200 names are cut and say so`() {
         val many = (1..201).map {
-            donation("Org $it", it.toFloat(), at(2026, 6, 1), taxCredit = true)
+            donation("Org $it", it.toDouble(), at(2026, 6, 1), taxCredit = true)
         }
         val all = data.copy(entries = many, shekelEntries = many)
         val grouped = ChatTools.run(ChatTools.GROUPED, args("group_by" to "name"), all)
@@ -679,12 +679,12 @@ class ChatToolsTest {
     fun `the tax credit is worked out in shekels whatever currency is shown`() {
         val dollars = data.copy(
             entries = listOf(
-                donation("Yad Eliezer", 135.14F, at(2026, 2, 15), taxCredit = true)
+                donation("Yad Eliezer", 135.14, at(2026, 2, 15), taxCredit = true)
                     .copy(currency = "USD")
             ),
             currency = "USD",
             shekelEntries =
-                listOf(donation("Yad Eliezer", 500F, at(2026, 2, 15), taxCredit = true)),
+                listOf(donation("Yad Eliezer", 500.0, at(2026, 2, 15), taxCredit = true)),
             shekelsWaitingForRates = 3
         )
         val credit = ChatTools.run(ChatTools.TAX_CREDIT, args(), dollars)
@@ -706,7 +706,7 @@ class ChatToolsTest {
     @Test
     fun `the projected credit counts recurring donations without recurring income`() {
         val monthly =
-            (1..10).map { donation("Pledge", 100F, at(2026, it, 25), taxCredit = true) }
+            (1..10).map { donation("Pledge", 100.0, at(2026, it, 25), taxCredit = true) }
         val pledges = data.copy(entries = monthly, shekelEntries = monthly)
         val result = ChatTools.run(ChatTools.TAX_CREDIT, args(), pledges)
         assertEquals(350.0, result["estimated_credit"])
@@ -731,7 +731,7 @@ class ChatToolsTest {
     @Test
     fun `amounts with cents are found by their exact amount`() {
         val cents = data.copy(
-            entries = listOf(49.90F, 19.99F, 135.1351F).map {
+            entries = listOf(49.90, 19.99, 135.1351).map {
                 donation("Shul", it, at(2026, 5, 5))
             }
         )
@@ -767,7 +767,7 @@ class ChatToolsTest {
 
     @Test
     fun `the name filter ignores which quote marks are used`() {
-        val chabad = data.copy(entries = listOf(donation("חב\"ד", 50F, at(2026, 5, 5))))
+        val chabad = data.copy(entries = listOf(donation("חב\"ד", 50.0, at(2026, 5, 5))))
         listOf("חב\"ד", "חב״ד", "חבד").forEach { name ->
             val result = ChatTools.run(ChatTools.FIND, args("name" to name), chabad)
             assertEquals(1, result["total_matching"])
@@ -777,7 +777,7 @@ class ChatToolsTest {
     @Test
     fun `find entries returns 50 rows by default and never more than 100`() {
         val many = data.copy(
-            entries = (1..120).map { donation("Shul", it.toFloat(), at(2026, 5, 5) + it) }
+            entries = (1..120).map { donation("Shul", it.toDouble(), at(2026, 5, 5) + it) }
         )
 
         fun find(vararg pairs: Pair<String, Any?>) =
@@ -806,15 +806,15 @@ class ChatToolsTest {
 
     @Test
     fun `a comparison returns every kind of difference with its count`() {
-        fun entry(name: String, amount: Float, day: Int) =
+        fun entry(name: String, amount: Double, day: Int) =
             donation(name, amount, at(2026, 6, day), taxCredit = true)
         val records = listOf(
-            entry("Same", 10F, 1),
-            entry("Amount", 20F, 2),
-            entry("Date", 30F, 3),
-            entry("Ezer Mizion", 40F, 4),
-            entry("Unmarked", 50F, 5).copy(taxCredit = false),
-            entry("Record", 60F, 6)
+            entry("Same", 10.0, 1),
+            entry("Amount", 20.0, 2),
+            entry("Date", 30.0, 3),
+            entry("Ezer Mizion", 40.0, 4),
+            entry("Unmarked", 50.0, 5).copy(taxCredit = false),
+            entry("Record", 60.0, 6)
         )
 
         fun item(name: String, amount: Number, day: Int) =
@@ -856,12 +856,12 @@ class ChatToolsTest {
         val items = (1..130).map {
             mapOf("name" to "Org $it", "amount" to it, "date" to "2026-06-01")
         }
-        val records = items.map { donation(it["name"].toString(), 1000F, at(2026, 6, 1)) }
+        val records = items.map { donation(it["name"].toString(), 1000.0, at(2026, 6, 1)) }
         val result = compare(items, "tax_credit", data.copy(shekelEntries = records))
         val unpaired = result.rows("only_in_document")
         assertEquals(100, unpaired.size)
         assertEquals(130, result["only_in_document_count"])
-        val named = records.map { it.copy(amount = it.name.removePrefix("Org ").toFloat()) }
+        val named = records.map { it.copy(amount = it.name.removePrefix("Org ").toDouble()) }
         val unmarked = compare(items, "tax_credit", data.copy(shekelEntries = named))
         assertEquals(
             listOf("in_records_but_not_marked_tax_credit"),
@@ -929,7 +929,7 @@ class ChatToolsTest {
 
     @Test
     fun `a document in another currency is compared in its own`() {
-        fun income(amount: Float, currency: String) = History(
+        fun income(amount: Double, currency: String) = History(
             timeStamp = at(2026, 3, 9),
             name = "Acme",
             amount = amount,
@@ -937,13 +937,13 @@ class ChatToolsTest {
             currency = currency
         )
         val dollars = data.copy(
-            entries = listOf(income(2700F, "USD")),
+            entries = listOf(income(2700.0, "USD")),
             currency = "USD",
             inCurrency = {
                 if (it == "ILS") {
-                    DisplayHistory(listOf(income(10_000F, "ILS"), income(5F, "GBP")), 1)
+                    DisplayHistory(listOf(income(10_000.0, "ILS"), income(5.0, "GBP")), 1)
                 } else {
-                    DisplayHistory(listOf(income(2700F, "USD")), 1)
+                    DisplayHistory(listOf(income(2700.0, "USD")), 1)
                 }
             }
         )
@@ -977,9 +977,9 @@ class ChatToolsTest {
     @Test
     fun `separate receipts don't bring in other organisations' donations, in follow-ups too`() {
         val records = listOf(
-            donation("Yad Eliezer", 500F, at(2026, 2, 15), taxCredit = true),
-            donation("Kupat Ha'ir", 300F, at(2026, 3, 1), taxCredit = true),
-            donation("Shul", 40F, at(2026, 4, 1), taxCredit = true)
+            donation("Yad Eliezer", 500.0, at(2026, 2, 15), taxCredit = true),
+            donation("Kupat Ha'ir", 300.0, at(2026, 3, 1), taxCredit = true),
+            donation("Shul", 40.0, at(2026, 4, 1), taxCredit = true)
         )
         val all = data.copy(entries = records, shekelEntries = records)
         val items = listOf(

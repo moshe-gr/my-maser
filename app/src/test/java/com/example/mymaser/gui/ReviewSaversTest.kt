@@ -41,7 +41,7 @@ class ReviewSaversTest {
         ChangeReview(emptyList(), emptyList(), deletes.toList(), emptyList())
 
     private fun added(name: String) =
-        ReviewEntry(ExtractedEntry(true, name, 100F, "ILS", date = null), documentName = name)
+        ReviewEntry(ExtractedEntry(true, name, 100.0, "ILS", date = null), documentName = name)
 
     @Test
     fun `choices come back for the same review only`() {
@@ -124,7 +124,7 @@ class ReviewSaversTest {
 
     @Test
     fun `the parts of a split are chosen together, and nothing else with them`() {
-        val changes = listOf(1, 2).map { EntryChange(History(it), History(it, amount = 5F)) }
+        val changes = listOf(1, 2).map { EntryChange(History(it), History(it, amount = 5.0)) }
         val items = listOf(added("Vaad").copy(splitOf = 1), added("Shul"))
         val review = ChangeReview(items, changes, emptyList(), emptyList())
         val edits = mutableListOf(true, true)

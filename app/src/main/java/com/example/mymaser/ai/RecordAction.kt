@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.core.isUsableAmount
 import com.example.mymaser.document.normalizeCurrency
 import java.time.DateTimeException
 import java.time.LocalDate
@@ -149,7 +150,7 @@ private class ActionReader(form: JsonObject, private val today: LocalDate) {
         require(period == QueryPeriod.AllTime || period.range(today) == DayRange(date, date))
         return RecordAction.Add(
             name = requireNotNull(fields.name()),
-            amount = requireNotNull(patch.amount).toDouble(),
+            amount = requireNotNull(patch.amount),
             of = of,
             currency = currency,
             date = date,
@@ -186,8 +187,7 @@ private class ActionReader(form: JsonObject, private val today: LocalDate) {
         ) { it }
         return EntryPatch(
             name = fields.name(ActionFields.SET_NAME),
-            amount = fields.amount(ActionFields.SET_AMOUNT)?.toFloat()
-                ?.also { require(it.isFinite() && it > 0) },
+            amount = fields.amount(ActionFields.SET_AMOUNT)?.also { require(isUsableAmount(it)) },
             date = fields.day(ActionFields.SET_DATE)?.also { require(!it.isAfter(today)) },
             isTaxOnly = type?.let { it == ActionFields.TAX_ONLY },
             taxCredit = yesOr(ActionFields.SET_TAX_CREDIT, ActionFields.NO)

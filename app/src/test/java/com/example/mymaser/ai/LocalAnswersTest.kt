@@ -17,7 +17,7 @@ class LocalAnswersTest {
     private fun donation(
         year: Int,
         month: Int,
-        amount: Float,
+        amount: Double,
         taxOnly: Boolean = false,
         taxCredit: Boolean = false
     ) = History(
@@ -45,9 +45,9 @@ class LocalAnswersTest {
         val given = answerLocally(
             SuggestedQuestion.GivenThisYear,
             data(
-                donation(2025, 12, 999F),
-                donation(2026, 1, 100F),
-                donation(2026, 3, 40F, taxOnly = true)
+                donation(2025, 12, 999.0),
+                donation(2026, 1, 100.0),
+                donation(2026, 3, 40.0, taxOnly = true)
             )
         )
         assertEquals(LocalAnswer.GivenThisYear(2026, 140.0, 40.0, 2, waitingForRates = 2), given)
@@ -63,7 +63,7 @@ class LocalAnswersTest {
 
     @Test
     fun `the tax credit is worked out in shekels, as the chat's tool gives it`() {
-        val data = data(donation(2026, 1, 1000F, taxCredit = true), donation(2026, 2, 500F))
+        val data = data(donation(2026, 1, 1000.0, taxCredit = true), donation(2026, 2, 500.0))
         val answer = answerLocally(SuggestedQuestion.TaxCredit, data) as LocalAnswer.TaxCredit
         val tool = ChatTools.run(ChatTools.TAX_CREDIT, emptyMap(), data)
         assertEquals(350.0, answer.current.credit, 0.001)
@@ -75,10 +75,10 @@ class LocalAnswersTest {
     @Test
     fun `the best month is over all years, the latest one when several are equal`() {
         val data = data(
-            donation(2025, 5, 100F),
-            donation(2025, 5, 200F),
-            donation(2026, 5, 250F),
-            donation(2026, 6, 300F)
+            donation(2025, 5, 100.0),
+            donation(2025, 5, 200.0),
+            donation(2026, 5, 250.0),
+            donation(2026, 6, 300.0)
         )
         assertEquals(
             LocalAnswer.BestMonth(YearMonth.of(2026, 6), 300.0, 1, waitingForRates = 2),

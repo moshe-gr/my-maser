@@ -4,6 +4,7 @@ import androidx.compose.runtime.saveable.SaverScope
 import com.example.mymaser.gui.components.AmountInput
 import com.example.mymaser.history.AmountSuggestion
 import com.example.mymaser.history.Prefill
+import com.example.mymaser.history.QuickNote
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -11,8 +12,8 @@ import org.junit.Test
 /** What picking a name on the add form does to the amount, which may be there before the name. */
 class AmountInputTest {
 
-    private val dollars = AmountSuggestion(3000F, "USD")
-    private val shekels = AmountSuggestion(180F, "ILS")
+    private val dollars = AmountSuggestion(3000.0, "USD")
+    private val shekels = AmountSuggestion(180.0, "ILS")
 
     private fun AmountInput.shown() = text to currency
 
@@ -43,7 +44,7 @@ class AmountInputTest {
         val empty = AmountInput().apply { choose("EUR") }
         empty.follow("US client", true, dollars)
         assertEquals("" to "EUR", empty.shown())
-        empty.follow("Shul", true, AmountSuggestion(50F, "EUR"))
+        empty.follow("Shul", true, AmountSuggestion(50.0, "EUR"))
         assertEquals("50" to "EUR", empty.shown())
     }
 
@@ -65,13 +66,13 @@ class AmountInputTest {
     @Test
     fun `an amount the user stated stays with any name`() {
         val input = AmountInput()
-        input.fill(Prefill("Yad Eliezer", 500F, null, isDonation = true, isStated = true))
+        input.fill(Prefill("Yad Eliezer", 500.0, null, isDonation = true, isStated = true))
         input.follow("Yad Eliezer", true, shekels)
         assertEquals("500" to "ILS", input.shown())
         input.follow("US client", true, dollars)
         assertEquals("500" to "USD", input.shown())
 
-        val euros = Prefill("Yad Eliezer", 500F, "EUR", isDonation = true, isStated = true)
+        val euros = Prefill("Yad Eliezer", 500.0, "EUR", isDonation = true, isStated = true)
         input.fill(euros.copy(isCurrencyStated = true))
         input.follow("US client", true, dollars)
         assertEquals("500" to "EUR", input.shown())
@@ -80,7 +81,7 @@ class AmountInputTest {
     @Test
     fun `a currency the user didn't state gives way to another name's, but the amount stays`() {
         val input = AmountInput()
-        input.fill(Prefill("Yad Eliezer", 500F, "ILS", isDonation = true, isStated = true))
+        input.fill(Prefill("Yad Eliezer", 500.0, "ILS", isDonation = true, isStated = true))
         input.follow("Yad Eliezer", true, dollars)
         assertEquals("500" to "ILS", input.shown())
         input.follow("US client", true, dollars)
@@ -110,7 +111,7 @@ class AmountInputTest {
     @Test
     fun `whose amount it is outlives a restart`() {
         val input = AmountInput()
-        input.fill(Prefill("Yad Eliezer", 200F, "ILS", isDonation = true))
+        input.fill(Prefill("Yad Eliezer", 200.0, "ILS", isDonation = true))
         val saved = with(AmountInput.Saver) { SaverScope { true }.save(input) }
         val restored = AmountInput.Saver.restore(saved!!)!!
         restored.follow("Yad Eliezer", true, shekels)
@@ -120,9 +121,18 @@ class AmountInputTest {
     }
 
     @Test
+    fun `a note saved before amounts were exact is still read`() {
+        // The text, its currency and what's known of them, then the note, its amount second.
+        val saved = listOf("19.99", null, "", false, null, "gave {amount}", 19.99F, "ILS", true) +
+            listOf(null, null)
+        val note = AmountInput.Saver.restore(saved)!!.note!!
+        assertEquals(QuickNote("gave {amount}", 19.99, "ILS", true), note)
+    }
+
+    @Test
     fun `an expected amount stays with its own name only`() {
         val input = AmountInput()
-        input.fill(Prefill("Yad Eliezer", 200F, "ILS", isDonation = true))
+        input.fill(Prefill("Yad Eliezer", 200.0, "ILS", isDonation = true))
         input.follow("Yad Eliezer", true, shekels)
         assertEquals("200" to "ILS", input.shown())
         input.follow("US client", true, dollars)

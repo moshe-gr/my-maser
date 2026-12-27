@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mymaser.R
 import com.example.mymaser.core.formatAmountInput
 import com.example.mymaser.core.sanitizeAmountInput
+import com.example.mymaser.core.toExact
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.ScreenColumn
@@ -210,7 +211,7 @@ private fun MaserPercentageSetting(percentage: Float, onChange: (Float) -> Unit)
     var customChosen by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val showCustom = customChosen ?: !isPreset
     var customText by rememberSaveable(showCustom) {
-        mutableStateOf(if (isPreset) "" else formatAmountInput(percentage))
+        mutableStateOf(if (isPreset) "" else formatAmountInput(percentage.toExact()))
     }
     val customValue = customText.toFloatOrNull()
     val customError = customText.isNotEmpty() &&
@@ -223,7 +224,7 @@ private fun MaserPercentageSetting(percentage: Float, onChange: (Float) -> Unit)
         if (!(customChosen ?: !isPreset)) return
         val typed = customText.toFloatOrNull()?.takeIf(::isValidMaserPercentage)
         when (typed) {
-            null -> customText = if (isPreset) "" else formatAmountInput(percentage)
+            null -> customText = if (isPreset) "" else formatAmountInput(percentage.toExact())
             percentage -> Unit
             else -> onChange(typed)
         }

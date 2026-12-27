@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.core.formatAmountInput
 import com.example.mymaser.core.sanitizeAmountInput
+import com.example.mymaser.core.withoutFloatNoise
 import com.example.mymaser.currency.formatCurrency
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.theme.MaserMotion
@@ -130,7 +131,7 @@ class AmountInput(
     /** Starts over from [prefill]; an amount the user stated counts as typed. */
     fun fill(prefill: Prefill) {
         set(
-            text = prefill.amount?.takeIf { it > 0F }?.let(::formatAmountInput).orEmpty(),
+            text = prefill.amount?.takeIf { it > 0 }?.let(::formatAmountInput).orEmpty(),
             currency = prefill.currency
         )
         if (prefill.isStated) autoFilled = null
@@ -200,7 +201,7 @@ private fun noteFrom(saved: List<Any?>): QuickNote? = if (saved.isEmpty()) {
 } else {
     QuickNote(
         template = saved[0] as String,
-        amount = saved[1] as Float,
+        amount = (saved[1] as Number).toDouble().withoutFloatNoise(),
         currency = saved[2] as String?,
         namesCurrency = saved[3] as Boolean,
         readAs = (saved[4] as String?)?.let { Prefill(it, null, null, saved[5] as Boolean) }
@@ -240,8 +241,8 @@ fun EntryForm(
 
     val currency = amountInput.currency ?: displayCurrency
     val rate = chosenRate ?: maserPercentage
-    val amount = amountInput.text.toFloatOrNull() ?: 0F
-    val canSave = amount > 0F && name.isNotBlank()
+    val amount = amountInput.text.toDoubleOrNull() ?: 0.0
+    val canSave = amount > 0 && name.isNotBlank()
     val suggestions = remember(names, name) { matchSuggestions(names, name, MAX_SUGGESTIONS) }
 
     fun followName(newName: String) {
@@ -252,7 +253,7 @@ fun EntryForm(
         name = suggestion
         followName(suggestion)
         menuOpen = false
-        val usual = onSuggestionPicked(suggestion)?.takeIf { it.amount > 0F }
+        val usual = onSuggestionPicked(suggestion)?.takeIf { it.amount > 0 }
         amountInput.follow(suggestion, isDonation, usual)
         if (amountInput.text.isEmpty()) amountFocus.requestFocus() else focusManager.clearFocus()
     }
@@ -301,7 +302,7 @@ fun EntryForm(
         EntryWarningDialog(
             warning = current,
             name = name.trim(),
-            amount = formatCurrency(amount.toDouble(), currencyCode = currency),
+            amount = formatCurrency(amount, currencyCode = currency),
             onSaveAnyway = {
                 warning = null
                 save()
@@ -328,10 +329,10 @@ fun EntryForm(
                         if (isDonation) R.string.type_donation else R.string.type_income
                     ),
                     supporting = when {
-                        !isDonation && amount > 0F -> stringResource(
+                        !isDonation && amount > 0 -> stringResource(
                             R.string.adds_to_maser,
                             formatCurrency(
-                                maserDelta(amount, false, rate).toDouble(),
+                                maserDelta(amount, false, rate),
                                 currencyCode = currency
                             )
                         )
@@ -529,7 +530,7 @@ private fun LastEntryRow(isDonation: Boolean, lastEntry: History?) {
         stringResource(
             R.string.last_income_donation_info,
             it.name,
-            formatCurrency(it.amount.toDouble(), currencyCode = it.currency)
+            formatCurrency(it.amount, currencyCode = it.currency)
         )
     } ?: stringResource(R.string.no_information_yet)
 
@@ -568,7 +569,7 @@ private fun IncomeFormPreview() {
         EntryForm(
             isDonation = false,
             names = emptyList(),
-            lastEntry = History(name = "Salary", amount = 12000F),
+            lastEntry = History(name = "Salary", amount = 12000.0),
             onSuggestionPicked = { null },
             onSave = {}
         )

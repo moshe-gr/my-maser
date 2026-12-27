@@ -77,7 +77,7 @@ internal fun List<LocalDate>.hasEntryFor(expected: LocalDate): Boolean = any { d
 }
 
 /** The latest entry of the usual [amount], so a one-off's flags don't stand for the whole source. */
-internal fun List<History>.latestOfAmount(amount: Float, currency: String? = null): History =
+internal fun List<History>.latestOfAmount(amount: Double, currency: String? = null): History =
     filter { it.amount == amount && (currency == null || it.currency == currency) }
         .maxByOrNull { it.timeStamp } ?: maxBy { it.timeStamp }
 
@@ -135,7 +135,7 @@ fun previousPeriodRange(period: SummaryPeriod, now: ZonedDateTime): TimeRange? {
 private fun List<History>.within(range: TimeRange?) =
     if (range == null) this else filter { it.timeStamp in range }
 
-private fun List<History>.sumAmounts() = sumOf { it.amount.toDouble() }
+private fun List<History>.sumAmounts() = sumOf { it.amount }
 
 fun computeNameAnalytics(
     history: List<History>,
@@ -156,13 +156,13 @@ fun computeNameAnalytics(
         entries = inPeriod,
         total = total,
         average = if (inPeriod.isEmpty()) 0.0 else total / inPeriod.size,
-        highest = inPeriod.maxOfOrNull { it.amount.toDouble() },
-        lowest = inPeriod.minOfOrNull { it.amount.toDouble() },
+        highest = inPeriod.maxOfOrNull { it.amount },
+        lowest = inPeriod.minOfOrNull { it.amount },
         firstTime = inPeriod.lastOrNull()?.timeStamp,
         lastTime = inPeriod.firstOrNull()?.timeStamp,
         previousTotal = previousPeriodRange(period, now)?.let { forName.within(it).sumAmounts() },
         shareOfType = if (typeTotal > 0) total / typeTotal else null,
-        maserEffect = inPeriod.sumOf { it.maserDelta.toDouble() },
+        maserEffect = inPeriod.sumOf { it.maserDelta },
         monthly = (MONTHS_IN_CHART - 1 downTo 0).map { back ->
             val month = currentMonth.minusMonths(back.toLong())
             MonthTotal(
@@ -268,7 +268,7 @@ private fun csvField(value: String): String {
     return "\"" + safe.replace("\"", "\"\"") + "\""
 }
 
-private fun Float.csvNumber() = String.format(Locale.ROOT, "%.2f", this)
+private fun Double.csvNumber() = String.format(Locale.ROOT, "%.2f", this)
 
 /**
  * CSV of [entries] as shown (converted), oldest first, with each entry's stored amount and
@@ -294,7 +294,7 @@ fun entriesToCsv(
                 entry.currency,
                 original.amount.csvNumber(),
                 original.currency,
-                entry.maserPercentage.csvNumber(),
+                entry.maserPercentage.toDouble().csvNumber(),
                 entry.maserDelta.csvNumber(),
                 entry.isTaxOnlyDonation.toString(),
                 entry.isTaxCreditDonation.toString(),

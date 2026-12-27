@@ -10,6 +10,7 @@ import androidx.room3.migration.AutoMigrationSpec
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
+import com.example.mymaser.core.withoutFloatNoise
 import com.example.mymaser.currency.ExchangeRate
 import com.example.mymaser.currency.ExchangeRateDao
 import com.example.mymaser.history.History
@@ -17,7 +18,7 @@ import com.example.mymaser.history.HistoryDao
 
 @Database(
     entities = [History::class, ExchangeRate::class, PendingImport::class],
-    version = 10,
+    version = 11,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -27,7 +28,8 @@ import com.example.mymaser.history.HistoryDao
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8, spec = HistoryDb.MarkTaxOnlyAsCredit::class),
         AutoMigration(from = 8, to = 9),
-        AutoMigration(from = 9, to = 10)
+        AutoMigration(from = 9, to = 10),
+        AutoMigration(from = 10, to = 11, spec = HistoryDb.MakeAmountsExact::class)
     ]
 )
 abstract class HistoryDb : RoomDatabase() {
@@ -46,6 +48,27 @@ abstract class HistoryDb : RoomDatabase() {
             connection.execSQL(
                 "UPDATE History SET taxCredit = 1 WHERE isDonation = 1 AND isTaxOnly = 1"
             )
+        }
+    }
+
+    /** Amounts were `Float`s until now; the column is the same, but 19.99 is in it as 19.98999977. */
+    class MakeAmountsExact : AutoMigrationSpec {
+        override suspend fun onPostMigrate(connection: SQLiteConnection) {
+            val amounts = connection.prepare("SELECT id, amount FROM History").use { row ->
+                buildList {
+                    while (row.step()) add(row.getLong(0) to row.getDouble(1))
+                }
+            }
+            connection.prepare("UPDATE History SET amount = ? WHERE id = ?").use { update ->
+                for ([id, stored] in amounts) {
+                    val amount = stored.withoutFloatNoise()
+                    if (amount == stored) continue
+                    update.bindDouble(1, amount)
+                    update.bindLong(2, id)
+                    update.step()
+                    update.reset()
+                }
+            }
         }
     }
 

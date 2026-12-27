@@ -293,7 +293,7 @@ private fun SheetHeader(history: History, modifier: Modifier = Modifier) {
             )
             StatValue(
                 formatSignedCurrency(
-                    history.amount.toDouble(),
+                    history.amount,
                     history.isDonation,
                     history.currency
                 ),
@@ -382,7 +382,7 @@ private fun EntryDetailsPreview() {
         id = 1,
         timeStamp = 1_794_000_000_000,
         name = "Yad Eliezer",
-        amount = 200F,
+        amount = 200.0,
         isDonation = true,
         receipt = "12-AB",
         note = "Not in the 2026 tax report, ask the tax authority",
@@ -434,7 +434,7 @@ private fun StatGrid(history: History, analytics: NameAnalytics, period: Summary
                 StatTile(
                     label = stringResource(R.string.summary_not_counted),
                     value = formatCurrency(
-                        analytics.entries.filter { it.isTaxOnly }.sumOf { it.amount.toDouble() }
+                        analytics.entries.filter { it.isTaxOnly }.sumOf { it.amount }
                     )
                 )
             } else {

@@ -20,7 +20,7 @@ class RecordQuestionsTest {
             id = 1,
             timeStamp = now.minusMonths(1).toInstant().toEpochMilli(),
             name = "יד אליעזר",
-            amount = 180F,
+            amount = 180.0,
             isDonation = true
         )
     )
@@ -120,7 +120,7 @@ class RecordQuestionsTest {
         runBlocking {
             val inEuros = RecordAction.Change(
                 ActionTarget.Matching(RecordQuery(QueryMeasure.Entries, name = "Yad Eliezer")),
-                EntryPatch(amount = 50F),
+                EntryPatch(amount = 50.0),
                 currency = "EUR"
             )
             val questions = RecordQuestions(FakePlanner(action(inEuros)), memory)

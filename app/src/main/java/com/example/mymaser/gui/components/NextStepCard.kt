@@ -56,7 +56,7 @@ private fun NextStep.words(): StepWords = when (this) {
         text = stringResource(
             R.string.step_give_text,
             usual.joinToString(", ") {
-                val amount = formatCurrency((it.amount ?: 0F).toDouble(), true, currency)
+                val amount = formatCurrency(it.amount ?: 0.0, true, currency)
                 "${isolated(it.name)} ($amount)"
             }
         ),
@@ -70,7 +70,7 @@ private fun NextStep.words(): StepWords = when (this) {
         title = stringResource(R.string.step_missed_title, isolated(prediction.name)),
         text = stringResource(
             R.string.step_missed_text,
-            formatCurrency(prediction.amount.toDouble(), currencyCode = prediction.currency),
+            formatCurrency(prediction.amount, currencyCode = prediction.currency),
             prediction.expectedDate.label()
         ),
         action = stringResource(R.string.step_missed_action),
@@ -82,11 +82,11 @@ private fun NextStep.words(): StepWords = when (this) {
         title = stringResource(
             R.string.step_amount_title,
             isolated(entry.name),
-            formatCurrency(entry.amount.toDouble(), currencyCode = entry.currency)
+            formatCurrency(entry.amount, currencyCode = entry.currency)
         ),
         text = stringResource(
             R.string.step_amount_text,
-            formatCurrency(usual.toDouble(), currencyCode = entry.currency)
+            formatCurrency(usual, currencyCode = entry.currency)
         ),
         action = stringResource(R.string.step_amount_action),
         dismiss = stringResource(R.string.step_amount_dismiss)
@@ -109,8 +109,8 @@ private fun NextStepCardPreview() {
             owed = 900.0,
             currency = "ILS",
             usual = listOf(
-                Prefill("Yad Eliezer", 180F, "ILS", isDonation = true),
-                Prefill("עזר מציון", 360F, "ILS", isDonation = true)
+                Prefill("Yad Eliezer", 180.0, "ILS", isDonation = true),
+                Prefill("עזר מציון", 360.0, "ILS", isDonation = true)
             ),
             incomeId = 1
         ),
@@ -119,14 +119,14 @@ private fun NextStepCardPreview() {
                 name = "Yad Eliezer",
                 isDonation = true,
                 expectedDate = LocalDate.of(2026, 10, 5),
-                amount = 180F,
+                amount = 180.0,
                 currency = "ILS",
                 status = DueStatus.Overdue
             )
         ),
         NextStep.AmountChanged(
-            History(name = "Yad Eliezer", amount = 1800F, isDonation = true),
-            usual = 180F
+            History(name = "Yad Eliezer", amount = 1800.0, isDonation = true),
+            usual = 180.0
         ),
         NextStep.ReceiptsMissing(1)
     )

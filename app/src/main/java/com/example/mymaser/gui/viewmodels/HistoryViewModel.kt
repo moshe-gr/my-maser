@@ -115,7 +115,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
     val rateStatus: StateFlow<RateStatus> = currencyRepository.status
 
     /** Null until the first load finishes. */
-    val totalMaser: StateFlow<Float?> = combine(
+    val totalMaser: StateFlow<Double?> = combine(
         display,
         app.balanceSetupFlow(),
         displayCurrency,
@@ -124,12 +124,12 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         if (shown == null || setup == null) {
             null
         } else {
-            maserBalance(shown, setup.adjustment, currency, table).toFloat()
+            maserBalance(shown, setup.adjustment, currency, table)
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** The value Home last settled on, so it can count up to changes made on other tabs. */
-    var lastShownTotal: Float? = null
+    var lastShownTotal: Double? = null
 
     /** Projected year-end balance from recurring sources, or null when nothing recurs. */
     val forecast: StateFlow<YearEndForecast?> =
@@ -144,7 +144,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
             } else {
                 forecastYearEnd(
                     shown.countable(currency),
-                    total.toDouble(),
+                    total,
                     ZonedDateTime.now(),
                     dismissed
                 )
@@ -187,7 +187,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
         nextSteps(
             NextStepInput(
                 stored = list,
-                balance = balance.toDouble(),
+                balance = balance,
                 currency = currency,
                 balanceKnown = shown.unconverted == 0,
                 dismissedPredictions = predictions,
@@ -277,7 +277,7 @@ class HistoryViewModel(private val app: Application) : AndroidViewModel(app) {
     fun chatData(): ChatData? {
         val stored = originals.value ?: return null
         val shown = display.value ?: return null
-        val balance = totalMaser.value?.toDouble() ?: return null
+        val balance = totalMaser.value ?: return null
         val currency = displayCurrency.value
         val shekels = SupportedCurrency.ILS.code
         val table = rates.value

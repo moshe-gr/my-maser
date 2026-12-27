@@ -5,13 +5,9 @@ import com.example.mymaser.history.isMaserDonation
 import com.example.mymaser.history.isTaxCreditDonation
 import com.example.mymaser.history.isTaxOnlyDonation
 import com.example.mymaser.history.localDate
-import kotlin.math.ulp
 
 /** Amounts are shown to the cent, so filters by amount allow for what rounding hides. */
 private const val HALF_CENT = 0.005
-
-/** Large amounts are stored less precisely than to the cent. */
-private val History.slack: Double get() = maxOf(HALF_CENT, amount.ulp.toDouble())
 
 internal fun QuerySubject.includes(entry: History): Boolean = when (this) {
     QuerySubject.Everything -> true
@@ -40,8 +36,8 @@ internal data class EntryFilter(
     fun select(data: ChatData): List<History> = data.entries.filter { entry ->
         entry.localDate(data.now.zone) in range && subjects.all { it.includes(entry) } &&
             (nameKey == null || searchKey(entry.name).contains(nameKey)) &&
-            (min == null || entry.amount + entry.slack >= min) &&
-            (max == null || entry.amount - entry.slack <= max) &&
+            (min == null || entry.amount + HALF_CENT >= min) &&
+            (max == null || entry.amount - HALF_CENT <= max) &&
             (receipt == null || receiptKey(entry.receipt) == receipt) &&
             (!followUp || entry.followUp)
     }

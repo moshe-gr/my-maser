@@ -15,7 +15,7 @@ data class History(
     val id: Int = 0,
     val timeStamp: Long = 0,
     val name: String = "",
-    val amount: Float = 0F,
+    val amount: Double = 0.0,
     val isDonation: Boolean = false,
     /** The percentage in force when the entry was saved, so later edits reverse exactly what it added. */
     @ColumnInfo(defaultValue = "10")

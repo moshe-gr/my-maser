@@ -1,5 +1,6 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.core.isUsableAmount
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.document.MONTH_NAMES
 import com.example.mymaser.history.Prefill
@@ -22,11 +23,11 @@ internal val NUMBER = Regex(
     """(?<![\d.,])(?:(\d{1,3}(?:,\d{3})+)(?:\.(\d+))?|(\d+)(?:\.(\d+)|,(\d{2}))?)(?![.,]?\d)"""
 )
 
-internal fun MatchResult.toAmount(): Float? {
+internal fun MatchResult.toAmount(): Double? {
     val [grouped, groupedPart, plain, plainPart, commaPart] = groupValues.drop(1)
     val whole = grouped.replace(",", "") + plain
     val part = (groupedPart + plainPart + commaPart).ifEmpty { "0" }
-    return "$whole.$part".toFloatOrNull()?.takeIf { it > 0F && it.isFinite() }
+    return "$whole.$part".toDoubleOrNull()?.takeIf(::isUsableAmount)
 }
 
 internal const val CURRENCY_SYMBOLS = "₪$€£"

@@ -228,7 +228,7 @@ private class QueryRun(
     private class Group(val row: AnswerRow, val entries: List<History> = emptyList())
 
     private fun History.value(): Double =
-        (if (query.of == QuerySubject.MaserFromIncome) maserDelta else amount).toDouble()
+        if (query.of == QuerySubject.MaserFromIncome) maserDelta else amount
 
     private fun List<History>.total() = sumOf { it.value() }
 
@@ -488,7 +488,7 @@ internal fun recurringSources(entries: List<History>, data: ChatData): List<Recu
                 name = name,
                 isDonation = latest.isDonation,
                 typicalDay = recurrence.typicalDay,
-                lastAmount = latest.amount.toDouble(),
+                lastAmount = latest.amount,
                 lastDate = latest.localDate(data.now.zone),
                 nextExpected = recurrence.nextExpected
             )

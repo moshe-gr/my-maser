@@ -73,7 +73,7 @@ fun answerLocally(question: SuggestedQuestion, data: ChatData): LocalAnswer = wh
         val best = data.entries.filter { it.isDonation }
             .groupBy { YearMonth.from(it.localDate(data.now.zone)) }
             .map { [month, donations] ->
-                Triple(month, donations.sumOf { it.amount.toDouble() }, donations.size)
+                Triple(month, donations.sumOf { it.amount }, donations.size)
             }
             .maxWithOrNull(compareBy({ it.second }, { it.first }))
         LocalAnswer.BestMonth(

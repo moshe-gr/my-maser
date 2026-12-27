@@ -75,7 +75,7 @@ internal data class ReviewRow(
     val entry: ExtractedEntry get() = item.entry
 
     fun toNewEntry(nowMillis: Long): NewEntry? {
-        val amount = amountText.toFloatOrNull()?.takeIf { it > 0F } ?: return null
+        val amount = amountText.toDoubleOrNull()?.takeIf { it > 0 } ?: return null
         val trimmed = name.trim().takeIf { it.isNotEmpty() } ?: return null
         return NewEntry(
             name = trimmed,
@@ -107,7 +107,7 @@ internal data class ReviewRow(
      * The name is the user's to choose, but another amount or receipt number was a misreading. So
      * is a tax credit the document doesn't give, though one it doesn't mention may be added.
      */
-    private fun isAsRead(amount: Float) =
+    private fun isAsRead(amount: Double) =
         formatAmountInput(amount) == formatAmountInput(entry.amount) &&
             receipt.trim() == entry.receipt.orEmpty().trim() &&
             (taxCredit || entry.layout?.taxCredit != true)
@@ -493,7 +493,7 @@ private fun ReadOnPhonePreview() {
     val entry = ExtractedEntry(
         isDonation = true,
         name = "Yad Eliezer",
-        amount = 180F,
+        amount = 180.0,
         currency = "ILS",
         date = null,
         onPhone = true
@@ -518,7 +518,7 @@ private fun ReviewRowSuggestionPreview() {
     val entry = ExtractedEntry(
         isDonation = true,
         name = "יד שרה",
-        amount = 180F,
+        amount = 180.0,
         currency = "ILS",
         date = LocalDate.of(2026, 9, 14)
     )
@@ -682,7 +682,7 @@ private fun WarningText(warning: EntryWarning) {
 
         is EntryWarning.UnusualAmount -> stringResource(
             R.string.import_warning_unusual,
-            formatCurrency(warning.usual.toDouble(), currencyCode = warning.currency)
+            formatCurrency(warning.usual, currencyCode = warning.currency)
         )
     }
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

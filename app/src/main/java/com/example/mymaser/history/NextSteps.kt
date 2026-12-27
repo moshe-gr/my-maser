@@ -27,7 +27,7 @@ sealed interface NextStep {
     }
 
     /** The last regular entry of a source isn't the [usual] amount. */
-    data class AmountChanged(val entry: History, val usual: Float) : NextStep {
+    data class AmountChanged(val entry: History, val usual: Double) : NextStep {
         override val key = "amount|${entry.id}"
     }
 
@@ -53,6 +53,10 @@ data class NextStepInput(
 private const val MAX_STEPS = 2
 
 private const val MIN_OWED = 1.0
+
+/** Adding up leaves the balance off by a hair, which mustn't hide a donation of just as much. */
+private const val HALF_CENT = 0.005
+
 private const val INCOME_DAYS = 7L
 private const val MAX_USUAL = 3
 private const val USUAL_MIN_ENTRIES = 3
@@ -82,7 +86,7 @@ private fun NextStepInput.daysAgo(entry: History): Long =
 
 /** [due] sources have a card of their own already. */
 private fun NextStepInput.giveMaser(due: Set<Pair<Boolean, String>>): NextStep? {
-    if (!balanceKnown || balance < MIN_OWED) return null
+    if (!balanceKnown || balance < MIN_OWED - HALF_CENT) return null
     val income = stored.filter { !it.isDonation && daysAgo(it) in 0..INCOME_DAYS }
         .maxByOrNull { it.timeStamp } ?: return null
     val thisMonth = YearMonth.from(now)
@@ -108,7 +112,7 @@ private fun NextStepInput.giveMaser(due: Set<Pair<Boolean, String>>): NextStep? 
         val latest = entries.maxBy { it.timeStamp }
         val amount = suggestAmount(entries, latest.name, isDonation = true, now) ?: continue
         // Never more than is owed, which can only be told in the balance's own currency.
-        if (amount.currency != currency || amount.amount > left) continue
+        if (amount.currency != currency || amount.amount > left + HALF_CENT) continue
         left -= amount.amount
         usual += Prefill(
             name = latest.name.trim(),

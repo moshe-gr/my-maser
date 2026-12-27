@@ -83,10 +83,10 @@ fun suggestedAmount(
     name: String,
     isDonation: Boolean,
     now: ZonedDateTime
-): Float? = suggestAmount(entries, name, isDonation, now)?.amount
+): Double? = suggestAmount(entries, name, isDonation, now)?.amount
 
 /** An amount in the currency it was entered in. */
-data class AmountSuggestion(val amount: Float, val currency: String)
+data class AmountSuggestion(val amount: Double, val currency: String)
 
 /** [suggestedAmount] together with its currency; the same number in two currencies votes apart. */
 fun suggestAmount(

@@ -99,7 +99,7 @@ fun postReminder(context: Context, reminder: Reminder): Boolean {
         is Reminder.ExpectedEntry -> {
             val prediction = reminder.prediction
             val amount =
-                formatCurrency(prediction.amount.toDouble(), currencyCode = prediction.currency)
+                formatCurrency(prediction.amount, currencyCode = prediction.currency)
             val open = context.openIntent(DeepLink.OpenForm(prediction.toPrefill()), id)
             val skip = PendingIntent.getBroadcast(
                 context,
