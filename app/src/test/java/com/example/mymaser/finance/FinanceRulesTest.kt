@@ -234,19 +234,25 @@ class FinanceRulesTest {
     @Test
     fun `nothing that talks to Gemini, Gmail or notifications can reach finance data`() {
         val root = File("src/main/java/com/example/mymaser")
-        // Taken from the folders, so a new package is held to this too.
-        val folders = root.listFiles { file -> file.isDirectory }.orEmpty().map { it.name }
-        val packages = folders.toSet() - setOf("finance", "gui")
-        // What matters most is named, as a list that came out empty would pass.
-        val needed = setOf("ai", "gmail", "history", "reminders", "settings")
-        assertEquals("Not checked", emptySet<String>(), needed - packages)
-        val outside = packages
-            .flatMap { File(root, it).walk().filter { file -> file.extension == "kt" } }
+        // Finances with its screens, and what holds the whole app together. Any other file, in a
+        // new package too, is held to this.
+        val mayReach = listOf("finance", "gui/finance", "gui/screens/MainScreen.kt")
+            .map { File(root, it) }
+        mayReach.forEach { assertTrue(it.path, it.exists()) }
+        val outside = root.walk().filter { file ->
+            file.extension == "kt" && file.parentFile != root &&
+                mayReach.none { file.startsWith(it) }
+        }.toList()
+        // What matters most is named, as a list that missed them would pass.
+        val needed = listOf("ai", "gmail", "gui/viewmodels", "history", "reminders", "settings")
+        needed.map { File(root, it) }.forEach { folder ->
+            assertTrue(folder.path, outside.any { it.startsWith(folder) })
+        }
         assertTrue(outside.size > 20)
         // The guard needs only to tell what a statement looks like.
         val allowed = "com.example.mymaser.finance.statement.looksLikeStatement"
         outside.forEach { file ->
-            val reached = Regex("com\\.example\\.mymaser\\.finance[\\w.]*")
+            val reached = Regex("com\\.example\\.mymaser\\.(?:gui\\.)?finance[\\w.]*")
                 .findAll(file.readText()).map { it.value }.filter { it != allowed }.toList()
             assertEquals(file.name, emptyList<String>(), reached)
         }

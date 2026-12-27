@@ -1,6 +1,5 @@
 package com.example.mymaser.history
 
-import com.example.mymaser.ai.QuickNote
 import com.example.mymaser.document.LayoutLesson
 import java.time.LocalDate
 
@@ -105,4 +104,15 @@ fun History.applyEdit(edit: EntryEdit): History = copy(
     note = edit.note.trim(),
     followUp = edit.followUp,
     followUpOn = edit.remindOn?.toEpochDay()?.takeIf { edit.followUp }
+)
+
+/** A quick-add note opened in the form, to learn its wording from what the user saves. */
+data class QuickNote(
+    val template: String,
+    val amount: Float,
+    /** What the form was filled in with. */
+    val currency: String?,
+    val namesCurrency: Boolean,
+    /** What the app makes of the note without having learned it, if anything. */
+    val readAs: Prefill? = null
 )

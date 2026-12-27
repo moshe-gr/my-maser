@@ -1,4 +1,4 @@
-package com.example.mymaser.history
+package com.example.mymaser.data
 
 import android.content.Context
 import androidx.room3.testing.MigrationTestHelper
@@ -6,6 +6,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.mymaser.history.History
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

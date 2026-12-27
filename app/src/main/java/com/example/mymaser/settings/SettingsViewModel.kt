@@ -8,8 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.mymaser.ai.forgetLearned
 import com.example.mymaser.ai.hasLearned
 import com.example.mymaser.core.dataStore
-import com.example.mymaser.currency.CurrencyRepository
-import com.example.mymaser.currency.RateStatus
+import com.example.mymaser.data.CurrencyRepository
+import com.example.mymaser.data.RateStatus
 import com.example.mymaser.gmail.GmailProgress
 import com.example.mymaser.gmail.GmailScheduler
 import com.example.mymaser.gmail.GmailSettings

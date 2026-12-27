@@ -8,9 +8,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.example.mymaser.R
+import com.example.mymaser.currency.formatCurrency
+import com.example.mymaser.currency.formatPercent
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.formatCurrency
-import com.example.mymaser.gui.formatPercent
 import com.example.mymaser.gui.theme.maserColors
 import com.example.mymaser.history.MonthProjection
 import com.example.mymaser.history.MonthTotal

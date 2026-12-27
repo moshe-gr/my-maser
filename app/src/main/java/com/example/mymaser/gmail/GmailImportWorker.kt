@@ -18,7 +18,7 @@ import com.example.mymaser.ai.DocumentImporter
 import com.example.mymaser.ai.GeminiAiClient
 import com.example.mymaser.ai.LockedPdfOpener
 import com.example.mymaser.core.dataStore
-import com.example.mymaser.history.HistoryDb
+import com.example.mymaser.data.HistoryDb
 import com.example.mymaser.preferences.SettingsKeys
 import com.example.mymaser.preferences.aiEnabledFlow
 import com.example.mymaser.preferences.displayCurrencyFlow

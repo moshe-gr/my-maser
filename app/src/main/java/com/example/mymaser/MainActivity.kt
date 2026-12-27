@@ -9,15 +9,15 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
-import com.example.mymaser.ai.ImportViewModel
 import com.example.mymaser.document.deleteOldScans
 import com.example.mymaser.document.isDocumentShare
 import com.example.mymaser.finance.FinanceLock
-import com.example.mymaser.finance.FinanceViewModel
 import com.example.mymaser.gmail.GmailScheduler
+import com.example.mymaser.gui.finance.FinanceViewModel
 import com.example.mymaser.gui.screens.MainScreen
 import com.example.mymaser.gui.screens.NavigationViewModel
 import com.example.mymaser.gui.theme.MaserAppTheme
+import com.example.mymaser.gui.viewmodels.ImportViewModel
 import com.example.mymaser.reminders.ReminderScheduler
 import com.example.mymaser.reminders.createNotificationChannels
 import com.example.mymaser.reminders.toDeepLink

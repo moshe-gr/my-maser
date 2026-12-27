@@ -5,6 +5,7 @@ import com.example.mymaser.R
 import com.example.mymaser.ai.LocalAnswer
 import com.example.mymaser.ai.SuggestedQuestion
 import com.example.mymaser.currency.SupportedCurrency
+import com.example.mymaser.currency.formatCurrency
 import com.example.mymaser.gui.components.forecastText
 import com.example.mymaser.gui.components.monthYearLabel
 import kotlin.math.abs

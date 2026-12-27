@@ -25,7 +25,7 @@ import com.example.mymaser.R
 import com.example.mymaser.core.formatAmountInput
 import com.example.mymaser.core.sanitizeAmountInput
 import com.example.mymaser.currency.SupportedCurrency
-import com.example.mymaser.gui.formatCurrency
+import com.example.mymaser.currency.formatCurrency
 import com.example.mymaser.history.EntryEdit
 import com.example.mymaser.history.History
 import com.example.mymaser.history.followUpDay

@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.currency.formatSignedCurrency
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.Category
@@ -50,7 +51,7 @@ import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.TxnDirection
 import com.example.mymaser.finance.domain.TxnFilter
 import com.example.mymaser.finance.domain.filterTxns
-import com.example.mymaser.finance.domain.isForMaser
+import com.example.mymaser.finance.isForMaser
 import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.minorToAmount
@@ -65,7 +66,6 @@ import com.example.mymaser.gui.components.isLargeText
 import com.example.mymaser.gui.components.isolated
 import com.example.mymaser.gui.components.monthYearLabel
 import com.example.mymaser.gui.components.rememberSheetState
-import com.example.mymaser.gui.formatSignedCurrency
 import com.example.mymaser.gui.screens.SearchField
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews

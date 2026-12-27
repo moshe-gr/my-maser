@@ -41,11 +41,11 @@ import com.example.mymaser.ai.QueryPeriod
 import com.example.mymaser.ai.QuerySubject
 import com.example.mymaser.ai.RecordQuery
 import com.example.mymaser.ai.RowLabel
+import com.example.mymaser.currency.formatCurrency
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.cutNote
 import com.example.mymaser.gui.date
 import com.example.mymaser.gui.details
-import com.example.mymaser.gui.formatCurrency
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.gui.theme.maserColors

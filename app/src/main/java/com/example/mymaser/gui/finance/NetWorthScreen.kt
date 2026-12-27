@@ -38,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.currency.formatCurrency
+import com.example.mymaser.currency.formatSignedCurrency
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.Holding
@@ -60,8 +62,6 @@ import com.example.mymaser.gui.components.isLargeText
 import com.example.mymaser.gui.components.isolated
 import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.gui.components.surfaceCardColors
-import com.example.mymaser.gui.formatCurrency
-import com.example.mymaser.gui.formatSignedCurrency
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.gui.theme.tabular

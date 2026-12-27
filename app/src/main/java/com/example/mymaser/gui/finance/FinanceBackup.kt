@@ -35,8 +35,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.finance.BackupDraft
-import com.example.mymaser.finance.BackupWork
 import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.domain.MIN_BACKUP_PASSWORD_LENGTH
 import com.example.mymaser.finance.domain.PasswordProblem

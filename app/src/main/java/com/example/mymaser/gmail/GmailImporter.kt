@@ -9,6 +9,8 @@ import com.example.mymaser.ai.Unlocked
 import com.example.mymaser.ai.entriesToJson
 import com.example.mymaser.ai.mayHoldAmount
 import com.example.mymaser.ai.toExtracted
+import com.example.mymaser.data.PendingImport
+import com.example.mymaser.data.PendingImportStore
 import com.example.mymaser.document.MIME_PDF
 import com.example.mymaser.preferences.MaserBasis
 import java.io.IOException
@@ -46,17 +48,6 @@ internal const val KEEP_LEFT_OUT_MILLIS = 7L * 24 * 60 * 60 * 1000
 /** Those of [withLeftOut] found at [millis] or later. */
 internal fun Set<String>.foundSince(millis: Long): Set<String> =
     filter { (it.substringBefore(':').toLongOrNull() ?: 0) >= millis }.toSet()
-
-/** What the importer needs to store; [PendingImportDao] in the app. */
-interface PendingImportStore {
-    /** Ids already settled, so not read again; emails waiting for a retry aren't among them. */
-    suspend fun knownIds(ids: List<String>): List<String>
-
-    suspend fun retryIds(ids: List<String>): List<String>
-
-    /** Adds the email, or replaces its retry record. */
-    suspend fun insert(item: PendingImport)
-}
 
 /**
  * [found] emails were added for review and [locked] hold a PDF no saved password opens. [stoppedBy]

@@ -1,5 +1,8 @@
 package com.example.mymaser.ai
 
+import com.example.mymaser.gui.viewmodels.ChatMessage
+import com.example.mymaser.gui.viewmodels.withSaved
+import com.example.mymaser.gui.viewmodels.withUndone
 import com.example.mymaser.history.History
 import com.example.mymaser.history.expectedEntries
 import com.example.mymaser.history.followUpDay

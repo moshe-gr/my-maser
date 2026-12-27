@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.currency.countable
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.components.BalanceCard
 import com.example.mymaser.gui.components.EmptyState
@@ -63,6 +62,7 @@ import com.example.mymaser.history.HomeStats
 import com.example.mymaser.history.YearEndForecast
 import com.example.mymaser.history.YearPace
 import com.example.mymaser.history.computeHomeStats
+import com.example.mymaser.history.countable
 import com.example.mymaser.preferences.DEFAULT_MASER_PERCENTAGE
 import com.example.mymaser.preferences.formatPercentage
 import java.time.ZonedDateTime

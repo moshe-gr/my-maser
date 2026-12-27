@@ -2,6 +2,7 @@ package com.example.mymaser.ai
 
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.Prefill
+import com.example.mymaser.history.QuickNote
 import java.time.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,17 +22,6 @@ data class NotePattern(
     val name: String,
     val isDonation: Boolean,
     val currency: String? = null
-)
-
-/** A quick-add note opened in the form, to learn its wording from what the user saves. */
-data class QuickNote(
-    val template: String,
-    val amount: Float,
-    /** What the form was filled in with. */
-    val currency: String?,
-    val namesCurrency: Boolean,
-    /** What the app makes of the note without having learned it, if anything. */
-    val readAs: Prefill? = null
 )
 
 private const val AMOUNT_SLOT = "{amount}"

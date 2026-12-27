@@ -16,8 +16,8 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.gui.formatCurrency
-import com.example.mymaser.gui.formatSignedCurrency
+import com.example.mymaser.currency.formatCurrency
+import com.example.mymaser.currency.formatSignedCurrency
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.gui.theme.maserColors

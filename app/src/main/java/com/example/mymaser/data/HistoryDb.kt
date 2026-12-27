@@ -1,4 +1,4 @@
-package com.example.mymaser.history
+package com.example.mymaser.data
 
 import android.content.Context
 import androidx.room3.AutoMigration
@@ -12,8 +12,8 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 import com.example.mymaser.currency.ExchangeRate
 import com.example.mymaser.currency.ExchangeRateDao
-import com.example.mymaser.gmail.PendingImport
-import com.example.mymaser.gmail.PendingImportDao
+import com.example.mymaser.history.History
+import com.example.mymaser.history.HistoryDao
 
 @Database(
     entities = [History::class, ExchangeRate::class, PendingImport::class],

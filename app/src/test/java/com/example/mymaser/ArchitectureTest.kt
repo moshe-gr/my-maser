@@ -34,39 +34,6 @@ private val GENERATED = setOf("R", "BuildConfig")
 /** A notification has to name the screen it opens. */
 private val ALLOWED = setOf("reminders/DeepLink.kt -> MainActivity")
 
-/** Still to be untangled. Take out what's fixed, and never add to it. */
-private val KNOWN = setOf(
-    "ai/ImportViewModel.kt -> gmail.PendingImport",
-    "currency/Conversion.kt -> history.History",
-    "currency/Conversion.kt -> history.localDate",
-    "currency/Conversion.kt -> history.maserDelta",
-    "currency/CurrencyRepository.kt -> history.HistoryDb",
-    "currency/CurrencyRepository.kt -> preferences.SettingsKeys",
-    "currency/CurrencyRepository.kt -> preferences.displayCurrency",
-    "finance/domain/MaserGaps.kt -> ai.ExtractedEntry",
-    "finance/domain/MaserGaps.kt -> ai.ReviewEntry",
-    "finance/domain/MaserGaps.kt -> ai.aliasKey",
-    "finance/domain/MaserGaps.kt -> ai.names",
-    "finance/domain/MaserGaps.kt -> ai.prepareReview",
-    "history/HistoryDb.kt -> gmail.PendingImport",
-    "history/HistoryDb.kt -> gmail.PendingImportDao",
-    "history/HistoryViewModel.kt -> ai.AppliedChanges",
-    "history/HistoryViewModel.kt -> ai.ChatData",
-    "history/HistoryViewModel.kt -> ai.ChosenChanges",
-    "history/HistoryViewModel.kt -> ai.addsToUndo",
-    "history/HistoryViewModel.kt -> ai.aliasesFrom",
-    "history/HistoryViewModel.kt -> ai.editsToUndo",
-    "history/HistoryViewModel.kt -> ai.nameAliasesFlow",
-    "history/HistoryViewModel.kt -> ai.rememberNameAliases",
-    "history/HistoryViewModel.kt -> ai.restoreNameAliases",
-    "history/HistoryViewModel.kt -> ai.splitsOf",
-    "history/HistoryViewModel.kt -> reminders.ReminderScheduler",
-    "history/HistoryViewModel.kt -> reminders.reminderSettingsFlow",
-    "history/Prefill.kt -> ai.QuickNote",
-    "reminders/Notifications.kt -> gui.formatCurrency",
-    "reminders/Notifications.kt -> gui.formatPercent"
-)
-
 /** Comments and text, which may name anything. */
 private val NOT_CODE = Regex("(?s:/\\*.*?\\*/)|(?m:^\\s*//.*$)|\"[^\"\\n]*\"")
 private val REFERENCE = Regex("${Regex.escape(APP)}((?:\\.[a-z]\\w*)*)(?:\\.(\\w+))?")
@@ -110,9 +77,8 @@ class ArchitectureTest {
                 .map { [path, symbol] ->
                     "$name -> ${(path + symbol).filter { it.isNotEmpty() }.joinToString(".")}"
                 }
-        }.toSet() - ALLOWED
-        assertEquals("New ones", emptyList<String>(), (wrong - KNOWN).sorted())
-        assertEquals("Fixed, so take them out", emptyList<String>(), (KNOWN - wrong).sorted())
+        }.toSet()
+        assertEquals(ALLOWED, wrong)
     }
 
     private fun File.packages(): List<String> =

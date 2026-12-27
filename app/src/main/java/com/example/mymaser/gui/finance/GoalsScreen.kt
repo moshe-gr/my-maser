@@ -25,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.currency.formatPercent
 import com.example.mymaser.finance.data.Goal
 import com.example.mymaser.finance.domain.GoalState
 import com.example.mymaser.finance.domain.goalState
@@ -38,7 +39,6 @@ import com.example.mymaser.gui.components.TargetBar
 import com.example.mymaser.gui.components.isolated
 import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.gui.components.surfaceCardColors
-import com.example.mymaser.gui.formatPercent
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.gui.theme.tabular

@@ -24,8 +24,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.currency.RateStatus
 import com.example.mymaser.currency.SupportedCurrency
+import com.example.mymaser.data.RateStatus
 import com.example.mymaser.gui.components.ChipRow
 import com.example.mymaser.gui.components.label
 import com.example.mymaser.gui.theme.MaserMotion
