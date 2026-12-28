@@ -364,11 +364,12 @@ private class FoundSchedule(
 /** What tells one loan or track in a table from another. */
 private val NAMING = listOf(LoanField.Number, LoanField.Name)
 
-/** By its titles, or by its numbers when those aren't understood or don't agree with them. */
+/** By its titles, or by its numbers when those tell more, as titles may be of the first page alone. */
 private fun Paper.schedule(): FoundSchedule? {
     val titled = titledSchedule()
-    val isRight = titled?.read != null && titled.read.check !is ScheduleCheck.Off
-    return if (isRight) titled else provenSchedule() ?: titled
+    val proven = provenSchedule() ?: return titled
+    val read = titled?.read?.takeIf { it.check !is ScheduleCheck.Off } ?: return proven
+    return if (proven.read!!.payments.size > read.payments.size) proven else titled
 }
 
 private fun Paper.provenSchedule(): FoundSchedule? {

@@ -4,6 +4,7 @@ import ai.onnxruntime.OrtException
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.mymaser.document.PdfGlyph
 import com.example.mymaser.document.ocr.GrayImage
 import com.example.mymaser.document.ocr.OnnxTextModels
 import com.example.mymaser.document.ocr.TextModels
@@ -35,8 +36,17 @@ internal suspend fun readPages(
     assets: AssetManager,
     pages: List<ScanPage>,
     onPage: suspend (Int) -> Unit = {}
-): StatementTable? = reading.withLock {
-    readPages(
+): StatementTable? = glyphsIn(assets, pages, onPage)?.let {
+    withContext(Dispatchers.Default) { pictureTable(it, pages.size) }
+}
+
+/** What's printed on [pages], read on the phone alone; null when they can't be read. */
+internal suspend fun glyphsIn(
+    assets: AssetManager,
+    pages: List<ScanPage>,
+    onPage: suspend (Int) -> Unit = {}
+): List<PdfGlyph>? = reading.withLock {
+    glyphsIn(
         // Opened for each reading, as they'd take a lot of memory for as long as they're open.
         open = { OnnxTextModels.open(assets.bytes(FINDER), assets.bytes(READER)) },
         pages = pages,
@@ -46,22 +56,24 @@ internal suspend fun readPages(
     )
 }
 
-/** The same with the models that [open] opens, and pages of any kind that [toGray] shows them. */
-internal suspend fun <M, P> readPages(
+/**
+ * What's printed on [pages] of any kind, which [toGray] shows to the models that [open] opens; null
+ * when they can't be read.
+ */
+internal suspend fun <M, P> glyphsIn(
     open: () -> M,
     pages: List<P>,
     toGray: (P) -> GrayImage?,
     onPage: suspend (Int) -> Unit = {},
     onFailure: (Throwable) -> Unit = {}
-): StatementTable? where M : TextModels, M : AutoCloseable = withContext(Dispatchers.Default) {
+): List<PdfGlyph>? where M : TextModels, M : AutoCloseable = withContext(Dispatchers.Default) {
     try {
         open().use { models ->
-            val glyphs = pages.flatMapIndexed { index, page ->
+            pages.flatMapIndexed { index, page ->
                 ensureActive()
                 onPage(index)
                 models.glyphsOn(toGray(page) ?: return@withContext null, index)
             }
-            pictureTable(glyphs, pages.size)
         }
     } catch (e: IOException) {
         onFailure(e)

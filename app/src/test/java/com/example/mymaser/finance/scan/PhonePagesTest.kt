@@ -1,5 +1,6 @@
 package com.example.mymaser.finance.scan
 
+import com.example.mymaser.document.PdfGlyph
 import com.example.mymaser.document.ocr.GrayImage
 import com.example.mymaser.document.ocr.LineScores
 import com.example.mymaser.document.ocr.TextMap
@@ -40,7 +41,7 @@ class PhonePagesTest {
         models: NoText,
         pages: List<GrayImage?> = listOf(page),
         onPage: suspend (Int) -> Unit = {}
-    ) = runBlocking { readPages({ models }, pages, { it }, onPage) { failures += it } }
+    ) = runBlocking { glyphsIn({ models }, pages, { it }, onPage) { failures += it } }
 
     @Test
     fun `a page too large for the phone is said to be unread, and nothing stays open`() {
@@ -52,7 +53,7 @@ class PhonePagesTest {
         }
         // Also when the models themselves don't fit.
         val none = runBlocking {
-            readPages<NoText, GrayImage>({ throw OutOfMemoryError() }, listOf(page), { it })
+            glyphsIn<NoText, GrayImage>({ throw OutOfMemoryError() }, listOf(page), { it })
         }
         assertNull(none)
     }
@@ -61,7 +62,7 @@ class PhonePagesTest {
     fun `each page is told as it comes`() {
         val told = mutableListOf<Int>()
         val models = NoText()
-        assertNull(read(models, List(3) { page }) { told += it })
+        assertEquals(emptyList<PdfGlyph>(), read(models, List(3) { page }) { told += it })
         assertEquals(listOf(0, 1, 2), told)
         assertTrue(models.isClosed && failures.isEmpty())
     }

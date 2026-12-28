@@ -9,6 +9,7 @@ import com.example.mymaser.document.PdfPage
 import com.example.mymaser.document.PdfUnlocker
 import com.example.mymaser.document.isGarbled
 import com.example.mymaser.document.joinPages
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -250,5 +251,33 @@ class LockedPdfTest {
     fun `a first line that doesn't fit is left out, not cut short`() {
         assertEquals(PDF_TEXT_CUT, redactPdfText("Shul 100", emptyList(), maxChars = 7))
         assertEquals(PDF_TEXT_CUT, redactPdfText("Shul 100\nGemach 5", emptyList(), maxChars = 0))
+    }
+
+    @Test
+    fun `a picture that shows a statement is never sent unasked, nor what was said of it`() {
+        val [loan, receipt, long, agreed] = List(4) { AiInput.File(byteArrayOf(1), "image/jpeg") }
+        val note = AiInput.Text("My loan of 5,000")
+        val ready = AiInput.Text("Text of a PDF", isReady = true)
+        val given = Unlocked(listOf(note, ready, loan, receipt, long, agreed), 0, 0)
+        val asked = mutableListOf<AiInput.File>()
+        val checked = runBlocking {
+            given.checkingPictures(sendWhole = setOf(agreed)) {
+                asked += it
+                when (it) {
+                    loan -> true
+                    long -> null
+                    else -> false
+                }
+            }
+        }
+        assertEquals(listOf(loan, receipt, long), asked)
+        assertEquals(listOf(loan), checked.statements)
+        assertEquals(listOf(long), checked.unchecked)
+        assertEquals(listOf(ready, receipt, agreed), checked.inputs)
+        val onlyReceipt = Unlocked(listOf(note, receipt), 0, 0)
+        assertEquals(
+            onlyReceipt,
+            runBlocking { onlyReceipt.checkingPictures(emptySet()) { false } }
+        )
     }
 }

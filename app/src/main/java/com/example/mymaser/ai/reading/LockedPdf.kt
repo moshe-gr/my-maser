@@ -142,6 +142,26 @@ fun unlockPdfs(
     )
 }
 
+/**
+ * Pictures, and PDFs that are nothing else, have no text to tell statements by, so the phone reads
+ * them for [isStatement], which gives null when it can't check all of one. Those the user agreed to
+ * send, [sendWhole], aren't checked again.
+ */
+internal suspend fun Unlocked.checkingPictures(
+    sendWhole: Set<AiInput.File>,
+    isStatement: suspend (AiInput.File) -> Boolean?
+): Unlocked {
+    val checked = inputs.filterIsInstance<AiInput.File>().filterNot { it in sendWhole }
+        .groupBy { isStatement(it) }
+    val shown = checked[true].orEmpty()
+    val tooLong = checked[null].orEmpty()
+    return copy(
+        inputs = inputs.leavingOut(shown + tooLong),
+        statements = statements + shown,
+        unchecked = unchecked + tooLong
+    )
+}
+
 /** Without [files], nor any message that came with them, as it may be about them. */
 internal fun List<AiInput>.leavingOut(files: Collection<AiInput.File>): List<AiInput> =
     if (files.isEmpty()) this else filterNot { it in files || (it is AiInput.Text && !it.isReady) }
@@ -283,18 +303,19 @@ class LockedPdfOpener(private val context: Context) {
     /**
      * For imports and the Gmail check, which only need amounts, names and dates: message text and
      * every PDF that has text are redacted as well. With [readHere] off, documents the phone could
-     * read are sent too.
+     * read are sent too. With [checkPictures] the phone reads those first, which takes a while.
      */
     suspend fun openRedacted(
         inputs: List<AiInput>,
         readHere: Boolean = true,
         allowStatements: Boolean = false,
-        sendWhole: Set<AiInput.File> = emptySet()
+        sendWhole: Set<AiInput.File> = emptySet(),
+        checkPictures: Boolean = false
     ): Unlocked {
         val passwords = context.pdfPasswords()
         val basis = context.maserBasisFlow().first()
         val layouts = context.learnedLayouts().filter { it.suits(basis) }
-        return withContext(Dispatchers.Default) {
+        val unlocked = withContext(Dispatchers.Default) {
             unlockPdfs(
                 inputs,
                 unlocker,
@@ -305,6 +326,12 @@ class LockedPdfOpener(private val context: Context) {
                 allowStatements = allowStatements,
                 sendWhole = sendWhole
             )
+        }
+        // The user is asked about these already, and the rest is opened again after that.
+        val isAsking = unlocked.statements.isNotEmpty() || unlocked.unchecked.isNotEmpty()
+        if (!checkPictures || allowStatements || isAsking) return unlocked
+        return unlocked.checkingPictures(sendWhole) {
+            looksLikeStatement(context.assets, it.bytes)
         }
     }
 }

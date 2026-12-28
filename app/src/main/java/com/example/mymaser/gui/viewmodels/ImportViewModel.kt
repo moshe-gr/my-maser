@@ -429,7 +429,8 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 loaded.inputs,
                 options.readHere,
                 options.allowStatements,
-                options.sendWhole
+                options.sendWhole,
+                checkPictures = true
             )
             val asked = Held(Read(loaded, options), opened.statements, opened.unchecked)
             if (opened.statements.isNotEmpty()) {
@@ -497,7 +498,10 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             _state.value = when (result) {
                 is AiResult.Error -> {
                     if (result.reason.canRetry) {
-                        pendingRetry = Retry(documents, locked, note, options, payslips)
+                        // What's left of them was checked, so that isn't done again.
+                        val files = documents.inputs.filterIsInstance<AiInput.File>()
+                        val checked = options.withWhole(files)
+                        pendingRetry = Retry(documents, locked, note, checked, payslips)
                     }
                     val read = if (onPhone.isEmpty()) null else review(onPhone)
                     afterFailure(result.reason, options.before, read)

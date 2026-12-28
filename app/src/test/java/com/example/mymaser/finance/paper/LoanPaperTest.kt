@@ -145,6 +145,26 @@ class LoanPaperTest {
     }
 
     @Test
+    fun `payments on a page with no titles of its own aren't left out`() {
+        val page = Page()
+        val titles = listOf("תאריך", "קרן", "ריבית", "תשלום", "יתרה")
+        val rows = payments(listOf(0, 1, 2, 3)).map { it.split(" | ") }
+
+        fun print(on: Int, y: Float, rights: List<Float>, row: List<String>) =
+            row.zip(rights).forEach { [text, right] -> page.right(on, y, right, text) }
+
+        val first = listOf(560f, 470f, 380f, 290f, 180f)
+        print(1, 90f, first, titles)
+        rows.take(4).forEachIndexed { index, row -> print(1, 110f + index * 16, first, row) }
+        // A little to the side, as a page of a scan may be.
+        val second = first.map { it - 45f }
+        rows.drop(4).forEachIndexed { index, row -> print(2, 60f + index * 16, second, row) }
+        val read = readLoans(paperOf(cellsOf(page.glyphs)))!!.loans.single().schedule!!
+        assertEquals(listOf(6, 0), listOf(read.payments.size, read.unread))
+        assertEquals(ScheduleCheck.AddsUp, read.check)
+    }
+
+    @Test
     fun `titles that say the wrong thing give way to the numbers`() {
         val rows = payments(listOf(0, 1, 2, 3))
         val read = readLoans(table("תאריך | ריבית | קרן | תשלום | יתרה", *rows.toTypedArray()))!!
