@@ -86,7 +86,10 @@ class MaserGapsTest {
                 donation,
                 unknown,
                 txn(-5_000, Category.Groceries),
-                txn(5_000, Category.Transfer),
+                txn(5_000, Category.Transfer).copy(isDecided = true),
+                txn(5_000, Category.Transfer).copy(isBetweenOwn = true),
+                txn(-5_000, Category.Transfer),
+                txn(5_000, Category.LoanReceived),
                 txn(18_000, Category.Donations, kind = StatementKind.Card),
                 txn(5_000, Category.Benefits, day = TODAY.plusDays(1)),
                 txn(5_000, Category.Benefits, day = DAY.minusMonths(7))
@@ -95,6 +98,17 @@ class MaserGapsTest {
         assertEquals(listOf(salary, donation, unknown), gaps.missing)
         assertEquals(2, gaps.incomes)
         assertEquals(1, gaps.donations)
+    }
+
+    @Test
+    fun `a transfer that came in may be income, so it's asked about and not ticked as sure`() {
+        val transfer = txn(290_000, Category.Transfer, description = "העברה דיגיטל")
+        val gaps = gaps(listOf(transfer))
+        assertEquals(listOf(transfer), gaps.missing)
+        assertTrue(
+            toReview(gaps.missing, emptyList(), emptyMap(), emptyList(), TODAY.atStartOfDay(ZONE))
+                .single().isUnsure
+        )
     }
 
     @Test

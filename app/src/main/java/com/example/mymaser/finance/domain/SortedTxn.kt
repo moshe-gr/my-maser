@@ -22,11 +22,17 @@ data class SortedTxn(
     /** By the user, for it alone or for all of its name. */
     val isDecided: Boolean = false,
     /** The bank's line for the same one as this card's, which the user may have decided about. */
-    val twin: Txn? = null
+    val twin: Txn? = null,
+    /** Whether it's known to be between the user's own accounts, so nothing came in or out. */
+    val isBetweenOwn: Boolean = false
 ) {
     val flow: CategoryFlow
-        get() = category?.flow
-            ?: if (isMoneyIn(txn.amount, kind)) CategoryFlow.In else CategoryFlow.Out
+        get() = when {
+            isBetweenOwn -> CategoryFlow.Neither
+            category != null -> category.flow
+            isMoneyIn(txn.amount, kind) -> CategoryFlow.In
+            else -> CategoryFlow.Out
+        }
 }
 
 /** A bank may show a transfer or a bill a few days after it was made, over a weekend or holiday. */
@@ -100,7 +106,10 @@ fun sortTxns(
 
                 draft.kind == StatementKind.Card && twin != null -> draft.categoryWith(twin)
 
-                else -> draft.category
+                // Not sooner, as what says only that may still be a card's bill or cash.
+                else -> draft.category ?: Category.Transfer.takeIf {
+                    saysOnlyMoved(shopKey(draft.txn.description))
+                }
             },
             countedOn = draft.countedOn,
             counted = when {
@@ -108,7 +117,8 @@ fun sortTxns(
                 else -> payment ?: draft.txn.amount
             },
             isDecided = draft.isDecided,
-            twin = twin?.txn?.takeIf { draft.kind == StatementKind.Card }
+            twin = twin?.txn?.takeIf { draft.kind == StatementKind.Card },
+            isBetweenOwn = id in transfers || draft.saysOwn
         )
     }
 }
@@ -137,6 +147,9 @@ private class Draft(
     val category = chosen ?: rule ?: if (isDonation) Category.Donations else words
 
     val isCash get() = words == Category.Cash
+
+    /** Whether the bank calls it a transfer to the user's own account, which may not be here. */
+    val saysOwn get() = !isDecided && category == Category.Transfer
 
     /** Whether a card company is on the other side. */
     val namesCard = category == Category.CardPayment ||

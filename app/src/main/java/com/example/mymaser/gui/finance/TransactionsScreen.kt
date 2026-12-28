@@ -1,5 +1,6 @@
 package com.example.mymaser.gui.finance
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -303,7 +304,7 @@ private fun TxnItem(
     val txn = sorted.txn
     val isStacked = isLargeText()
     val lines = listOfNotNull(
-        sorted.category?.label(),
+        sorted.category.label(),
         account?.label(),
         txn.installment?.let {
             stringResource(R.string.finance_installment, it, txn.installments ?: it)
@@ -322,14 +323,10 @@ private fun TxnItem(
         } else {
             { SignedAmount(txn.amount, txn.currency) }
         },
-        supportingContent = if (lines.isEmpty() && !isStacked) {
-            null
-        } else {
-            {
-                Column {
-                    if (isStacked) SignedAmount(txn.amount, txn.currency)
-                    lines.forEach { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                }
+        supportingContent = {
+            Column {
+                if (isStacked) SignedAmount(txn.amount, txn.currency)
+                lines.forEach { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     ) {
@@ -483,8 +480,7 @@ private fun CategoryOf(
     // What a card company pays in may be refunds, and never settles purchases.
     val isMoneyBack = sorted.txn.amount > 0
     val howCounted = when (sorted.counted) {
-        sorted.txn.amount ->
-            if (isCardPayment) stringResource(R.string.finance_card_not_here) else null
+        sorted.txn.amount -> sorted.whyNotInTotals()?.let { stringResource(it) }
 
         0L -> stringResource(
             when {
@@ -514,6 +510,17 @@ private fun CategoryOf(
             onDismiss = { isChoosing = false }
         )
     }
+}
+
+/** What a month's totals make of it, when it isn't plainly earned or spent. */
+@StringRes
+private fun SortedTxn.whyNotInTotals(): Int? = when {
+    isBetweenOwn -> R.string.finance_counted_own
+    category == Category.CardPayment -> R.string.finance_card_not_here
+    category == Category.Transfer -> R.string.finance_counted_transfer
+    category == Category.LoanReceived -> R.string.finance_counted_loan
+    category == Category.Savings -> R.string.finance_counted_savings
+    else -> null
 }
 
 @Composable

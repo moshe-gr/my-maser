@@ -93,6 +93,7 @@ private fun Category?.labelRes(): Int = when (this) {
     Category.OtherIncome -> R.string.finance_category_other_income
     Category.Savings -> R.string.finance_category_savings
     Category.Transfer -> R.string.finance_category_transfer
+    Category.LoanReceived -> R.string.finance_category_loan_received
     Category.CardPayment -> R.string.finance_category_card
 }
 
@@ -123,6 +124,7 @@ internal fun Category?.icon(): ImageVector = when (this) {
     Category.OtherIncome -> Icons.Outlined.AccountBalanceWallet
     Category.Savings -> Icons.Outlined.Savings
     Category.Transfer -> Icons.Outlined.SwapHoriz
+    Category.LoanReceived -> Icons.Outlined.RequestQuote
     Category.CardPayment -> Icons.Outlined.CreditCard
 }
 
@@ -130,6 +132,7 @@ internal fun Category?.icon(): ImageVector = when (this) {
 private fun CategoryFlow.labelRes(): Int = when (this) {
     CategoryFlow.In -> R.string.finance_money_in
     CategoryFlow.Out -> R.string.finance_money_out
+    CategoryFlow.Moved -> R.string.finance_moved
     CategoryFlow.Neither -> R.string.finance_not_counted
 }
 

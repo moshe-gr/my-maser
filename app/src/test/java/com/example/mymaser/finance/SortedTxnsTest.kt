@@ -238,6 +238,8 @@ class SortedTxnsTest {
         assertEquals(listOf(Category.Transfer, Category.Transfer), sorted.categories())
         assertEquals(0, sorted.of(11).moneyIn)
         assertEquals(0, sorted.of(11).moneyOut)
+        assertEquals(0, sorted.of(11).movedIn)
+        assertEquals(0, sorted.of(11).movedOut)
     }
 
     @Test
@@ -252,7 +254,8 @@ class SortedTxnsTest {
             txn(BANK, day(11, 1), -90_000, "העברה"),
             txn(BANK, day(11, 1), 90_000, "העברה")
         )
-        assertEquals(List(6) { null }, sorted.categories())
+        assertEquals(List(4) { null } + List(2) { Category.Transfer }, sorted.categories())
+        assertTrue(sorted.none { it.isBetweenOwn })
         val named = sort(
             txn(BANK, day(11, 1), -70_000, "לדוגמה ${MASK}2222"),
             txn(OTHER_BANK, day(11, 1), 70_000, "אחר")
@@ -267,12 +270,75 @@ class SortedTxnsTest {
             txn(OTHER_BANK, day(11, 1), 50_000, "העברה"),
             txn(OTHER_BANK, day(11, 2), 50_000, "העברה")
         )
-        assertEquals(listOf(Category.Transfer, Category.Transfer, null), sorted.categories())
+        assertEquals(listOf(true, true, false), sorted.map { it.isBetweenOwn })
         val rent = sort(
             txn(BANK, day(11, 1), -50_000, "העברה").copy(category = Category.Home.name),
             txn(OTHER_BANK, day(11, 1), 50_000, "העברה")
         )
-        assertEquals(listOf(Category.Home, null), rent.categories())
+        assertEquals(listOf(Category.Home, Category.Transfer), rent.categories())
+        assertTrue(rent.none { it.isBetweenOwn })
+    }
+
+    @Test
+    fun `a transfer is neither income nor spending, whichever way it goes`() {
+        val overview = sort(
+            txn(BANK, day(11, 1), 290_000, "העברה דיגיטל"),
+            txn(BANK, day(11, 2), -80_000, "העברה דיגיטל"),
+            txn(BANK, day(11, 3), 30_000, "הפועלים-ביט"),
+            txn(CARD, day(11, 4), -10_000, "BIT"),
+            txn(BANK, day(11, 5), 900_000, "משכורת")
+        ).of(11)
+        assertEquals(900_000, overview.moneyIn)
+        assertEquals(0, overview.moneyOut)
+        assertEquals(320_000, overview.movedIn)
+        assertEquals(90_000, overview.movedOut)
+        assertEquals(1_130_000, overview.left)
+        assertTrue(overview.spending.isEmpty())
+    }
+
+    @Test
+    fun `a loan sent on leaves nothing but what's left of it`() {
+        val sorted = sort(
+            txn(BANK, day(11, 1), 38_900_000, "העמדת הלואה"),
+            txn(BANK, day(11, 2), -38_850_000, "העברה דיגיטל"),
+            txn(BANK, day(11, 10), -100_000, "פרעון הלוואה")
+        )
+        assertEquals(
+            listOf(Category.LoanReceived, Category.Transfer, Category.Loans),
+            sorted.categories()
+        )
+        val overview = sorted.of(11)
+        assertEquals(0, overview.moneyIn)
+        assertEquals(100_000, overview.moneyOut)
+        assertEquals(50_000, overview.moved)
+        assertEquals(-50_000, overview.left)
+    }
+
+    @Test
+    fun `what a transfer was for says more than that it's one`() {
+        val out = txn(BANK, day(11, 1), -80_000, "העברה דיגיטל")
+        val chosen = sort(out.copy(category = Category.Home.name)).of(11)
+        assertEquals(80_000, chosen.moneyOut)
+        assertEquals(0, chosen.movedOut)
+        assertEquals(
+            listOf(Category.Home, Category.Salary, null),
+            sort(
+                txn(BANK, day(11, 1), -80_000, "העברה שכר דירה"),
+                txn(BANK, day(11, 1), 80_000, "העברת משכורת"),
+                txn(CARD, day(11, 1), -80_000, "ביט לדוגמה")
+            ).categories()
+        )
+    }
+
+    @Test
+    fun `one the bank calls the user's own isn't counted, though the other account isn't here`() {
+        val sorted = sort(
+            txn(BANK, day(11, 1), -50_000, "העברה עצמית"),
+            txn(BANK, day(11, 2), 20_000, "העברה עצמית")
+        )
+        assertTrue(sorted.none { it.isForMaser })
+        assertEquals(0, sorted.of(11).left)
+        assertEquals(0, sorted.of(11).movedIn)
     }
 
     @Test
@@ -286,7 +352,10 @@ class SortedTxnsTest {
         assertEquals(0, sorted.of(11).moneyIn)
         assertEquals(0, sorted.of(11).moneyOut)
         val bill = sort(*transfer, *purchases(CARD, day(11, 10), -20_000, -30_000))
-        assertEquals(listOf(Category.CardPayment, null), bill.take(2).map { it.category })
+        assertEquals(
+            listOf(Category.CardPayment, Category.Transfer),
+            bill.take(2).map { it.category }
+        )
         assertEquals(0, bill.first().counted)
         // Nothing came in for it, so it's a card that isn't here.
         val alone = sort(txn(BANK, day(11, 10), -50_000, "העברה מקס")).single()
@@ -530,9 +599,10 @@ class SortedTxnsTest {
             txn(BANK, day(11, 11), 50_000, "העברה מאת מקס לוי"),
             txn(BANK, day(11, 12), 900_000, "ישראכרט משכורת")
         )
-        assertEquals(listOf(null, null, Category.Salary), paid.categories())
+        assertEquals(listOf(null, Category.Transfer, Category.Salary), paid.categories())
         assertTrue(paid.all { it.isForMaser })
-        assertEquals(2_150_000, paid.of(11).moneyIn)
+        assertEquals(2_100_000, paid.of(11).moneyIn)
+        assertEquals(50_000, paid.of(11).movedIn)
         assertEquals(0, paid.of(11).moneyOut)
         // What a refund explains of it is less spent, and only the rest came in.
         val partly = sort(
@@ -547,13 +617,14 @@ class SortedTxnsTest {
             txn(BANK, day(11, 10), 50_000, "העברה מאת מקס לוי"),
             *purchases(CARD, day(11, 10), -20_000, 50_000)
         )
-        assertEquals(50_000, someone.of(11).moneyIn)
+        assertEquals(50_000, someone.of(11).movedIn)
         // Nor does it move money from the user's other account.
         val apart = sort(
             txn(BANK, day(11, 10), 50_000, "כאל"),
             txn(OTHER_BANK, day(11, 10), -50_000, "העברה לדוגמה")
         )
-        assertEquals(listOf(null, null), apart.categories())
+        assertEquals(listOf(null, Category.Transfer), apart.categories())
+        assertTrue(apart.none { it.isBetweenOwn })
     }
 
     @Test

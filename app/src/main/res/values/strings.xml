@@ -671,6 +671,9 @@
     <string name="finance_unsaved_give_up">Don\'t save</string>
     <string name="finance_changed_meanwhile">The data changed meanwhile. Check it again and save.</string>
     <string name="import_unsure">It isn\'t clear what this is. Tick it if it belongs here.</string>
+    <string name="finance_moved">Transfers and loans</string>
+    <string name="finance_moved_both">In %1$s · Out %2$s</string>
+    <string name="finance_moved_note">Not income or spending, but part of what\'s left.</string>
     <string name="finance_left">Left</string>
     <string name="finance_spending">Spent on</string>
     <string name="finance_show_top">Show fewer</string>
@@ -706,6 +709,11 @@
     <string name="finance_category_savings">Savings</string>
     <string name="finance_category_transfer">Transfer</string>
     <string name="finance_category_card">Card, not broken down</string>
+    <string name="finance_category_loan_received">Loan received</string>
+    <string name="finance_counted_transfer">Nothing here tells what this transfer was for, so it counts under Transfers and loans, not as income or spending. If you know, choose a category.</string>
+    <string name="finance_counted_loan">A loan has to be paid back, so it counts under Transfers and loans and not as income.</string>
+    <string name="finance_counted_savings">Savings are still yours, so this isn\'t counted.</string>
+    <string name="finance_counted_own">This moved between your own accounts, so it isn\'t counted.</string>
     <string name="finance_card_broken_down">This settles card purchases that are here, so it isn\'t counted again.</string>
     <string name="finance_card_not_here">This settles a card whose statement isn\'t here. Import it to see what it was spent on.</string>
     <string name="finance_card_partly">Card purchases that are here make up part of this. The other %1$s is counted as it is.</string>

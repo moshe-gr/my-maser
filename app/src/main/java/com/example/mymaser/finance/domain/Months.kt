@@ -19,6 +19,9 @@ data class MonthOverview(
     val currency: String,
     val moneyIn: Long,
     val moneyOut: Long,
+    /** Transfers and loans, which are neither income nor spending as far as is known. */
+    val movedIn: Long,
+    val movedOut: Long,
     /** What was spent on, most first. */
     val spending: List<CategoryTotal>,
     /** Transactions left out of the totals, as there's no exchange rate for them. */
@@ -26,7 +29,8 @@ data class MonthOverview(
     /** Accounts whose statements don't cover the month, so there may be more to it. */
     val incomplete: List<Account>
 ) {
-    val left: Long get() = moneyIn - moneyOut
+    val moved: Long get() = movedIn - movedOut
+    val left: Long get() = moneyIn - moneyOut + moved
 }
 
 /** All that's needed to tell any month. */
@@ -119,12 +123,17 @@ fun monthOverview(
         if (amount == null) unconverted++
         amount?.let { sorted to it }
     }
-    val [incoming, outgoing] = counted.partition { it.first.flow == CategoryFlow.In }
+    val byFlow = counted.groupBy { it.first.flow }
+    val outgoing = byFlow[CategoryFlow.Out].orEmpty()
+    val [movedIn, movedOut] =
+        byFlow[CategoryFlow.Moved].orEmpty().map { it.second }.partition { it > 0 }
     return MonthOverview(
         month = month,
         currency = currency,
-        moneyIn = incoming.sumOf { it.second },
+        moneyIn = byFlow[CategoryFlow.In].orEmpty().sumOf { it.second },
         moneyOut = -outgoing.sumOf { it.second },
+        movedIn = movedIn.sum(),
+        movedOut = -movedOut.sum(),
         spending = outgoing.groupBy { it.first.category }
             .map { [category, of] -> CategoryTotal(category, -of.sumOf { it.second }, of.size) }
             .sortedByDescending { it.total },

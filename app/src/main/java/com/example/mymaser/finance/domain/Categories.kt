@@ -2,6 +2,7 @@ package com.example.mymaser.finance.domain
 
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.CategoryFlow.In
+import com.example.mymaser.finance.domain.CategoryFlow.Moved
 import com.example.mymaser.finance.domain.CategoryFlow.Neither
 import com.example.mymaser.finance.domain.CategoryFlow.Out
 import com.example.mymaser.finance.statement.StatementKind
@@ -12,6 +13,9 @@ import java.util.Locale
 enum class CategoryFlow {
     In,
     Out,
+
+    /** Neither earned nor spent, as far as is known, but the account has more or less for it. */
+    Moved,
 
     /** Money that only changed places. */
     Neither
@@ -40,7 +44,10 @@ enum class Category(val flow: CategoryFlow) {
     Benefits(In),
     OtherIncome(In),
     Savings(Neither),
-    Transfer(Neither),
+
+    /** To or from someone, when nothing tells what for. */
+    Transfer(Moved),
+    LoanReceived(Moved),
 
     /** A bank's line for a card's bill, whose purchases count in its place as far as they're here. */
     CardPayment(Out);
@@ -52,14 +59,13 @@ enum class Category(val flow: CategoryFlow) {
         /** What the user may choose for [amount]. Money back from a shop is less spent on it. */
         fun choices(amount: Long, kind: StatementKind): Map<CategoryFlow, List<Category>> {
             val flows = if (isMoneyIn(amount, kind)) {
-                listOf(In, Neither, Out)
+                listOf(In, Moved, Neither, Out)
             } else {
-                listOf(
-                    Out,
-                    Neither
-                )
+                listOf(Out, Moved, Neither)
             }
-            val all = entries.filter { it != CardPayment }
+            val all = entries.filter {
+                it != CardPayment && (it != LoanReceived || isMoneyIn(amount, kind))
+            }
             return flows.associateWith { flow -> all.filter { it.flow == flow } }
         }
     }
@@ -139,7 +145,8 @@ private val IN_WORDS: Map<Category, String> = mapOf(
     Category.Taxes to "מס הכנסה,רשות המסים,רשות המיסים",
     Category.Savings to "פיקדון,פקדון,פיקדונות,פקדונות,פקמ,חיסכון,חסכון,ניירות ערך," +
         "קרן השתלמות,קופת גמל,savings",
-    Category.Transfer to "העברה עצמית,הלוואה,הלואה,loan"
+    Category.Transfer to "העברה עצמית",
+    Category.LoanReceived to "הלוואה,הלואה,loan"
 )
 
 /** What a bank calls a card's bill. */
@@ -174,6 +181,22 @@ private val TRANSFER_WORDS = listOf("העברה", "העברת", "העב", "הע"
 /** Said of a transfer to anyone, so it isn't the name of a shop either. */
 internal fun saysTransfer(shopKey: String): Boolean =
     shopKey.split(" ").any { it in TRANSFER_WORDS }
+
+private val PAYING_APPS = setOf("ביט", "פייבוקס", "bit", "paybox")
+
+/**
+ * Whether all it says is that money went from one to another. An app's line may name a bank beside
+ * it, but with any other name it's known to whom.
+ */
+internal fun saysOnlyMoved(shopKey: String): Boolean {
+    val words = shopKey.split(" ")
+    return saysTransfer(shopKey) ||
+        (words.any { it in PAYING_APPS } && words.all { it in PAYING_APPS || it in BANK_WORDS })
+}
+
+private val BANK_WORDS = setOf(
+    "בנק", "הפועלים", "פועלים", "לאומי", "דיסקונט", "מזרחי", "טפחות", "הבינלאומי", "בעמ", "bank"
+)
 
 /**
  * Whether money in may be a refund of a card. Its company also pays businesses what was bought from

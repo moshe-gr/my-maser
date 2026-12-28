@@ -695,6 +695,9 @@
     <string name="finance_unsaved_give_up">לא לשמור</string>
     <string name="finance_changed_meanwhile">הנתונים השתנו בינתיים. בדוק אותם שוב ושמור.</string>
     <string name="import_unsure">לא ברור מה זה. סמן אם זה שייך לכאן.</string>
+    <string name="finance_moved">העברות והלוואות</string>
+    <string name="finance_moved_both">נכנס %1$s · יצא %2$s</string>
+    <string name="finance_moved_note">לא הכנסה ולא הוצאה, אבל חלק ממה שנשאר.</string>
     <string name="finance_left">נשאר</string>
     <string name="finance_spending">על מה הוצאת</string>
     <string name="finance_show_top">הצג פחות</string>
@@ -729,6 +732,11 @@
     <string name="finance_category_savings">חיסכון</string>
     <string name="finance_category_transfer">העברה</string>
     <string name="finance_category_card">כרטיס אשראי, בלי פירוט</string>
+    <string name="finance_category_loan_received">הלוואה שהתקבלה</string>
+    <string name="finance_counted_transfer">שום דבר כאן לא אומר למה נועדה ההעברה, ולכן היא נספרת בהעברות והלוואות ולא כהכנסה או כהוצאה. אם ידוע לך, אפשר לבחור קטגוריה.</string>
+    <string name="finance_counted_loan">הלוואה צריך להחזיר, ולכן היא נספרת בהעברות והלוואות ולא כהכנסה.</string>
+    <string name="finance_counted_savings">החיסכון עדיין שלך, ולכן זה לא נספר.</string>
+    <string name="finance_counted_own">הכסף עבר בין החשבונות שלך, ולכן הוא לא נספר.</string>
     <string name="finance_card_broken_down">זה הסיכום של רכישות בכרטיס שכבר נמצאות כאן, ולכן הוא לא נספר שוב.</string>
     <string name="finance_card_not_here">זה הסיכום של כרטיס שדף החשבון שלו לא נמצא כאן. ייבא אותו כדי לראות על מה הוצאת.</string>
     <string name="finance_card_partly">רכישות בכרטיס שנמצאות כאן הן חלק מהסכום הזה. השאר, %1$s, נספר כמו שהוא.</string>

@@ -130,6 +130,7 @@ private fun MonthTotals(overview: MonthOverview) {
                 formatMinor(overview.moneyOut, overview.currency),
                 style
             )
+            if (overview.movedIn != 0L || overview.movedOut != 0L) Moved(overview)
             HorizontalDivider()
             LabelValueRow(
                 stringResource(R.string.finance_left),
@@ -137,6 +138,26 @@ private fun MonthTotals(overview: MonthOverview) {
                 MaterialTheme.typography.titleLarge.tabular.copy(fontWeight = FontWeight.Bold)
             )
         }
+    }
+}
+
+/** Both ways too, as the two may cancel out and still be most of what happened in the month. */
+@Composable
+private fun Moved(overview: MonthOverview) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        LabelValueRow(
+            stringResource(R.string.finance_moved),
+            formatMinor(overview.moved, overview.currency),
+            MaterialTheme.typography.titleMedium.tabular
+        )
+        Note(
+            stringResource(
+                R.string.finance_moved_both,
+                formatMinor(overview.movedIn, overview.currency),
+                formatMinor(overview.movedOut, overview.currency)
+            )
+        )
+        Note(stringResource(R.string.finance_moved_note))
     }
 }
 
@@ -240,6 +261,8 @@ private fun MonthPreview() {
         currency = "ILS",
         moneyIn = 1_450_000,
         moneyOut = 1_612_050,
+        movedIn = 5_290_000,
+        movedOut = 5_087_200,
         spending = listOf(
             CategoryTotal(Category.Home, 520_000, 1),
             CategoryTotal(Category.Groceries, 341_090, 14),
