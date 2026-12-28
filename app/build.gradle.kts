@@ -1,4 +1,5 @@
 import com.android.build.api.dsl.ApplicationExtension
+import com.google.firebase.appdistribution.gradle.firebaseAppDistribution
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 
 plugins {
@@ -6,12 +7,18 @@ plugins {
     id("com.google.devtools.ksp")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.gms.google-services")
+    id("com.google.firebase.appdistribution")
 }
 
 // The app builds without Firebase; AI features stay unavailable until the config is added.
 googleServices {
     missingGoogleServicesStrategy = MissingGoogleServicesStrategy.IGNORE
 }
+
+// Set by the "distribute" job in android-ci.yml, which sends each merge to main to the testers.
+// Without them, the version is 1 and a release build is left unsigned.
+val buildNumber = providers.environmentVariable("BUILD_NUMBER").map(String::toInt).getOrElse(1)
+val signingKeystore = providers.environmentVariable("SIGNING_KEYSTORE_FILE").orNull
 
 configure<ApplicationExtension> {
     compileSdk {
@@ -24,20 +31,38 @@ configure<ApplicationExtension> {
         applicationId = "com.example.mymaser"
         minSdk = 30
         targetSdk = 37
-        versionCode = 1
+        versionCode = buildNumber
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Testers get builds signed with the debug key of the computer the app was installed from
+    // until now: Android updates an app in place, keeping its data, only when the key is the same.
+    // The password and alias are the ones Android gives every debug key; the key itself is secret.
+    val testerSigning = signingKeystore?.let { path ->
+        signingConfigs.create("testers") {
+            storeFile = file(path)
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = testerSigning
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            firebaseAppDistribution {
+                artifactType = "APK"
+                groups = "testers"
+                releaseNotesFile = layout.buildDirectory.file("release-notes.txt").get().asFile.path
+            }
         }
     }
 
