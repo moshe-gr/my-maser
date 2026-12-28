@@ -47,17 +47,6 @@ data class TxnFilter(
     val isInstallments: Boolean = false,
     val order: TxnOrder = TxnOrder.Newest
 ) {
-    /** How many ways it's narrowed down, besides [text]. */
-    val count: Int
-        get() = listOf(
-            period.kind != PeriodKind.All,
-            flows.isNotEmpty(),
-            categories.isNotEmpty(),
-            accounts.isNotEmpty(),
-            atLeast != null || atMost != null,
-            isInstallments
-        ).count { it }
-
     fun holds(sorted: SortedTxn, today: LocalDate): Boolean {
         val txn = sorted.txn
         return period.holds(sorted.countedOn, today) &&

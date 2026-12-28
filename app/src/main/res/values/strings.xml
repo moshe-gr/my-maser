@@ -592,6 +592,13 @@
     <string name="finance_order_newest">Newest first</string>
     <string name="finance_order_oldest">Oldest first</string>
     <string name="finance_order_largest">Largest first</string>
+    <string name="finance_unsorted_open">Choose missing categories</string>
+    <string name="finance_unsorted_title">Missing categories</string>
+    <string name="finance_unsorted_names">By name</string>
+    <string name="finance_unsorted_names_note">A category you choose goes for all of the name, now and later.</string>
+    <string name="finance_unsorted_each">One by one</string>
+    <string name="finance_unsorted_each_note">These don\'t say who was paid, so each may be for something else.</string>
+    <string name="finance_unsorted_none">Everything has a category.</string>
     <string name="finance_no_transactions">No transactions to show</string>
     <string name="finance_rename">Rename</string>
     <string name="finance_account_name">Account name</string>

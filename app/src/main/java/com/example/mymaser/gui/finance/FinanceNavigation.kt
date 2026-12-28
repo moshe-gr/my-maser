@@ -40,6 +40,7 @@ private const val CATEGORY = "category"
 private const val TXNS =
     "finance/transactions?$ACCOUNT={$ACCOUNT}&$MONTH={$MONTH}&$FLOW={$FLOW}&$CATEGORY={$CATEGORY}"
 private const val ALL_ACCOUNTS = -1L
+private const val UNSORTED = "finance/unsorted"
 private const val BUDGETS = "finance/budgets"
 private const val GOALS = "finance/goals"
 private const val NET_WORTH = "finance/worth"
@@ -52,6 +53,7 @@ private const val PAYSLIP = "$PAY/{$ACCOUNT}"
 internal fun financePageTitle(route: String?): Int? = when (route) {
     IMPORT -> R.string.finance_import_title
     TXNS -> R.string.finance_transactions
+    UNSORTED -> R.string.finance_unsorted_title
     BUDGETS -> R.string.finance_budgets
     GOALS -> R.string.finance_goals
     NET_WORTH, HOLDING -> R.string.finance_net_worth
@@ -108,6 +110,7 @@ internal fun NavGraphBuilder.financeGraph(
                 onOpenAccount = { navController.openOnce("finance/transactions?$ACCOUNT=$it") },
                 onOpenAll = { navController.openOnce("finance/transactions") },
                 onOpenPart = { navController.openOnce(it.route()) },
+                onOpenUnsorted = { navController.openOnce(UNSORTED) },
                 cards = OverviewCards(
                     onReviewMissing = { viewModel.reviewForMaser(gaps?.missing.orEmpty()) },
                     onIgnoreMissing = { viewModel.ignoreForMaser(gaps?.missing.orEmpty()) },
@@ -212,6 +215,12 @@ internal fun NavGraphBuilder.financeGraph(
                     viewModel.deleteAccount(it)
                 }
             )
+        }
+    }
+    composable(UNSORTED) {
+        Gated(viewModel) {
+            val money by viewModel.money.collectAsStateWithLifecycle()
+            UnsortedScreen(money, viewModel::setCategory)
         }
     }
     planPages(navController, viewModel)

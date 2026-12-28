@@ -24,6 +24,7 @@ import com.example.mymaser.finance.domain.ruleKeys
 import com.example.mymaser.finance.domain.saysNoName
 import com.example.mymaser.finance.domain.shopKey
 import com.example.mymaser.finance.domain.sortTxns
+import com.example.mymaser.finance.domain.unsorted
 import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.StatementKind
 import java.time.LocalDate
@@ -962,5 +963,40 @@ class SortedTxnsTest {
         // What the list says it comes to is what the month does.
         val money = Money(sorted, accounts, emptyList(), "ILS", RateTable(emptyList()))
         assertEquals(overview.totals, money.totals(sorted.filter { it.countedOn.monthValue == 11 }))
+    }
+
+    @Test
+    fun `what has no category is put together by name, but not what names no one`() {
+        val txns = arrayOf(
+            txn(BANK, day(12, 1), -186_000, "הוראת קבע"),
+            txn(BANK, day(11, 1), -186_000, "הוראת קבע"),
+            txn(CARD, day(11, 5), -3_000, "חנות לדוגמה 12"),
+            txn(CARD, day(11, 4), 500, "חנות לדוגמה 34"),
+            txn(BANK, day(11, 3), -200_000, "קרן לדוגמה-י"),
+            txn(BANK, day(10, 3), -100_000, "קרן לדוגמה"),
+            txn(BANK, day(10, 2), 40_000, "קרן לדוגמה"),
+            txn(CARD, day(10, 1), -9_000, "שופרסל"),
+            txn(BANK, day(10, 1), -9_000, "העברה")
+        )
+
+        fun unsorted(vararg rules: ShopRule) = Money(
+            sort(*txns, rules = rules.toList()),
+            accounts,
+            emptyList(),
+            "ILS",
+            RateTable(emptyList())
+        ).unsorted()
+        val unsorted = unsorted()
+        assertEquals(
+            listOf(-300_000L to true, -186_000L to false, -186_000L to false, 40_000L to true) +
+                (-2_500L to true),
+            unsorted.map { it.total to it.isNamed }
+        )
+        // Choosing for the name leaves none of it.
+        val rule = ShopRule(
+            unsorted.first().latest.let { it.txn.ruleKey(it.kind).orEmpty() },
+            category = Category.Loans.name
+        )
+        assertEquals(4, unsorted(rule).size)
     }
 }

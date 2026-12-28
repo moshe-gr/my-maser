@@ -16,6 +16,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ import com.example.mymaser.finance.domain.FlowTotals
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthOverview
 import com.example.mymaser.finance.domain.MonthPart
+import com.example.mymaser.finance.domain.unsorted
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.gui.components.LabelValueRow
 import com.example.mymaser.gui.components.Note
@@ -67,7 +69,11 @@ private const val TOP_CATEGORIES = 6
 
 /** One month of [money] at a time: what came in, what went out and on what. */
 @Composable
-internal fun MonthSection(money: Money, onOpenPart: (MonthPart) -> Unit) {
+internal fun MonthSection(
+    money: Money,
+    onOpenPart: (MonthPart) -> Unit,
+    onOpenUnsorted: () -> Unit
+) {
     val months = money.months ?: return
     // Kept as text, and only once the user chose one, so a new statement brings its own month.
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
@@ -77,6 +83,12 @@ internal fun MonthSection(money: Money, onOpenPart: (MonthPart) -> Unit) {
     MonthTotals(overview) { onOpenPart(MonthPart(month, it)) }
     MonthNotes(overview)
     Spending(overview) { onOpenPart(MonthPart(month, CategoryFlow.Out, setOf(it))) }
+    val hasUnsorted = remember(money) { money.unsorted().isNotEmpty() }
+    if (hasUnsorted) {
+        OutlinedButton(onClick = onOpenUnsorted, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.finance_unsorted_open))
+        }
+    }
 }
 
 @Composable

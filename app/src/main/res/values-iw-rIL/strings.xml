@@ -615,6 +615,13 @@
     <string name="finance_order_newest">מהחדש לישן</string>
     <string name="finance_order_oldest">מהישן לחדש</string>
     <string name="finance_order_largest">מהגדול לקטן</string>
+    <string name="finance_unsorted_open">השלמת קטגוריות חסרות</string>
+    <string name="finance_unsorted_title">קטגוריות חסרות</string>
+    <string name="finance_unsorted_names">לפי שם</string>
+    <string name="finance_unsorted_names_note">הקטגוריה שתבחר תחול על כל התנועות בשם הזה, עכשיו ובעתיד.</string>
+    <string name="finance_unsorted_each">אחת אחת</string>
+    <string name="finance_unsorted_each_note">בתנועות האלה לא כתוב למי שולם, ולכן כל אחת יכולה להיות על משהו אחר.</string>
+    <string name="finance_unsorted_none">לכל התנועות יש קטגוריה.</string>
     <string name="finance_no_transactions">אין תנועות להצגה</string>
     <string name="finance_rename">שנה שם</string>
     <string name="finance_account_name">שם החשבון</string>

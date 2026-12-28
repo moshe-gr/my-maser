@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.finance.data.Account
@@ -244,7 +245,10 @@ private fun FilterContent(
         ) {
             TextButton(onClick = onClear) { Text(stringResource(R.string.clear_filters)) }
             Button(onClick = onDone, modifier = Modifier.weight(1f)) {
-                Text(pluralStringResource(R.plurals.finance_filter_show, found, found))
+                Text(
+                    pluralStringResource(R.plurals.finance_filter_show, found, found),
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
