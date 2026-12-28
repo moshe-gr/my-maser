@@ -51,7 +51,7 @@ private val ORDINARY: Set<String> by lazy {
         "today is answer in hebrew english files attached to this question earlier form " +
             "names written as codes such part of"
     (
-        wordsOf(QUERY_PROMPT) + wordsOf(ChatTools.SYSTEM_PROMPT) + wordsOf(framing) +
+        wordsOf(QUERY_PROMPT) + wordsOf(ToolSpecs.SYSTEM_PROMPT) + wordsOf(framing) +
             wordsOf(HEBREW_QUESTION_WORDS)
         )
         .toSet() + MONTH_NAMES.keys - examples.toSet()

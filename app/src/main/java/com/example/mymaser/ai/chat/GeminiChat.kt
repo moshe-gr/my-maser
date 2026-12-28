@@ -205,8 +205,8 @@ class GeminiChat(context: Context) : AiChat {
         return names.map { name ->
             ai.generativeModel(
                 modelName = name,
-                tools = listOf(Tool.functionDeclarations(ChatTools.all.map { it.toDeclaration() })),
-                systemInstruction = content { text(ChatTools.SYSTEM_PROMPT) },
+                tools = listOf(Tool.functionDeclarations(ToolSpecs.all.map { it.toDeclaration() })),
+                systemInstruction = content { text(ToolSpecs.SYSTEM_PROMPT) },
                 requestOptions = requestOptions(name, names)
             )
         }
