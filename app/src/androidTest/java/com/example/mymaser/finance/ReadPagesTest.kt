@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mymaser.R
 import com.example.mymaser.finance.scan.ScanPage
 import com.example.mymaser.finance.scan.readPages
+import com.example.mymaser.finance.statement.looksLikeStatement
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -60,5 +61,23 @@ class ReadPagesTest {
     @Test
     fun anEmptyPictureHasNoTable() = runBlocking {
         assertNull(readPages(assets, listOf(page(emptyList()))))
+    }
+
+    @Test
+    fun aPictureOfALoanIsToldFromAReceiptBeforeItsSent() = runBlocking {
+        val loan = listOf(
+            listOf("לוח סילוקין להלוואה"),
+            listOf("תאריך", "קרן", "ריבית", "תשלום", "יתרה"),
+            listOf("10/01/2026", "1,000.00", "10.00", "1,010.00", "2,000.00"),
+            listOf("10/02/2026", "1,000.00", "6.67", "1,006.67", "1,000.00"),
+            listOf("10/03/2026", "1,000.00", "3.33", "1,003.33", "0.00")
+        )
+        val receipt = listOf(
+            listOf("קבלה על תרומה"),
+            listOf("תאריך", "10/01/2026"),
+            listOf("סכום", "180.00")
+        )
+        assertEquals(true, looksLikeStatement(assets, page(loan).picture))
+        assertEquals(false, looksLikeStatement(assets, page(receipt).picture))
     }
 }
