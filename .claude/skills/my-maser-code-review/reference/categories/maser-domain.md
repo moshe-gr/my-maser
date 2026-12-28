@@ -22,8 +22,8 @@ Mission: make sure every number the user sees or saves is right — the maser ba
 - An amount from Gemini goes through `usableAmount()`, which drops the noise of its sums. Whether an entry is already logged, or of a usual amount, is told by `isSameAmount()`, as a large one from an older version may be a few agorot off; never use it where an amount is being changed.
 - Equality/zero checks on money need a tolerance (`abs(x) < 0.005`/`0.01`), not `== 0.0`/`== 0f`; "all given" vs "given ahead" boundaries.
 - Percentages: `/ 100` applied once (not twice, not missing); a `Float` percentage like 12.5 not truncated to `Int`.
-- Sign conventions: positive balance = left to give; negative = given ahead. UI/notifications/chat tools must split signed values into plain amounts (see `ChatTools.balance`) — never "−₪500 left".
-- Rounding only at display/tool boundaries (`round(…)` in `ChatTools`), never before summing.
+- Sign conventions: positive balance = left to give; negative = given ahead. UI/notifications/chat tools must split signed values into plain amounts (see `RecordTools.balance`) — never "−₪500 left".
+- Rounding only at display/tool boundaries (`round(…)` in `ai/chat/ToolResults.kt`), never before summing.
 - Amount input parsing (`sanitizeAmountInput`, `formatAmountInput`): locale decimal separators, thousands separators, digit caps (overflow to `Infinity`), Hebrew input.
 
 **Which entries count**
@@ -53,5 +53,5 @@ Work the numbers: give inputs (amounts, percentages, currencies, rates, timestam
 
 - Percentages stay `Float`, and are counted with through `toExact()`. The balance counts up on Home in `Float`s, and ends at the exact amount.
 - Entries left out of totals while unconverted is intended and surfaced via `unconvertedCount`/`RatesNotice`.
-- Rounding inside `ChatTools` outputs is intended.
+- Rounding inside the chat tools' outputs is intended.
 - Test fixtures in `src/test` with fixed `ZonedDateTime` are fine.

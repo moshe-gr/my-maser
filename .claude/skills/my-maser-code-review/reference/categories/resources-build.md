@@ -7,7 +7,7 @@ Mission: catch manifest, resource and build-configuration problems — the kind 
 
 - Single module `:app`; `minSdk 30`, `targetSdk`/`compileSdk 37` (`release(37) { minorApiLevel = 2 }`); AGP 9.5 with built-in Kotlin, KSP, Compose compiler plugin, Google Services plugin with `MissingGoogleServicesStrategy.IGNORE`.
 - Release: `isMinifyEnabled = true`, `isShrinkResources = true`, `proguard-rules.pro` (only PDFBox JPEG2000 `-dontwarn`s so far). Debug-only deps: `ui-tooling`, `firebase-appcheck-debug`.
-- Source sets: `src/debug/.../ai/AppCheckSetup.kt` and `src/release/.../ai/AppCheckSetup.kt` both define `internal fun installAppCheck()`; androidTest assets include `app/schemas`.
+- Source sets: `src/debug/.../ai/gemini/AppCheckSetup.kt` and `src/release/.../ai/gemini/AppCheckSetup.kt` both define `internal fun installAppCheck()`; androidTest assets include `app/schemas`.
 - Dependencies through `gradle/libs.versions.toml`; plugin versions in the root `build.gradle.kts`.
 - `app/lint.xml` suppresses `UnusedTranslation` (manifest `iw`/`he`) and `TrustAllX509TrustManager` (bouncycastle).
 - Manifest: `INTERNET`, `POST_NOTIFICATIONS`; `<queries>` for `RecognitionService`; `MainActivity` exported (launcher + `SEND`/`SEND_MULTIPLE` for text, images, PDF), `singleTop`, `configChanges="uiMode"`, `adjustResize`, splash theme; `SettingsActivity` and `ReminderReceiver` not exported; AppCompat locale service; `localeConfig`; backup rules.
