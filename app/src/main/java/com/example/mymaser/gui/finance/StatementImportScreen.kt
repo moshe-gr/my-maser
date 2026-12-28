@@ -62,6 +62,7 @@ import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.isBeingSaved
+import com.example.mymaser.finance.isEdited
 import com.example.mymaser.finance.minusForOutIf
 import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.paperKind
@@ -125,6 +126,8 @@ internal fun StatementImportScreen(
             // It's over in a moment, and can be undone.
             state.isBeingSaved -> Unit
 
+            (state as? StatementImport.Covering)?.before != null -> cover.onBackToPhone()
+
             else -> isLeaving = true
         }
     }
@@ -133,8 +136,7 @@ internal fun StatementImportScreen(
 
         StatementImport.Reading -> Working(stringResource(R.string.finance_reading))
 
-        StatementImport.ReadingOnPhone ->
-            Working(stringResource(R.string.finance_scan_phone_reading))
+        is StatementImport.ReadingOnPhone -> PhoneWorking(state)
 
         StatementImport.ReadingPictures ->
             Working(stringResource(R.string.finance_scan_reading))
@@ -200,6 +202,16 @@ private fun Working(text: String) = Box(Modifier.fillMaxSize(), Alignment.Center
     }
 }
 
+/** Each page takes a while, so with several it's told how far it is. */
+@Composable
+private fun PhoneWorking(state: StatementImport.ReadingOnPhone) = Working(
+    listOfNotNull(
+        stringResource(R.string.finance_scan_phone_reading),
+        stringResource(R.string.finance_scan_page, state.page, state.pages)
+            .takeIf { state.pages > 1 }
+    ).joinToString("\n\n")
+)
+
 @StringRes
 private fun StatementRead.Reason.text(): Int = when (this) {
     StatementRead.Reason.Locked -> R.string.finance_failed_locked
@@ -241,55 +253,41 @@ internal class ReadAgainActions(val onReadAs: (PaperKind) -> Unit, val onUseGemi
 
 /**
  * For the user to say what it is when it was taken for something else, or to have Gemini read a
- * picture that the phone read. It's read from the start then, so with [isEdited] they're asked
- * first.
+ * picture that the phone read. As something else it's read from the start, so when they corrected
+ * something they're asked first. From Gemini they can still come back to it as it is.
  */
 @Composable
-internal fun OtherKinds(
-    state: StatementImport,
-    again: ReadAgainActions,
-    isEdited: Boolean = false
-) {
-    var isAsking by rememberSaveable { mutableStateOf(false) }
-    // What they chose, or null for Gemini.
+internal fun OtherKinds(state: StatementImport, again: ReadAgainActions) {
+    // What they chose, until they agree to lose what they corrected.
     var asked by rememberSaveable { mutableStateOf<PaperKind?>(null) }
-
-    fun read(kind: PaperKind?) = if (kind == null) again.onUseGemini() else again.onReadAs(kind)
-
-    fun choose(kind: PaperKind?) {
-        if (isEdited) {
-            asked = kind
-            isAsking = true
-        } else {
-            read(kind)
-        }
-    }
     Column {
         if (state.source?.table?.isReadOnPhone == true) {
             Note(stringResource(R.string.finance_gemini_instead_text))
-            TextButton(onClick = { choose(null) }) {
+            TextButton(onClick = again.onUseGemini) {
                 Text(stringResource(R.string.import_read_with_gemini))
             }
         }
         Note(stringResource(R.string.finance_paper_other))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PaperKind.entries.filter { it != state.paperKind }.forEach { kind ->
-                TextButton(onClick = { choose(kind) }) {
+                TextButton(
+                    onClick = { if (state.isEdited) asked = kind else again.onReadAs(kind) }
+                ) {
                     Text(stringResource(kind.labelRes()))
                 }
             }
         }
     }
-    if (isAsking) {
+    asked?.let { kind ->
         MessageDialog(
             title = stringResource(R.string.finance_read_again_title),
             text = stringResource(R.string.finance_read_again_text),
             confirm = stringResource(R.string.finance_read_again),
             onConfirm = {
-                isAsking = false
-                read(asked)
+                asked = null
+                again.onReadAs(kind)
             },
-            onDismiss = { isAsking = false }
+            onDismiss = { asked = null }
         )
     }
 }
@@ -621,9 +619,7 @@ private fun Findings(
                 isProblem = true
             )
         }
-        if (state.table.isFromPictures) {
-            Finding(Icons.Outlined.Info, stringResource(R.string.finance_from_pictures))
-        }
+        PictureFindings(state.table)
         val off = parsed.sums as? SumCheck.Off
         when (parsed.sums) {
             SumCheck.AddsUp -> Finding(
@@ -705,6 +701,26 @@ private fun SignChoice(
     )
 }
 
+/**
+ * What to look out for in what was copied off pictures, and which of their pages are missing. Which
+ * column is which matters only to a table, so [isTable] is false for other papers.
+ */
+@Composable
+internal fun PictureFindings(table: StatementTable, isTable: Boolean = true) {
+    if (!table.isFromPictures) return
+    Finding(Icons.Outlined.Info, stringResource(R.string.finance_from_pictures))
+    listOf(
+        table.emptyPages to R.plurals.finance_empty_pages,
+        table.pagesApart.filter { isTable } to R.plurals.finance_pages_apart
+    ).filter { [pages, _] -> pages.isNotEmpty() }.forEach { [pages, text] ->
+        Finding(
+            Icons.Outlined.ReportProblem,
+            pluralStringResource(text, pages.size, pages.joinToString()),
+            isProblem = true
+        )
+    }
+}
+
 @Composable
 internal fun Finding(icon: ImageVector, text: String, isProblem: Boolean = false) {
     val color = with(MaterialTheme.colorScheme) { if (isProblem) error else onSurfaceVariant }
@@ -773,7 +789,9 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
                 table = StatementTable(
                     emptyList(),
                     isFromPictures = layout != null,
-                    isReadOnPhone = layout != null
+                    isReadOnPhone = layout != null,
+                    emptyPages = if (layout == null) emptyList() else listOf(2),
+                    pagesApart = if (layout == null) emptyList() else listOf(3, 4)
                 ),
                 documentHash = "",
                 parsed = ParsedStatement(
@@ -794,7 +812,7 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
             ),
             true,
             {},
-            CoverActions({}, { _, _ -> }, {}, {}, {}),
+            CoverActions({}, { _, _ -> }, {}, {}, {}, {}),
             { _, _ -> },
             {},
             {},

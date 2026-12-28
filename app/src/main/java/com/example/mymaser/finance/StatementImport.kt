@@ -56,7 +56,13 @@ sealed interface StatementImport {
         /** Why Gemini didn't read it the last time it was sent. */
         val problem: AiError? = null,
         /** The phone tried first, and found nothing it understands. */
-        val isUnreadOnPhone: Boolean = false
+        val isUnreadOnPhone: Boolean = false,
+        /** What the phone read when it wasn't understood, as it may be another kind of paper. */
+        val source: PaperSource? = null,
+        /** What was shown of the phone's own reading, to go back to rather than send anything. */
+        val before: StatementImport? = null,
+        /** The data [before] was compared with, as in any other the same ids are others'. */
+        val dataVersion: Int = 0
     ) : StatementImport {
         fun covering(page: Int, cover: PageCover) = changing(page) { it + cover }
 
@@ -67,8 +73,8 @@ sealed interface StatementImport {
             copy(covers = covers.mapIndexed { i, on -> if (i == page) change(on) else on })
     }
 
-    /** The phone is reading the pages by itself. */
-    data object ReadingOnPhone : StatementImport
+    /** The phone is reading the pages by itself, and is at the [page]th of [pages]. */
+    data class ReadingOnPhone(val page: Int = 1, val pages: Int = 1) : StatementImport
 
     /** Gemini has the covered pages, and hasn't answered yet. */
     data object ReadingPictures : StatementImport
@@ -84,7 +90,9 @@ sealed interface StatementImport {
         /** A few of the table's rows. */
         val samples: List<List<String>>,
         /** See [Review.hasMinusForOut]. */
-        val hasMinusForOut: Boolean? = null
+        val hasMinusForOut: Boolean? = null,
+        /** See [LoanReview.isEdited]. */
+        val isEdited: Boolean = false
     ) : StatementImport {
         /** What the user said of the minus was about the column and kind they saw it in. */
         fun choosing(columns: ColumnMap, kind: StatementKind): Columns {
@@ -93,7 +101,8 @@ sealed interface StatementImport {
             return copy(
                 columns = columns,
                 kind = kind,
-                hasMinusForOut = hasMinusForOut.takeIf { isSame }
+                hasMinusForOut = hasMinusForOut.takeIf { isSame },
+                isEdited = true
             )
         }
     }
@@ -120,7 +129,9 @@ sealed interface StatementImport {
         val layout: String? = null,
         val isSaving: Boolean = false,
         /** [rows] are still of the account chosen before. */
-        val isComparing: Boolean = false
+        val isComparing: Boolean = false,
+        /** See [LoanReview.isEdited]. */
+        val isEdited: Boolean = false
     ) : StatementImport {
         /** Taking purchases for refunds would turn all of the amounts around. */
         val isAskingOfSigns: Boolean get() = parsed.signExample != null && hasMinusForOut == null
@@ -132,6 +143,19 @@ sealed interface StatementImport {
             get() = rows.filterIndexed { index, row ->
                 row.state == RowState.New || (row.state == RowState.Unsure && index in added)
             }
+
+        /** What was ticked was among the rows of the account chosen before. */
+        fun addingTo(account: Account) =
+            copy(account = account, added = emptySet(), isEdited = true)
+
+        /** Only a new account is named here. */
+        fun naming(name: String) =
+            if (isNewAccount) copy(account = account.copy(name = name), isEdited = true) else this
+
+        fun adding(index: Int, isAdded: Boolean) =
+            copy(added = if (isAdded) added + index else added - index, isEdited = true)
+
+        fun saying(hasMinusForOut: Boolean) = copy(hasMinusForOut = hasMinusForOut, isEdited = true)
     }
 
     /** Loans as a paper tells of them, or an empty one to fill in when it couldn't be read. */
@@ -243,11 +267,65 @@ internal val StatementImport.isUnderstood: Boolean
         else -> false
     }
 
+/** Whether the user did something in it that reading the document again would lose. */
+internal val StatementImport.isEdited: Boolean
+    get() = when (this) {
+        is StatementImport.Columns -> isEdited
+        is StatementImport.Review -> isEdited
+        is StatementImport.LoanReview -> isEdited
+        is StatementImport.PayslipReview -> isEdited
+        else -> false
+    }
+
+/**
+ * What to show once the phone read these pages as [read], or as nothing: that, or these pages again
+ * when it isn't worth showing, for Gemini to read or for the user to say what they are.
+ */
+internal fun StatementImport.Covering.orRead(read: StatementImport?): StatementImport =
+    read?.takeIf { it.isUnderstood }
+        // After a problem with Gemini, it would say that nothing was sent.
+        ?: copy(isUnreadOnPhone = problem == null)
+
+/**
+ * What to show once Gemini read these pages as [read]. What isn't understood is typed in, as from
+ * any other file, but not in place of what the phone did read. When nothing was read it's back to
+ * these pages, rather than covering them all again.
+ */
+internal fun StatementImport.Covering.orSent(read: StatementImport): StatementImport =
+    read.takeIf { if (before == null) !it.isEmpty else it.isUnderstood }
+        ?: afterProblem(AiError.Failed)
+
+internal fun StatementImport.Covering.afterProblem(problem: AiError) =
+    copy(problem = problem, isUnreadOnPhone = false)
+
+/**
+ * These pages for Gemini to read instead of [shown], which the phone read off them when the data
+ * was at [dataVersion]. Null when [shown] is of another document, or can't be left now.
+ */
+internal fun StatementImport.Covering.insteadOf(
+    shown: StatementImport,
+    dataVersion: Int
+): StatementImport.Covering? {
+    val source = shown.source?.takeIf { it.documentHash == documentHash } ?: return null
+    if (shown is StatementImport.Review && shown.isComparing) return null
+    // There's nothing to go back to when it couldn't be read, but it may be another kind.
+    val isFailed = shown is StatementImport.Failed
+    return copy(
+        kind = shown.paperKind,
+        problem = null,
+        isUnreadOnPhone = isFailed,
+        source = source.takeIf { isFailed },
+        before = shown.takeUnless { isFailed },
+        dataVersion = dataVersion
+    )
+}
+
 /** What the paper is being read as. */
 internal val StatementImport.paperKind: PaperKind
     get() = when (this) {
         is StatementImport.LoanReview -> PaperKind.Loan
         is StatementImport.PayslipReview -> PaperKind.Payslip
+        is StatementImport.Covering -> kind
         else -> PaperKind.Statement
     }
 

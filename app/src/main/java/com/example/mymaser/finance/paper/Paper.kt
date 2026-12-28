@@ -31,7 +31,12 @@ data class Paper(
      * How many cells each of [lines] was copied with from pictures, the empty ones too: Gemini may
      * leave out an empty one, which moves those after it. Null for any other paper.
      */
-    val widths: List<Int>? = null
+    val widths: List<Int>? = null,
+    /**
+     * In photos, which of [lines] have their columns at the same places. A page of another one may
+     * be anywhere in its photo, so titles are only over the lines of their own. Null for the rest.
+     */
+    val frames: List<Int>? = null
 ) {
     val texts: List<String> by lazy { lines.map { line -> line.joinToString(" ") { it.text } } }
 
@@ -63,12 +68,16 @@ fun paperOf(table: StatementTable): Paper {
     )
 }
 
-internal fun paperOf(cells: List<PdfCell>): Paper = Paper(
-    printedLines(cells).map { line ->
-        line.map { PaperCell(it.text.visible(), it.left, it.right) }.filter { it.text.isNotEmpty() }
-    }.filter { it.isNotEmpty() },
-    isPrinted = true
-)
+/** For photos, [frames] are those of its pages. */
+internal fun paperOf(cells: List<PdfCell>, frames: Map<Int, Int>? = null): Paper {
+    val lines = printedLines(cells).map { line -> line.filter { it.text.visible().isNotEmpty() } }
+        .filter { it.isNotEmpty() }
+    return Paper(
+        lines.map { line -> line.map { PaperCell(it.text.visible(), it.left, it.right) } },
+        isPrinted = true,
+        frames = frames?.let { lines.map { line -> it.getValue(line.first().page) } }
+    )
+}
 
 private val HEBREW = 'א'..'ת'
 private val NOT_IN_LABEL = Regex("[\"״”'׳`.*:₪$€£]|\\([^)]*\\)")
@@ -174,7 +183,9 @@ internal class PaperHeader<C>(
     /** Farther than this from every title, a cell is under none. */
     private val maxDistance: Float,
     /** See [Paper.widths]. */
-    val width: Int?
+    val width: Int?,
+    /** See [Paper.frames]. */
+    val frame: Int?
 ) {
     val columns: List<C> = titles.mapNotNull { it.second }
 
@@ -225,13 +236,17 @@ private fun <C> Paper.titlesOf(at: Int, count: Int, labels: Labels<C>): PaperHea
         columns,
         at + count,
         maxDistance = if (isPrinted) MAX_TITLE_DISTANCE else 0f,
-        width = widths?.subList(at, at + count)?.max()
+        width = widths?.subList(at, at + count)?.max(),
+        frame = frames?.get(at)
     )
 }
 
 /** Whether each cell of the line [at] is surely under its own title in the table of [header]. */
 internal fun Paper.isInPlace(header: PaperHeader<*>, at: Int): Boolean =
-    widths == null || widths[at] == header.width
+    (widths == null || widths[at] == header.width) && !isOfOtherFrame(header, at)
+
+private fun Paper.isOfOtherFrame(header: PaperHeader<*>, at: Int): Boolean =
+    frames != null && frames[at] != header.frame
 
 /** Whether [text] is a value, or was one that couldn't be read. */
 private fun isValue(text: String): Boolean = parseMoney(text) != null || isUnreadable(text)
@@ -245,8 +260,9 @@ internal fun Paper.isShifted(
     at: Int,
     isValue: (String) -> Boolean = ::isValue
 ): Boolean {
-    if (widths == null || header.width == null || isInPlace(header, at)) return false
     val values = lines[at].count { isValue(it.text) }
+    if (isOfOtherFrame(header, at)) return values > 1
+    if (widths == null || header.width == null || isInPlace(header, at)) return false
     return values > 1 || (values == 1 && widths[at] == header.width - 1)
 }
 

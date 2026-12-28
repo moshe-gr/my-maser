@@ -610,9 +610,11 @@
     <string name="finance_scan_next">Next page</string>
     <string name="finance_scan_send_title">Send it to Google Gemini?</string>
     <string name="finance_scan_send_text">If you agree, the pages are sent with everything you didn\'t cover, and Gemini copies the table out of them. Google may use what\'s sent to improve its services, and people there may see it.\n\nCheck once more that all that\'s private is covered.</string>
+    <string name="finance_scan_send_edited">What you corrected and filled in will be replaced by what Gemini reads.</string>
     <string name="finance_scan_send_confirm">Send</string>
     <string name="finance_scan_phone_reading">Your phone is reading the picture by itself. This can take a minute…</string>
     <string name="finance_scan_phone_failed">Your phone couldn\'t read this by itself, and nothing was sent. A straight, sharp photo in good light may work. Or have Google Gemini read it: first cover what\'s private.</string>
+    <string name="finance_scan_back_to_phone">Back to what your phone read</string>
     <string name="finance_gemini_instead_text">Your phone read this by itself. If much of it is wrong, Google Gemini may do better. You cover what\'s private first, and nothing is sent before you agree.</string>
     <string name="finance_scan_reading">Gemini is reading the covered pages. This can take a few minutes…</string>
     <string name="finance_scan_failed">Gemini couldn\'t read it. Try a sharper picture or fewer pages.</string>
@@ -895,6 +897,14 @@
     <plurals name="finance_lines_twice">
         <item quantity="one">%d line comes twice in a row. That\'s fine if you paid twice. If two pictures show the same line, it\'s counted twice: then don\'t save it, and import pictures that don\'t overlap.</item>
         <item quantity="other">%d lines come twice in a row. That\'s fine if you paid twice. If two pictures show the same lines, they\'re counted twice: then don\'t save it, and import pictures that don\'t overlap.</item>
+    </plurals>
+    <plurals name="finance_empty_pages">
+        <item quantity="one">Nothing was read on page %1$s. Unless it\'s blank, what it says is missing here: import it again with a clearer picture.</item>
+        <item quantity="other">Nothing was read on pages %1$s. Unless they\'re blank, what they say is missing here: import them again with clearer pictures.</item>
+    </plurals>
+    <plurals name="finance_pages_apart">
+        <item quantity="one">On page %1$s it isn\'t clear which column is which, so its lines weren\'t read. Try pictures taken straight from above, with the whole page in each.</item>
+        <item quantity="other">On pages %1$s it isn\'t clear which column is which, so their lines weren\'t read. Try pictures taken straight from above, with the whole page in each.</item>
     </plurals>
     <plurals name="finance_scan_covers">
         <item quantity="one">%d area covered</item>

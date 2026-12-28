@@ -37,6 +37,10 @@ configure<ApplicationExtension> {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // What phones have: for each of an emulator's or some Chromebooks', ONNX Runtime alone
+            // would add 35 MB.
+            //noinspection ChromeOsAbiSupport
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -133,7 +137,11 @@ abstract class ExtractModels @Inject constructor(private val archives: ArchiveOp
     @TaskAction
     fun extract() {
         val found = archives.zipTree(zip.singleFile).matching { include(files.get().keys) }
-        val folder = assets.dir("ocr").get().asFile.apply { mkdirs() }
+        // A model that was replaced by another would be packaged with it.
+        val folder = assets.dir("ocr").get().asFile.apply {
+            deleteRecursively()
+            mkdirs()
+        }
         files.get().forEach { (path, expected) ->
             val bytes = found.matching { include(path) }.singleFile.readBytes()
             val sha256 = MessageDigest.getInstance("SHA-256").digest(bytes)

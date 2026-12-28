@@ -1,5 +1,7 @@
 package com.example.mymaser.finance.statement
 
+import com.example.mymaser.document.UNREADABLE_CELL
+
 /** Not in the middle of an amount or of a longer number. */
 private const val ENDS_HERE = "(?!\\d|[.,-]\\d)"
 private val CARD_DIGITS = Regex(
@@ -33,18 +35,33 @@ private const val MARKS = "[\\s:.#\\-־–]"
 private const val NUMBER_WORD = "(?:(?:מס['׳]?|מספר|no|number)$MARKS{0,3})?"
 private const val ACCOUNT_WORD = "(?:חשבון|ח(?:[-־–]|[\"״”'׳]{1,2})ן|\\bacc(?:oun)?t)"
 
-/**
- * A number that's an account's by the word before it. A bill is called the same in Hebrew. Without
- * a limit on its digits, a cell of nothing else would overflow the stack.
- */
-private val ACCOUNT_NUMBER = Regex(
-    "($ACCOUNT_WORD$MARKS{0,3}$NUMBER_WORD)" +
-        "(\\d(?:$DAY_COMES[ /\\-־–]?\\d){4,40})(?!\\d|[.,][\\d.,]*\\d)",
-    RegexOption.IGNORE_CASE
-)
+/** The numbers that tell who someone is, with [unread] where a digit couldn't be read. */
+private class OwnNumbers(unread: String) {
+    private val any = "\\d$unread"
 
-/** What may be an IBAN of any country, and maybe the start of a word after it. */
-private val IBAN_LIKE = Regex("\\b[A-Za-z]{2}\\d{2}(?:[ -]?[A-Za-z\\d]){11,30}")
+    /**
+     * A number that's an account's by the word before it. A bill is called the same in Hebrew.
+     * Without a limit on its digits, a cell of nothing else would overflow the stack.
+     */
+    val account = Regex(
+        "($ACCOUNT_WORD$MARKS{0,3}$NUMBER_WORD)" +
+            "([$any](?:$DAY_COMES[ /\\-־–]?[$any]){4,40})(?![$any]|[.,][$any.,]*[$any])",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** What may be an IBAN of any country, and maybe the start of a word after it. */
+    val iban = Regex("\\b[A-Za-z]{2}[$any]{2}(?:[ -]?[A-Za-z$any]){11,30}")
+    val card = Regex(
+        "(?<![$any.,-])(?:[3-6$unread][$any]{3}|2[2-7$unread][$any]{2})([ -]?)" +
+            "(?:[$any]{4}\\1[$any]{4}\\1[$any]{4}|[$any]{6}\\1[$any]{5})(?![$any.,-]*[$any])"
+    )
+    val long = Regex("[$any](?:[ /\\-־–]?[$any]){4,}")
+}
+
+private val PRINTED = OwnNumbers(unread = "")
+
+/** Off a picture, any of the digits may be one that couldn't be read. */
+private val PICTURED = OwnNumbers(UNREADABLE_CELL)
 private const val IBAN_START = 4
 private const val SHORTEST_IBAN = 15
 
@@ -58,15 +75,15 @@ private val IBAN_LENGTHS: Map<String, Int> = (
         "VA22 VG24 XK20 YE30"
     ).split(" ").associate { it.take(2) to it.drop(2).toInt() }
 
-private val CARD_NUMBER = Regex(
-    "(?<![\\d.,-])(?:[3-6]\\d{3}|2[2-7]\\d{2})([ -]?)(?:\\d{4}\\1\\d{4}\\1\\d{4}|\\d{6}\\1\\d{5})(?![\\d.,-]*\\d)"
-)
 private const val KEPT_DIGITS = 4
 
 /** Stands for the digits left out of a number. */
 internal const val MASK = "•••"
 
-private fun lastDigitsOf(number: String) = MASK + number.filter(Char::isDigit).takeLast(KEPT_DIGITS)
+private fun isDigitOrUnread(char: Char) = char.isDigit() || char in UNREADABLE_CELL
+
+private fun lastDigitsOf(number: String) =
+    MASK + number.filter(::isDigitOrUnread).takeLast(KEPT_DIGITS)
 
 /** The check every card number passes, and few others do. */
 private fun isCardNumber(number: String): Boolean =
@@ -78,7 +95,7 @@ private fun isCardNumber(number: String): Boolean =
 /** The check every IBAN passes: as a number, with its start put last, it's 1 over a multiple of 97. */
 private fun isIban(printed: String): Boolean {
     val shown = printed.filter(Char::isLetterOrDigit)
-    if (shown.length < SHORTEST_IBAN) return false
+    if (shown.length < SHORTEST_IBAN || UNREADABLE_CELL in printed) return false
     val left = (shown.drop(IBAN_START) + shown.take(IBAN_START)).fold(0) { left, char ->
         val value = char.digitToInt(radix = 36)
         (left * (if (value < 10) 10 else 100) + value) % 97
@@ -86,18 +103,30 @@ private fun isIban(printed: String): Boolean {
     return left == 1
 }
 
-private fun withoutIbans(text: String): String = buildString {
+/**
+ * Whether [printed], as long as the IBANs of its country are, is one of which a letter or digit may
+ * be another. Words aren't half digits.
+ */
+private fun mayBeIban(printed: String): Boolean {
+    val rest = printed.filter { it.isLetter() || isDigitOrUnread(it) }.drop(IBAN_START)
+    return rest.count(::isDigitOrUnread) * 2 >= rest.length
+}
+
+private fun withoutIbans(text: String, isFromPictures: Boolean): String = buildString {
+    val numbers = if (isFromPictures) PICTURED else PRINTED
+
+    fun isPart(char: Char) = char.isLetter() || isDigitOrUnread(char)
     var at = 0
     while (true) {
-        val start = IBAN_LIKE.find(text, at)?.range ?: break
+        val start = numbers.iban.find(text, at)?.range ?: break
         val length = IBAN_LENGTHS[text.substring(start.first, start.first + 2).uppercase()]
         // Printed in groups, only its length tells where it ends and the next word starts. The
         // check does too where that isn't known, but one of 97 other places passes it as well.
         val end = (start.last + 1 downTo start.first + SHORTEST_IBAN).firstOrNull {
             val printed = text.substring(start.first, it)
-            text.getOrNull(it)?.isLetterOrDigit() != true && printed.last().isLetterOrDigit() &&
-                (length == null || printed.count(Char::isLetterOrDigit) == length) &&
-                isIban(printed)
+            text.getOrNull(it)?.isLetterOrDigit() != true && isPart(printed.last()) &&
+                (length == null || printed.count(::isPart) == length) &&
+                (isIban(printed) || (isFromPictures && length != null && mayBeIban(printed)))
         }
         append(text, at, start.first)
         if (end == null) {
@@ -110,24 +139,37 @@ private fun withoutIbans(text: String): String = buildString {
     append(text, at, text.length)
 }
 
-/** [text] with no more than the last digits of any account or card it names. */
-internal fun withoutOwners(text: String): String = withoutIbans(text)
-    .replace(CARD_NUMBER) { if (isCardNumber(it.value)) lastDigitsOf(it.value) else it.value }
-    .replace(ACCOUNT_NUMBER) {
-        val [_, label, number] = it.groupValues
-        if ('\n' in withoutDates(number)) it.value else label + lastDigitsOf(number)
-    }
+/**
+ * [text] with no more than the last digits of any account or card it names. One [isFromPictures]
+ * may have a digit that's missing or another, so what's as long as a card's number or an IBAN is
+ * taken for one though it doesn't pass their check.
+ */
+internal fun withoutOwners(text: String, isFromPictures: Boolean = false): String {
+    val numbers = if (isFromPictures) PICTURED else PRINTED
+    return withoutIbans(text, isFromPictures)
+        .replace(numbers.card) {
+            if (isFromPictures || isCardNumber(it.value)) lastDigitsOf(it.value) else it.value
+        }
+        .replace(numbers.account) {
+            val [_, label, number] = it.groupValues
+            if ('\n' in withoutDates(number)) it.value else label + lastDigitsOf(number)
+        }
+}
 
-private val LONG_NUMBER = Regex("\\d(?:[ /\\-־–]?\\d){4,}")
+/** A digit beside one that couldn't be read. */
+private val PARTLY_READ = Regex("\\?[ /\\-־–]?\\d|\\d[ /\\-־–]?\\?")
 
 /**
  * [text] with no more than the last digits of any long number in it but a day. For the name of a
  * loan, an employer or a fund, which may have a number with nothing to say whose it is.
  */
-internal fun withoutLongNumbers(text: String): String =
-    changedBetweenDates(withoutOwners(text)) { between ->
-        between.replace(LONG_NUMBER) { lastDigitsOf(it.value) }
+internal fun withoutLongNumbers(text: String): String {
+    val isFromPictures = PARTLY_READ.containsMatchIn(text)
+    val numbers = if (isFromPictures) PICTURED else PRINTED
+    return changedBetweenDates(withoutOwners(text, isFromPictures)) { between ->
+        between.replace(numbers.long) { lastDigitsOf(it.value) }
     }
+}
 
 private val INSTITUTIONS: List<Regex> = listOf(
     "לאומי|\\bleumi\\b",

@@ -3,7 +3,6 @@ package com.example.mymaser.finance
 import android.app.Application
 import android.os.SystemClock
 import android.util.Log
-import com.example.mymaser.ai.gemini.AiError
 import com.example.mymaser.ai.gemini.AiResult
 import com.example.mymaser.ai.reading.GeminiTableReader
 import com.example.mymaser.ai.reading.PictureContent
@@ -79,6 +78,9 @@ sealed interface ImportSaved {
     data object Failed : ImportSaved
 }
 
+/** The [pages] of a picture, or why there are none, and the [table] the phone read off them. */
+private data class PhoneRead(val pages: StatementImport, val table: StatementTable?)
+
 /**
  * Takes files through to the database, one after the other: reading, asking about columns when they
  * aren't known, and a review. [runChange] runs what must not stop halfway.
@@ -101,6 +103,12 @@ class StatementImporter internal constructor(
     val openImport: StateFlow<Boolean> = _openImport.asStateFlow()
 
     internal val isSaving: Boolean get() = state.value.isBeingSaved
+
+    /**
+     * What the phone reads off a picture. It takes long, so it isn't read again when other work on
+     * the document starts over.
+     */
+    private val phoneReading = KeptWork<PhoneRead>(scope)
 
     /** The pages of what's on screen, when it's what the phone read off them. */
     private var readOnPhone: StatementImport.Covering? = null
@@ -125,13 +133,19 @@ class StatementImporter internal constructor(
     }
 
     private fun next() {
-        readOnPhone = null
+        forgetPages()
         queue.next()
     }
 
     internal fun clear() {
-        readOnPhone = null
+        forgetPages()
         queue.clear()
+    }
+
+    /** The pages take a lot of memory, so nothing holds them here once they aren't needed. */
+    private fun forgetPages() {
+        phoneReading.forget()
+        readOnPhone = null
     }
 
     private suspend fun read(file: StatementFile): StatementImport {
@@ -265,29 +279,73 @@ class StatementImporter internal constructor(
      * content with that, are the pages covered to be sent.
      */
     private suspend fun readPicture(file: StatementFile, documentHash: String): StatementImport {
-        val asked = askToCover(file, documentHash)
-        if (asked !is StatementImport.Covering) return asked
-        queue.update {
-            if (it == StatementImport.Reading) StatementImport.ReadingOnPhone else it
+        val [pages, table] = phoneReading.of(documentHash) {
+            val pages = askToCover(file, documentHash)
+            PhoneRead(pages, (pages as? StatementImport.Covering)?.let { readOnPhone(it.pages) })
         }
+        if (pages !is StatementImport.Covering) return pages
+        if (table == null) return pages.orRead(null)
+        val kind = withContext(Dispatchers.Default) { paperKindOf(table) }
+        return readOnPhoneAs(pages.copy(kind = kind, source = PaperSource(table, documentHash)))
+    }
+
+    /** The page it's at is told on the main thread, where a reading that was left can't come late. */
+    private suspend fun readOnPhone(pages: List<ScanPage>): StatementTable? {
         val start = SystemClock.elapsedRealtime()
-        val table = readPages(app.assets, asked.pages)
+        val table = readPages(app.assets, pages) { index ->
+            withContext(Dispatchers.Main.immediate) {
+                queue.update {
+                    if (it == StatementImport.Reading || it is StatementImport.ReadingOnPhone) {
+                        StatementImport.ReadingOnPhone(index + 1, pages.size)
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
         val seconds = (SystemClock.elapsedRealtime() - start) / 1000f
-        Log.i(TAG, "Read ${asked.pages.size} pages on the phone in $seconds s")
-        val kind = withContext(Dispatchers.Default) { table?.let(::paperKindOf) }
-        if (table == null || kind == null) return asked.copy(isUnreadOnPhone = true)
-        val shown = readAs(kind, PaperSource(table, documentHash))
-        if (!shown.isUnderstood) return asked.copy(kind = kind, isUnreadOnPhone = true)
-        readOnPhone = asked
+        Log.i(TAG, "Read ${pages.size} pages on the phone in $seconds s")
+        return table
+    }
+
+    /** What the phone read off [pages] as their kind, or the pages again when that isn't it. */
+    private suspend fun readOnPhoneAs(pages: StatementImport.Covering): StatementImport {
+        val read = pages.source?.let { readAs(pages.kind, it) }
+        // More may have been covered meanwhile.
+        val now = state.value as? StatementImport.Covering ?: pages
+        val shown = now.orRead(read)
+        if (shown !is StatementImport.Covering) readOnPhone = now
         return shown
     }
 
     /** Covers the pages the phone read, for Gemini to read them instead. */
     fun useGemini() {
-        val shown = state.value
-        val pages = readOnPhone?.takeIf { it.documentHash == shown.source?.documentHash } ?: return
-        val asked = pages.copy(kind = shown.paperKind)
+        val asked = readOnPhone?.insteadOf(state.value, store.dataVersion) ?: return
+        // From here on they're only in what's on screen.
+        forgetPages()
         queue.run(meanwhile = asked) { asked }
+    }
+
+    /** Leaves the pages unsent, for what the phone read off them. */
+    fun backToPhone() {
+        val asked = state.value as? StatementImport.Covering ?: return
+        val shown = asked.before ?: return
+        readOnPhone = asked.copy(before = null)
+        when (shown) {
+            is StatementImport.Review -> compareAgain(shown) {
+                if (asked.dataVersion == store.dataVersion) it else inNewData(it)
+            }
+
+            is StatementImport.LoanReview -> queue.run(meanwhile = shown) {
+                if (shown.dataVersion == store.dataVersion) shown else matchedAgain(shown)
+            }
+
+            is StatementImport.PayslipReview -> queue.run(meanwhile = shown) {
+                if (shown.dataVersion == store.dataVersion) shown else askedAgain(shown)
+            }
+
+            else -> queue.run(meanwhile = shown) { shown }
+        }
     }
 
     private suspend fun askToCover(file: StatementFile, documentHash: String): StatementImport {
@@ -313,8 +371,14 @@ class StatementImporter internal constructor(
         if (it is StatementImport.Covering) it.uncovering(page) else it
     }
 
-    fun choosePageKind(kind: PaperKind) = queue.update {
-        if (it is StatementImport.Covering) it.copy(kind = kind) else it
+    /** The phone may have read it well, and only taken it for something else. */
+    fun choosePageKind(kind: PaperKind) {
+        val shown = state.value as? StatementImport.Covering ?: return
+        if (kind == shown.kind) return
+        val asked = shown.copy(kind = kind)
+        queue.run(meanwhile = asked) {
+            if (asked.source == null) asked else readOnPhoneAs(asked)
+        }
     }
 
     /**
@@ -323,20 +387,17 @@ class StatementImporter internal constructor(
      */
     fun sendPages() {
         val asked = state.value as? StatementImport.Covering ?: return
+        forgetPages()
         queue.runOnce(
             meanwhile = StatementImport.ReadingPictures,
             ask = { askGemini(asked) },
             then = { reply ->
                 when (reply) {
-                    is AiResult.Error ->
-                        asked.copy(problem = reply.reason, isUnreadOnPhone = false)
+                    is AiResult.Error -> asked.afterProblem(reply.reason)
 
-                    // Back to the pages when nothing was read, rather than covering them all again.
-                    // What was read and isn't understood is typed in, as from any other file.
-                    is AiResult.Success ->
+                    is AiResult.Success -> asked.orSent(
                         readAs(asked.kind, PaperSource(reply.value, asked.documentHash))
-                            .takeIf { !it.isEmpty }
-                            ?: asked.copy(problem = AiError.Failed, isUnreadOnPhone = false)
+                    )
                 }
             }
         )
@@ -378,7 +439,8 @@ class StatementImporter internal constructor(
         documentHash: String,
         columns: ColumnMap?,
         kind: StatementKind,
-        hasMinusForOut: Boolean? = null
+        hasMinusForOut: Boolean? = null,
+        isEdited: Boolean = false
     ): StatementImport = withContext(Dispatchers.Default) {
         val titles = table.titles().orEmpty()
         StatementImport.Columns(
@@ -388,7 +450,8 @@ class StatementImporter internal constructor(
             kind = kind,
             titles = titles,
             samples = table.rows.drop(maxOf(table.firstDatedRow(), 0)).take(SAMPLES),
-            hasMinusForOut = hasMinusForOut
+            hasMinusForOut = hasMinusForOut,
+            isEdited = isEdited
         )
     }
 
@@ -406,7 +469,8 @@ class StatementImporter internal constructor(
                 asked.documentHash,
                 asked.columns,
                 asked.kind,
-                asked.hasMinusForOut
+                asked.hasMinusForOut,
+                asked.isEdited
             )
         }
     }
@@ -420,7 +484,8 @@ class StatementImporter internal constructor(
                 shown.documentHash,
                 shown.columns,
                 shown.parsed.kind,
-                shown.hasMinusForOut
+                shown.hasMinusForOut,
+                shown.isEdited
             )
         }
     }
@@ -430,7 +495,8 @@ class StatementImporter internal constructor(
         documentHash: String,
         columns: ColumnMap?,
         kind: StatementKind?,
-        hasMinusForOut: Boolean? = null
+        hasMinusForOut: Boolean? = null,
+        isEdited: Boolean = false
     ): StatementImport {
         val currency = app.displayCurrencyFlow().first()
         val parsed = withContext(Dispatchers.Default) {
@@ -462,7 +528,8 @@ class StatementImporter internal constructor(
                 columns = columns,
                 hasMinusForOut = hasMinusForOut,
                 importedBefore = null,
-                layout = layout
+                layout = layout,
+                isEdited = isEdited
             )
         )
     }
@@ -475,7 +542,7 @@ class StatementImporter internal constructor(
         val stored = if (account.id == 0L) emptyList() else store.ask { it.txnsOf(account.id) }
         val compared = withContext(Dispatchers.Default) {
             shown.comparedAgain(accounts, account, statements, stored)
-        }
+        }.let { it.copy(isEdited = it.isEdited || review?.isEdited == true) }
         val name = review?.takeIf { it.isNewAccount }?.account?.name
         if (!compared.isNewAccount || name == null) return compared
         return compared.copy(account = compared.account.copy(name = name))
@@ -486,6 +553,10 @@ class StatementImporter internal constructor(
         change: suspend (StatementImport.Review) -> StatementImport.Review = { it }
     ) = queue.run(meanwhile = shown.copy(isComparing = true)) { compare(change(shown)) }
 
+    /** The one to add to is found again, as the accounts are others now, even under the same ids. */
+    private suspend fun inNewData(shown: StatementImport.Review) =
+        shown.withAccountAmong(store.ask { it.accounts() })
+
     /**
      * After something was undone or deleted, which may have been what the review compared with. Work
      * still going on starts over rather than give way, as it may hold what the user just answered.
@@ -494,13 +565,8 @@ class StatementImporter internal constructor(
         if (!queue.startOver()) review?.takeIf { !it.isSaving }?.let(::compareAgain)
     }
 
-    /**
-     * After all of the data was replaced. Its accounts are others now, even under the same ids, so
-     * the one to add to is found again.
-     */
+    /** After all of the data was replaced. */
     internal fun dataReplaced() {
-        suspend fun inNewData(shown: StatementImport.Review) =
-            shown.withAccountAmong(store.ask { it.accounts() })
         val isGoingOn = queue.startOver {
             if (it is StatementImport.Review) compare(inNewData(it)) else it
         }
@@ -516,7 +582,7 @@ class StatementImporter internal constructor(
     fun setSigns(hasMinusForOut: Boolean) {
         val shown = review?.takeIf { !it.isSaving && !it.isComparing } ?: return
         if (hasMinusForOut == shown.parsed.hasMinusForOut) {
-            updateReview { it.copy(hasMinusForOut = hasMinusForOut) }
+            updateReview { it.saying(hasMinusForOut) }
             return
         }
         compareAgain(shown) {
@@ -535,7 +601,7 @@ class StatementImporter internal constructor(
             if (parsed == null) {
                 it
             } else {
-                it.copy(parsed = parsed, hasMinusForOut = hasMinusForOut, added = emptySet())
+                it.saying(hasMinusForOut).copy(parsed = parsed, added = emptySet())
             }
         }
     }
@@ -544,21 +610,13 @@ class StatementImporter internal constructor(
     fun chooseAccount(account: Account?) {
         // Those shown may be of data that was just replaced.
         val shown = review?.takeIf { !it.isSaving && !it.isComparing } ?: return
-        compareAgain(
-            shown.copy(account = account ?: newAccount(shown.parsed), added = emptySet())
-        )
+        compareAgain(shown.addingTo(account ?: newAccount(shown.parsed)))
     }
 
-    fun nameAccount(name: String) = updateReview {
-        if (it.isNewAccount) it.copy(account = it.account.copy(name = name)) else it
-    }
+    fun nameAccount(name: String) = updateReview { it.naming(name) }
 
     fun setAdded(index: Int, isAdded: Boolean) = updateReview {
-        when {
-            it.isComparing -> it
-            isAdded -> it.copy(added = it.added + index)
-            else -> it.copy(added = it.added - index)
-        }
+        if (it.isComparing) it else it.adding(index, isAdded)
     }
 
     private fun updateReview(change: (StatementImport.Review) -> StatementImport.Review) =

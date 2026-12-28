@@ -6,12 +6,15 @@ import android.graphics.Bitmap
 import android.util.Log
 import com.example.mymaser.document.ocr.GrayImage
 import com.example.mymaser.document.ocr.OnnxTextModels
+import com.example.mymaser.document.ocr.TextModels
 import com.example.mymaser.document.ocr.glyphsOn
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.pictureTable
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val TAG = "MyMaserFinance"
@@ -21,31 +24,61 @@ private const val MODELS = "ocr"
 private const val FINDER = "ppocrv5_mobile_det.onnx"
 private const val READER = "heocr_lines_modern.onnx"
 
-/** The table in [pages], read on the phone alone; null when there's none it can read. */
-internal suspend fun readPages(assets: AssetManager, pages: List<ScanPage>): StatementTable? =
-    withContext(Dispatchers.Default) {
-        try {
-            // Opened for each reading, as they'd take a lot of memory for as long as they're open.
-            OnnxTextModels(assets.bytes(FINDER), assets.bytes(READER)).use { models ->
-                val glyphs = pages.flatMapIndexed { index, page ->
-                    ensureActive()
-                    val picture = page.toBitmap()?.toGray() ?: return@withContext null
-                    models.glyphsOn(picture, index) { ensureActive() }
-                }
-                pictureTable(glyphs, pages.size)
+/** One at a time, as two would take twice the memory and get no sooner to the end. */
+private val reading = Mutex()
+
+/**
+ * The table in [pages], read on the phone alone; null when there's none it can read. [onPage] is
+ * told which page comes next.
+ */
+internal suspend fun readPages(
+    assets: AssetManager,
+    pages: List<ScanPage>,
+    onPage: suspend (Int) -> Unit = {}
+): StatementTable? = reading.withLock {
+    readPages(
+        // Opened for each reading, as they'd take a lot of memory for as long as they're open.
+        open = { OnnxTextModels.open(assets.bytes(FINDER), assets.bytes(READER)) },
+        pages = pages,
+        toGray = { it.toBitmap()?.toGray() },
+        onPage = onPage,
+        onFailure = { Log.w(TAG, "The phone can't read the pages", it) }
+    )
+}
+
+/** The same with the models that [open] opens, and pages of any kind that [toGray] shows them. */
+internal suspend fun <M, P> readPages(
+    open: () -> M,
+    pages: List<P>,
+    toGray: (P) -> GrayImage?,
+    onPage: suspend (Int) -> Unit = {},
+    onFailure: (Throwable) -> Unit = {}
+): StatementTable? where M : TextModels, M : AutoCloseable = withContext(Dispatchers.Default) {
+    try {
+        open().use { models ->
+            val glyphs = pages.flatMapIndexed { index, page ->
+                ensureActive()
+                onPage(index)
+                models.glyphsOn(toGray(page) ?: return@withContext null, index)
             }
-        } catch (e: IOException) {
-            Log.w(TAG, "The models can't be opened", e)
-            null
-        } catch (e: OrtException) {
-            Log.w(TAG, "The models can't be run", e)
-            null
-        } catch (e: LinkageError) {
-            // A phone the native code wasn't made for; Gemini can still read it.
-            Log.w(TAG, "This phone can't run the models", e)
-            null
+            pictureTable(glyphs, pages.size)
         }
+    } catch (e: IOException) {
+        onFailure(e)
+        null
+    } catch (e: OrtException) {
+        onFailure(e)
+        null
+    } catch (e: LinkageError) {
+        // A phone the native code wasn't made for; Gemini can still read it.
+        onFailure(e)
+        null
+    } catch (e: OutOfMemoryError) {
+        // A page is by far the largest thing in memory, and nothing of it is kept.
+        onFailure(e)
+        null
     }
+}
 
 private fun AssetManager.bytes(name: String): ByteArray =
     open("$MODELS/$name").use { it.readBytes() }
@@ -55,13 +88,20 @@ private const val RED_SHARE = 0.299f
 private const val GREEN_SHARE = 0.587f
 private const val BLUE_SHARE = 0.114f
 
+/** Row by row, so its colors aren't all in memory once more, and nothing needs it after this. */
 private fun Bitmap.toGray(): GrayImage {
-    val colors = IntArray(width * height)
-    getPixels(colors, 0, width, 0, 0, width, height)
-    val shades = FloatArray(colors.size) {
-        val color = colors[it]
-        RED_SHARE * (color shr 16 and 0xFF) + GREEN_SHARE * (color shr 8 and 0xFF) +
-            BLUE_SHARE * (color and 0xFF)
+    val width = width
+    val height = height
+    val row = IntArray(width)
+    val shades = FloatArray(width * height)
+    for (y in 0 until height) {
+        getPixels(row, 0, width, 0, y, width, 1)
+        for (x in 0 until width) {
+            val color = row[x]
+            shades[y * width + x] = RED_SHARE * (color shr 16 and 0xFF) +
+                GREEN_SHARE * (color shr 8 and 0xFF) + BLUE_SHARE * (color and 0xFF)
+        }
     }
+    recycle()
     return GrayImage(width, height, shades)
 }

@@ -296,7 +296,7 @@ private fun Paper.firstPayslip(): Paper {
     return this
 }
 
-private val MONTH_NUMBER = Regex("(?<![\\d/.-])(\\d{1,2})[/.-](20\\d{2})(?![\\d/.-])")
+private val MONTH_NUMBER = Regex("(?<![\\d?/.-])(\\d{1,2})[/.-](20\\d{2})(?![\\d?/.-])")
 private val MONTH_LABEL = Regex("חודש|תקופה|\\b(?:month|period)\\b", RegexOption.IGNORE_CASE)
 
 private fun PaperLine.hasMonthLabel(): Boolean = any { MONTH_LABEL.containsMatchIn(it.text) }

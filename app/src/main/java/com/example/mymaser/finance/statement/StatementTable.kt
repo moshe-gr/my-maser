@@ -12,6 +12,12 @@ data class StatementTable(
     val mayOverlap: Boolean = isFromPictures,
     /** The pictures were read by the phone, so Gemini may still be asked to. */
     val isReadOnPhone: Boolean = false,
+    /** Places of the rows whose cells can't be told to be under their own titles. */
+    val unplaced: Set<Int> = emptySet(),
+    /** Of the pictures' pages, from 1 on, those that nothing could be read on. */
+    val emptyPages: List<Int> = emptyList(),
+    /** The same for those whose columns can't be told to be where the titles' are. */
+    val pagesApart: List<Int> = emptyList(),
     /** The same as it's printed, when that's known. */
     private val printed: Paper? = null
 ) {

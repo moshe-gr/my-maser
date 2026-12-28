@@ -571,7 +571,7 @@ private val NOT_LINKED = Regex(
 /** Whether [text] says that a loan goes by an index or the prime rate. */
 private fun isLinked(text: String): Boolean = LINKED.containsMatchIn(text.replace(NOT_LINKED, ""))
 
-private val LAST_DIGITS = Regex("(\\d{4})\\D*$")
+private val LAST_DIGITS = Regex("(\\d{4})[^\\d?]*$")
 
 private fun digitsOf(number: String): String? =
     LAST_DIGITS.find(number.visible())?.groupValues?.get(1)
@@ -853,7 +853,7 @@ internal fun Paper.currency(): String? {
 }
 
 private val DATED = Regex(
-    "(?:ליום|לתאריך|\\bas of\\b)[: ]{0,3}(\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4})",
+    "(?:ליום|לתאריך|\\bas of\\b)[: ]{0,3}(\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4})(?![\\d?])",
     RegexOption.IGNORE_CASE
 )
 

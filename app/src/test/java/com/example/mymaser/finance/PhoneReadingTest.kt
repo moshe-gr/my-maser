@@ -27,8 +27,10 @@ import java.awt.image.BufferedImage
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -61,12 +63,12 @@ private const val OPENING = 1_000_000L
 private val BALANCES = LINES.runningFold(OPENING) { sum, line -> sum + line.income - line.out }
 
 private fun amount(minor: Long) =
-    if (minor == 0L) "" else "%,d.%02d".format(minor / 100, minor % 100)
+    if (minor == 0L) "" else "%,d.%02d".format(Locale.ROOT, minor / 100, minor % 100)
 
 private val STATEMENT = listOf(listOf("תאריך", "תיאור", "חובה", "זכות", "יתרה")) +
     LINES.mapIndexed { index, line ->
         listOf(
-            "%02d/11/2026".format(line.day),
+            "%02d/11/2026".format(Locale.ROOT, line.day),
             line.name,
             amount(line.out),
             amount(line.income),
@@ -149,8 +151,27 @@ class PhoneReadingTest {
         }
     )
 
+    /**
+     * The page as a camera sees it that isn't right over it: what's on the right gets smaller by
+     * [aside] of its size than in the middle, and what's at the bottom by [below]. It's from a
+     * little farther away, so that nothing of the page is out of the picture.
+     */
+    private fun GrayImage.seen(aside: Float, below: Float = 0f): GrayImage = GrayImage(
+        width,
+        height,
+        FloatArray(shades.size) {
+            val x = it % width - width / 2f
+            val y = it / width - height / 2f
+            val far = 1.2f / (1 - aside * x / (width / 2f) - below * y / (height / 2f))
+            at(x * far + width / 2f, y * far + height / 2f)
+        }
+    )
+
+    private fun glyphsOn(page: GrayImage, index: Int = 0) =
+        runBlocking { models.glyphsOn(page, index) }
+
     private fun table(vararg pages: GrayImage): StatementTable? = pictureTable(
-        pages.flatMapIndexed { index, page -> models.glyphsOn(page, index) },
+        pages.flatMapIndexed { index, page -> glyphsOn(page, index) },
         pages.size
     )
 
@@ -192,6 +213,57 @@ class PhoneReadingTest {
     }
 
     @Test
+    fun `a page photographed from the side keeps its rows`() {
+        // All the way down the page, where its lines run up at the top and down at the bottom.
+        val rows = List(34) {
+            listOf("%02d/11/2026".format(Locale.ROOT, it % 30 + 1), "${100 + it}.50")
+        }
+        val page = page { print(rows, listOf(1_540f, 420f), apart = 55f) }
+        val seen = listOf(-0.15f to 0f, -0.05f to 0.1f, 0.05f to -0.1f, 0.15f to 0f)
+        seen.forEach { [aside, below] ->
+            assertEquals(
+                "$aside, $below",
+                rows.map { it.reversed() },
+                table(page.seen(aside, below))!!.rows
+            )
+        }
+    }
+
+    @Test
+    fun `a statement photographed from the side is read whole`() {
+        val page = page { print(STATEMENT) }
+        listOf(-0.1f to 0.1f, 0.1f to 0.1f, 0f to -0.1f).forEach { [aside, below] ->
+            assertWhole(parsed(table(page.seen(aside, below))))
+        }
+    }
+
+    @Test
+    fun `a whole page photographed from below keeps its columns`() {
+        // From one end of the page to the other, the columns get closer by more than half of one.
+        var balance = OPENING
+        val rows = List(30) {
+            val moved = 10_000L + 1_357 * it
+            val isIn = it % 5 == 2
+            balance += if (isIn) moved else -moved
+            listOf(
+                "%02d/11/2026".format(Locale.ROOT, it % 28 + 1),
+                "חנות",
+                if (isIn) "" else amount(moved),
+                if (isIn) amount(moved) else "",
+                amount(balance)
+            )
+        }
+        val page = page { print(listOf(STATEMENT.first()) + rows, apart = 58f) }
+        listOf(0f to 0.13f, 0f to -0.13f, 0.1f to 0.1f).forEach { [aside, below] ->
+            assertEquals(
+                "$aside, $below",
+                (listOf(STATEMENT.first()) + rows).map { it.reversed() },
+                table(page.seen(aside, below))!!.rows
+            )
+        }
+    }
+
+    @Test
     fun `a curled page keeps its rows`() {
         val page = page { print(STATEMENT) }
         // Most of what's between two lines.
@@ -202,7 +274,8 @@ class PhoneReadingTest {
 
     @Test
     fun `a crowded page keeps its rows, though it's bent and at a tilt`() {
-        val rows = List(45) { listOf("%02d/11/2026".format(it % 30 + 1), "${100 + it}.50") }
+        val rows =
+            List(45) { listOf("%02d/11/2026".format(Locale.ROOT, it % 30 + 1), "${100 + it}.50") }
         val page = page { print(rows, listOf(1_540f, 420f), apart = 42f) }
         listOf(-30f to 0.03f, 30f to 0.03f, 30f to -0.03f, 0f to 0f).forEach { [curl, tilt] ->
             val moved = page.moved { curl * sin(it * PI.toFloat() / WIDTH) + it * tilt }
@@ -215,7 +288,7 @@ class PhoneReadingTest {
         val text = "התרומה מוכרת לענין זיכוי ממס לפי סעיף 46 לפקודת מס הכנסה"
         val rows = listOf(1, 2, 3).map { listOf("$it. $text") }
         val page = page { print(rows) }.moved { 60 * sin(it * PI.toFloat() / WIDTH) }
-        val read = models.glyphsOn(page, 0)
+        val read = glyphsOn(page)
         val letters = text.count { !it.isWhitespace() } + 2
         assertEquals(List(3) { letters }, read.groupBy { it.y }.map { it.value.size })
     }
@@ -226,6 +299,61 @@ class PhoneReadingTest {
             page { print(listOf(STATEMENT.first()) + rows) }
         }
         assertWhole(parsed(table(*pages.toTypedArray())))
+    }
+
+    /** The statement on two pages, with titles only on the first and [draw] placing the second. */
+    private fun goingOn(rows: Int = 4, draw: Graphics2D.(List<List<String>>) -> Unit) = table(
+        page { print(STATEMENT.take(1 + rows)) },
+        page { draw(STATEMENT.drop(1 + rows)) }
+    )!!
+
+    @Test
+    fun `a page that goes on without titles is read by its columns, wherever it is in its photo`() {
+        assertWhole(parsed(goingOn { print(it, EDGES.map { edge -> edge - 85 }) }))
+        assertWhole(parsed(goingOn { print(it, EDGES.map { edge -> edge + 85 }) }))
+        // From closer, and from farther away.
+        assertWhole(
+            parsed(
+                goingOn {
+                    scale(1.06, 1.06)
+                    print(it, EDGES.map { edge -> edge - 90 })
+                }
+            )
+        )
+        assertWhole(
+            parsed(
+                goingOn {
+                    scale(0.88, 0.88)
+                    print(it)
+                }
+            )
+        )
+        // Nothing came in on the first page, so its column of that is empty.
+        val table = goingOn(rows = 5) { print(it, EDGES.map { edge -> edge - 85 }) }
+        assertWhole(parsed(table))
+        assertEquals(emptyList<Int>() to emptyList<Int>(), table.pagesApart to table.emptyPages)
+    }
+
+    @Test
+    fun `a page whose columns are elsewhere isn't read under the titles of the one before`() {
+        // Each amount is where another one's column is on the first page.
+        val edges = listOf(1_540f, 1_300f, 740f, 530f, 250f)
+        val table = goingOn { print(it, edges) }
+        assertEquals(listOf(2), table.pagesApart)
+        val parsed = parsed(table)
+        assertEquals(LINES.take(4).map { it.name }, parsed.rows.map { it.description })
+        assertEquals(4, parsed.unread.size)
+        // The rest adds up, and says nothing of the whole.
+        assertEquals(SumCheck.None to null, parsed.sums to parsed.closing)
+    }
+
+    @Test
+    fun `a page with nothing on it is told of`() {
+        val table = table(page { print(STATEMENT) }, page {})!!
+        assertEquals(listOf(2), table.emptyPages)
+        val parsed = parsed(table)
+        assertEquals(LINES.size, parsed.rows.size)
+        assertEquals(SumCheck.None, parsed.sums)
     }
 
     @Test
@@ -278,6 +406,23 @@ class PhoneReadingTest {
         assertEquals(ScheduleCheck.AddsUp, schedule.check)
     }
 
+    @Test
+    fun `a loan's payments go on over a page without titles only by their columns`() {
+        val edges = listOf(1_540f, 1_300f, 1_050f, 850f, 650f, 450f)
+
+        fun schedule(moved: List<Float>) = readLoans(
+            table(
+                page { print(SCHEDULE.take(4), edges) },
+                page { print(SCHEDULE.drop(4), moved) }
+            )!!.paper
+        )!!.loans.single().schedule!!
+        val near = schedule(edges.map { it - 100 })
+        assertEquals(3 to 0, near.payments.size to near.unread)
+        assertEquals(ScheduleCheck.AddsUp, near.check)
+        val other = schedule(listOf(1_540f, 1_300f, 1_140f, 940f, 740f, 540f))
+        assertEquals(2 to 1, other.payments.size to other.unread)
+    }
+
     /** Newer versions of ONNX Runtime do, and nothing about reading a statement may be sent. */
     @Test
     fun `what runs the models reports to nobody`() {
@@ -294,7 +439,7 @@ class PhoneReadingTest {
     companion object {
         private val models by lazy {
             val folder = File(System.getProperty("ocrModels")!!)
-            OnnxTextModels(
+            OnnxTextModels.open(
                 File(folder, "ppocrv5_mobile_det.onnx").readBytes(),
                 File(folder, "heocr_lines_modern.onnx").readBytes()
             )

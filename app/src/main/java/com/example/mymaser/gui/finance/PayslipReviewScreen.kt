@@ -79,7 +79,7 @@ internal fun PayslipReviewScreen(
             modifier = Modifier.fillMaxWidth()
         ) { Text(stringResource(R.string.finance_pay_save)) }
         if (toSave == null) Note(stringResource(R.string.finance_loan_incomplete))
-        OtherKinds(state, again, isEdited = state.isEdited)
+        OtherKinds(state, again)
         state.layout?.takeIf { it.isNotEmpty() }?.let { LayoutReport(it) }
     }
 }
@@ -92,7 +92,7 @@ private fun PayslipFindings(state: StatementImport.PayslipReview) {
         return
     }
     if (state.table.isFromPictures) {
-        Finding(Icons.Outlined.Info, stringResource(R.string.finance_from_pictures))
+        PictureFindings(state.table, isTable = false)
     } else {
         Note(stringResource(R.string.finance_loan_compare))
     }

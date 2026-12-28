@@ -139,6 +139,9 @@ internal val MONEY_COLUMNS = setOf(
     StatementColumn.Original
 )
 
+/** Those that hold an amount of any kind. */
+internal val AMOUNT_COLUMNS = MONEY_COLUMNS + StatementColumn.Balance
+
 /** Whether these are enough to tell what moved, when and why. */
 val ColumnMap.isEnough: Boolean
     get() = StatementColumn.Date in values && StatementColumn.Description in values &&

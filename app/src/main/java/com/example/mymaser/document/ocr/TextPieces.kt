@@ -29,6 +29,10 @@ internal data class TextPiece(
     }
 }
 
+/** The same text once the [page] it's on is upside down. */
+internal fun TextPiece.upsideDown(page: GrayImage): TextPiece =
+    copy(x = page.width - x, y = page.height - y, bend = -bend)
+
 /** How likely each pixel is to be part of a text, row after row. */
 internal class TextMap(val width: Int, val height: Int, val likelihoods: FloatArray)
 

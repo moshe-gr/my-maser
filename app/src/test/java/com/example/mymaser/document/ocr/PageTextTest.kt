@@ -1,5 +1,6 @@
 package com.example.mymaser.document.ocr
 
+import com.example.mymaser.document.UNREAD_GLYPH
 import com.example.mymaser.document.cellsOf
 import kotlin.math.cos
 import kotlin.math.sin
@@ -13,17 +14,22 @@ private const val ALPHABET = " 0123456789.אבגד"
 private const val STEP = 12f
 private const val HEIGHT = 30f
 
-/** A page turned by [tilt] on which [text] is printed from [left] on, as it's seen. */
+/** A page turned by [tilt], [around] a place, on which [text] is printed from [left] on. */
 private fun printed(
     text: String,
     left: Float,
     top: Float,
     tilt: Float = 0f,
+    around: Float? = null,
     sureness: (Int) -> Float = { 1f }
 ): ReadPiece {
-    fun x(along: Float) = along * cos(tilt) - top * sin(tilt)
+    fun x(along: Float) = if (around == null) along * cos(tilt) - top * sin(tilt) else along
 
-    fun y(along: Float) = along * sin(tilt) + top * cos(tilt)
+    fun y(along: Float) = if (around == null) {
+        along * sin(tilt) + top * cos(tilt)
+    } else {
+        top + (along - around) * tilt
+    }
     val middle = left + text.length * STEP / 2
     return ReadPiece(
         TextPiece(x(middle), y(middle), text.length * STEP, HEIGHT, tilt),
@@ -105,11 +111,110 @@ class PageTextTest {
     }
 
     @Test
+    fun `a page photographed from the side keeps its lines`() {
+        // The rows run up at the top of the page and down at its bottom, by more than one of them.
+        val pieces = List(30) { row ->
+            val middle = 100f + row * 40f
+            val slope = (row - 15) * 0.006f
+            listOf(
+                printed("${10 + row}.00", 0f, middle, slope, around = 480f),
+                printed("אבגד אבגד", 900f, middle, slope, around = 480f)
+            )
+        }.flatten()
+        assertEquals(
+            List(30) { listOf("${10 + it}.00", "דגבא דגבא") },
+            lines(*pieces.toTypedArray())
+        )
+    }
+
+    @Test
+    fun `an amount that may be of the next row is shown as unread`() {
+        // The names are almost half a row lower, though nothing on the page is tilted.
+        val pieces = List(12) { row ->
+            val top = 100f + row * 24f
+            listOf(printed("${10 + row}.00", 0f, top), printed("אבגד אבגד", 900f, top + 11f))
+        }.flatten()
+        assertEquals(
+            List(12) { listOf("?????", "דגבא דגבא") },
+            lines(*pieces.toTypedArray())
+        )
+    }
+
+    @Test
+    fun `characters far apart aren't joined into one number`() {
+        fun read(vararg parts: Pair<String, Float>): List<String> {
+            val pieces = parts.map { [text, left] -> printed(text, left, 50f) }
+            val whole = printed("0".repeat(20), 0f, 50f)
+            return lines(whole.copy(characters = pieces.flatMap { it.characters })).single()
+        }
+        // Something between them was missed, or they're in two cells.
+        assertEquals(listOf("3?150.00"), read("3" to 0f, "150.00" to 2.6f * STEP))
+        assertEquals(listOf("3", "150.00"), read("3" to 0f, "150.00" to 5f * STEP))
+        assertEquals(listOf("418.90", "9581.10"), read("418.90" to 0f, "9581.10" to 14f * STEP))
+        assertEquals(listOf("418.90", "9581.10"), read("418.90 " to 0f, " 9581.10" to 14f * STEP))
+        assertEquals(listOf("3?150"), read("3" to 0f, "150" to 2f * STEP))
+        assertEquals(listOf("3150.00"), read("3" to 0f, "150.00" to 1.3f * STEP))
+        // Words are apart anyway.
+        assertEquals(listOf("בא דג"), read("גד" to 0f, "אב" to 4f * STEP))
+        // Too short to tell how wide its letters are.
+        assertEquals(
+            listOf(listOf("4", "7"), listOf("אבגד")),
+            run {
+                val short = printed("47", 0f, 50f)
+                val apart = short.characters.zip(listOf(6f, 90f)) { one, x -> one.copy(x = x) }
+                lines(short.copy(characters = apart), printed("דגבא", 0f, 150f))
+            }
+        )
+    }
+
+    @Test
     fun `a digit that may be another is shown as one that can't be read`() {
         assertEquals(
             listOf(listOf("1?0.00")),
             lines(printed("150.00", 0f, 50f) { if (it == 1) 0.5f else 1f })
         )
+    }
+
+    @Test
+    fun `a mark of a number that may be another is shown as one that can't be read`() {
+        fun read(text: String, unsure: Int) =
+            lines(printed(text, 0f, 50f) { if (it == unsure) 0.5f else 1f }).single().single()
+        assertEquals("1?234", read("1.234", 1))
+        assertEquals("1?234.50", read("1,234.50", 1))
+        assertEquals("?150.00", read("-150.00", 0))
+        assertEquals("01?12", read("01/12", 2))
+        // Not beside a digit, it's no more than a mark in a text.
+        assertEquals("א.ב", read("ב.א", 1))
+    }
+
+    @Test
+    fun `an unread digit keeps its place in a Hebrew cell`() {
+        fun read(text: String, unsure: Int) =
+            lines(printed(text, 0f, 50f) { if (it == unsure) 0.5f else 1f }).single().single()
+        assertEquals("אב ?1/12/2026", read("01/12/2026 בא", 0))
+        assertEquals("אב 3?/12/2026", read("31/12/2026 בא", 1))
+        assertEquals("אב 1?0.00", read("150.00 בא", 1))
+    }
+
+    @Test
+    fun `text that couldn't be read keeps its place, and a stain has none`() {
+        val name = printed("אבגד", 400f, 50f)
+        val amount = printed("150.00", 0f, 50f)
+        val title = printed("אבגד", 200f, 50f).copy(characters = emptyList(), isUnread = true)
+        val stain = printed("אבגד", 200f, 200f).copy(characters = emptyList(), isUnread = true)
+        assertEquals(listOf(listOf("150.00", "?", "דגבא")), lines(amount, title, name, stain))
+        val glyph = glyphsOf(0, listOf(amount, title, name)).single { it.text == UNREAD_GLYPH }
+        // As wide as the text there, at 5.5 points for each letter.
+        assertEquals(4 * 5.5f, glyph.width, 0.1f)
+        assertEquals(emptyList<List<String>>(), lines(stain))
+    }
+
+    @Test
+    fun `vowel points and curly quotes are written as statements are searched for`() {
+        // From left to right, as they're printed.
+        assertEquals(listOf(listOf("אב")), lines(printed("ב\u05B7א", 0f, 50f)))
+        assertEquals(listOf(listOf("א־ב")), lines(printed("ב־א", 0f, 50f)))
+        assertEquals(listOf(listOf("א\"ב ג'")), lines(printed("’ג ב”א", 0f, 50f)))
     }
 
     @Test

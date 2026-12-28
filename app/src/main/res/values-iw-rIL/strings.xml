@@ -634,9 +634,11 @@
     <string name="finance_scan_next">העמוד הבא</string>
     <string name="finance_scan_send_title">לשלוח ל־Google Gemini?</string>
     <string name="finance_scan_send_text">אם תאשר, העמודים יישלחו עם כל מה שלא כיסית, ו־Gemini יעתיק מהם את הטבלה. Google עשויה להשתמש במה שנשלח לשיפור שירותיה, וייתכן שאנשים שם יראו אותו.\n\nבדוק שוב שכל מה שפרטי מכוסה.</string>
+    <string name="finance_scan_send_edited">מה שתיקנת והשלמת יוחלף במה ש־Gemini יקרא.</string>
     <string name="finance_scan_send_confirm">שלח</string>
     <string name="finance_scan_phone_reading">הטלפון קורא את התמונה בעצמו. זה יכול לקחת דקה…</string>
     <string name="finance_scan_phone_failed">הטלפון לא הצליח לקרוא את זה בעצמו, ושום דבר לא נשלח. אולי תמונה ישרה וחדה באור טוב תעזור. אפשר גם לתת ל־Google Gemini לקרוא: קודם כסה את מה שפרטי.</string>
+    <string name="finance_scan_back_to_phone">חזרה למה שהטלפון קרא</string>
     <string name="finance_gemini_instead_text">הטלפון קרא את זה בעצמו. אם הרבה ממנו שגוי, אולי Google Gemini יצליח יותר. קודם תכסה את מה שפרטי, ושום דבר לא נשלח לפני שתאשר.</string>
     <string name="finance_scan_reading">‏Gemini קורא את העמודים המכוסים. זה יכול לקחת כמה דקות…</string>
     <string name="finance_scan_failed">‏Gemini לא הצליח לקרוא את זה. נסה תמונה חדה יותר או פחות עמודים.</string>
@@ -918,6 +920,16 @@
         <item quantity="one">שורה אחת מופיעה פעמיים ברצף. אם שילמת פעמיים, הכול בסדר. אם שתי תמונות מראות את אותה שורה, היא תיספר פעמיים: אל תשמור, וייבא תמונות שלא חופפות.</item>
         <item quantity="two">%d שורות מופיעות פעמיים ברצף. אם שילמת פעמיים, הכול בסדר. אם שתי תמונות מראות את אותן שורות, הן ייספרו פעמיים: אל תשמור, וייבא תמונות שלא חופפות.</item>
         <item quantity="other">%d שורות מופיעות פעמיים ברצף. אם שילמת פעמיים, הכול בסדר. אם שתי תמונות מראות את אותן שורות, הן ייספרו פעמיים: אל תשמור, וייבא תמונות שלא חופפות.</item>
+    </plurals>
+    <plurals name="finance_empty_pages">
+        <item quantity="one">בעמוד %1$s לא נקרא דבר. אם הוא לא ריק, חסר כאן מה שכתוב בו: ייבא שוב עם תמונה ברורה יותר.</item>
+        <item quantity="two">בעמודים %1$s לא נקרא דבר. אם הם לא ריקים, חסר כאן מה שכתוב בהם: ייבא שוב עם תמונות ברורות יותר.</item>
+        <item quantity="other">בעמודים %1$s לא נקרא דבר. אם הם לא ריקים, חסר כאן מה שכתוב בהם: ייבא שוב עם תמונות ברורות יותר.</item>
+    </plurals>
+    <plurals name="finance_pages_apart">
+        <item quantity="one">בעמוד %1$s לא ברור איזו עמודה היא איזו, ולכן השורות שלו לא נקראו. נסה תמונות שצולמו ישר מלמעלה, עם כל העמוד בכל אחת.</item>
+        <item quantity="two">בעמודים %1$s לא ברור איזו עמודה היא איזו, ולכן השורות שלהם לא נקראו. נסה תמונות שצולמו ישר מלמעלה, עם כל העמוד בכל אחת.</item>
+        <item quantity="other">בעמודים %1$s לא ברור איזו עמודה היא איזו, ולכן השורות שלהם לא נקראו. נסה תמונות שצולמו ישר מלמעלה, עם כל העמוד בכל אחת.</item>
     </plurals>
     <plurals name="finance_scan_covers">
         <item quantity="one">אזור אחד מכוסה</item>

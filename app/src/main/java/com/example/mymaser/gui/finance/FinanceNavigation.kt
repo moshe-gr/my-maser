@@ -134,7 +134,8 @@ internal fun NavGraphBuilder.financeGraph(
                     onCover = importer::cover,
                     onUncover = importer::uncover,
                     onSend = importer::sendPages,
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = onOpenSettings,
+                    onBackToPhone = importer::backToPhone
                 ),
                 onChooseColumns = importer::chooseColumns,
                 onUseColumns = importer::useColumns,

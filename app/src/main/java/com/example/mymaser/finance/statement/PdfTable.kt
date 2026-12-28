@@ -47,21 +47,78 @@ private val NAME_COLUMNS = setOf(StatementColumn.Description, StatementColumn.De
 /**
  * The rows of a PDF with every value under its own title. A PDF has no columns, only text at places,
  * and leaves nothing where a cell is empty, so each value goes to the title it's printed under.
+ *
+ * For photos, [frames] tells which pages have their columns at the same places, see [together].
+ * Rows that can't be told to be under their own titles stay as they're printed.
  */
-internal fun pdfTable(cells: List<PdfCell>): StatementTable {
+internal fun pdfTable(cells: List<PdfCell>, frames: Map<Int, Int>? = null): StatementTable {
     val printed = linesOf(cells)
     // Joining lines must not make a file that's too large look like a whole one.
     if (printed.size > MAX_ROWS) {
         return StatementTable(printed.take(MAX_ROWS + 1).map { it.texts() })
     }
-    val lines = withSplitCells(withLikelyTitles(withJoinedTitles(withSplitTitles(printed))))
-    var titles: List<PdfCell>? = null
-    val rows = withJoinedNames(lines).map { line ->
-        if (line.isTitles) titles = line.cells
-        val under = titles
-        if (line.isTitles || under == null) line.cells.texts() else line.cells.placedUnder(under)
+    val titled = withLikelyTitles(withJoinedTitles(withSplitTitles(printed)))
+    val lines = withJoinedNames(withSplitCells(titled, frames), frames)
+    val titles = lines.titles(frames)
+    val first = lines.indexOfFirst { it.isTitles }
+    val unplaced = if (frames == null || first < 0) {
+        emptySet()
+    } else {
+        val apart = lines.indices.filter { it > first && titles[it] == null }
+        apart.toSet() + besideTitles(lines, titles)
     }
-    return StatementTable(rows)
+    val rows = lines.mapIndexed { index, line ->
+        val under = titles[index]
+        if (line.isTitles || under == null || index in unplaced) {
+            line.cells.texts()
+        } else {
+            line.cells.placedUnder(under)
+        }
+    }
+    // What's under a table, such as its terms, needs no titles.
+    val apart = unplaced.filter { titles[it] == null && mayBeTransaction(rows[it]) }
+    return StatementTable(
+        rows,
+        unplaced = unplaced,
+        pagesApart = apart.map { lines[it].cells.first().page + 1 }.distinct()
+    )
+}
+
+/** The titles that each line is under; null before any, and where they're of another frame. */
+private fun List<PdfLine>.titles(frames: Map<Int, Int>?): List<List<PdfCell>?> {
+    fun frameOf(cells: List<PdfCell>) = frames?.get(cells.first().page)
+
+    var titles: List<PdfCell>? = null
+    return map { line ->
+        if (line.isTitles) titles = line.cells
+        titles?.takeIf { frameOf(it) == frameOf(line.cells) }
+    }
+}
+
+/** In points: amounts this far from each other, or from a title, are of another column. */
+private const val COLUMNS_APART = 12f
+
+/**
+ * Places of the transactions with an amount that isn't under the title nearest to it: that of its
+ * own column may not have been found in the photo, and then it would be taken for another's.
+ */
+private fun besideTitles(lines: List<PdfLine>, titles: List<List<PdfCell>?>): Set<Int> {
+    val amounts = lines.indices
+        .filter { !lines[it].isTitles && lines[it].cells.any(PdfCell::isDay) }
+        .flatMap { at ->
+            val under = titles[at] ?: return@flatMap emptyList()
+            lines[at].cells.filter { isPrintedBalance(it.text) }
+                .map { Triple(at, it, under[it.titleAmong(under)]) }
+        }
+    return amounts.groupBy { it.third }.flatMap { [title, own] ->
+        val columns = headerIn(titles[own.first().first].orEmpty().texts()).orEmpty()
+        val column = columns[titles[own.first().first].orEmpty().indexOf(title)]
+        if (column !in AMOUNT_COLUMNS) return@flatMap emptyList()
+        val places = own.groupBy({ it.second }, { it.first })
+        apart(places.keys.toList(), COLUMNS_APART)
+            .filter { cells -> cells.minOf { it.distanceTo(title) } > COLUMNS_APART }
+            .flatMap { cells -> cells.flatMap(places::getValue) }
+    }.toSet()
 }
 
 private fun withLikelyTitles(lines: List<PdfLine>): List<PdfLine> {
@@ -118,18 +175,16 @@ private fun PdfCell.splitAround(column: PdfCell): List<PdfCell> {
 }
 
 /** The day and the name of a transaction may be printed too close to tell they're two cells. */
-private fun withSplitCells(lines: List<PdfLine>): List<PdfLine> {
-    var titles = emptyList<PdfCell>()
+private fun withSplitCells(lines: List<PdfLine>, frames: Map<Int, Int>?): List<PdfLine> {
+    val titles = lines.titles(frames)
     var columns: ColumnMap = emptyMap()
-    return lines.map { line ->
-        if (line.isTitles) {
-            titles = line.cells
-            columns = headerIn(titles.texts()).orEmpty()
-        }
-        if (line.isTitles || titles.isEmpty()) {
+    return lines.mapIndexed { index, line ->
+        val under = titles[index].orEmpty()
+        if (line.isTitles) columns = headerIn(under.texts()).orEmpty()
+        if (line.isTitles || under.isEmpty()) {
             line
         } else {
-            PdfLine(line.cells.flatMap { it.split(titles, columns) })
+            PdfLine(line.cells.flatMap { it.split(under, columns) })
         }
     }
 }
@@ -222,12 +277,8 @@ private fun PdfLine.isTransaction(titles: List<PdfCell>): Boolean {
 }
 
 /** Every transaction with the lines its name takes above and below the one its day is on. */
-private fun withJoinedNames(lines: List<PdfLine>): List<PdfLine> {
-    var titles: List<PdfCell>? = null
-    val under = lines.map { line ->
-        if (line.isTitles) titles = line.cells
-        titles
-    }
+private fun withJoinedNames(lines: List<PdfLine>, frames: Map<Int, Int>?): List<PdfLine> {
+    val under = lines.titles(frames)
 
     val isTransaction = lines.mapIndexed { at, line ->
         val shown = under[at]

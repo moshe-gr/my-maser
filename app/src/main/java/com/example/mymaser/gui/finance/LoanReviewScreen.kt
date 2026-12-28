@@ -107,7 +107,7 @@ internal fun LoanReviewScreen(
             modifier = Modifier.fillMaxWidth()
         ) { Text(pluralStringResource(R.plurals.finance_loans_save, count, count)) }
         if (updates == null) Note(stringResource(R.string.finance_loan_incomplete))
-        OtherKinds(state, again, isEdited = state.isEdited)
+        OtherKinds(state, again)
         state.layout?.takeIf { it.isNotEmpty() }?.let { LayoutReport(it) }
     }
 }
@@ -146,7 +146,7 @@ private fun LoanFindings(state: StatementImport.LoanReview) {
         return
     }
     if (state.table.isFromPictures) {
-        Finding(Icons.Outlined.Info, stringResource(R.string.finance_from_pictures))
+        PictureFindings(state.table, isTable = state.kind == LoanPaperKind.Schedule)
     } else {
         Note(stringResource(R.string.finance_loan_compare))
     }

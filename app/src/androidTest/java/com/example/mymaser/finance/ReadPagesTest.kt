@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.mymaser.R
 import com.example.mymaser.finance.scan.ScanPage
 import com.example.mymaser.finance.scan.readPages
 import java.io.ByteArrayOutputStream
@@ -26,7 +27,8 @@ private val ROWS = listOf(
 /** The models that come with the app, run by the phone's own part of ONNX Runtime. */
 @RunWith(AndroidJUnit4::class)
 class ReadPagesTest {
-    private val assets = InstrumentationRegistry.getInstrumentation().targetContext.assets
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val assets = context.assets
 
     private fun page(rows: List<List<String>>): ScanPage {
         val bitmap = Bitmap.createBitmap(1_654, 2_339, Bitmap.Config.ARGB_8888)
@@ -34,6 +36,8 @@ class ReadPagesTest {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = 28f
             textAlign = Paint.Align.RIGHT
+            // The same on every phone, whichever fonts it has.
+            typeface = context.resources.getFont(R.font.heebo)
         }
         val canvas = Canvas(bitmap)
         rows.forEachIndexed { row, cells ->

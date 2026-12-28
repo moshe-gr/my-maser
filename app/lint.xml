@@ -4,6 +4,10 @@
     <issue id="UnusedTranslation">
         <ignore path="src/main/AndroidManifest.xml" />
     </issue>
+    <!-- From 1.29 on, ONNX Runtime reports to Microsoft, so it isn't updated. See libs.versions.toml. -->
+    <issue id="NewerVersionAvailable">
+        <ignore regexp="com\.microsoft\.onnxruntime" />
+    </issue>
     <!-- In bouncycastle (pulled in by pdfbox-android for encrypted PDFs); the app never uses its TLS classes. -->
     <issue id="TrustAllX509TrustManager">
         <ignore regexp="bcpkix" />

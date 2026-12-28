@@ -28,6 +28,40 @@ private fun read(vararg rows: String, columns: ColumnMap? = null) =
 /** Tables as Gemini copies them out of pictures: with "?" for what can't be read, and with slips. */
 class PictureStatementTest {
 
+    @Test
+    fun `a price isn't taken for the charge whose title couldn't be read`() {
+        val read = read(
+            "Date|Merchant|Original amount|?|Details",
+            "01/12/2026|Shop|100.00|40.00|",
+            "02/12/2026|Market|60.00||"
+        )
+        assertEquals(listOf(-6_000L), read.rows.map { it.amount })
+        assertEquals(listOf("01/12/2026 Shop 100.00 40.00"), read.unread)
+    }
+
+    @Test
+    fun `words the phone couldn't read over the titles aren't a page out of place`() {
+        val rows = listOf("?|?", BANK, "01/12/2026|Shop|100.00||9,900.00").map { it.split("|") }
+        listOf(true, false).forEach { isReadOnPhone ->
+            val table =
+                StatementTable(rows, isFromPictures = true, isReadOnPhone = isReadOnPhone)
+            val parsed = parseStatement(table, TODAY, "ILS")!!
+            assertEquals(!isReadOnPhone, parsed.hasPageBefore)
+        }
+    }
+
+    @Test
+    fun `an amount alone isn't put on the day of the line above`() {
+        val read = read(
+            BANK,
+            "01/12/2026|Shop|100.00||9,900.00",
+            "|Market|100.00||9,800.00",
+            "||50.00||9,750.00"
+        )
+        assertEquals(listOf(-10_000L, -10_000L), read.rows.map { it.amount })
+        assertEquals(listOf("50.00 9,750.00"), read.unread)
+    }
+
     private val firstPage = arrayOf(
         BANK,
         "01/12/2026|Shop|100.00||9,900.00",
