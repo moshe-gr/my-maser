@@ -1,9 +1,9 @@
 package com.example.mymaser.records
 
-import com.example.mymaser.ai.ChosenChanges
-import com.example.mymaser.ai.EntryChange
-import com.example.mymaser.ai.NameLink
-import com.example.mymaser.ai.aliasKey
+import com.example.mymaser.ai.review.ChosenChanges
+import com.example.mymaser.ai.review.EntryChange
+import com.example.mymaser.ai.review.NameLink
+import com.example.mymaser.ai.review.aliasKey
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
 import java.io.IOException

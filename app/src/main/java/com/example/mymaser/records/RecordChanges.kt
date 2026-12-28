@@ -2,11 +2,11 @@ package com.example.mymaser.records
 
 import android.content.Context
 import androidx.room3.withWriteTransaction
-import com.example.mymaser.ai.AppliedChanges
-import com.example.mymaser.ai.ChosenChanges
-import com.example.mymaser.ai.addsToUndo
-import com.example.mymaser.ai.editsToUndo
-import com.example.mymaser.ai.splitsOf
+import com.example.mymaser.ai.review.AppliedChanges
+import com.example.mymaser.ai.review.ChosenChanges
+import com.example.mymaser.ai.review.addsToUndo
+import com.example.mymaser.ai.review.editsToUndo
+import com.example.mymaser.ai.review.splitsOf
 import com.example.mymaser.data.HistoryDb
 import com.example.mymaser.data.HistoryRepository
 import com.example.mymaser.data.PendingImportDao

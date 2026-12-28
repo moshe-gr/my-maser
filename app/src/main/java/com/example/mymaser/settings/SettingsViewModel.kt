@@ -5,8 +5,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.mymaser.ai.forgetLearned
-import com.example.mymaser.ai.hasLearned
 import com.example.mymaser.core.dataStore
 import com.example.mymaser.data.CurrencyRepository
 import com.example.mymaser.data.RateStatus
@@ -18,6 +16,8 @@ import com.example.mymaser.preferences.MaserBasis
 import com.example.mymaser.preferences.SettingsKeys
 import com.example.mymaser.preferences.ThemeMode
 import com.example.mymaser.preferences.aiEnabled
+import com.example.mymaser.preferences.forgetLearned
+import com.example.mymaser.preferences.hasLearned
 import com.example.mymaser.preferences.maserBasis
 import com.example.mymaser.preferences.maserPercentage
 import com.example.mymaser.preferences.removePdfPassword

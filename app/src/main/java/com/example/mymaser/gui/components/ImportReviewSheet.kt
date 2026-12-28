@@ -38,11 +38,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.ai.AiError
-import com.example.mymaser.ai.ExtractedEntry
-import com.example.mymaser.ai.NameSuggestion
-import com.example.mymaser.ai.ReviewEntry
-import com.example.mymaser.ai.documentTimeStamp
+import com.example.mymaser.ai.gemini.AiError
+import com.example.mymaser.ai.reading.ExtractedEntry
+import com.example.mymaser.ai.reading.documentTimeStamp
+import com.example.mymaser.ai.review.NameSuggestion
+import com.example.mymaser.ai.review.ReviewEntry
 import com.example.mymaser.core.formatAmountInput
 import com.example.mymaser.core.isUsableAmount
 import com.example.mymaser.core.sanitizeAmountInput

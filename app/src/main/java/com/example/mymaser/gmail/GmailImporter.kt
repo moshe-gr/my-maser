@@ -1,14 +1,14 @@
 package com.example.mymaser.gmail
 
-import com.example.mymaser.ai.AiError
-import com.example.mymaser.ai.AiInput
-import com.example.mymaser.ai.AiResult
-import com.example.mymaser.ai.DocumentImporter
-import com.example.mymaser.ai.MAX_FILE_BYTES
-import com.example.mymaser.ai.Unlocked
-import com.example.mymaser.ai.entriesToJson
-import com.example.mymaser.ai.mayHoldAmount
-import com.example.mymaser.ai.toExtracted
+import com.example.mymaser.ai.gemini.AiError
+import com.example.mymaser.ai.gemini.AiInput
+import com.example.mymaser.ai.gemini.AiResult
+import com.example.mymaser.ai.gemini.MAX_FILE_BYTES
+import com.example.mymaser.ai.reading.DocumentImporter
+import com.example.mymaser.ai.reading.Unlocked
+import com.example.mymaser.ai.reading.entriesToJson
+import com.example.mymaser.ai.reading.mayHoldAmount
+import com.example.mymaser.ai.reading.toExtracted
 import com.example.mymaser.data.PendingImport
 import com.example.mymaser.data.PendingImportStore
 import com.example.mymaser.document.MIME_PDF
@@ -67,7 +67,7 @@ data class GmailRun(
  * amount in it isn't sent at all, and neither is one with a bank or card statement, or with a PDF
  * that's too big to tell or that the phone couldn't check all of.
  * An entry the document gives no date is dated the day the email arrived in [zone] (see
- * [parseExtraction][com.example.mymaser.ai.parseExtraction]), not the day it's reviewed.
+ * [parseExtraction][com.example.mymaser.ai.reading.parseExtraction]), not the day it's reviewed.
  * [onLeftOut] hears the id of each email left out, and why, before it's settled, as it isn't looked at
  * again even if the run is stopped just then.
  * [log] gets one line per step, with message ids but never mail content.

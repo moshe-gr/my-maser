@@ -19,7 +19,7 @@ import androidx.room3.useWriterConnection
 import androidx.room3.withWriteTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.example.mymaser.ai.readFiles
+import com.example.mymaser.ai.reading.readFiles
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.data.BalancePoint

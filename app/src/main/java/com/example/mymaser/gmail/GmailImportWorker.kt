@@ -14,9 +14,9 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.example.mymaser.ai.DocumentImporter
-import com.example.mymaser.ai.GeminiAiClient
-import com.example.mymaser.ai.LockedPdfOpener
+import com.example.mymaser.ai.reading.DocumentImporter
+import com.example.mymaser.ai.reading.GeminiAiClient
+import com.example.mymaser.ai.reading.LockedPdfOpener
 import com.example.mymaser.core.dataStore
 import com.example.mymaser.data.HistoryDb
 import com.example.mymaser.preferences.SettingsKeys

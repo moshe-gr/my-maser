@@ -3,11 +3,11 @@ package com.example.mymaser.gui
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.toMutableStateList
-import com.example.mymaser.ai.ChangeReview
-import com.example.mymaser.ai.EntryChange
-import com.example.mymaser.ai.ExtractedEntry
-import com.example.mymaser.ai.NameSuggestion
-import com.example.mymaser.ai.ReviewEntry
+import com.example.mymaser.ai.reading.ExtractedEntry
+import com.example.mymaser.ai.review.ChangeReview
+import com.example.mymaser.ai.review.EntryChange
+import com.example.mymaser.ai.review.NameSuggestion
+import com.example.mymaser.ai.review.ReviewEntry
 import com.example.mymaser.document.LayoutLesson
 import com.example.mymaser.document.LearnedAmount
 import com.example.mymaser.document.LearnedLayout

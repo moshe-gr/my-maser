@@ -19,8 +19,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import com.example.mymaser.ai.AppAction
-import com.example.mymaser.ai.QueryAnswer
+import com.example.mymaser.ai.query.AppAction
+import com.example.mymaser.ai.query.QueryAnswer
 import com.example.mymaser.gui.LocalDisplayCurrency
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.ForecastSheet

@@ -4,8 +4,8 @@ import android.app.Application
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.mymaser.ai.AppAction
-import com.example.mymaser.ai.action
+import com.example.mymaser.ai.query.AppAction
+import com.example.mymaser.ai.query.action
 import com.example.mymaser.core.WhileShown
 import com.example.mymaser.core.dataStore
 import com.example.mymaser.core.runChange

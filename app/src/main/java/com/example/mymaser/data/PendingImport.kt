@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * One email the importer already looked at, keyed by Gmail's message id so it's never read twice.
- * [entriesJson] holds what was found, see [com.example.mymaser.ai.entriesToJson].
+ * [entriesJson] holds what was found, see [com.example.mymaser.ai.reading.entriesToJson].
  */
 @Entity
 data class PendingImport(

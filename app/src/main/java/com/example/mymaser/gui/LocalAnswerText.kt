@@ -2,8 +2,8 @@ package com.example.mymaser.gui
 
 import android.content.res.Resources
 import com.example.mymaser.R
-import com.example.mymaser.ai.LocalAnswer
-import com.example.mymaser.ai.SuggestedQuestion
+import com.example.mymaser.ai.query.LocalAnswer
+import com.example.mymaser.ai.query.SuggestedQuestion
 import com.example.mymaser.core.roundedToCents
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.currency.formatCurrency

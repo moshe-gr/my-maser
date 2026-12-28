@@ -2,10 +2,10 @@ package com.example.mymaser.finance
 
 import android.app.Application
 import android.util.Log
-import com.example.mymaser.ai.AiError
-import com.example.mymaser.ai.AiResult
-import com.example.mymaser.ai.GeminiTableReader
-import com.example.mymaser.ai.PictureContent
+import com.example.mymaser.ai.gemini.AiError
+import com.example.mymaser.ai.gemini.AiResult
+import com.example.mymaser.ai.reading.GeminiTableReader
+import com.example.mymaser.ai.reading.PictureContent
 import com.example.mymaser.core.dataStore
 import com.example.mymaser.document.PdfBoxUnlocker
 import com.example.mymaser.finance.data.Account

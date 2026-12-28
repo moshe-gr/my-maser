@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.text.BidiFormatter
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.mymaser.R
-import com.example.mymaser.ai.AiError
+import com.example.mymaser.ai.gemini.AiError
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.gui.theme.maserColors
 import com.example.mymaser.history.History

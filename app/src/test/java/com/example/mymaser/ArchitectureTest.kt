@@ -16,7 +16,12 @@ private val LAYERS = listOf(
     setOf("history"),
     setOf("data"),
     setOf("finance.core"),
-    setOf("ai"),
+    setOf("ai.gemini"),
+    setOf("ai.reading"),
+    setOf("ai.review"),
+    setOf("ai.query"),
+    setOf("ai.quickadd"),
+    setOf("ai.chat"),
     setOf("records"),
     setOf("finance"),
     setOf("reminders"),
@@ -41,12 +46,13 @@ private val REFERENCE = Regex("${Regex.escape(APP)}((?:\\.[a-z]\\w*)*)(?:\\.(\\w
 
 /**
  * The layer's name for a [path] of packages, such as `finance/domain`. ViewModels come below the
- * screens: they hold what is shown, and know nothing of how.
+ * screens: they hold what is shown, and know nothing of how. Each package of `ai` is a layer.
  */
 private fun unitOf(path: List<String>): String = when {
     path.isEmpty() -> "app"
     path[0] == "finance" && path.getOrNull(1) in FINANCE_CORE -> "finance.core"
     path.take(2) == listOf("gui", "viewmodels") -> "gui.viewmodels"
+    path[0] == "ai" -> path.take(2).joinToString(".")
     else -> path[0]
 }
 

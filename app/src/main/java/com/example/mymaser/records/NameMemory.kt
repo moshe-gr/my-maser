@@ -2,11 +2,11 @@ package com.example.mymaser.records
 
 import android.content.Context
 import android.util.Log
-import com.example.mymaser.ai.ChosenChanges
-import com.example.mymaser.ai.aliasesFrom
-import com.example.mymaser.ai.nameAliasesFlow
-import com.example.mymaser.ai.rememberNameAliases
-import com.example.mymaser.ai.restoreNameAliases
+import com.example.mymaser.ai.review.ChosenChanges
+import com.example.mymaser.ai.review.aliasesFrom
+import com.example.mymaser.ai.review.nameAliasesFlow
+import com.example.mymaser.ai.review.rememberNameAliases
+import com.example.mymaser.ai.review.restoreNameAliases
 import java.io.IOException
 import kotlinx.coroutines.flow.first
 
