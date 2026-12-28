@@ -74,8 +74,8 @@ private const val SURE_DIGIT = 0.6f
 /** Print as wide as this much of what's on the page may be a row whose cells are close together. */
 private const val ROW_SHARE = 0.5f
 
-/** What makes another amount or day of the digits beside it. */
-private const val NUMBER_MARKS = ".,+-−–/()"
+/** What makes another amount or day of the digits beside it, or one in another currency. */
+private const val NUMBER_MARKS = ".,+-−–/()₪$€£"
 
 /** What tells beside a balance whether it's owed. */
 private val BALANCE_WORDS = setOf("ח", "חובה", "חחובה", "ז", "זכות", "זזכות")
@@ -321,6 +321,10 @@ private fun PlacedPiece.glyphs(page: Int, y: Float, isSure: Boolean): List<PdfGl
         }
     }
 
+    /** Whether a digit comes next, or right after other marks, as in `-₪5`. */
+    fun isDigitFrom(places: IntProgression) = places.asSequence().map { shown[it].text }
+        .firstOrNull { it !in NUMBER_MARKS }?.isDigit() == true
+
     val gaps = shown.zipWithNext(::between)
     val ofBalance = characters.ofBalance()
     return shown.flatMapIndexed { index, character ->
@@ -328,7 +332,7 @@ private fun PlacedPiece.glyphs(page: Int, y: Float, isSure: Boolean): List<PdfGl
         val right = gaps.getOrNull(index)?.first ?: (character.x + half)
         val next = shown.getOrNull(index + 1)
         val isBesideDigit =
-            listOf(shown.getOrNull(index - 1), next).any { it?.text?.isDigit() == true }
+            isDigitFrom(index - 1 downTo 0) || isDigitFrom(index + 1..shown.lastIndex)
         val isOfNumber = character.text.isDigit() || character in ofBalance ||
             (isBesideDigit && character.text in NUMBER_MARKS)
         listOfNotNull(

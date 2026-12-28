@@ -630,8 +630,9 @@ private class StatementReader(
         val isPrice = moved.column == StatementColumn.Original
         // What was charged may be right there, under a title that couldn't be read.
         val isMaybeOther = isPrice && isFromPictures && titles.indices.any {
+            val cell = row.getOrNull(it).orEmpty()
             UNREADABLE_CELL in titles[it] && columns[it] == null &&
-                isPrintedAmount(row.getOrNull(it).orEmpty())
+                (parseMoney(cell) != null || isUnreadable(cell))
         }
         if (isMaybeOther) {
             addUnread(text)

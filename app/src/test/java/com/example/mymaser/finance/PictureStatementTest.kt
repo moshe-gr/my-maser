@@ -30,13 +30,15 @@ class PictureStatementTest {
 
     @Test
     fun `a price isn't taken for the charge whose title couldn't be read`() {
-        val read = read(
-            "Date|Merchant|Original amount|?|Details",
-            "01/12/2026|Shop|100.00|40.00|",
-            "02/12/2026|Market|60.00||"
-        )
-        assertEquals(listOf(-6_000L), read.rows.map { it.amount })
-        assertEquals(listOf("01/12/2026 Shop 100.00 40.00"), read.unread)
+        listOf("40.00", "40", "4?.00", "?").forEach { charge ->
+            val read = read(
+                "Date|Merchant|Original amount|?|Details",
+                "01/12/2026|Shop|100.00|$charge|",
+                "02/12/2026|Market|60.00||"
+            )
+            assertEquals(charge, listOf(-6_000L), read.rows.map { it.amount })
+            assertEquals(listOf("01/12/2026 Shop 100.00 $charge"), read.unread)
+        }
     }
 
     @Test

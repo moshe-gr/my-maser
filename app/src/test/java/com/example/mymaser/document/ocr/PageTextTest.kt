@@ -218,6 +218,9 @@ class PageTextTest {
         assertEquals("?150.00", read("-150.00", 0))
         assertEquals("?150.00", read("+150.00", 0))
         assertEquals("01?12", read("01/12", 2))
+        "$€£₪".forEach { assertEquals("?150.00", read("${it}150.00", 0)) }
+        assertEquals("$150.00", read("$150.00", -1))
+        assertEquals("?$150.00", read("-$150.00", 0))
         // Not beside a digit, it's no more than a mark in a text.
         assertEquals("א.ב", read("ב.א", 1))
     }
