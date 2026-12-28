@@ -71,7 +71,7 @@ fun paperOf(table: StatementTable): Paper {
 /** For photos, [frames] are those of its pages. */
 internal fun paperOf(cells: List<PdfCell>, frames: Map<Int, Int>? = null): Paper {
     val lines = printedLines(cells).map { line -> line.filter { it.text.visible().isNotEmpty() } }
-        .filter { it.isNotEmpty() }
+        .filter { it.isNotEmpty() }.map { withScheduleTitles(it) ?: it }
     return Paper(
         lines.map { line -> line.map { PaperCell(it.text.visible(), it.left, it.right) } },
         isPrinted = true,

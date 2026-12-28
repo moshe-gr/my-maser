@@ -1261,6 +1261,28 @@ class StatementParserTest {
     }
 
     @Test
+    fun theNumberOfThePageBesideTheTitlesMakesNoOtherTable() {
+        val title = "תאריך | בית עסק | סכום חיוב | הערות"
+        val read = parse(
+            table(
+                "עסקות בחו\"ל",
+                title,
+                "01/12/2026 | מלון | 10.00 |",
+                "סה\"כ | | 10.00 |",
+                "עסקות בארץ",
+                title,
+                "02/12/2026 | מכולת | 50.00 | .",
+                "עסקות בארץ - המשך",
+                "$title | 2 מתוך 3",
+                "03/12/2026 | קפה | 15.00 | הוראת קבע |",
+                "סה\"כ | | 65.00 | |"
+            )
+        )
+        assertEquals(SumCheck.AddsUp, read.sums)
+        assertEquals(listOf("", "", "הוראת קבע"), read.rows.map { it.details })
+    }
+
+    @Test
     fun aTableWithOtherTitlesGoesOnFromNoOther() {
         val read = parse(
             table(

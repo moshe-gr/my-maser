@@ -86,7 +86,13 @@ private val POSTED = Regex(
 /** Beside the name of a section that goes on over the page. */
 private val CONTINUED = Regex("(?<!\\p{L})המשך(?!\\p{L})|\\bcontinued\\b", RegexOption.IGNORE_CASE)
 private val PAGE_NUMBER = Regex("(?:עמוד|דף|page) ?\\d.*", RegexOption.IGNORE_CASE)
+private val PAGE_OF_PAGES =
+    Regex("(?:(?:עמוד|דף|page) ?)?\\d+ ?(?:מתוך|of|/) ?\\d+", RegexOption.IGNORE_CASE)
 private val NUMBERS = Regex("\\d[\\d/.: -]*")
+
+/** Titles without the number of the page, which may be printed on their line. */
+private fun List<String>.withoutPage(): List<String> =
+    filterNot { it.isEmpty() || PAGE_OF_PAGES.matches(it) }
 
 /** Whether a line says what the ones around it are, rather than being a part of one of them. */
 internal fun isSectionText(text: String): Boolean =
@@ -426,7 +432,7 @@ private class StatementReader(
         val names = near.mapNotNull { it.singleOrNull() }.filterNot(PAGE_NUMBER::matches)
         // The same titles are those of a table that goes on over the page, unless it's named anew.
         val isContinued = rows.size > sectionStart && names.any(CONTINUED::containsMatchIn)
-        if (shown != titles || (names.isNotEmpty() && !isContinued)) {
+        if (shown.withoutPage() != titles.withoutPage() || (names.isNotEmpty() && !isContinued)) {
             isPending = names.any(PENDING::containsMatchIn)
             sectionStart = rows.size
         }
@@ -675,7 +681,9 @@ private class StatementReader(
             chargeDay = cells[StatementColumn.ChargeDate]?.let { readChargeDay(it, day) },
             originalAmount = original?.minor?.let(::abs)?.takeIf { isOther },
             originalCurrency = (originalCurrency ?: currency).takeIf { isOther },
-            details = withoutOwners(cells[StatementColumn.Details].orEmpty(), isFromPictures),
+            // A mark alone, such as a dot that keeps the page in shape, says nothing.
+            details = withoutOwners(cells[StatementColumn.Details].orEmpty(), isFromPictures)
+                .takeIf { it.any(Char::isLetterOrDigit) }.orEmpty(),
             reference = withoutOwners(cells[StatementColumn.Reference].orEmpty(), isFromPictures),
             installment = installmentIn(row),
             balance = cells[StatementColumn.Balance]?.let(::parseBalance)?.minor

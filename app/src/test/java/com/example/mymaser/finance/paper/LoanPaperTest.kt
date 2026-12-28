@@ -1,5 +1,7 @@
 package com.example.mymaser.finance.paper
 
+import com.example.mymaser.ai.reading.Page
+import com.example.mymaser.document.cellsOf
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.statement.StatementTable
 import java.time.LocalDate
@@ -59,6 +61,76 @@ class LoanPaperTest {
             )
             assertEquals(3 to 0, schedule.payments.size to schedule.unread)
         }
+    }
+
+    @Test
+    fun `titles no farther apart than their words are told apart`() {
+        fun read(titles: String): PrintedSchedule? {
+            val page = Page()
+            page.right(1, 50f, 560f, "לוח סילוקין")
+            page.right(1, 70f, 560f, "סכום ההלוואה: 3,000.00")
+            page.right(1, 90f, 560f, titles)
+            listOf(
+                listOf("10/01/26", "1,000.00", "10.00", "2,000.00", "1,010.00"),
+                listOf("10/02/26", "1,000.00", "6.67", "1,000.00", "1,006.67"),
+                listOf("10/03/26", "1,000.00", "3.33", "0.00", "1,003.33")
+            ).forEachIndexed { index, row ->
+                row.zip(listOf(560f, 505f, 442f, 375f, 320f)).forEach { [text, right] ->
+                    page.right(1, 110f + index * 16, right, text)
+                }
+            }
+            return readLoans(paperOf(cellsOf(page.glyphs)))?.loans?.single()?.schedule
+        }
+
+        val day = "תאריך פרעון"
+        val rest = "תשלום ע\"ח קרן תשלום ע\"ח רבית יתרה לפרעון סה\"כ לתשלום"
+        val schedule = read("$day $rest")!!
+        assertEquals(ScheduleCheck.AddsUp, schedule.check)
+        assertEquals(listOf(200_000L, 100_000L, 0L), schedule.payments.map { it.balance })
+        assertEquals(listOf(1_000L, 667L, 333L), schedule.payments.map { it.interest })
+        assertEquals(LocalDate.of(2026, 1, 10), schedule.payments.first().day)
+        // With a word that isn't of a title, nothing tells which is which.
+        assertNull(read("$day אחר $rest"))
+    }
+
+    @Test
+    fun `a bank's letter on a new loan gives its terms`() {
+        fun read(count: String, given: String = "12,000.00") = readLoans(
+            printed(
+                "הלוואה במטבע ישראלי-העמדת הלוואה/אשראי",
+                "בהתאם לבקשתכם העמדנו ביום 03/02/2026 בחשבונכם הלוואה/אשראי",
+                "בסך 12,000.00 | ש\"ח",
+                "בתמורה להלוואה זיכינו את חשבונכם, והועמד סכום בסך $given | ש\"ח",
+                "אופי | אחוז ריבית לשנה",
+                "ריבית תעריפית | מתואמת",
+                "----- | -------",
+                "קבועה 6.0000 | 6.1678",
+                "תנאי הפרעון | מספר | תדירות | מועד תשלום | מועד תשלום | סכום תשלום",
+                " | תשלומים | | ראשון | אחרון | ראשון",
+                "----- | ----- | ----- | ----- | ----- | -----",
+                "פרעון ריבית | $count | חודשי | 15/03/2026 | 15/02/2027 | 80.00",
+                "פרעון קרן | 12 | חודשי | 15/03/2026 | 15/02/2027 | 972.80",
+                "תשלום קרן וריבית קבוע 1,032.80 | ש\"ח",
+                "בנק לאומי"
+            )
+        )
+
+        val read = read("12")!!
+        assertEquals(LoanPaperKind.Terms, read.kind)
+        assertEquals(
+            ReadLoan(
+                yearlyRate = 6_000,
+                payment = 103_280,
+                borrowed = 1_200_000,
+                count = 12,
+                firstDay = LocalDate.of(2026, 3, 15)
+            ),
+            read.loans.single()
+        )
+        // Only the interest is paid at first, so the payments aren't all equal.
+        assertNull(read("24")!!.loans.single().count)
+        // Two loans in one letter aren't one of either sum.
+        assertNull(read("12", given = "9,000.00"))
     }
 
     @Test
