@@ -193,6 +193,8 @@ class PayReviewTest {
         val replacing = review().replacing(5)
         assertTrue(replacing.isEdited)
         assertEquals(5L to false, replacing.replaces to replacing.isAnother)
+        val same = review().copy(replaces = 5)
+        assertFalse(same.replacing(5).isEdited)
         val another = replacing.replacing(null)
         assertTrue(another.isEdited)
         assertEquals(null to true, another.replaces to another.isAnother)

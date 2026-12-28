@@ -286,6 +286,7 @@ class LoanReviewTest {
         val shown = review(LoanPaperKind.Balance, LoanDraft(currency = "ILS"))
         assertFalse(shown.isEdited)
         assertTrue(shown.choosing(LoanPaperKind.Terms).isEdited)
+        assertFalse(shown.choosing(shown.kind).isEdited)
         assertTrue(shown.changing(0) { it.copy(name = "Mine") }.isEdited)
     }
 

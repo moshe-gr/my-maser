@@ -139,7 +139,7 @@ private fun PageColumns.moveTo(before: PageColumns): Move? {
             other.distanceTo(column) > mostOff(column)
         }
         if (areDaysOff) return null
-        return values.map { own ->
+        val pairs = values.map { own ->
             val column = own.moved(move)
             val near = before.values.filter { it.distanceTo(column) <= 2 * mostOff(column) }
             // Two that it may be, or one that's neither near nor far.
@@ -148,6 +148,9 @@ private fun PageColumns.moveTo(before: PageColumns): Move? {
             if (near.isEmpty() && before.titles.none { it.isOver(column) }) return null
             own to near.singleOrNull()
         }
+        // Two columns can't both be the same one.
+        val found = pairs.mapNotNull { it.second }
+        return pairs.takeIf { found.distinct().size == found.size }
     }
     val pairs = matches(rough) ?: return null
     val same = pairs.filter { it.second != null }

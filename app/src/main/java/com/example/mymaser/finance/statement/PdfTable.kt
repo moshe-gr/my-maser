@@ -31,7 +31,12 @@ private fun List<PdfCell>.isSameRowAs(other: List<PdfCell>): Boolean =
 
 private fun List<PdfCell>.texts(): List<String> = map { it.text }
 
-private class PdfLine(val cells: List<PdfCell>, val isTitles: Boolean = false)
+private class PdfLine(
+    val cells: List<PdfCell>,
+    val isTitles: Boolean = false,
+    /** Not printed here, see [withTitlesAgain]. */
+    val isAgain: Boolean = false
+)
 
 /** Farthest a line may be from the one its cells go on from, in points. */
 private const val TITLE_PITCH = 18f
@@ -81,6 +86,7 @@ internal fun pdfTable(cells: List<PdfCell>, frames: Map<Int, Int>? = null): Stat
     return StatementTable(
         rows,
         unplaced = unplaced,
+        titlesAgain = titlesAgain(lines, frames),
         pagesApart = apart.map { lines[it].cells.first().page + 1 }.distinct()
     )
 }
@@ -98,7 +104,19 @@ private fun withTitlesAgain(lines: List<PdfLine>, frames: Map<Int, Int>?): List<
         val again = titles[frame].takeIf { frame != shown && !line.isTitles }
         if (line.isTitles) titles[frame] = line
         if (line.isTitles || again != null) shown = frame
-        listOfNotNull(again, line)
+        listOfNotNull(again?.let { PdfLine(it.cells, isTitles = true, isAgain = true) }, line)
+    }
+}
+
+/** For each row of titles that isn't printed there, the place of the one that is. */
+private fun titlesAgain(lines: List<PdfLine>, frames: Map<Int, Int>?): Map<Int, Int> {
+    val printed = mutableMapOf<Int?, Int>()
+    return buildMap {
+        lines.forEachIndexed { index, line ->
+            val frame = frames?.get(line.cells.first().page)
+            if (line.isAgain) put(index, printed.getValue(frame))
+            if (line.isTitles && !line.isAgain) printed[frame] = index
+        }
     }
 }
 

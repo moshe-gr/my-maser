@@ -251,8 +251,11 @@ internal fun TableFacts.parse(
         val isTitles = headers[index] != null || (columns != null && index == titlesAt)
         if (index == from && columns != null && !isTitles) reader.useColumns(emptyList())
         when {
-            isTitles -> reader.startTable(row, headers[index].orEmpty())
+            isTitles ->
+                reader.startTable(row, headers[index].orEmpty(), index, table.titlesAgain[index])
+
             index in table.unplaced -> reader.leave(row)
+
             else -> reader.read(row)
         }
     }
@@ -260,7 +263,7 @@ internal fun TableFacts.parse(
     val balances = checkBalances(rows)
     val sums = balances?.check?.takeIf { it != SumCheck.None } ?: reader.totals()
     // Without a whole page, that the others add up says nothing, and the last balance may be on it.
-    val isWhole = !reader.hasPageBefore && table.emptyPages.isEmpty() &&
+    val isWhole = !reader.hasPageBefore && !reader.hasUnreadRow && table.emptyPages.isEmpty() &&
         table.unplaced.none { mayBeTransaction(table.rows[it]) }
     val proven = if (isWhole) reader.proven + balances?.proven.orEmpty() else emptySet()
     return ParsedStatement(
@@ -360,6 +363,10 @@ private class StatementReader(
     var hasPageBefore = false
         private set
 
+    /** Whether nothing at all could be read of what may be a transaction. */
+    var hasUnreadRow = false
+        private set
+
     /** Those whose column doesn't say which way they went. */
     private val signed = mutableListOf<StatementRow>()
 
@@ -378,6 +385,10 @@ private class StatementReader(
     private var sectionStart = 0
     private var isPending = false
 
+    /** Where the titles of this table are, and for those before it, whether they were pending. */
+    private var titlesAt = -1
+    private val wasPending = mutableMapOf<Int, Boolean>()
+
     /** The last one printed, whatever its line was; null when that one can't be read. */
     private var dayPrinted: LocalDate? = null
 
@@ -391,9 +402,21 @@ private class StatementReader(
 
     fun totals(): SumCheck = firstOff ?: if (totalsSeen > 0) SumCheck.AddsUp else SumCheck.None
 
-    /** The user's own choice of columns goes before the ones [header] names. */
-    fun startTable(row: List<String>, header: ColumnMap) {
+    /**
+     * The user's own choice of columns goes before the ones [header] names. The table whose titles
+     * are at [again] goes on here as it was, and what's just over it is of another one.
+     */
+    fun startTable(row: List<String>, header: ColumnMap, at: Int, again: Int?) {
         val shown = row.map { it.visible() }
+        wasPending[titlesAt] = isPending
+        titlesAt = again ?: at
+        if (again != null) {
+            isPending = wasPending[again] == true
+            sectionStart = rows.size
+            above.clear()
+            useColumns(shown, given ?: header)
+            return
+        }
         val near = above.takeLast(SECTION_LINES)
         val names = near.mapNotNull { it.singleOrNull() }.filterNot(PAGE_NUMBER::matches)
         // The same titles are those of a table that goes on over the page, unless it's named anew.
@@ -420,12 +443,17 @@ private class StatementReader(
             MOVED.filter { it in map.values }.ifEmpty { listOf(StatementColumn.Original) }
     }
 
-    /** A line that no titles can be told to be over, which is unread if it's a transaction. */
+    /**
+     * A line that no titles can be told to be over, which is unread if it's a transaction. It may
+     * also name the table whose titles come next.
+     */
     fun leave(row: List<String>) {
-        if (!mayBeTransaction(row)) return
+        val filled = row.map { it.visible() }.filter { it.isNotEmpty() }
+        val isTransaction = mayBeTransaction(row)
+        if (isTransaction || filled.size > SECTION_CELLS) above.clear() else above += filled
+        if (!isTransaction) return
         dayPrinted = null
-        above.clear()
-        unread += row.map { it.visible() }.filter { it.isNotEmpty() }.joinToString(" ")
+        unread += filled.joinToString(" ")
     }
 
     fun read(row: List<String>) {
@@ -436,6 +464,7 @@ private class StatementReader(
             dayPrinted = null
             above.clear()
             unread += text
+            hasUnreadRow = true
             return
         }
         val isLikely = isFromPictures && isLikeTransaction(row, isReadOnPhone)

@@ -77,6 +77,9 @@ private const val ROW_SHARE = 0.5f
 /** What makes another amount or day of the digits beside it. */
 private const val NUMBER_MARKS = ".,+-−–/()"
 
+/** What tells beside a balance whether it's owed. */
+private val BALANCE_WORDS = setOf("ח", "חובה", "ז", "זכות")
+
 /** Vowel points, which no statement needs. */
 private val POINTS = '\u0591'..'\u05C7'
 private const val HYPHEN = '\u05BE'
@@ -319,14 +322,17 @@ private fun PlacedPiece.glyphs(page: Int, y: Float, isSure: Boolean): List<PdfGl
     }
 
     val gaps = shown.zipWithNext(::between)
+    val ofBalance = characters.ofBalance()
     return shown.flatMapIndexed { index, character ->
         val left = gaps.getOrNull(index - 1)?.second ?: (character.x - half)
         val right = gaps.getOrNull(index)?.first ?: (character.x + half)
         val next = shown.getOrNull(index + 1)
         val isBesideDigit =
             listOf(shown.getOrNull(index - 1), next).any { it?.text?.isDigit() == true }
+        val isOfNumber = character.text.isDigit() || character in ofBalance ||
+            (isBesideDigit && character.text in NUMBER_MARKS)
         listOfNotNull(
-            PdfGlyph(page, left, y, right - left, character.shown(isBesideDigit, isSure)),
+            PdfGlyph(page, left, y, right - left, character.shown(isOfNumber, isSure)),
             // The two may be all that was read of a longer number.
             next?.takeIf { isMissed(character, it) }
                 ?.let { PdfGlyph(page, right, y, it.x - half - right, UNREAD_GLYPH) }
@@ -338,8 +344,27 @@ private fun PlacedPiece.glyphs(page: Int, y: Float, isSure: Boolean): List<PdfGl
  * A digit that may be another one is worse than none: the parsers know what "?" stands for. So is
  * a point that may be a comma, or a minus that may be nothing.
  */
-private fun PlacedCharacter.shown(isBesideDigit: Boolean, isSure: Boolean): String {
+private fun PlacedCharacter.shown(isOfNumber: Boolean, isSure: Boolean): String {
     val isRead = isSure && sureness >= SURE_DIGIT
-    val isOfNumber = text.isDigit() || (isBesideDigit && text in NUMBER_MARKS)
     return if (isOfNumber && !isRead) UNREAD_GLYPH else text.toString()
+}
+
+/** The letters of [BALANCE_WORDS] right beside a number, on either side of it. */
+private fun List<PlacedCharacter>.ofBalance(): Set<PlacedCharacter> {
+    fun isNumberFrom(places: IntProgression) = places.map { this[it].text }
+        .firstOrNull { !it.isWhitespace() && it !in NUMBER_MARKS }?.isDigit() == true
+    val found = mutableSetOf<PlacedCharacter>()
+    var start = 0
+    while (start < size) {
+        var end = start
+        while (end < size && this[end].text.isLetter()) end++
+        val word = subList(start, end)
+        val text = word.joinToString("") { it.text.toString() }
+        // As it's printed, a Hebrew word is from right to left.
+        val isOfBalance = (text in BALANCE_WORDS || text.reversed() in BALANCE_WORDS) &&
+            (isNumberFrom(start - 1 downTo 0) || isNumberFrom(end..lastIndex))
+        if (isOfBalance) found += word
+        start = maxOf(end, start + 1)
+    }
+    return found
 }

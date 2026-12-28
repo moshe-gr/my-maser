@@ -113,6 +113,36 @@ class PagesTogetherTest {
     }
 
     @Test
+    fun `a table that goes on after another one is still pending if it was`() {
+        val titles = listOf("Balance", "Debit", "Credit", "Description", "Date")
+        val apart = COLUMNS.map { if (it < 300f) it + 100 else it + 60 }
+        val other = second.map { listOf(it[0], it[2], it[1], it[3], it[4]) }
+        val third = listOf(row(6, "50.00", "", "1,200.00"), row(7, "", "200.00", "1,400.00"))
+
+        fun heading(text: String) = listOf("", "", "", text, "")
+
+        fun counts(name: String, otherName: String, vararg rest: List<String>): Pair<Int, Int> {
+            val pages = lines(0, listOf(heading(name), TITLES) + first) +
+                lines(1, listOf(heading(otherName), titles) + other, apart) +
+                lines(2, rest.toList() + third)
+            return parsed(pictureTable(pages, 3)!!).let { it.rows.size to it.pending }
+        }
+        val [pending, posted] = "Pending transactions" to "Posted transactions"
+        assertEquals(2 to 5, counts(pending, posted))
+        assertEquals(5 to 2, counts(posted, pending))
+        assertEquals(4 to 3, counts(pending, posted, heading(posted)))
+    }
+
+    @Test
+    fun `two columns of a page aren't both taken for the same one`() {
+        val columns = listOf(100f, 180f, 300f, 400f, 540f)
+        val rows = listOf(row(4, "1.00", "2.00", "850.00"), row(5, "3.00", "4.00", "851.00"))
+        val pages = lines(0, first, columns, TITLES) +
+            lines(1, rows, listOf(100f, 285f, 312f, 400f, 540f))
+        assertEquals(listOf(2), pictureTable(pages, 2)!!.pagesApart)
+    }
+
+    @Test
     fun `a page isn't moved by one column away from the others`() {
         fun page(page: Int, columns: List<Float>, vararg rows: List<String>) =
             lines(page, rows.toList(), columns)
@@ -180,6 +210,12 @@ class PagesTogetherTest {
         val unread = List(5) { "?" }
         val rows = first + listOf(unread) + second
         assertEquals(1, parsed(pictureTable(lines(0, rows, titles = TITLES), 1)!!).unread.size)
+
+        // The last balance may be on it, whatever those before it add up to.
+        fun ending(vararg last: List<String>) =
+            parsed(pictureTable(lines(0, first + last, titles = TITLES), 1)!!)
+        assertEquals(SumCheck.AddsUp to 100_000L, ending().let { it.sums to it.closing })
+        assertEquals(SumCheck.None to null, ending(unread).let { it.sums to it.closing })
         // Two pieces, wherever they are; one may be the rest of a name, or a stain.
         listOf(listOf(3, 4) to 1, listOf(0, 3) to 1, listOf(3) to 0).forEach { [at, count] ->
             val pieces = List(5) { if (it in at) "?" else "" }

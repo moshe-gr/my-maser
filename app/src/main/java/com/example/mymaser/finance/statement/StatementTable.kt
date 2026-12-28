@@ -14,6 +14,8 @@ data class StatementTable(
     val isReadOnPhone: Boolean = false,
     /** Places of the rows whose cells can't be told to be under their own titles. */
     val unplaced: Set<Int> = emptySet(),
+    /** Places of the rows of titles that are there once more, after another table, and of what. */
+    val titlesAgain: Map<Int, Int> = emptyMap(),
     /** Of the pictures' pages, from 1 on, those that nothing could be read on. */
     val emptyPages: List<Int> = emptyList(),
     /** The same for those whose columns can't be told to be where the titles' are. */

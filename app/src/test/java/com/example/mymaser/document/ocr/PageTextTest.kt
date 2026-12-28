@@ -2,11 +2,14 @@ package com.example.mymaser.document.ocr
 
 import com.example.mymaser.document.UNREAD_GLYPH
 import com.example.mymaser.document.cellsOf
+import com.example.mymaser.finance.statement.parseBalance
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.tan
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -239,6 +242,24 @@ class PageTextTest {
         // As wide as the text there, at 5.5 points for each letter.
         assertEquals(4 * 5.5f, glyph.width, 0.1f)
         assertEquals(emptyList<List<String>>(), lines(stain))
+    }
+
+    @Test
+    fun `what tells that a balance is owed isn't taken for read when it isn't sure`() {
+        fun read(text: String, vararg unsure: Int) =
+            lines(printed(text, 0f, 50f) { if (it in unsure) 0.5f else 1f }).single()
+                .joinToString(" ").let { it to parseBalance(it)?.minor }
+        assertEquals(-10_000_000L, read("ח 100000.00").second)
+        assertEquals(10_000_000L, read("ז 100000.00").second)
+        listOf("ח 100000.00" to 0, "ז 100000.00" to 0, "100000.00 ח" to 10, "הבוח 100000.00" to 3)
+            .forEach { [text, unsure] ->
+                val [shown, balance] = read(text, unsure)
+                assertNull(shown, balance)
+                assertTrue(shown, '?' in shown)
+            }
+        // Other words may have a letter that isn't sure, beside a number too.
+        assertFalse('?' in read("דגבא 12", 1).first)
+        assertFalse('?' in read("ח דגבא", 0).first)
     }
 
     @Test
