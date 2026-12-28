@@ -220,7 +220,7 @@ private val LOAN_LABELS = Labels(
     )
 )
 
-private enum class ScheduleColumn {
+internal enum class ScheduleColumn {
     Number,
     Day,
     Payment,
@@ -342,7 +342,7 @@ private fun firstOfMonth(text: String): LocalDate? =
         month.toInt().takeIf { it in 1..12 }?.let { YearMonth.of(year.toInt(), it).atDay(1) }
     }
 
-private typealias ScheduleRow = Map<ScheduleColumn, String>
+internal typealias ScheduleRow = Map<ScheduleColumn, String>
 
 private fun ScheduleRow.money(column: ScheduleColumn): Long? = get(column)?.let(::parseMoney)?.minor
 
@@ -364,7 +364,26 @@ private class FoundSchedule(
 /** What tells one loan or track in a table from another. */
 private val NAMING = listOf(LoanField.Number, LoanField.Name)
 
+/** By its titles, or by its numbers when those aren't understood or don't agree with them. */
 private fun Paper.schedule(): FoundSchedule? {
+    val titled = titledSchedule()
+    val isRight = titled?.read != null && titled.read.check !is ScheduleCheck.Off
+    return if (isRight) titled else provenSchedule() ?: titled
+}
+
+private fun Paper.provenSchedule(): FoundSchedule? {
+    val proven = provenPayments(lines) ?: return null
+    val days = proven.rows.mapNotNull { it[ScheduleColumn.Day] }
+    val order = dateOrder(days, otherwise = dateOrder(datesIn(texts)))
+    // An account's balance may go down for a while too, but not once a month. Days that may be read
+    // either way aren't taken for months here, as no title says that it's a schedule.
+    if (stepsOfMonths(days, order) * 2 < days.size) return null
+    val read = scheduleOf(proven.rows, proven.rows.first().keys, order, proven.others)
+        ?.takeIf { it.check == ScheduleCheck.AddsUp } ?: return null
+    return FoundSchedule(read, order, isLinked = false)
+}
+
+private fun Paper.titledSchedule(): FoundSchedule? {
     val rows = mutableListOf<ScheduleRow>()
     val names = mutableListOf<String?>()
     var shifted = 0
@@ -782,6 +801,17 @@ private fun Paper.isAboutLoan(): Boolean = lines.any { line ->
     }
 }
 
+/** What a paper of a loan speaks of, and one of a gift to a loan fund doesn't. */
+private val LOAN_TERMS = Regex(
+    "(?<!\\p{L})[בלהומש]{0,2}(?:רי?בית|פי?רעון|סילוק|סילוקין)(?!\\p{L})|" +
+        "\\b(?:interest|apr|amorti[sz]ation|payoff)\\b",
+    RegexOption.IGNORE_CASE
+)
+
+/** Whether it's surely about a loan, though not all it says of it may be understood. */
+internal fun Paper.isLoanPaper(): Boolean =
+    !isNamedOtherwise() && isAboutLoan() && texts.any(LOAN_TERMS::containsMatchIn)
+
 /** The order of the days that labels name; when nothing tells, only Hebrew has the day first. */
 private fun Paper.dayOrder(ofSchedule: DateOrder?): DateOrder = dateOrder(
     datesIn(texts),
@@ -955,7 +985,8 @@ private fun PaperCell.isOtherTitle(): Boolean {
 internal fun looksLikeLoan(paper: Paper, isPart: Boolean): Boolean {
     if (isPart) return paper.isAboutLoan()
     if (paper.isNamedOtherwise()) return false
-    return paper.hasSchedule() || paper.findLoans()?.loans.orEmpty().any { it.isTelling }
+    return paper.hasSchedule() || paper.isLoanPaper() ||
+        paper.findLoans()?.loans.orEmpty().any { it.isTelling }
 }
 
 private val ReadLoan.isEnough: Boolean

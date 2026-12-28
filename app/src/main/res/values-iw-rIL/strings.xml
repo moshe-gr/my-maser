@@ -638,6 +638,7 @@
     <string name="finance_scan_send_confirm">שלח</string>
     <string name="finance_scan_phone_reading">הטלפון קורא את התמונה בעצמו. זה יכול לקחת דקה…</string>
     <string name="finance_scan_phone_failed">הטלפון לא הצליח לקרוא את זה בעצמו, ושום דבר לא נשלח. אולי תמונה ישרה וחדה באור טוב תעזור. אפשר גם לתת ל־Google Gemini לקרוא: קודם כסה את מה שפרטי.</string>
+    <string name="finance_scan_file_failed">הטלפון לא הצליח להבין את הקובץ הזה בעצמו, ושום דבר לא נשלח מכאן. Google Gemini יכול לקרוא אותו: קודם תכסה את מה שפרטי.</string>
     <string name="finance_scan_back_to_phone">חזרה למה שהטלפון קרא</string>
     <string name="finance_gemini_instead_text">הטלפון קרא את זה בעצמו. אם הרבה ממנו שגוי, אולי Google Gemini יצליח יותר. קודם תכסה את מה שפרטי, ושום דבר לא נשלח לפני שתאשר.</string>
     <string name="finance_scan_reading">‏Gemini קורא את העמודים המכוסים. זה יכול לקחת כמה דקות…</string>

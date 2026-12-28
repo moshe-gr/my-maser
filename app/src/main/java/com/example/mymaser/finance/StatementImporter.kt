@@ -20,6 +20,7 @@ import com.example.mymaser.finance.paper.LoanPaperKind
 import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.paper.PayTotals
 import com.example.mymaser.finance.paper.describe
+import com.example.mymaser.finance.paper.likelyKindOf
 import com.example.mymaser.finance.paper.paperKindOf
 import com.example.mymaser.finance.paper.readLoans
 import com.example.mymaser.finance.paper.readPayslip
@@ -113,6 +114,11 @@ class StatementImporter internal constructor(
     /** The pages of what's on screen, when it's what the phone read off them. */
     private var readOnPhone: StatementImport.Covering? = null
 
+    /** The PDF on screen, whose pages are drawn only if Gemini is to read them. */
+    private var shownPdf: ShownPdf? = null
+
+    private class ShownPdf(val file: StatementFile, val documentHash: String)
+
     private val review get() = state.value as? StatementImport.Review
 
     fun opened() {
@@ -146,6 +152,7 @@ class StatementImporter internal constructor(
     private fun forgetPages() {
         phoneReading.forget()
         readOnPhone = null
+        shownPdf = null
     }
 
     private suspend fun read(file: StatementFile): StatementImport {
@@ -159,15 +166,38 @@ class StatementImporter internal constructor(
         return when (read) {
             is StatementRead.Table -> {
                 val source = PaperSource(read.table, hash)
-                readAs(withContext(Dispatchers.Default) { paperKindOf(read.table) }, source)
+                val kind = withContext(Dispatchers.Default) { paperKindOf(read.table) }
+                readAs(kind, source).orPagesOf(file, source)
             }
 
             is StatementRead.Failed -> when {
                 read.reason == StatementRead.Reason.Picture -> readPicture(file, hash)
+
                 read.table == null -> StatementImport.Failed(read.reason)
-                else -> readLabels(PaperSource(read.table, hash), read.reason)
+
+                else -> {
+                    val source = PaperSource(read.table, hash)
+                    readLabels(source, read.reason).orPagesOf(file, source)
+                }
             }
         }
+    }
+
+    /**
+     * What the phone read, or when it doesn't understand the PDF in [file], its pages to cover, as
+     * for a photo. So one laid out like no other can still be read, by Gemini.
+     */
+    private suspend fun StatementImport.orPagesOf(
+        file: StatementFile,
+        source: PaperSource
+    ): StatementImport {
+        if (!source.table.canBeCovered) return this
+        shownPdf = ShownPdf(file, source.documentHash)
+        val kind = withContext(Dispatchers.Default) { likelyKindOf(source.table) }
+        if (isUnderstoodAs(kind)) return this
+        val pages = askToCover(file, source.documentHash) as? StatementImport.Covering
+            ?: return this
+        return pages.copy(kind = kind, source = source, isUnreadOnPhone = true, isPdf = true)
     }
 
     /** A letter has no table, and may still say what a loan comes to. */
@@ -319,10 +349,25 @@ class StatementImporter internal constructor(
 
     /** Covers the pages the phone read, for Gemini to read them instead. */
     fun useGemini() {
+        shownPdf?.let { pdf ->
+            if (readOnPhone == null) return useGemini(pdf)
+        }
         val asked = readOnPhone?.insteadOf(state.value, store.dataVersion) ?: return
         // From here on they're only in what's on screen.
         forgetPages()
         queue.run(meanwhile = asked) { asked }
+    }
+
+    /** Its pages are drawn first, and what the phone read stays when they can't be. */
+    private fun useGemini(pdf: ShownPdf) {
+        val shown = state.value
+        if (shown.source?.documentHash != pdf.documentHash) return
+        if (shown is StatementImport.Review && shown.isComparing) return
+        val dataVersion = store.dataVersion
+        queue.run {
+            val pages = askToCover(pdf.file, pdf.documentHash) as? StatementImport.Covering
+            pages?.copy(isPdf = true)?.insteadOf(shown, dataVersion) ?: shown
+        }
     }
 
     /** Leaves the pages unsent, for what the phone read off them. */

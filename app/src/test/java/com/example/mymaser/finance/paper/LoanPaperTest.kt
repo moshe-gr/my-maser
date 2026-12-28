@@ -1,5 +1,6 @@
 package com.example.mymaser.finance.paper
 
+import com.example.mymaser.ai.reading.LABELS_PROMPT
 import com.example.mymaser.ai.reading.Page
 import com.example.mymaser.document.cellsOf
 import com.example.mymaser.finance.data.HoldingKind
@@ -91,6 +92,112 @@ class LoanPaperTest {
         assertEquals(LocalDate.of(2026, 1, 10), schedule.payments.first().day)
         // With a word that isn't of a title, nothing tells which is which.
         assertNull(read("$day אחר $rest"))
+    }
+
+    /** Six payments of 1,000.00 with interest, in columns no title tells of. */
+    private fun payments(order: List<Int>, day: (Int) -> String = { "10/%02d/2026".format(it) }) =
+        (1..6).map { number ->
+            val interest = 70 - number * 10
+            val cells = listOf(
+                "1,000.00",
+                "$interest.00",
+                "${1_000 + interest}.00".replace(Regex("^(\\d)(\\d{3})"), "$1,$2"),
+                "${6 - number},000.00".replace("0,000.00", "0.00"),
+                "4.25"
+            )
+            (listOf(day(number)) + order.map(cells::get)).joinToString(" | ")
+        }
+
+    @Test
+    fun `payments are told by their numbers whatever the titles say`() {
+        listOf(
+            listOf(0, 1, 2, 3, 4),
+            listOf(4, 3, 2, 1, 0),
+            // Without the principal, the rest still tells.
+            listOf(2, 1, 3)
+        ).forEach { order ->
+            val rows = listOf("עמודה | אחרת | לגמרי") + payments(order)
+            listOf(table(*rows.toTypedArray()), printed(*rows.toTypedArray())).forEach { paper ->
+                val loans = readLoans(paper)!!
+                assertEquals(LoanPaperKind.Schedule, loans.kind)
+                val schedule = loans.loans.single().schedule!!
+                assertEquals(ScheduleCheck.AddsUp, schedule.check)
+                assertEquals(600_000L, schedule.opening)
+                assertEquals(
+                    PrintedPayment(LocalDate.of(2026, 1, 10), 106_000, 6_000, 500_000),
+                    schedule.payments.first()
+                )
+                assertEquals(6, schedule.payments.size)
+                assertTrue(looksLikeLoan(paper, isPart = false))
+            }
+        }
+    }
+
+    @Test
+    fun `numbers that don't agree, or aren't once a month, are no payments of a loan`() {
+        val rows = payments(listOf(0, 1, 2, 3))
+        assertNull(
+            readLoans(table(*rows.map { it.replace("3,000.00", "3,100.00") }.toTypedArray()))
+        )
+        // An account that's only paid out of, with a column of what came in.
+        val daily = payments(listOf(2, 1, 3)) { "%02d/01/2026".format(it) }
+        assertNull(readLoans(table(*daily.toTypedArray())))
+    }
+
+    @Test
+    fun `titles that say the wrong thing give way to the numbers`() {
+        val rows = payments(listOf(0, 1, 2, 3))
+        val read = readLoans(table("תאריך | ריבית | קרן | תשלום | יתרה", *rows.toTypedArray()))!!
+        assertEquals(ScheduleCheck.AddsUp, read.loans.single().schedule!!.check)
+        assertEquals(6_000L, read.loans.single().schedule!!.payments.first().interest)
+    }
+
+    @Test
+    fun `a loan's letter is never sent unasked, though not all of it is understood`() {
+        val letter = printed("העמדת הלוואה", "תנאי הפירעון והריבית יימסרו בנפרד", "סך | 5,000.00")
+        assertTrue(looksLikeLoan(letter, isPart = false))
+        assertEquals(PaperKind.Statement, paperKindOf(statement(letter)))
+        assertEquals(PaperKind.Loan, likelyKindOf(statement(letter)))
+        // A gift to a loan fund speaks of no interest, and a receipt says what it is.
+        assertFalse(looksLikeLoan(printed("קרן הלוואות", "תרומה | 100.00"), isPart = false))
+        assertFalse(looksLikeLoan(printed("קבלה", "הלוואה ללא ריבית | 100.00"), isPart = false))
+    }
+
+    private fun statement(paper: Paper) =
+        StatementTable(paper.lines.map { line -> line.map { it.text } }, printed = paper)
+
+    @Test
+    fun `what Gemini is told to call things is what's understood`() {
+        fun read(vararg rows: String): ReadLoan {
+            rows.flatMap { it.split(" | ") }.filter { it.any(Char::isLetter) }
+                .forEach { assertTrue(it, it in LABELS_PROMPT) }
+            return readLoans(pictured(*rows))!!.loans.single()
+        }
+
+        val schedule = read(
+            "תאריך תשלום | קרן | ריבית | סכום תשלום | יתרה",
+            "10/01/2026 | 1,000.00 | 20.00 | 1,020.00 | 1,000.00",
+            "10/02/2026 | 1,000.00 | 10.00 | 1,010.00 | 0.00"
+        ).schedule!!
+        assertEquals(ScheduleCheck.AddsUp, schedule.check)
+        val terms = read(
+            "סכום ההלוואה | 12,000.00",
+            "שיעור ריבית | 6.00%",
+            "מספר תשלומים | 12",
+            "תשלום חודשי | 1,032.80",
+            "תאריך תשלום ראשון | 15/03/2026"
+        )
+        assertEquals(
+            ReadLoan(
+                yearlyRate = 6_000,
+                payment = 103_280,
+                borrowed = 1_200_000,
+                count = 12,
+                firstDay = LocalDate.of(2026, 3, 15)
+            ),
+            terms
+        )
+        assertEquals(500_000L, read("סכום ההלוואה | 9,000.00", "יתרה לסילוק | 5,000.00").balance)
     }
 
     @Test

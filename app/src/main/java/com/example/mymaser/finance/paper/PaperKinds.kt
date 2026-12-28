@@ -16,3 +16,9 @@ fun paperKindOf(table: StatementTable): PaperKind {
     val isLoan = table.paper.hasSchedule() || (!hasTxns && table.paper.findLoans() != null)
     return if (isLoan) PaperKind.Loan else PaperKind.Statement
 }
+
+/** The same for a [table] that wasn't understood, where what it's about is enough to go by. */
+internal fun likelyKindOf(table: StatementTable): PaperKind {
+    val kind = paperKindOf(table)
+    return if (kind == PaperKind.Statement && table.paper.isLoanPaper()) PaperKind.Loan else kind
+}

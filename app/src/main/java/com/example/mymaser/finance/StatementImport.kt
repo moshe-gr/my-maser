@@ -15,6 +15,7 @@ import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.paper.PayTotals
 import com.example.mymaser.finance.paper.ReadLoans
 import com.example.mymaser.finance.paper.ReadPayslip
+import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.ScanPage
 import com.example.mymaser.finance.statement.ColumnMap
@@ -26,6 +27,7 @@ import com.example.mymaser.finance.statement.StatementColumn
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.StatementTable
+import com.example.mymaser.finance.statement.firstDatedRow
 import com.example.mymaser.finance.statement.isMostlyUnread
 import com.example.mymaser.finance.statement.mergeStatement
 import java.time.LocalDate
@@ -57,6 +59,8 @@ sealed interface StatementImport {
         val problem: AiError? = null,
         /** The phone tried first, and found nothing it understands. */
         val isUnreadOnPhone: Boolean = false,
+        /** The pages of a PDF with text, rather than photos or a scan. */
+        val isPdf: Boolean = false,
         /** What the phone read when it wasn't understood, as it may be another kind of paper. */
         val source: PaperSource? = null,
         /** What was shown of the phone's own reading, to go back to rather than send anything. */
@@ -247,6 +251,10 @@ data class PayslipToSave(val payslip: PayslipWithDeposits, val replaces: Long?)
 /** What a file was read into, to read it as something else when it was taken for the wrong kind. */
 data class PaperSource(val table: StatementTable, val documentHash: String)
 
+/** Whether Gemini may be asked to read the pages it's from, once they're covered. */
+internal val StatementTable.canBeCovered: Boolean
+    get() = isReadOnPhone || pdfPages in 1..MAX_SCAN_PAGES
+
 /** Null when there's nothing to read again, or it's too late to. */
 internal val StatementImport.source: PaperSource?
     get() = when (this) {
@@ -276,6 +284,16 @@ internal val StatementImport.isUnderstood: Boolean
         is StatementImport.Columns -> true
         else -> false
     }
+
+/**
+ * The same for a PDF that's most likely a paper of [kind]. Asking which column is which is of use only
+ * for a list of transactions, and not for a letter or a table of something else.
+ */
+internal fun StatementImport.isUnderstoodAs(kind: PaperKind): Boolean = isUnderstood &&
+    (
+        this !is StatementImport.Columns ||
+            (kind == PaperKind.Statement && table.firstDatedRow() >= 0)
+        )
 
 /** Whether the user did something in it that reading the document again would lose. */
 internal val StatementImport.isEdited: Boolean

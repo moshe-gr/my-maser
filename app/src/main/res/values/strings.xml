@@ -614,6 +614,7 @@
     <string name="finance_scan_send_confirm">Send</string>
     <string name="finance_scan_phone_reading">Your phone is reading the picture by itself. This can take a minute…</string>
     <string name="finance_scan_phone_failed">Your phone couldn\'t read this by itself, and nothing was sent. A straight, sharp photo in good light may work. Or have Google Gemini read it: first cover what\'s private.</string>
+    <string name="finance_scan_file_failed">Your phone couldn\'t understand this file by itself, and nothing was sent from here. Google Gemini can read it: first cover what\'s private.</string>
     <string name="finance_scan_back_to_phone">Back to what your phone read</string>
     <string name="finance_gemini_instead_text">Your phone read this by itself. If much of it is wrong, Google Gemini may do better. You cover what\'s private first, and nothing is sent before you agree.</string>
     <string name="finance_scan_reading">Gemini is reading the covered pages. This can take a few minutes…</string>

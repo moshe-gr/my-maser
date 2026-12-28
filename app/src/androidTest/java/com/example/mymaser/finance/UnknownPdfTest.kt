@@ -1,0 +1,118 @@
+package com.example.mymaser.finance
+
+import android.app.Application
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.mymaser.finance.data.FinanceAccess
+import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.finance.paper.LoanPaperKind
+import com.example.mymaser.finance.paper.PaperKind
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.security.KeyStore
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+private const val KEY = "unknown-pdf-test"
+
+/** A PDF's pages are drawn by Android itself, for Gemini to read what the phone doesn't understand. */
+@RunWith(AndroidJUnit4::class)
+class UnknownPdfTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val directory = File(context.cacheDir, KEY)
+    private val scope = CoroutineScope(Dispatchers.Main + Job())
+    private val store = FinanceStore(context, directory, KEY)
+    private val importer =
+        StatementImporter(context.applicationContext as Application, store, scope) {
+            error("Nothing is saved")
+        }
+
+    @Before
+    fun setUp() = runBlocking {
+        directory.deleteRecursively()
+        directory.mkdirs()
+        store.open()
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        (store.access.value as? FinanceAccess.Ready)?.db?.close()
+        directory.deleteRecursively()
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(KEY)
+    }
+
+    private fun pdf(rows: List<List<String>>): StatementFile {
+        val document = PdfDocument()
+        val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+        val paint = Paint().apply { textSize = 10f }
+        rows.forEachIndexed { row, cells ->
+            cells.forEachIndexed { column, text ->
+                page.canvas.drawText(text, 40f + column * 105, 60f + row * 20, paint)
+            }
+        }
+        document.finishPage(page)
+        val bytes = ByteArrayOutputStream().also(document::writeTo).toByteArray()
+        document.close()
+        return StatementFile(bytes, "file.pdf")
+    }
+
+    private suspend fun shown(work: () -> Unit): StatementImport {
+        withContext(Dispatchers.Main) { work() }
+        return withTimeout(2.minutes) {
+            importer.state.first { it != StatementImport.Idle && it != StatementImport.Reading }
+        }
+    }
+
+    @Test
+    fun aPdfThePhoneDoesntUnderstandIsThereToCover() = runBlocking {
+        val file = pdf(
+            listOf(listOf("Your new loan")) +
+                List(6) { listOf("Interest clause ${'A' + it}", "as agreed", "in the branch") }
+        )
+        val shown = shown { importer.add(listOf(suspend { file })) } as StatementImport.Covering
+        assertTrue(shown.isPdf)
+        assertTrue(shown.isUnreadOnPhone)
+        assertEquals(PaperKind.Loan, shown.kind)
+        assertEquals(1, shown.pages.size)
+    }
+
+    @Test
+    fun geminiMayReadAPdfThatWasReadAndItsReadingIsKept() = runBlocking {
+        val file = pdf(
+            listOf(listOf("Any", "titles", "at", "all")) + List(6) {
+                val interest = 60 - it * 10
+                listOf(
+                    "${it + 10}/0${it + 1}/2026",
+                    "$interest.00",
+                    "1,0$interest.00",
+                    "${5 - it},000.00"
+                )
+                    .map { it.replace(Regex("^0,000"), "0") }
+            }
+        )
+        val read = shown { importer.add(listOf(suspend { file })) } as StatementImport.LoanReview
+        assertEquals(LoanPaperKind.Schedule, read.kind)
+        val asked = shown { importer.useGemini() } as StatementImport.Covering
+        assertTrue(asked.isPdf)
+        assertFalse(asked.isUnreadOnPhone)
+        assertEquals(read, asked.before)
+        assertEquals(read, shown { importer.backToPhone() })
+    }
+}

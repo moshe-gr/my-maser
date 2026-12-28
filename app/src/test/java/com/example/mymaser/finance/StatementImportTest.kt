@@ -358,4 +358,29 @@ class StatementImportTest {
         assertEquals("Example Bank", typed.account.name)
         assertEquals("Mine", named.accountAmong(listOf(account)).name)
     }
+
+    @Test
+    fun `columns are asked about only in a list of transactions`() {
+        fun columns(vararg rows: List<String>) = StatementImport.Columns(
+            StatementTable(rows.toList()),
+            "",
+            emptyMap(),
+            StatementKind.Bank,
+            emptyList(),
+            emptyList()
+        )
+        val list = columns(listOf("Sometime", "What"), listOf("01/12/2026", "Shop", "10.00"))
+        assertTrue(list.isUnderstoodAs(PaperKind.Statement))
+        assertFalse(list.isUnderstoodAs(PaperKind.Loan))
+        val letter = columns(listOf("As agreed", "in the branch"))
+        assertFalse(letter.isUnderstoodAs(PaperKind.Statement))
+    }
+
+    @Test
+    fun `Gemini may be asked for a PDF of as many pages as can be covered`() {
+        val covered = listOf(0, 1, 10, 11).map {
+            StatementTable(emptyList(), pdfPages = it).canBeCovered
+        }
+        assertEquals(listOf(false, true, true, false), covered)
+    }
 }

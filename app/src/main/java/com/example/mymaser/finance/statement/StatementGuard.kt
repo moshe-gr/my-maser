@@ -44,8 +44,8 @@ private val TELLING_COLUMNS = setOf(
 )
 
 /**
- * Whether a PDF is a statement of a bank, a card or a loan, which must not be sent anywhere unasked. Errs on the
- * side of yes for a page that lists transactions, days in any form: missing a statement is worse
+ * Whether a PDF is a statement of a bank, a card or a loan, which must not be sent anywhere unasked.
+ * Errs on the side of yes for a page that lists transactions, days in any form: missing a statement is worse
  * than asking once too often. With [isPart], [cells] are only the start of a page, where the least
  * sign of one is enough.
  */

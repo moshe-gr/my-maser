@@ -83,7 +83,9 @@ private fun readPdf(
             }
         )
     }
-    return pdfTable(cells).copy(printed = paperOf(cells)).orUnknown()
+    // Android can't draw one with a password.
+    val pages = if (opened is PdfOpen.NotLocked) cells.maxOf { it.page } else 0
+    return pdfTable(cells).copy(printed = paperOf(cells), pdfPages = pages).orUnknown()
 }
 
 /** The table that the phone read off [pages] pictures, or null when they hold hardly any text. */

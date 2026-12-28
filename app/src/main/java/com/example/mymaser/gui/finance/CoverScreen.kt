@@ -210,7 +210,12 @@ private fun CoverControls(
         }
     }
     if (state.isUnreadOnPhone) {
-        Finding(Icons.Outlined.Info, stringResource(R.string.finance_scan_phone_failed))
+        val text = if (state.isPdf) {
+            R.string.finance_scan_file_failed
+        } else {
+            R.string.finance_scan_phone_failed
+        }
+        Finding(Icons.Outlined.Info, stringResource(text))
     }
     val isOff = isAiOn == false
     val problem = if (isOff) AiError.Disabled else state.problem?.takeIf { it != AiError.Disabled }
