@@ -7,6 +7,7 @@ Mission: catch manifest, resource and build-configuration problems — the kind 
 
 - Single module `:app`; `minSdk 30`, `targetSdk`/`compileSdk 37` (`release(37) { minorApiLevel = 2 }`); AGP 9.5 with built-in Kotlin, KSP, Compose compiler plugin, Google Services plugin with `MissingGoogleServicesStrategy.IGNORE`.
 - Release: `isMinifyEnabled = true`, `isShrinkResources = true`, `proguard-rules.pro` (only PDFBox JPEG2000 `-dontwarn`s so far). Debug-only deps: `ui-tooling`, `firebase-appcheck-debug`.
+- Distribution: the `distribute` job in `android-ci.yml` sends each merge to `main` to the `testers` group in Firebase App Distribution, as a release APK. `versionCode` is the run number (`BUILD_NUMBER`), and the key comes from `SIGNING_KEYSTORE_FILE`; without them, it's 1 and release is unsigned. The key must stay the same, or the app can't update in place. The repository is public: secrets and APKs are never uploaded as artifacts.
 - Source sets: `src/debug/.../ai/gemini/AppCheckSetup.kt` and `src/release/.../ai/gemini/AppCheckSetup.kt` both define `internal fun installAppCheck()`; androidTest assets include `app/schemas`.
 - Dependencies through `gradle/libs.versions.toml`; plugin versions in the root `build.gradle.kts`.
 - `app/lint.xml` suppresses `UnusedTranslation` (manifest `iw`/`he`) and `TrustAllX509TrustManager` (bouncycastle).
