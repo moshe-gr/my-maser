@@ -81,7 +81,7 @@ Gate on what the scope touches. Path → category hints for this codebase (packa
 |---|---|---|
 | `crashes-anr` | Review crashes/ANR | **always** for any `.kt` |
 | `bugs-logic` | Review bugs/logic | **always** for any `.kt` |
-| `maser-domain` | Review maser math | `history/`, `currency/`, `records/`, `reminders/ReminderRules.kt`, `ai/Extraction.kt`, `ai/QuickAdd.kt`, `ai/NameMatching.kt`, `ai/ChatTools.kt`, `core/AmountInput.kt`, `document/DocumentValues.kt`, `preferences/AppPreferences.kt`, or any code using `amount`, `maserDelta`, `maserPercentage`, `isTaxOnly`, `taxCredit`, `currency`, `timeStamp`, `ZoneId`, `LocalDate` |
+| `maser-domain` | Review maser math | `history/`, `currency/`, `records/`, `reminders/ReminderRules.kt`, `ai/reading/Extraction.kt`, `ai/quickadd/QuickAdd.kt`, `ai/review/NameMatching.kt`, `ai/chat/` (the tools), `core/AmountInput.kt`, `document/DocumentValues.kt`, `preferences/AppPreferences.kt`, or any code using `amount`, `maserDelta`, `maserPercentage`, `isTaxOnly`, `taxCredit`, `currency`, `timeStamp`, `ZoneId`, `LocalDate` |
 | `lifecycle-state` | Review lifecycle/state | `*ViewModel.kt`, `MainActivity.kt`, `SettingsActivity.kt`, `gui/**`, `settings/gui/**`, intents/deep links |
 | `compose-ui` | Review Compose UI | `gui/**`, `settings/gui/**`, any `@Composable` |
 | `concurrency` | Review concurrency | coroutines, `Flow`/`StateFlow`, `Mutex`, `NonCancellable`, workers, receivers (`goAsync`), `suspendCancellableCoroutine` |

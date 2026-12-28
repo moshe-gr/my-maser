@@ -1,9 +1,9 @@
 package com.example.mymaser.finance
 
-import com.example.mymaser.ai.AiError
-import com.example.mymaser.ai.AiInput
-import com.example.mymaser.ai.AiResult
-import com.example.mymaser.ai.MAX_FILE_BYTES
+import com.example.mymaser.ai.gemini.AiError
+import com.example.mymaser.ai.gemini.AiInput
+import com.example.mymaser.ai.gemini.AiResult
+import com.example.mymaser.ai.gemini.MAX_FILE_BYTES
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.PagePoint
 import com.example.mymaser.finance.scan.ScanPage

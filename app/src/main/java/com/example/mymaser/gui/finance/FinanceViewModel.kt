@@ -9,9 +9,9 @@ import androidx.compose.runtime.setValue
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.mymaser.ai.ReviewEntry
-import com.example.mymaser.ai.nameAliasesFlow
-import com.example.mymaser.ai.names
+import com.example.mymaser.ai.review.ReviewEntry
+import com.example.mymaser.ai.review.nameAliasesFlow
+import com.example.mymaser.ai.review.names
 import com.example.mymaser.core.WhileShown
 import com.example.mymaser.core.dataStore
 import com.example.mymaser.core.runChange

@@ -1,9 +1,9 @@
 package com.example.mymaser.gui.viewmodels
 
-import com.example.mymaser.ai.AiError
-import com.example.mymaser.ai.AiInput
-import com.example.mymaser.ai.ExtractedEntry
-import com.example.mymaser.ai.ReviewEntry
+import com.example.mymaser.ai.gemini.AiError
+import com.example.mymaser.ai.gemini.AiInput
+import com.example.mymaser.ai.reading.ExtractedEntry
+import com.example.mymaser.ai.review.ReviewEntry
 import com.example.mymaser.document.MIME_PDF
 import org.junit.Assert.assertEquals
 import org.junit.Test

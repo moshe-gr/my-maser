@@ -38,13 +38,13 @@ object SettingsKeys {
     /** JSON object of renames the user made when reviewing imports. */
     val NAME_ALIASES = stringPreferencesKey("name_aliases")
 
-    /** Questions the phone can answer without Gemini, see [com.example.mymaser.ai.QuestionPattern]. */
+    /** Questions the phone can answer without Gemini, see [com.example.mymaser.ai.query.QuestionPattern]. */
     val QUESTION_PATTERNS = stringPreferencesKey("question_patterns")
 
     /** Documents the phone can read by itself, see [com.example.mymaser.document.LearnedLayout]. */
     val LEARNED_LAYOUTS = stringPreferencesKey("learned_layouts")
 
-    /** Quick-add wordings the phone knows, see [com.example.mymaser.ai.NotePattern]. */
+    /** Quick-add wordings the phone knows, see [com.example.mymaser.ai.quickadd.NotePattern]. */
     val NOTE_PATTERNS = stringPreferencesKey("note_patterns")
 
     /** Encrypted, see [savePdfPassword]. */

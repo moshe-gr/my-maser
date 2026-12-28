@@ -1,7 +1,7 @@
 package com.example.mymaser.records
 
-import com.example.mymaser.ai.ChosenChanges
-import com.example.mymaser.ai.aliasesFrom
+import com.example.mymaser.ai.review.ChosenChanges
+import com.example.mymaser.ai.review.aliasesFrom
 import com.example.mymaser.data.HistoryRepository
 import com.example.mymaser.data.PendingImport
 import com.example.mymaser.data.PendingImportDao

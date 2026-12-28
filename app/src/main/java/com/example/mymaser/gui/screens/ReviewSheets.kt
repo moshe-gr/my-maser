@@ -3,7 +3,7 @@ package com.example.mymaser.gui.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.mymaser.ai.AiInput
+import com.example.mymaser.ai.gemini.AiInput
 import com.example.mymaser.gui.components.ChangeReviewSheet
 import com.example.mymaser.gui.components.ImportReviewSheet
 import com.example.mymaser.gui.viewmodels.ChatViewModel

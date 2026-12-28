@@ -4,7 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import com.example.mymaser.ai.MAX_FILE_BYTES
+import com.example.mymaser.ai.gemini.MAX_FILE_BYTES
 import com.example.mymaser.core.fromOtherApp
 import com.example.mymaser.core.readAtMost
 import com.example.mymaser.document.deleteOldScans

@@ -3,8 +3,8 @@ package com.example.mymaser.gui.viewmodels
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.mymaser.ai.learning
-import com.example.mymaser.ai.updateNotePatterns
+import com.example.mymaser.ai.quickadd.learning
+import com.example.mymaser.ai.quickadd.updateNotePatterns
 import com.example.mymaser.core.WhileShown
 import com.example.mymaser.core.runChange
 import com.example.mymaser.history.AmountSuggestion

@@ -13,9 +13,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.ai.AnswerAction
-import com.example.mymaser.ai.AnswerButton
-import com.example.mymaser.ai.AppAction
+import com.example.mymaser.ai.query.AnswerAction
+import com.example.mymaser.ai.query.AnswerButton
+import com.example.mymaser.ai.query.AppAction
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.history.HistoryQuery

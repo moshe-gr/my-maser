@@ -1,10 +1,10 @@
 package com.example.mymaser.finance
 
-import com.example.mymaser.ai.ExtractedEntry
-import com.example.mymaser.ai.ReviewEntry
-import com.example.mymaser.ai.aliasKey
-import com.example.mymaser.ai.names
-import com.example.mymaser.ai.prepareReview
+import com.example.mymaser.ai.reading.ExtractedEntry
+import com.example.mymaser.ai.review.ReviewEntry
+import com.example.mymaser.ai.review.aliasKey
+import com.example.mymaser.ai.review.names
+import com.example.mymaser.ai.review.prepareReview
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.finance.data.FinanceSnapshot
 import com.example.mymaser.finance.data.ShopRule

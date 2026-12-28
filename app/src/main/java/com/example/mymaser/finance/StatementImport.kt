@@ -1,6 +1,6 @@
 package com.example.mymaser.finance
 
-import com.example.mymaser.ai.AiError
+import com.example.mymaser.ai.gemini.AiError
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.LoanUpdate

@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
-import com.example.mymaser.ai.AppAction
+import com.example.mymaser.ai.query.AppAction
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.viewmodels.ChatViewModel
 import com.example.mymaser.gui.viewmodels.EntryFormViewModel

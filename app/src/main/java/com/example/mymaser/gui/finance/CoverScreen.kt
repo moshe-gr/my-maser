@@ -68,7 +68,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import com.example.mymaser.R
-import com.example.mymaser.ai.AiError
+import com.example.mymaser.ai.gemini.AiError
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.scan.PageCover

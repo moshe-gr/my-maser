@@ -1,6 +1,6 @@
 package com.example.mymaser.finance
 
-import com.example.mymaser.ai.parseTableReply
+import com.example.mymaser.ai.reading.parseTableReply
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.statement.Installment

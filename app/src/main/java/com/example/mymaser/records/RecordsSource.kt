@@ -1,7 +1,7 @@
 package com.example.mymaser.records
 
 import android.content.Context
-import com.example.mymaser.ai.ChatData
+import com.example.mymaser.ai.query.ChatData
 import com.example.mymaser.currency.RateTable
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.data.CurrencyRepository

@@ -1,11 +1,11 @@
 package com.example.mymaser.gui.viewmodels
 
-import com.example.mymaser.ai.AppliedChanges
-import com.example.mymaser.ai.ChatAnswer
-import com.example.mymaser.ai.ChatProposal
-import com.example.mymaser.ai.ChosenChanges
-import com.example.mymaser.ai.EntryChange
-import com.example.mymaser.ai.NameLink
+import com.example.mymaser.ai.chat.ChatAnswer
+import com.example.mymaser.ai.review.AppliedChanges
+import com.example.mymaser.ai.review.ChatProposal
+import com.example.mymaser.ai.review.ChosenChanges
+import com.example.mymaser.ai.review.EntryChange
+import com.example.mymaser.ai.review.NameLink
 import com.example.mymaser.history.History
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -11,5 +11,5 @@ internal fun appSources(): List<File> = SOURCE_ROOTS.flatMap { root ->
     root.walk().filter { it.extension == "kt" }.toList().ifEmpty { error("No code in $root") }
 }
 
-/** The file's place in the app, such as `ai/QuickAdd.kt`, whichever root holds it. */
+/** The file's place in the app, such as `ai/quickadd/QuickAdd.kt`, whichever root holds it. */
 internal fun File.inApp(): File = relativeTo(SOURCE_ROOTS.first { startsWith(it) })
