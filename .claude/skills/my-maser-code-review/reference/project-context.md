@@ -57,7 +57,7 @@ Single module `:app`, package `com.example.mymaser`, no build flavors (variants:
 
 **Layers.** A package imports only from its own layer and those before it: `core`, `currency`, `preferences`, `document`, `history`, `data`, finance's `data`/`domain`/`paper`/`scan`/`statement`, `ai` (`gemini`, `reading`, `review`, `query`, `quickadd`, `chat`), `records`, the rest of `finance`, `reminders`, `gmail`, `gui/viewmodels`, the rest of `gui` + `settings`, root. `ArchitectureTest` checks it, with one exception: `DeepLink` names `MainActivity`.
 
-Tests: `app/src/test` — plain JUnit 4 on the JVM (no Robolectric), fakes for `AiClient`, `GmailSource`, `PendingImportStore`, `PdfUnlocker`; `org.json` added as a test dependency. `app/src/androidTest` — `HistoryMigrationTest` and `FinanceMigrationTest` (Room `MigrationTestHelper`), `FinanceStoreTest`, `DeepLinkTest`, `PdfBoxUnlockerTest`, `ScanPagesTest`, `XlsxOnPhoneTest`.
+Tests: `app/src/test` — plain JUnit 4 on the JVM (no Robolectric), fakes for `AiClient`, `GmailSource`, `PendingImportStore`, `PdfUnlocker`; `org.json` added as a test dependency. `app/src/androidTest` — `HistoryMigrationTest` and `FinanceMigrationTest` (Room `MigrationTestHelper`), `FinanceStoreTest`, `DeepLinkTest`, `PdfBoxUnlockerTest`, `ScanPagesTest`, `XlsxOnPhoneTest`, `TimeZoneTest`.
 
 ## House conventions (reviewers enforce these)
 
