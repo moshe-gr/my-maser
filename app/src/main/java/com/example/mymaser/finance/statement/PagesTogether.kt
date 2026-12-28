@@ -132,27 +132,26 @@ private fun PageColumns.moveTo(before: PageColumns): Move? {
 
     fun mostOff(column: ValueColumn) = COLUMN_OFF + OFF_BY_DISTANCE * abs(column.right - there)
 
-    fun ValueColumn.isAt(other: ValueColumn, move: Move): Boolean {
-        val column = moved(move)
-        return other.distanceTo(column) <= mostOff(column)
+    /** Which columns are the same once this page is moved; null when that isn't sure. */
+    fun matches(move: Move): List<Pair<ValueColumn, ValueColumn?>>? {
+        val areDaysOff = days.zip(before.days).dropLast(1).any { [own, other] ->
+            val column = own.moved(move)
+            other.distanceTo(column) > mostOff(column)
+        }
+        if (areDaysOff) return null
+        return values.map { own ->
+            val column = own.moved(move)
+            val near = before.values.filter { it.distanceTo(column) <= 2 * mostOff(column) }
+            // Two that it may be, or one that's neither near nor far.
+            if (near.size > 1 || near.any { it.distanceTo(column) > mostOff(column) }) return null
+            // It may be a column with nothing in it before, and then there's a title for it.
+            if (near.isEmpty() && before.titles.none { it.isOver(column) }) return null
+            own to near.singleOrNull()
+        }
     }
-    val pairs = values.map { own ->
-        val column = own.moved(rough)
-        val near = before.values.filter { it.distanceTo(column) <= 2 * mostOff(column) }
-        // Two that it may be, or one that's neither near nor far.
-        if (near.size > 1 || near.any { it.distanceTo(column) > mostOff(column) }) return null
-        own to near.singleOrNull()
-    }
+    val pairs = matches(rough) ?: return null
     val same = pairs.filter { it.second != null }
     if (same.isEmpty()) return null
-    val otherDays = days.zip(before.days).dropLast(1)
-
-    /** The columns that agree with none may have had nothing in them before, but have a title. */
-    fun agrees(move: Move) = otherDays.all { [own, other] -> own.isAt(other, move) } &&
-        pairs.all { [own, other] ->
-            other?.let { own.isAt(it, move) } ?: before.titles.any { it.isOver(own.moved(move)) }
-        }
-    if (!agrees(rough)) return null
     // The farther it is from the days, the better a column tells how much larger the page is.
     val [own, other] = same.maxBy { abs(it.first.right - anchor) }
     val exact = other?.let {
@@ -160,6 +159,6 @@ private fun PageColumns.moveTo(before: PageColumns): Move? {
             .map { side -> (side(it) - there) / (side(own) - anchor) }
             .minBy { abs(it - scale) }
     } ?: scale
-    // By one column alone, others may be farther off than they were.
-    return Move(exact, there - anchor * exact).takeIf { exact in SCALES && agrees(it) }
+    // By one column alone, others may be farther off than they were, or near another one.
+    return Move(exact, there - anchor * exact).takeIf { exact in SCALES && matches(it) == pairs }
 }

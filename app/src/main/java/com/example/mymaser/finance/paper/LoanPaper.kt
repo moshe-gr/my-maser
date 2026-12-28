@@ -9,7 +9,7 @@ import com.example.mymaser.finance.statement.dateOrder
 import com.example.mymaser.finance.statement.datesIn
 import com.example.mymaser.finance.statement.institutionIn
 import com.example.mymaser.finance.statement.isDate
-import com.example.mymaser.finance.statement.isPrintedBalance
+import com.example.mymaser.finance.statement.mayBeTransaction
 import com.example.mymaser.finance.statement.parseMoney
 import com.example.mymaser.finance.statement.readDate
 import com.example.mymaser.finance.statement.visible
@@ -634,6 +634,10 @@ private class Tracks(val loans: List<ReadLoan>, val total: Long?)
 /** What a loan has beside its name and balance, which words under the table don't. */
 private val TRACK_DETAILS = setOf(LoanField.Rate, LoanField.Payment, LoanField.Borrowed)
 
+/** Whether there's a name and an amount, which may be a whole number or unread. */
+private fun PaperLine.hasNamedAmount(): Boolean = any { LETTERS.containsMatchIn(it.text) } &&
+    (any { isUnreadable(it.text) } || mayBeTransaction(map { it.text }))
+
 /** A table with a loan or a track in each row. One whose balance can't be read is still a loan. */
 private fun Paper.trackTable(order: DateOrder): Tracks? {
     fun isHeader(columns: List<LoanField>) = LoanField.Balance in columns &&
@@ -656,10 +660,8 @@ private fun Paper.trackTable(order: DateOrder): Tracks? {
             val start = if (isPrinted && hasHebrew) line.last() else line.first()
             val name = start.text.takeIf(LETTERS::containsMatchIn)?.let(::nameIn)
             // It may have no more than a balance beside that.
-            val isLoan = isShifted(header, at) || (
-                isOfOtherFrame(header, at) && line.any { LETTERS.containsMatchIn(it.text) } &&
-                    line.any { isPrintedBalance(it.text) || isUnreadable(it.text) }
-                )
+            val isLoan = isShifted(header, at) ||
+                (isOfOtherFrame(header, at) && line.hasNamedAmount())
             if (isLoan) loans += ReadLoan(name)
             continue
         }

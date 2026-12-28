@@ -128,6 +128,18 @@ class PagesTogetherTest {
     }
 
     @Test
+    fun `a page isn't moved to where a column may be either of two`() {
+        // Only once it's moved by the balance is the debit near the credit too.
+        val rows = listOf(row(4, "150.00", "", "850.00"), row(5, "400.00", "", "450.00"))
+        val close = listOf(100f, 180f, 216f, 400f, 540f)
+        val pages = lines(0, first, close, TITLES) +
+            lines(1, rows, listOf(114f, 180f, 222f, 400f, 540f))
+        val table = pictureTable(pages, 2)!!
+        assertEquals(listOf(2), table.pagesApart)
+        assertEquals(3 to 2, parsed(table).let { it.rows.size to it.unread.size })
+    }
+
+    @Test
     fun `a line without its day may be a transaction, and a page's number isn't`() {
         assertTrue(mayBeTransaction(listOf("400", "", "Shop", "")))
         assertTrue(mayBeTransaction(listOf("400", "Shop", "?")))
@@ -139,7 +151,7 @@ class PagesTogetherTest {
 
     @Test
     fun `a loan on a page whose columns are elsewhere is there without its balance`() {
-        val titles = listOf("Balance", "Payment", "Interest", "Loan name", "Date")
+        val titles = listOf("Loan balance", "Payment", "Interest", "Loan name", "Date")
 
         fun loan(day: Int, balance: String, payment: String, name: String) =
             listOf(balance, payment, if (payment.isEmpty()) "" else "4.5%", name, "0$day/11/2026")
@@ -148,12 +160,19 @@ class PagesTogetherTest {
             loan(2, "200,000.00", "950.00", "Second loan")
         )
         val apart = COLUMNS.mapIndexed { index, right -> if (index < 3) right + 40 else right }
-        val alone = listOf(listOf("300,000.00", "", "", "Third loan", ""))
-        val table = pictureTable(lines(0, loans, titles = titles) + lines(1, alone, apart), 2)!!
-        assertEquals(
-            listOf(10_000_000L, 20_000_000L, null),
-            readLoans(table.paper)!!.loans.map { it.balance }
-        )
+
+        fun balances(vararg alone: String): List<Long?> {
+            val rows = listOf(alone[0], "", "", alone[1], "")
+            val pages = lines(0, loans, titles = titles) + lines(1, listOf(rows), apart)
+            return readLoans(pictureTable(pages, 2)!!.paper)!!.loans.map { it.balance }
+        }
+        val read = listOf(10_000_000L, 20_000_000L)
+        listOf("300,000.00", "300,000", "300000", "3??,???").forEach {
+            assertEquals(it, read + null, balances(it, "Third loan"))
+        }
+        assertEquals(read, balances("2", "Page"))
+        assertEquals(read, balances("01/11/2026", "Printed on"))
+        assertEquals(read, balances("2", "01/11/2026"))
     }
 
     @Test
