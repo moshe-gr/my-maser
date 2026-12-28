@@ -227,7 +227,8 @@ private class KnownWords(words: Map<Category, String>) {
 
     /**
      * Banks give a name only so much room, so the end of it may be the start of a known one. Never
-     * a card's: what's taken for its bill is matched with its purchases.
+     * a card's: what's taken for its bill is matched with its purchases. Nor a transfer to the
+     * user's own account, as any transfer starts with the same word.
      */
     private fun cutShort(shopKey: String): Category? {
         val words = shopKey.split(" ").dropLastWhile { it.length == 1 }
@@ -240,7 +241,7 @@ private class KnownWords(words: Map<Category, String>) {
                 .filter { it.length >= MIN_CUT }
             val matches = all.filter { known -> starts.any(known.text::startsWith) }
             matches.takeIf { it.isNotEmpty() }
-        }?.let(::agreed)?.takeIf { it != Category.CardPayment }
+        }?.let(::agreed)?.takeIf { it != Category.CardPayment && it != Category.Transfer }
     }
 
     /** What all of [found] tell, but those that are only a part of another. Else it's a guess. */
@@ -260,7 +261,8 @@ internal fun categoryByWords(shopKey: String, amount: Long, kind: StatementKind)
     else -> OUT_KNOWN
 }.categoryOf(shopKey)
 
-private val TRANSFER_WORDS = listOf("העברה", "העברת", "העב", "הע", "transfer", "trf")
+private val TRANSFER_WORDS =
+    listOf("העברה", "העברת", "בהעברה", "מהעברה", "העב", "הע", "transfer", "trf")
 
 /** Said of a transfer to anyone, so it isn't the name of a shop either. */
 internal fun saysTransfer(shopKey: String): Boolean =

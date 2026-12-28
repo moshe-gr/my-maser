@@ -999,4 +999,19 @@ class SortedTxnsTest {
         )
         assertEquals(4, unsorted(rule).size)
     }
+
+    @Test
+    fun `a transfer is to the user's own account only when the bank says all of it`() {
+        val sorted = sort(
+            txn(BANK, day(11, 1), 50_000, "זיכוי העברה"),
+            txn(BANK, day(11, 2), 60_000, "זיכוי מהעברה"),
+            txn(BANK, day(11, 3), -70_000, "העברה ל"),
+            txn(BANK, day(11, 4), -80_000, "העברה עצמית")
+        )
+        assertEquals(List(4) { Category.Transfer }, sorted.categories())
+        assertEquals(
+            List(3) { CategoryFlow.Moved } + CategoryFlow.Neither,
+            sorted.map { it.flow }
+        )
+    }
 }
