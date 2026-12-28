@@ -185,6 +185,37 @@ private val INSTITUTIONS: List<Regex> = listOf(
     "(?<!\\p{L})כאל(?!\\p{L})|\\bcal\\b"
 ).map { Regex(it, RegexOption.IGNORE_CASE) }
 
+/** The bank and the last digits of the account that an IBAN tells. */
+internal class IbanOwner(val bank: String?, val lastDigits: String)
+
+private val ISRAELI_IBAN = Regex("\\bIL\\d{2}(?:[ -]?\\d){19}(?![ -]?\\d)", RegexOption.IGNORE_CASE)
+private val BANK_CODE = 4..6
+
+/** By the codes of the Bank of Israel, in Hebrew and in English. */
+private val BANKS: Map<String, Pair<String, String>> = mapOf(
+    "004" to ("בנק יהב" to "Yahav"),
+    "010" to ("לאומי" to "Leumi"),
+    "011" to ("דיסקונט" to "Discount Bank"),
+    "012" to ("הפועלים" to "Hapoalim"),
+    "017" to ("מרכנתיל" to "Mercantile"),
+    "020" to ("מזרחי טפחות" to "Mizrahi Tefahot"),
+    "031" to ("הבינלאומי" to "FIBI")
+)
+
+/**
+ * Whose the one IBAN in [lines] is. A statement may have its bank's name in no more than a picture,
+ * and its account's number before the label instead of after it.
+ */
+internal fun ibanOwnerIn(lines: List<String>): IbanOwner? {
+    val iban = lines.flatMap { ISRAELI_IBAN.findAll(it) }.map { it.value }.filter(::isIban)
+        .map { it.filter(Char::isLetterOrDigit) }.distinct().singleOrNull() ?: return null
+    val isHebrew = lines.any { line -> line.any { it in 'א'..'ת' } }
+    val bank = BANKS[iban.substring(BANK_CODE)]?.let { [hebrew, english] ->
+        if (isHebrew) hebrew else english
+    }
+    return IbanOwner(bank, iban.takeLast(KEPT_DIGITS))
+}
+
 /** The bank or card company as the statement writes it, so in the statement's own language. */
 internal fun institutionIn(lines: List<String>): String? =
     INSTITUTIONS.firstNotNullOfOrNull { words ->

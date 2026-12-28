@@ -116,6 +116,8 @@ class StatementDatesTest {
     }
 }
 
+private const val IBAN = "IL620108000000099999999"
+
 class StatementParserTest {
     private val bank = table(
         "בנק לאומי",
@@ -765,6 +767,43 @@ class StatementParserTest {
             parse(table(preface, title, "01/12/2026 | מכולת | 50.00")).institution
         assertEquals("American Express", name("American Express card"))
         assertEquals("אמריקן אקספרס", name("כרטיס אמריקן אקספרס"))
+    }
+
+    /** The IBAN is the example in SWIFT's registry. */
+    @Test
+    fun anIbanTellsTheBankAndTheAccountWhenNothingElseDoes() {
+        fun read(vararg preface: String) = parse(
+            table(
+                *preface,
+                "יתרה | חובה | זכות | תיאור | תאריך",
+                "1,500.00 | | 500.00 | הפקדה | 01/12/2026",
+                "1,400.00 | 100.00 | | חשמל | 02/12/2026"
+            )
+        ).let { it.institution to it.lastDigits }
+
+        // The number is printed before its label, and the bank's name is only in a picture.
+        val account = "999999/99 | חשבון מספר"
+        assertEquals(
+            "לאומי" to "9999",
+            read("IL62 0108 0000 0009 9999 999 | (IBAN) מספר זה\"ב", account)
+        )
+        assertEquals("הפועלים" to "8901", read("בנק הפועלים", "חשבון | 12-345-678901", IBAN))
+        // Another digit, or two accounts, tell nothing.
+        assertEquals(null to null, read("IL62 0108 0000 0009 9999 998 | זה\"ב"))
+        assertEquals(null to null, read("$IBAN | זה\"ב", "IL89 0108 0000 0009 9999 998"))
+    }
+
+    @Test
+    fun aCardIsntOfTheBankThatPaysForIt() {
+        val read = parse(
+            table(
+                "$IBAN | חשבון לחיוב",
+                "תאריך | בית עסק | סכום חיוב",
+                "01/12/2026 | מכולת | 50.00"
+            )
+        )
+        assertNull(read.institution)
+        assertNull(read.lastDigits)
     }
 
     @Test

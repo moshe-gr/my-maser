@@ -124,6 +124,9 @@ internal class TableFacts(val table: StatementTable) {
     val cards by lazy { cardsIn(preface) }
     val account by lazy { accountIn(preface) }
     val institution by lazy { institutionIn(preface) }
+
+    /** For a bank's statement only, as a card's may name the account that pays for it. */
+    val ibanOwner by lazy { ibanOwnerIn(preface) }
     val layout by lazy { titles.takeIf { it.isNotEmpty() }?.let(::layoutKey) }
 
     /**
@@ -290,9 +293,10 @@ internal fun TableFacts.parse(
         lastDigits = if (shownKind == StatementKind.Card) {
             reader.cards.ifEmpty { cards + reader.sectionCards }.singleOrNull()
         } else {
-            reader.cards.ifEmpty { setOfNotNull(account) }.singleOrNull()
+            reader.cards.ifEmpty { setOfNotNull(account ?: ibanOwner?.lastDigits) }.singleOrNull()
         },
-        institution = institution,
+        institution = institution
+            ?: ibanOwner?.bank.takeIf { shownKind == StatementKind.Bank },
         // Columns past the titles are of a title Gemini left out, so they'd be wrong another time.
         layout = layout.takeUnless {
             table.isFromPictures && columns.orEmpty().keys.any { it >= titles.size }
