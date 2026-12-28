@@ -1,13 +1,20 @@
 package com.example.mymaser.finance
 
+import com.example.mymaser.ai.gemini.AiError
 import com.example.mymaser.ai.reading.parseTableReply
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Statement
+import com.example.mymaser.finance.paper.LoanPaperKind
+import com.example.mymaser.finance.paper.PaperKind
+import com.example.mymaser.finance.scan.PageCover
+import com.example.mymaser.finance.scan.PagePoint
+import com.example.mymaser.finance.scan.ScanPage
 import com.example.mymaser.finance.statement.Installment
 import com.example.mymaser.finance.statement.ParsedStatement
 import com.example.mymaser.finance.statement.RowState
 import com.example.mymaser.finance.statement.StatementColumn
 import com.example.mymaser.finance.statement.StatementKind
+import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.StatementRow
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.SumCheck
@@ -38,6 +45,20 @@ private fun review(rows: List<StatementRow>, account: Account = newAccount(parse
         columns = null,
         importedBefore = null
     )
+
+private val columns = StatementImport.Columns(
+    table = StatementTable(emptyList()),
+    documentHash = "hash",
+    columns = emptyMap(),
+    kind = StatementKind.Bank,
+    titles = emptyList(),
+    samples = emptyList()
+)
+
+private val pages = StatementImport.Covering(
+    List(2) { ScanPage(byteArrayOf(it.toByte())) },
+    "hash"
+).covering(1, PageCover(listOf(PagePoint(0f, 0f)), 0.1f))
 
 private fun parsed(rows: List<StatementRow>) = ParsedStatement(
     StatementKind.Bank,
@@ -101,6 +122,104 @@ class StatementImportTest {
         val parsed = parseStatement(StatementTable(rows, true), DAY, "ILS")!!
         assertEquals(listOf("Market"), parsed.rows.map { it.description })
         assertEquals(2, parsed.unread.size)
+    }
+
+    @Test
+    fun `what the phone read of a picture is shown only when it says something`() {
+        val table = StatementTable(emptyList())
+        val shown = review(listOf(row("Shop")))
+        assertTrue(shown.isUnderstood)
+        val unread = shown.copy(parsed = shown.parsed.copy(unread = List(5) { "? Shop ?" }))
+        assertFalse(unread.isUnderstood)
+        val loan = StatementImport.LoanReview(table, "hash", LoanPaperKind.Balance, emptyList())
+        assertTrue(loan.isUnderstood)
+        assertFalse(loan.copy(layout = "xxx | 99").isUnderstood)
+        assertFalse(StatementImport.Failed(StatementRead.Reason.Unknown).isUnderstood)
+        val payslip = StatementImport.PayslipReview(table, "hash", PayslipDraft(currency = "ILS"))
+        assertTrue(payslip.isUnderstood)
+        assertFalse(payslip.copy(layout = "xxx | 99").isUnderstood)
+        // The user says which column is which.
+        assertTrue(columns.isUnderstood)
+        assertEquals(
+            listOf(PaperKind.Loan, PaperKind.Payslip, PaperKind.Statement, PaperKind.Statement),
+            listOf(loan, payslip, columns, shown).map { it.paperKind }
+        )
+    }
+
+    @Test
+    fun `the pages are covered only when the phone understood nothing on them`() {
+        val shown = review(listOf(row("Shop")))
+        assertEquals(shown, pages.orRead(shown))
+        val form = StatementImport.PayslipReview(
+            StatementTable(emptyList()),
+            "hash",
+            PayslipDraft(currency = "ILS"),
+            layout = "xxx | 99"
+        )
+        listOf(null, form, StatementImport.Failed(StatementRead.Reason.Unknown)).forEach {
+            assertEquals(pages.copy(isUnreadOnPhone = true), pages.orRead(it))
+        }
+        // That would say that nothing was sent.
+        val sent = pages.afterProblem(AiError.Network)
+        assertEquals(sent, sent.orRead(null))
+    }
+
+    @Test
+    fun `only the pages of what's shown go to Gemini instead of it`() {
+        val shown = review(listOf(row("Shop"))).naming("Savings")
+        val asked = pages.insteadOf(shown, dataVersion = 3)!!
+        // It's kept with what the user did in it, to go back to.
+        assertEquals(shown to 3, asked.before to asked.dataVersion)
+        assertEquals(pages.covers, asked.covers)
+        assertNull(pages.copy(documentHash = "other").insteadOf(shown, 3))
+        assertNull(pages.insteadOf(shown.copy(isSaving = true), 3))
+        assertNull(pages.insteadOf(shown.copy(isComparing = true), 3))
+        assertNull(pages.insteadOf(StatementImport.Reading, 3))
+
+        // What couldn't be read isn't worth going back to, but it may be another kind.
+        val source = PaperSource(StatementTable(emptyList()), "hash")
+        val failed = StatementImport.Failed(StatementRead.Reason.Unknown, source = source)
+        val unread = pages.insteadOf(failed, 3)!!
+        assertEquals(null to source, unread.before to unread.source)
+    }
+
+    @Test
+    fun `a problem with Gemini doesn't lose what the phone read`() {
+        val shown = review(listOf(row("Shop")))
+        val asked = pages.insteadOf(shown, 0)!!
+        assertEquals(shown, asked.afterProblem(AiError.Network).before)
+        val table = StatementTable(emptyList())
+        val form = StatementImport.LoanReview(
+            table,
+            "hash",
+            LoanPaperKind.Balance,
+            emptyList(),
+            layout = "xxx | 99"
+        )
+        // A form to fill in is better than nothing, but not than what the phone read.
+        assertEquals(asked.afterProblem(AiError.Failed), asked.orSent(form))
+        assertEquals(form, pages.orSent(form))
+        assertEquals(shown, asked.orSent(shown))
+        val nothing = StatementImport.Failed(StatementRead.Reason.Unknown)
+        assertEquals(pages.afterProblem(AiError.Failed), pages.orSent(nothing))
+    }
+
+    @Test
+    fun `reading again asks first once the user did anything`() {
+        val shown = review(listOf(row("Shop")))
+        assertFalse(shown.isEdited || columns.isEdited)
+        listOf(
+            shown.naming("Savings"),
+            shown.adding(0, true),
+            shown.addingTo(account),
+            shown.saying(hasMinusForOut = true),
+            columns.choosing(emptyMap(), StatementKind.Card)
+        ).forEach { assertTrue("$it", it.isEdited) }
+        assertEquals("Savings", shown.naming("Savings").account.name)
+        // An account there already keeps its name.
+        val kept = shown.addingTo(account)
+        assertEquals(kept, kept.naming("Other"))
+        assertEquals(emptySet<Int>(), shown.adding(0, true).adding(0, false).added)
     }
 
     @Test

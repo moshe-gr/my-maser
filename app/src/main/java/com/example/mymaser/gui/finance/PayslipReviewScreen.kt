@@ -34,7 +34,6 @@ import com.example.mymaser.finance.PayslipDraft
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.data.PayslipWithDeposits
-import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.paper.PayTotals
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.gui.components.ChipRow
@@ -66,7 +65,7 @@ internal fun PayslipReviewScreen(
     state: StatementImport.PayslipReview,
     kept: List<PayslipWithDeposits>,
     actions: PayslipActions,
-    onReadAs: (PaperKind) -> Unit
+    again: ReadAgainActions
 ) {
     val toSave = remember(state, kept) { state.toSave(kept) }
     ScreenColumn {
@@ -80,7 +79,7 @@ internal fun PayslipReviewScreen(
             modifier = Modifier.fillMaxWidth()
         ) { Text(stringResource(R.string.finance_pay_save)) }
         if (toSave == null) Note(stringResource(R.string.finance_loan_incomplete))
-        OtherKinds(PaperKind.Payslip, onReadAs, isEdited = state.isEdited)
+        OtherKinds(state, again)
         state.layout?.takeIf { it.isNotEmpty() }?.let { LayoutReport(it) }
     }
 }
@@ -90,10 +89,11 @@ internal fun PayslipReviewScreen(
 private fun PayslipFindings(state: StatementImport.PayslipReview) {
     if (state.layout != null) {
         Finding(Icons.Outlined.Info, stringResource(R.string.finance_loan_unread))
+        MissingPages(state.table, isTable = false)
         return
     }
     if (state.table.isFromPictures) {
-        Finding(Icons.Outlined.Info, stringResource(R.string.finance_from_pictures))
+        PictureFindings(state.table, isTable = false)
     } else {
         Note(stringResource(R.string.finance_loan_compare))
     }
@@ -401,7 +401,7 @@ private fun PayslipReviewSample(
         ),
         kept,
         PayslipActions({}, {}, {}),
-        {}
+        ReadAgainActions({}, {})
     )
 }
 

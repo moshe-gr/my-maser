@@ -23,3 +23,6 @@
 # PDFBox-Android: optional JPEG 2000 support isn't bundled.
 -dontwarn com.gemalto.jp2.JP2Decoder
 -dontwarn com.gemalto.jp2.JP2Encoder
+
+# ONNX Runtime's native code makes these objects and calls them by name.
+-keep class ai.onnxruntime.** { *; }

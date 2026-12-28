@@ -582,11 +582,47 @@ class StatementParserTest {
         assertEquals("•••9999" to "account •••8901", others.details to others.reference)
     }
 
+    @Test
+    fun aNumberOffAPictureIsHiddenThoughItWasntAllRead() {
+        mapOf(
+            "Transfer to account 12-3?5-678901" to "Transfer to account •••8901",
+            "העברה לחשבון ?2-345-678901" to "העברה לחשבון •••8901",
+            "account 12-345-6789?1" to "account •••89?1",
+            "Card 4580 00?0 0000 0000" to "Card •••0000",
+            // A digit was taken for another, so it fails its check.
+            "Card 4580 0000 0000 0001" to "Card •••0001",
+            "IL62 0108 0?00 0009 9999 999 transfer 58" to "•••9999 transfer 58",
+            "IL62 0108 0000 0009 9999 998" to "•••9998",
+            "GB29 NWBK 6016 1331 9268 1? John Smith" to "•••681? John Smith"
+        ).forEach { [text, kept] ->
+            assertEquals(kept, withoutOwners(text, isFromPictures = true))
+            assertEquals(kept, withoutOwners(kept, isFromPictures = true))
+        }
+        listOf("Paid 1?0.00", "account ?1/12/2026", "Is it 12?", "IL62 what is this word here")
+            .forEach { assertEquals(it, withoutOwners(it, isFromPictures = true)) }
+        assertEquals("Fund •••?789", withoutLongNumbers("Fund 12345?789"))
+        val table = table(
+            "Account 1234567?89",
+            "Date | Description | Amount | Balance",
+            "01/12/2026 | Transfer to account 12-3?5-678901, payment 1 of 1? | -10.00 | 90.00"
+        ).copy(isFromPictures = true)
+        val parsed = parse(table)
+        // The digits before the one that's missing aren't its last ones.
+        assertEquals(null, parsed.lastDigits)
+        val row = parsed.rows.single()
+        assertEquals("Transfer to account •••8901, payment 1 of 1?", row.description)
+        assertEquals(null, row.installment)
+    }
+
     @Test(timeout = 20_000)
     fun aCellOfNothingButDigitsIsReadQuickly() {
         listOf("account ", "", "IL62 ", "account 1 ").forEach { start ->
-            listOf("1", "1 ", "1.", "1-").forEach { part ->
-                repeat(20) { withoutOwners(start + part.repeat(MAX_CELL_CHARS / part.length)) }
+            listOf("1", "1 ", "1.", "1-", "?", "1?").forEach { part ->
+                val cell = start + part.repeat(MAX_CELL_CHARS / part.length)
+                repeat(10) {
+                    withoutOwners(cell)
+                    withoutOwners(cell, isFromPictures = true)
+                }
             }
         }
     }

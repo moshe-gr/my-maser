@@ -74,7 +74,7 @@ internal fun LoanReviewScreen(
     state: StatementImport.LoanReview,
     holdings: List<Holding>,
     actions: LoanActions,
-    onReadAs: (PaperKind) -> Unit
+    again: ReadAgainActions
 ) {
     val today = rememberToday()
     val updates = remember(state, holdings, today) { state.updates(holdings, today) }
@@ -107,7 +107,7 @@ internal fun LoanReviewScreen(
             modifier = Modifier.fillMaxWidth()
         ) { Text(pluralStringResource(R.plurals.finance_loans_save, count, count)) }
         if (updates == null) Note(stringResource(R.string.finance_loan_incomplete))
-        OtherKinds(PaperKind.Loan, onReadAs, isEdited = state.isEdited)
+        OtherKinds(state, again)
         state.layout?.takeIf { it.isNotEmpty() }?.let { LayoutReport(it) }
     }
 }
@@ -143,10 +143,11 @@ private fun PaperChoice(
 private fun LoanFindings(state: StatementImport.LoanReview) {
     if (state.layout != null) {
         Finding(Icons.Outlined.Info, stringResource(R.string.finance_loan_unread))
+        MissingPages(state.table, isTable = false)
         return
     }
     if (state.table.isFromPictures) {
-        Finding(Icons.Outlined.Info, stringResource(R.string.finance_from_pictures))
+        PictureFindings(state.table, isTable = state.kind == LoanPaperKind.Schedule)
     } else {
         Note(stringResource(R.string.finance_loan_compare))
     }
@@ -520,7 +521,7 @@ private fun LoanReviewSample(
         ),
         listOf(Holding(2, HoldingKind.Mortgage, "המשכנתה שלי", "ILS")),
         LoanActions({}, { _, _ -> }, {}),
-        {}
+        ReadAgainActions({}, {})
     )
 }
 

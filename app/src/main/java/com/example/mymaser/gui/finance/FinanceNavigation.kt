@@ -134,7 +134,8 @@ internal fun NavGraphBuilder.financeGraph(
                     onCover = importer::cover,
                     onUncover = importer::uncover,
                     onSend = importer::sendPages,
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = onOpenSettings,
+                    onBackToPhone = importer::backToPhone
                 ),
                 onChooseColumns = importer::chooseColumns,
                 onUseColumns = importer::useColumns,
@@ -156,7 +157,7 @@ internal fun NavGraphBuilder.financeGraph(
                     onReplace = importer::replacePayslip,
                     onSave = { importer.savePayslip(viewModel::importSaved) }
                 ),
-                onReadAs = importer::readAs
+                again = ReadAgainActions(importer::readAs, importer::useGemini)
             )
         }
     }

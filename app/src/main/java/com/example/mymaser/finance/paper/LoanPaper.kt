@@ -9,6 +9,7 @@ import com.example.mymaser.finance.statement.dateOrder
 import com.example.mymaser.finance.statement.datesIn
 import com.example.mymaser.finance.statement.institutionIn
 import com.example.mymaser.finance.statement.isDate
+import com.example.mymaser.finance.statement.mayBeTransaction
 import com.example.mymaser.finance.statement.parseMoney
 import com.example.mymaser.finance.statement.readDate
 import com.example.mymaser.finance.statement.visible
@@ -571,7 +572,7 @@ private val NOT_LINKED = Regex(
 /** Whether [text] says that a loan goes by an index or the prime rate. */
 private fun isLinked(text: String): Boolean = LINKED.containsMatchIn(text.replace(NOT_LINKED, ""))
 
-private val LAST_DIGITS = Regex("(\\d{4})\\D*$")
+private val LAST_DIGITS = Regex("(\\d{4})[^\\d?]*$")
 
 private fun digitsOf(number: String): String? =
     LAST_DIGITS.find(number.visible())?.groupValues?.get(1)
@@ -633,6 +634,10 @@ private class Tracks(val loans: List<ReadLoan>, val total: Long?)
 /** What a loan has beside its name and balance, which words under the table don't. */
 private val TRACK_DETAILS = setOf(LoanField.Rate, LoanField.Payment, LoanField.Borrowed)
 
+/** Whether there's a name and an amount, which may be a whole number or unread. */
+private fun PaperLine.hasNamedAmount(): Boolean = any { LETTERS.containsMatchIn(it.text) } &&
+    (any { isUnreadable(it.text) } || mayBeTransaction(map { it.text }))
+
 /** A table with a loan or a track in each row. One whose balance can't be read is still a loan. */
 private fun Paper.trackTable(order: DateOrder): Tracks? {
     fun isHeader(columns: List<LoanField>) = LoanField.Balance in columns &&
@@ -651,9 +656,13 @@ private fun Paper.trackTable(order: DateOrder): Tracks? {
             break
         }
         if (!isInPlace) {
-            // Only its name is surely what it is.
-            val name = line.first().text.takeIf(LETTERS::containsMatchIn)?.let(::nameIn)
-            if (isShifted(header, at)) loans += ReadLoan(name)
+            // Only its name is surely what it is. In print, a Hebrew line begins at its right end.
+            val start = if (isPrinted && hasHebrew) line.last() else line.first()
+            val name = start.text.takeIf(LETTERS::containsMatchIn)?.let(::nameIn)
+            // It may have no more than a balance beside that.
+            val isLoan = isShifted(header, at) ||
+                (isOfOtherFrame(header, at) && line.hasNamedAmount())
+            if (isLoan) loans += ReadLoan(name)
             continue
         }
         // A number may be printed where the names are.
@@ -853,7 +862,7 @@ internal fun Paper.currency(): String? {
 }
 
 private val DATED = Regex(
-    "(?:ליום|לתאריך|\\bas of\\b)[: ]{0,3}(\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4})",
+    "(?:ליום|לתאריך|\\bas of\\b)[: ]{0,3}(\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4})(?![\\d?])",
     RegexOption.IGNORE_CASE
 )
 

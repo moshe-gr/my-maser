@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -69,7 +70,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import com.example.mymaser.R
 import com.example.mymaser.ai.gemini.AiError
+import com.example.mymaser.finance.PayslipDraft
 import com.example.mymaser.finance.StatementImport
+import com.example.mymaser.finance.isEdited
 import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.PagePlace
@@ -80,6 +83,7 @@ import com.example.mymaser.finance.scan.ScanPage
 import com.example.mymaser.finance.scan.changed
 import com.example.mymaser.finance.scan.placeOf
 import com.example.mymaser.finance.scan.toBitmap
+import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.SheetTitle
 import com.example.mymaser.gui.components.messageRes
@@ -95,7 +99,9 @@ internal class CoverActions(
     val onCover: (page: Int, PageCover) -> Unit,
     val onUncover: (page: Int) -> Unit,
     val onSend: () -> Unit,
-    val onOpenSettings: () -> Unit
+    val onOpenSettings: () -> Unit,
+    /** Leaves them unsent, when the phone read something itself. */
+    val onBackToPhone: () -> Unit
 )
 
 /** About a line of a statement that fills the screen's width. */
@@ -138,6 +144,7 @@ internal fun CoverScreen(state: StatementImport.Covering, isAiOn: Boolean?, acti
             onUncover = { actions.onUncover(index) },
             onSend = { isAsking = true },
             onOpenSettings = actions.onOpenSettings,
+            onBackToPhone = actions.onBackToPhone,
             modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp)
         )
     }
@@ -158,6 +165,7 @@ internal fun CoverScreen(state: StatementImport.Covering, isAiOn: Boolean?, acti
     if (isAsking) {
         SendDialog(
             uncovered = state.covers.count { it.isEmpty() },
+            isEdited = state.before?.isEdited == true,
             onSend = {
                 // A finger may have been on the page since before the dialog opened.
                 if (!isDrawing) {
@@ -190,6 +198,7 @@ private fun CoverControls(
     onUncover: () -> Unit,
     onSend: () -> Unit,
     onOpenSettings: () -> Unit,
+    onBackToPhone: () -> Unit,
     modifier: Modifier
 ) = Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
     val isLast = shown == state.pages.lastIndex
@@ -200,6 +209,9 @@ private fun CoverControls(
             Text(stringResource(R.string.undo), Modifier.padding(start = 8.dp))
         }
     }
+    if (state.isUnreadOnPhone) {
+        Finding(Icons.Outlined.Info, stringResource(R.string.finance_scan_phone_failed))
+    }
     val isOff = isAiOn == false
     val problem = if (isOff) AiError.Disabled else state.problem?.takeIf { it != AiError.Disabled }
     problem?.let {
@@ -208,6 +220,11 @@ private fun CoverControls(
             stringResource(it.messageRes(R.string.finance_scan_failed)),
             isProblem = true
         )
+    }
+    if (state.before != null) {
+        OutlinedButton(onClick = onBackToPhone, enabled = !isBusy) {
+            Text(stringResource(R.string.finance_scan_back_to_phone))
+        }
     }
     Text(stringResource(R.string.finance_scan_kind), style = MaterialTheme.typography.titleSmall)
     // Three wouldn't fit beside each other in large text.
@@ -249,14 +266,23 @@ private fun CoverControls(
     }
 }
 
-/** Asked each time, as each statement is another decision. */
+/**
+ * Asked each time, as each statement is another decision. With [isEdited] there's also something
+ * the user corrected in the phone's reading to lose.
+ */
 @Composable
-private fun SendDialog(uncovered: Int, onSend: () -> Unit, onDismiss: () -> Unit) = MessageDialog(
+private fun SendDialog(
+    uncovered: Int,
+    isEdited: Boolean,
+    onSend: () -> Unit,
+    onDismiss: () -> Unit
+) = MessageDialog(
     title = stringResource(R.string.finance_scan_send_title),
     text = listOfNotNull(
         stringResource(R.string.finance_scan_send_text),
         pluralStringResource(R.plurals.finance_scan_uncovered, uncovered, uncovered)
-            .takeIf { uncovered > 0 }
+            .takeIf { uncovered > 0 },
+        stringResource(R.string.finance_scan_send_edited).takeIf { isEdited }
     ).joinToString("\n\n"),
     confirm = stringResource(R.string.finance_scan_send_confirm),
     onConfirm = onSend,
@@ -394,7 +420,12 @@ private val samplePage by lazy {
 }
 
 @Composable
-private fun CoverSample(isAiOn: Boolean, problem: AiError?) = MaserPreview {
+private fun CoverSample(
+    isAiOn: Boolean = true,
+    problem: AiError? = null,
+    isUnreadOnPhone: Boolean = false,
+    before: StatementImport? = null
+) = MaserPreview {
     CoverScreen(
         StatementImport.Covering(
             pages = listOf(samplePage),
@@ -402,23 +433,41 @@ private fun CoverSample(isAiOn: Boolean, problem: AiError?) = MaserPreview {
             covers = listOf(
                 listOf(PageCover(listOf(PagePoint(0.2f, 0.1f), PagePoint(0.8f, 0.1f)), 0.05f))
             ),
-            problem = problem
+            problem = problem,
+            isUnreadOnPhone = isUnreadOnPhone,
+            before = before
         ),
         isAiOn,
-        CoverActions({}, { _, _ -> }, {}, {}, {})
+        CoverActions({}, { _, _ -> }, {}, {}, {}, {})
     )
 }
 
 @ScreenPreviews
 @Composable
-private fun CoverPreview() = CoverSample(isAiOn = true, problem = null)
+private fun CoverPreview() = CoverSample()
 
 @ScreenPreviews
 @Composable
-private fun CoverWithAiOffPreview() = CoverSample(isAiOn = false, problem = null)
+private fun CoverWithAiOffPreview() = CoverSample(isAiOn = false, isUnreadOnPhone = true)
+
+@ScreenPreviews
+@Composable
+private fun CoverUnreadPreview() = CoverSample(isUnreadOnPhone = true)
+
+/** Gemini was asked instead of the phone, and couldn't read it either. */
+@ScreenPreviews
+@Composable
+private fun CoverFailedPreview() = CoverSample(
+    problem = AiError.Failed,
+    before = StatementImport.PayslipReview(
+        StatementTable(emptyList()),
+        "",
+        PayslipDraft(currency = "ILS")
+    )
+)
 
 @ScreenPreviews
 @Composable
 private fun SendDialogPreview() {
-    MaserPreview { SendDialog(uncovered = 1, {}, {}) }
+    MaserPreview { SendDialog(uncovered = 1, isEdited = true, {}, {}) }
 }

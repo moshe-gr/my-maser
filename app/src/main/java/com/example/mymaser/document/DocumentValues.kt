@@ -81,5 +81,5 @@ fun normalizeCurrency(raw: String?): String? {
     }
 }
 
-/** What the model writes for a cell it can't read for certain. */
+/** Stands for what couldn't be read for certain: a whole cell, or one character of it. */
 const val UNREADABLE_CELL = "?"
