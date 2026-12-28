@@ -64,7 +64,9 @@ import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.isBeingSaved
 import com.example.mymaser.finance.minusForOutIf
 import com.example.mymaser.finance.paper.PaperKind
+import com.example.mymaser.finance.paperKind
 import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
+import com.example.mymaser.finance.source
 import com.example.mymaser.finance.statement.ColumnMap
 import com.example.mymaser.finance.statement.KnownRow
 import com.example.mymaser.finance.statement.MergedRow
@@ -113,7 +115,7 @@ internal fun StatementImportScreen(
     loans: LoanActions,
     payslips: List<PayslipWithDeposits>?,
     payslip: PayslipActions,
-    onReadAs: (PaperKind) -> Unit
+    again: ReadAgainActions
 ) {
     var isLeaving by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = state != StatementImport.Idle) {
@@ -139,12 +141,12 @@ internal fun StatementImportScreen(
 
         is StatementImport.Covering -> CoverScreen(state, isAiOn, cover)
 
-        is StatementImport.Failed -> Failure(state, onReadAs, onSkip)
+        is StatementImport.Failed -> Failure(state, again, onSkip)
 
         is StatementImport.Columns -> ColumnChoice(
             state,
             onChooseColumns,
-            onReadAs,
+            again,
             onUseColumns
         )
 
@@ -155,7 +157,7 @@ internal fun StatementImportScreen(
             onChooseAccount,
             onNameAccount,
             onSetAdded,
-            onReadAs,
+            again,
             onSave
         )
 
@@ -163,13 +165,13 @@ internal fun StatementImportScreen(
         is StatementImport.LoanReview -> if (holdings == null) {
             Working(stringResource(R.string.finance_reading))
         } else {
-            LoanReviewScreen(state, holdings, loans, onReadAs)
+            LoanReviewScreen(state, holdings, loans, again)
         }
 
         is StatementImport.PayslipReview -> if (payslips == null) {
             Working(stringResource(R.string.finance_reading))
         } else {
-            PayslipReviewScreen(state, payslips, payslip, onReadAs)
+            PayslipReviewScreen(state, payslips, payslip, again)
         }
     }
     if (isLeaving) {
@@ -234,47 +236,66 @@ internal fun LayoutReport(layout: String) {
     }
 }
 
+/** What the user does about something that was read as what it isn't, or badly. */
+internal class ReadAgainActions(val onReadAs: (PaperKind) -> Unit, val onUseGemini: () -> Unit)
+
 /**
- * For the user to say what it is when it was taken for a [current] one. It's read from the start
- * then, so with [isEdited] they're asked first.
+ * For the user to say what it is when it was taken for something else, or to have Gemini read a
+ * picture that the phone read. It's read from the start then, so with [isEdited] they're asked
+ * first.
  */
 @Composable
 internal fun OtherKinds(
-    current: PaperKind?,
-    onReadAs: (PaperKind) -> Unit,
+    state: StatementImport,
+    again: ReadAgainActions,
     isEdited: Boolean = false
 ) {
+    var isAsking by rememberSaveable { mutableStateOf(false) }
+    // What they chose, or null for Gemini.
     var asked by rememberSaveable { mutableStateOf<PaperKind?>(null) }
+
+    fun read(kind: PaperKind?) = if (kind == null) again.onUseGemini() else again.onReadAs(kind)
+
+    fun choose(kind: PaperKind?) {
+        if (isEdited) {
+            asked = kind
+            isAsking = true
+        } else {
+            read(kind)
+        }
+    }
     Column {
+        if (state.source?.table?.isReadOnPhone == true) {
+            Note(stringResource(R.string.finance_gemini_instead_text))
+            TextButton(onClick = { choose(null) }) {
+                Text(stringResource(R.string.import_read_with_gemini))
+            }
+        }
         Note(stringResource(R.string.finance_paper_other))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PaperKind.entries.filter { it != current }.forEach { kind ->
-                TextButton(onClick = { if (isEdited) asked = kind else onReadAs(kind) }) {
+            PaperKind.entries.filter { it != state.paperKind }.forEach { kind ->
+                TextButton(onClick = { choose(kind) }) {
                     Text(stringResource(kind.labelRes()))
                 }
             }
         }
     }
-    asked?.let { kind ->
+    if (isAsking) {
         MessageDialog(
             title = stringResource(R.string.finance_read_again_title),
             text = stringResource(R.string.finance_read_again_text),
             confirm = stringResource(R.string.finance_read_again),
             onConfirm = {
-                asked = null
-                onReadAs(kind)
+                isAsking = false
+                read(asked)
             },
-            onDismiss = { asked = null }
+            onDismiss = { isAsking = false }
         )
     }
 }
 
 @Composable
-private fun Failure(
-    state: StatementImport.Failed,
-    onReadAs: (PaperKind) -> Unit,
-    onClose: () -> Unit
-) {
+private fun Failure(state: StatementImport.Failed, again: ReadAgainActions, onClose: () -> Unit) {
     ScreenColumn {
         SheetTitle(stringResource(R.string.finance_failed_title))
         Text(
@@ -282,7 +303,7 @@ private fun Failure(
             stringResource(state.reason.text(), MAX_SCAN_PAGES),
             style = MaterialTheme.typography.bodyLarge
         )
-        if (state.source != null) OtherKinds(PaperKind.Statement, onReadAs)
+        if (state.source != null) OtherKinds(state, again)
         state.layout?.takeIf { it.isNotEmpty() }?.let { LayoutReport(it) }
         Button(onClick = onClose, modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.close))
@@ -314,14 +335,14 @@ private fun StatementColumn?.label(): Int = when (this) {
 private fun ColumnChoice(
     state: StatementImport.Columns,
     onChoose: (ColumnMap, StatementKind) -> Unit,
-    onReadAs: (PaperKind) -> Unit,
+    again: ReadAgainActions,
     onDone: () -> Unit
 ) {
     val columns = state.columns
     ScreenColumn {
         SheetTitle(stringResource(R.string.finance_columns_title))
         Text(stringResource(R.string.finance_columns_text))
-        OtherKinds(PaperKind.Statement, onReadAs)
+        OtherKinds(state, again)
         SegmentedChoice(
             options = listOf(
                 StatementKind.Bank to stringResource(R.string.finance_kind_bank),
@@ -404,7 +425,7 @@ private fun Review(
     onChooseAccount: (Account?) -> Unit,
     onNameAccount: (String) -> Unit,
     onSetAdded: (Int, Boolean) -> Unit,
-    onReadAs: (PaperKind) -> Unit,
+    again: ReadAgainActions,
     onSave: (String) -> Unit
 ) {
     var showsNew by rememberSaveable { mutableStateOf(false) }
@@ -447,7 +468,7 @@ private fun Review(
                 showsKnown,
                 R.string.finance_show_known
             ) { showsKnown = !showsKnown }
-            if (!state.isSaving) item { OtherKinds(PaperKind.Statement, onReadAs) }
+            if (!state.isSaving) item { OtherKinds(state, again) }
         }
         val count = state.chosen.size
         Button(
@@ -749,7 +770,11 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
     MaserPreview {
         StatementImportScreen(
             StatementImport.Review(
-                table = StatementTable(emptyList(), isFromPictures = layout != null),
+                table = StatementTable(
+                    emptyList(),
+                    isFromPictures = layout != null,
+                    isReadOnPhone = layout != null
+                ),
                 documentHash = "",
                 parsed = ParsedStatement(
                     StatementKind.Bank,
@@ -769,7 +794,7 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
             ),
             true,
             {},
-            CoverActions({}, { _, _ -> }, {}, {}, {}, {}),
+            CoverActions({}, { _, _ -> }, {}, {}, {}),
             { _, _ -> },
             {},
             {},
@@ -782,7 +807,7 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
             LoanActions({}, { _, _ -> }, {}),
             emptyList(),
             PayslipActions({}, {}, {}),
-            {}
+            ReadAgainActions({}, {})
         )
     }
 }
@@ -814,7 +839,7 @@ private fun ColumnChoicePreview() {
                 samples = listOf(listOf("01/12/2026", "Shop", "4.00"))
             ),
             { _, _ -> },
-            {}
+            ReadAgainActions({}, {})
         ) {}
     }
 }
@@ -829,7 +854,7 @@ private fun FailurePreview() {
                 "תאריך | סכום",
                 PaperSource(StatementTable(emptyList()), "")
             ),
-            {}
+            ReadAgainActions({}, {})
         ) {}
     }
 }

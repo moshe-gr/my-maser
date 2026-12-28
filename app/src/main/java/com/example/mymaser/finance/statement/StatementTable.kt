@@ -10,7 +10,9 @@ data class StatementTable(
     val isFromPictures: Boolean = false,
     /** Whether there were several, so that two may show the same lines. */
     val mayOverlap: Boolean = isFromPictures,
-    /** The same as it's printed, when it's a PDF's. */
+    /** The pictures were read by the phone, so Gemini may still be asked to. */
+    val isReadOnPhone: Boolean = false,
+    /** The same as it's printed, when that's known. */
     private val printed: Paper? = null
 ) {
     /** For a paper of labels rather than a list of transactions. */

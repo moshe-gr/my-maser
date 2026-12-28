@@ -1,6 +1,8 @@
 package com.example.mymaser.document.ocr
 
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -16,8 +18,16 @@ internal data class TextPiece(
     val y: Float,
     val width: Float,
     val height: Float,
-    val angle: Float
-)
+    val angle: Float,
+    /** On curled paper, how far down the text goes off by the square of how far from the center. */
+    val bend: Float = 0f
+) {
+    /** How far down the text is off its straight line, [along] it from the center. */
+    fun offset(along: Float): Float {
+        val within = along.coerceIn(-width / 2, width / 2)
+        return bend * within * within
+    }
+}
 
 /** How likely each pixel is to be part of a text, row after row. */
 internal class TextMap(val width: Int, val height: Int, val likelihoods: FloatArray)
@@ -37,6 +47,15 @@ private const val MIN_PIECE_SIDE = 3f
 
 /** The finder marks text thinner than it is, by this times its area to its outline. */
 private const val GROWTH = 1.5f
+
+/** From this many times as long as high, a piece tells whether the paper is curled. */
+private const val LONG_PIECE = 4f
+
+/** Less of a bend than this much of the text's height doesn't get in the way of reading it. */
+private const val LEAST_BEND = 0.15f
+
+/** The ends of a line, whose letters may be higher or lower than most. */
+private const val ENDS = 0.04f
 
 /** Room left around a piece when it's read, in its own height. */
 private const val MARGIN_ENDS = 0.15f
@@ -66,14 +85,20 @@ internal fun textPieces(map: TextMap, pageWidth: Int, pageHeight: Int): List<Tex
         }.toFloat()
         val growth = 2 * GROWTH * maxOf(1f, group.count - length / 2 - 1) / length
         tight.copy(width = tight.width + growth, height = tight.height + growth)
-            .level().scaled(across, down)
+            .level().bentLike(group).scaled(across, down)
     }
 }
 
 private class Point(val x: Int, val y: Int)
 
 /** Pixels of text that touch: the first and the last of them in each row, and how many they are. */
-private class Group(val ends: List<Point>, val count: Int, val likelihood: Float)
+private class Group(
+    val ends: List<Point>,
+    val count: Int,
+    val likelihood: Float,
+    /** From the highest to the lowest pixel at each place across. */
+    val columns: Map<Int, IntRange>
+)
 
 private fun TextMap.groups(): List<Group> {
     val isSeen = BooleanArray(likelihoods.size) { likelihoods[it] <= TEXT_PIXEL }
@@ -87,12 +112,14 @@ private fun TextMap.groups(): List<Group> {
             var at = 0
             var total = 0f
             val rows = mutableMapOf<Int, IntRange>()
+            val columns = mutableMapOf<Int, IntRange>()
             while (at < count) {
                 val pixel = queue[at++]
                 val x = pixel % width
                 val y = pixel / width
                 total += likelihoods[pixel]
-                rows[y] = rows[y]?.let { minOf(it.first, x)..maxOf(it.last, x) } ?: x..x
+                rows[y] = rows[y].with(x)
+                columns[x] = columns[x].with(y)
                 for (nextY in maxOf(y - 1, 0)..minOf(y + 1, height - 1)) {
                     for (nextX in maxOf(x - 1, 0)..minOf(x + 1, width - 1)) {
                         val next = nextY * width + nextX
@@ -103,10 +130,13 @@ private fun TextMap.groups(): List<Group> {
                 }
             }
             val ends = rows.flatMap { [y, xs] -> listOf(Point(xs.first, y), Point(xs.last, y)) }
-            add(Group(ends, count, total / count))
+            add(Group(ends, count, total / count, columns))
         }
     }
 }
+
+private fun IntRange?.with(place: Int): IntRange =
+    if (this == null) place..place else minOf(first, place)..maxOf(last, place)
 
 /** The corners of the smallest shape without dents that holds all [points], in order. */
 private fun outlineOf(points: List<Point>): List<Point> {
@@ -155,6 +185,37 @@ private const val QUARTER = (PI / 2).toFloat()
 private fun TextPiece.level(): TextPiece =
     if (angle > QUARTER / 2) copy(width = height, height = width, angle = angle - QUARTER) else this
 
+/**
+ * The piece along the bend of its own text. A rectangle around a bent line is higher than the line,
+ * so its height is that of the text alone then.
+ */
+private fun TextPiece.bentLike(group: Group): TextPiece {
+    if (width < LONG_PIECE * height / 2) return this
+    val right = cos(angle)
+    val below = sin(angle)
+    val middles = group.columns.map { [column, rows] ->
+        val x = column - this.x
+        val y = (rows.first + rows.last) / 2f - this.y
+        x * right + y * below to y * right - x * below
+    }.sortedBy { it.first }
+    val inner = middles.drop((middles.size * ENDS).toInt()).dropLast((middles.size * ENDS).toInt())
+    val curve = curveOf(inner)
+    val heights = group.columns.values.map { it.last - it.first + 1f }.sorted()
+    val text = heights[heights.size / 2]
+    if (width < LONG_PIECE * text) return this
+    if (abs(curve.bend) * width * width / 4 < LEAST_BEND * text) return this
+    // How far off the center itself is, and then the text is level where the curve is.
+    val down = inner.map { [x, y] -> y - curve.at(x) }.average().toFloat()
+    return TextPiece(
+        x = x - below * down,
+        y = y + right * down,
+        width = width,
+        height = minOf(height, text * (1 + GROWTH)),
+        angle = angle + atan(curve.slope).toFloat(),
+        bend = curve.bend.toFloat()
+    )
+}
+
 private fun TextPiece.scaled(across: Float, down: Float): TextPiece {
     val right = cos(angle) * across
     val below = sin(angle) * down
@@ -163,7 +224,8 @@ private fun TextPiece.scaled(across: Float, down: Float): TextPiece {
         y = y * down,
         width = width * hypot(right, below),
         height = height * hypot(sin(angle) * across, cos(angle) * down),
-        angle = atan2(below, right)
+        angle = atan2(below, right),
+        bend = bend * down / (across * across)
     )
 }
 
@@ -172,7 +234,9 @@ internal class PieceCut(val image: GrayImage, private val piece: TextPiece) {
     /** Where on the page a place along the cut is, [share] of the way from its left end. */
     fun onPage(share: Float): Pair<Float, Float> {
         val along = (share - 0.5f) * image.width
-        return piece.x + cos(piece.angle) * along to piece.y + sin(piece.angle) * along
+        val across = piece.offset(along)
+        return piece.x + cos(piece.angle) * along - sin(piece.angle) * across to
+            piece.y + sin(piece.angle) * along + cos(piece.angle) * across
     }
 }
 
@@ -183,9 +247,9 @@ internal fun GrayImage.cut(piece: TextPiece): PieceCut {
     val down = sin(piece.angle)
     val shades = FloatArray(toWidth * toHeight)
     for (row in 0 until toHeight) {
-        val across = row + 0.5f - toHeight / 2f
         for (column in 0 until toWidth) {
             val along = column + 0.5f - toWidth / 2f
+            val across = row + 0.5f - toHeight / 2f + piece.offset(along)
             shades[row * toWidth + column] = at(
                 piece.x + right * along - down * across - 0.5f,
                 piece.y + down * along + right * across - 0.5f

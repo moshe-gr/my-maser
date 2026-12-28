@@ -27,6 +27,17 @@ class GrayImage(val width: Int, val height: Int, val shades: FloatArray) {
 
 internal const val WHITE = 255f
 
+/** The picture turned a quarter clockwise. */
+internal fun GrayImage.turned(): GrayImage {
+    val turned = FloatArray(shades.size)
+    for (y in 0 until height) {
+        for (x in 0 until width) turned[x * height + height - 1 - y] = shades[y * width + x]
+    }
+    return GrayImage(height, width, turned)
+}
+
+internal fun GrayImage.upsideDown(): GrayImage = GrayImage(width, height, shades.reversedArray())
+
 /**
  * The picture in another size. When it gets smaller every pixel counts, so thin strokes don't
  * vanish. The models learned from pictures made this way.

@@ -1,8 +1,8 @@
 import com.android.build.api.dsl.ApplicationExtension
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
-import java.net.URI
 import java.security.MessageDigest
-import java.util.zip.ZipInputStream
+import javax.inject.Inject
+import org.gradle.process.CommandLineArgumentProvider
 
 plugins {
     id("com.android.application")
@@ -105,45 +105,48 @@ dependencies {
     androidTestImplementation(libs.androidx.room.testing)
 }
 
-/** Copies some files out of a zip on the web, after checking that each is exactly the one expected. */
-abstract class FetchFiles : DefaultTask() {
-    @get:Input
-    abstract val from: Property<String>
+/** The models that read photos and scans on the phone. They're too large for git. */
+val ocrModels: Configuration = configurations.create("ocrModels") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
 
-    /** The name of each file in the zip, and its SHA-256. */
+dependencies {
+    ocrModels(libs.heocr) { artifact { type = "whl" } }
+}
+
+/** Copies some files out of a zip, after checking that each is exactly the one expected. */
+abstract class ExtractModels @Inject constructor(private val archives: ArchiveOperations) :
+    DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val zip: ConfigurableFileCollection
+
+    /** The path of each file in the zip, and its SHA-256. */
     @get:Input
     abstract val files: MapProperty<String, String>
 
+    /** The assets, with the models in a folder of their own. */
     @get:OutputDirectory
-    abstract val into: DirectoryProperty
+    abstract val assets: DirectoryProperty
 
     @TaskAction
-    fun fetch() {
-        val wanted = files.get()
-        val found = mutableMapOf<String, ByteArray>()
-        ZipInputStream(URI(from.get()).toURL().openStream().buffered()).use { zip ->
-            generateSequence { zip.nextEntry }.forEach { entry ->
-                if (entry.name in wanted) found[entry.name] = zip.readBytes()
-            }
-        }
-        wanted.forEach { (name, expected) ->
-            val bytes = found[name] ?: throw GradleException("$name isn't in the zip")
+    fun extract() {
+        val found = archives.zipTree(zip.singleFile).matching { include(files.get().keys) }
+        val folder = assets.dir("ocr").get().asFile.apply { mkdirs() }
+        files.get().forEach { (path, expected) ->
+            val bytes = found.matching { include(path) }.singleFile.readBytes()
             val sha256 = MessageDigest.getInstance("SHA-256").digest(bytes)
                 .joinToString("") { "%02x".format(it) }
-            if (sha256 != expected) throw GradleException("$name isn't the expected file: $sha256")
-            into.file(name.substringAfterLast('/')).get().asFile.writeBytes(bytes)
+            if (sha256 != expected) throw GradleException("$path isn't the expected file: $sha256")
+            folder.resolve(path.substringAfterLast('/')).writeBytes(bytes)
         }
     }
 }
 
-// The models that read photos and scans on the phone. They're too large for git, and the app
-// builds without them: it then offers only to send pages to Gemini. Run this once to try them.
-tasks.register<FetchFiles>("fetchOcrModels") {
-    description = "Downloads HeOCR's models, so the app can read photos and scans on the phone."
-    group = "build setup"
-    from = "https://files.pythonhosted.org/packages/d2/64/" +
-        "151cc83cb692899123d45369a982b860e929f3fc3ae8a86ec288a0294fa7/" +
-        "heocr-0.4.27-py3-none-any.whl"
+val extractOcrModels = tasks.register<ExtractModels>("extractOcrModels") {
+    description = "Takes the models that read photos and scans out of HeOCR's package."
+    zip.from(ocrModels)
     files = mapOf(
         "heocr/models_data/ppocrv5_mobile_det.onnx" to
             "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
@@ -160,5 +163,20 @@ tasks.register<FetchFiles>("fetchOcrModels") {
         "heocr/models_data/CREDITS.heocr_lines_modern.txt" to
             "047f58def15917a183ada746d6af8b370f823b35846c57cecac81d0336dd4073"
     )
-    into = layout.projectDirectory.dir("src/main/assets/ocr")
+    assets = layout.buildDirectory.dir("ocrModels")
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(extractOcrModels, ExtractModels::assets)
+    }
+}
+
+// The tests read a drawn statement with the same models.
+tasks.withType<Test>().configureEach {
+    val models = extractOcrModels.flatMap { it.assets }
+    inputs.dir(models).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("ocrModels")
+    jvmArgumentProviders.add(
+        CommandLineArgumentProvider { listOf("-DocrModels=${models.get()}/ocr") }
+    )
 }

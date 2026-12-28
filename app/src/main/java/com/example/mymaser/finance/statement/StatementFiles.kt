@@ -89,8 +89,12 @@ private fun readPdf(
 internal fun pictureTable(glyphs: List<PdfGlyph>, pages: Int): StatementTable? {
     val cells = cellsOf(glyphs)
     if (cells.size < MIN_PDF_CELLS) return null
-    return pdfTable(cells)
-        .copy(isFromPictures = true, mayOverlap = pages > 1, printed = paperOf(cells))
+    return pdfTable(cells).copy(
+        isFromPictures = true,
+        mayOverlap = pages > 1,
+        isReadOnPhone = true,
+        printed = paperOf(cells)
+    )
 }
 
 private const val MIN_PDF_CELLS = 10

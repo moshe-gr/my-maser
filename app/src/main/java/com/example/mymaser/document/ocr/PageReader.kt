@@ -32,10 +32,10 @@ internal fun TextModels.glyphsOn(
     checkActive: () -> Unit = {}
 ): List<PdfGlyph> {
     checkActive()
-    val map = find(page.forFinder())
-    val read = textPieces(map, page.width, page.height).map { piece ->
+    val upright = upright(page)
+    val read = upright.pieces.map { piece ->
         checkActive()
-        val cut = page.cut(piece)
+        val cut = upright.image.cut(piece)
         val characters = trusted(charactersOf(read(cut.image.forReader()), alphabet))
         ReadPiece(
             piece,
@@ -47,6 +47,39 @@ internal fun TextModels.glyphsOn(
     }
     return glyphsOf(index, read)
 }
+
+/** A page the right way up, with its pieces of text. */
+private class UprightPage(val image: GrayImage, val pieces: List<TextPiece>)
+
+/** How many times as long one way as the other text is, at the least. */
+private const val LONGER = 1.5f
+
+/** The longest lines of a page, which tell which way up it is. */
+private const val WAY_LINES = 6
+
+/** Photos come as the phone was held, and people scan sheets any way around. */
+private fun TextModels.upright(page: GrayImage): UprightPage {
+    fun piecesOn(image: GrayImage) =
+        UprightPage(image, textPieces(find(image.forFinder()), image.width, image.height))
+
+    val given = piecesOn(page)
+    val level = given.pieces.filter { it.width > LONGER * it.height }.sumOf { it.width.toInt() }
+    val standing = given.pieces.filter { it.height > LONGER * it.width }.sumOf { it.height.toInt() }
+    val lying = if (standing > level) piecesOn(page.turned()) else given
+    val lines = lying.pieces.sortedByDescending { it.width }.take(WAY_LINES)
+        .map { lying.image.cut(it).image }
+    val asIs = surenessOf(lines)
+    // Upside down, hardly any line reads as well as this.
+    if (lines.isEmpty() || asIs >= SURE_LINE) return lying
+    val isUpsideDown = surenessOf(lines.map { it.upsideDown() }) > asIs
+    return if (isUpsideDown) piecesOn(lying.image.upsideDown()) else lying
+}
+
+/** How sure the reader is of [lines] on the whole. */
+private fun TextModels.surenessOf(lines: List<GrayImage>): Double = lines.map { line ->
+    val read = charactersOf(read(line.forReader()), alphabet)
+    if (read.isEmpty()) 0.0 else read.map { it.sureness }.average()
+}.average()
 
 /**
  * What to take of a line. One read badly may be a stain, so it's left out, unless there are digits

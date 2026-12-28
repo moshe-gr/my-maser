@@ -26,6 +26,7 @@ import com.example.mymaser.finance.statement.StatementColumn
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.StatementTable
+import com.example.mymaser.finance.statement.isMostlyUnread
 import com.example.mymaser.finance.statement.mergeStatement
 import java.time.LocalDate
 import kotlin.math.abs
@@ -44,7 +45,7 @@ sealed interface StatementImport {
         val source: PaperSource? = null
     ) : StatementImport
 
-    /** A photo or a scan, whose private parts the user covers before any of it may be sent. */
+    /** A photo or a scan for Gemini to read, whose private parts the user covers before any of it may be sent. */
     data class Covering(
         val pages: List<ScanPage>,
         val documentHash: String,
@@ -54,9 +55,7 @@ sealed interface StatementImport {
         val kind: PaperKind = PaperKind.Statement,
         /** Why Gemini didn't read it the last time it was sent. */
         val problem: AiError? = null,
-        /** Whether this app was built with what the phone needs to read them by itself. */
-        val canReadOnPhone: Boolean = false,
-        /** The phone tried, and found nothing it understands. */
+        /** The phone tried first, and found nothing it understands. */
         val isUnreadOnPhone: Boolean = false
     ) : StatementImport {
         fun covering(page: Int, cover: PageCover) = changing(page) { it + cover }
@@ -230,6 +229,27 @@ internal val StatementImport.isEmpty: Boolean
     get() = this is StatementImport.Failed ||
         (this is StatementImport.LoanReview && layout?.isEmpty() == true) ||
         (this is StatementImport.PayslipReview && layout?.isEmpty() == true)
+
+/**
+ * Whether what the phone read off a picture is worth showing. What's mostly unread, or only a form
+ * to fill in, is better read by Gemini, if the user wants that.
+ */
+internal val StatementImport.isUnderstood: Boolean
+    get() = when (this) {
+        is StatementImport.Review -> !parsed.isMostlyUnread
+        is StatementImport.LoanReview -> layout == null
+        is StatementImport.PayslipReview -> layout == null
+        is StatementImport.Columns -> true
+        else -> false
+    }
+
+/** What the paper is being read as. */
+internal val StatementImport.paperKind: PaperKind
+    get() = when (this) {
+        is StatementImport.LoanReview -> PaperKind.Loan
+        is StatementImport.PayslipReview -> PaperKind.Payslip
+        else -> PaperKind.Statement
+    }
 
 internal val StatementImport.isBeingSaved: Boolean
     get() = when (this) {

@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -94,7 +95,6 @@ internal class CoverActions(
     val onChooseKind: (PaperKind) -> Unit,
     val onCover: (page: Int, PageCover) -> Unit,
     val onUncover: (page: Int) -> Unit,
-    val onReadOnPhone: () -> Unit,
     val onSend: () -> Unit,
     val onOpenSettings: () -> Unit
 )
@@ -137,7 +137,6 @@ internal fun CoverScreen(state: StatementImport.Covering, isAiOn: Boolean?, acti
             onShow = { shown = it },
             onChooseKind = actions.onChooseKind,
             onUncover = { actions.onUncover(index) },
-            onReadOnPhone = actions.onReadOnPhone,
             onSend = { isAsking = true },
             onOpenSettings = actions.onOpenSettings,
             modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp)
@@ -190,7 +189,6 @@ private fun CoverControls(
     onShow: (Int) -> Unit,
     onChooseKind: (PaperKind) -> Unit,
     onUncover: () -> Unit,
-    onReadOnPhone: () -> Unit,
     onSend: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier
@@ -202,6 +200,9 @@ private fun CoverControls(
             Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null)
             Text(stringResource(R.string.undo), Modifier.padding(start = 8.dp))
         }
+    }
+    if (state.isUnreadOnPhone) {
+        Finding(Icons.Outlined.Info, stringResource(R.string.finance_scan_phone_failed))
     }
     val isOff = isAiOn == false
     val problem = if (isOff) AiError.Disabled else state.problem?.takeIf { it != AiError.Disabled }
@@ -221,19 +222,6 @@ private fun CoverControls(
                 onClick = { onChooseKind(kind) },
                 label = { Text(stringResource(kind.labelRes())) }
             )
-        }
-    }
-    if (state.canReadOnPhone) {
-        if (state.isUnreadOnPhone) {
-            Finding(
-                Icons.Outlined.ReportProblem,
-                stringResource(R.string.finance_scan_phone_failed),
-                isProblem = true
-            )
-        }
-        Note(stringResource(R.string.finance_scan_phone_text))
-        OutlinedButton(onClick = onReadOnPhone, enabled = !isBusy) {
-            Text(stringResource(R.string.finance_scan_phone))
         }
     }
     SheetTitle(stringResource(R.string.finance_scan_title))
@@ -419,11 +407,10 @@ private fun CoverSample(isAiOn: Boolean, problem: AiError?) = MaserPreview {
                 listOf(PageCover(listOf(PagePoint(0.2f, 0.1f), PagePoint(0.8f, 0.1f)), 0.05f))
             ),
             problem = problem,
-            canReadOnPhone = true,
             isUnreadOnPhone = problem != null
         ),
         isAiOn,
-        CoverActions({}, { _, _ -> }, {}, {}, {}, {})
+        CoverActions({}, { _, _ -> }, {}, {}, {})
     )
 }
 

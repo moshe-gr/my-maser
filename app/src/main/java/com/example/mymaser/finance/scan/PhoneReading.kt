@@ -16,14 +16,10 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "MyMaserFinance"
 
-/** Where `:app:fetchOcrModels` puts the models; without it the app is built without them. */
+/** Where `:app:extractOcrModels` puts the models. */
 private const val MODELS = "ocr"
 private const val FINDER = "ppocrv5_mobile_det.onnx"
 private const val READER = "heocr_lines_modern.onnx"
-
-/** Whether the app was built with what it takes to read a picture on the phone. */
-internal fun hasTextModels(assets: AssetManager): Boolean =
-    assets.list(MODELS).orEmpty().toList().containsAll(listOf(FINDER, READER))
 
 /** The table in [pages], read on the phone alone; null when there's none it can read. */
 internal suspend fun readPages(assets: AssetManager, pages: List<ScanPage>): StatementTable? =
@@ -43,6 +39,10 @@ internal suspend fun readPages(assets: AssetManager, pages: List<ScanPage>): Sta
             null
         } catch (e: OrtException) {
             Log.w(TAG, "The models can't be run", e)
+            null
+        } catch (e: LinkageError) {
+            // A phone the native code wasn't made for; Gemini can still read it.
+            Log.w(TAG, "This phone can't run the models", e)
             null
         }
     }

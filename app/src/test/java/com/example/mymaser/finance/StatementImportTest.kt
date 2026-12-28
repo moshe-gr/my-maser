@@ -3,11 +3,14 @@ package com.example.mymaser.finance
 import com.example.mymaser.ai.reading.parseTableReply
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Statement
+import com.example.mymaser.finance.paper.LoanPaperKind
+import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.statement.Installment
 import com.example.mymaser.finance.statement.ParsedStatement
 import com.example.mymaser.finance.statement.RowState
 import com.example.mymaser.finance.statement.StatementColumn
 import com.example.mymaser.finance.statement.StatementKind
+import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.StatementRow
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.SumCheck
@@ -101,6 +104,20 @@ class StatementImportTest {
         val parsed = parseStatement(StatementTable(rows, true), DAY, "ILS")!!
         assertEquals(listOf("Market"), parsed.rows.map { it.description })
         assertEquals(2, parsed.unread.size)
+    }
+
+    @Test
+    fun `what the phone read of a picture is shown only when it says something`() {
+        val table = StatementTable(emptyList())
+        val shown = review(listOf(row("Shop")))
+        assertTrue(shown.isUnderstood)
+        val unread = shown.copy(parsed = shown.parsed.copy(unread = List(5) { "? Shop ?" }))
+        assertFalse(unread.isUnderstood)
+        val loan = StatementImport.LoanReview(table, "hash", LoanPaperKind.Balance, emptyList())
+        assertTrue(loan.isUnderstood)
+        assertFalse(loan.copy(layout = "xxx | 99").isUnderstood)
+        assertFalse(StatementImport.Failed(StatementRead.Reason.Unknown).isUnderstood)
+        assertEquals(PaperKind.Loan to PaperKind.Statement, loan.paperKind to shown.paperKind)
     }
 
     @Test

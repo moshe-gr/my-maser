@@ -29,7 +29,6 @@ import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.ScanPage
 import com.example.mymaser.finance.scan.ScannedPages
 import com.example.mymaser.finance.scan.covered
-import com.example.mymaser.finance.scan.hasTextModels
 import com.example.mymaser.finance.scan.readPages
 import com.example.mymaser.finance.scan.scanPages
 import com.example.mymaser.finance.statement.ColumnMap
@@ -103,6 +102,9 @@ class StatementImporter internal constructor(
 
     internal val isSaving: Boolean get() = state.value.isBeingSaved
 
+    /** The pages of what's on screen, when it's what the phone read off them. */
+    private var readOnPhone: StatementImport.Covering? = null
+
     private val review get() = state.value as? StatementImport.Review
 
     fun opened() {
@@ -119,10 +121,18 @@ class StatementImporter internal constructor(
     /** Leaves this statement, and goes on to the next one if there is one. */
     fun skip() {
         // Saving goes on to the next by itself.
-        if (!isSaving) queue.next()
+        if (!isSaving) next()
     }
 
-    internal fun clear() = queue.clear()
+    private fun next() {
+        readOnPhone = null
+        queue.next()
+    }
+
+    internal fun clear() {
+        readOnPhone = null
+        queue.clear()
+    }
 
     private suspend fun read(file: StatementFile): StatementImport {
         val passwords = app.pdfPasswords()
@@ -139,7 +149,7 @@ class StatementImporter internal constructor(
             }
 
             is StatementRead.Failed -> when {
-                read.reason == StatementRead.Reason.Picture -> askToCover(file, hash)
+                read.reason == StatementRead.Reason.Picture -> readPicture(file, hash)
                 read.table == null -> StatementImport.Failed(read.reason)
                 else -> readLabels(PaperSource(read.table, hash), read.reason)
             }
@@ -250,6 +260,36 @@ class StatementImporter internal constructor(
         change: (StatementImport.PayslipReview) -> StatementImport.PayslipReview
     ) = queue.update { if (it is StatementImport.PayslipReview && !it.isSaving) change(it) else it }
 
+    /**
+     * The phone reads it first, by itself. Only when it doesn't understand it, or the user isn't
+     * content with that, are the pages covered to be sent.
+     */
+    private suspend fun readPicture(file: StatementFile, documentHash: String): StatementImport {
+        val asked = askToCover(file, documentHash)
+        if (asked !is StatementImport.Covering) return asked
+        queue.update {
+            if (it == StatementImport.Reading) StatementImport.ReadingOnPhone else it
+        }
+        val start = SystemClock.elapsedRealtime()
+        val table = readPages(app.assets, asked.pages)
+        val seconds = (SystemClock.elapsedRealtime() - start) / 1000f
+        Log.i(TAG, "Read ${asked.pages.size} pages on the phone in $seconds s")
+        val kind = withContext(Dispatchers.Default) { table?.let(::paperKindOf) }
+        if (table == null || kind == null) return asked.copy(isUnreadOnPhone = true)
+        val shown = readAs(kind, PaperSource(table, documentHash))
+        if (!shown.isUnderstood) return asked.copy(kind = kind, isUnreadOnPhone = true)
+        readOnPhone = asked
+        return shown
+    }
+
+    /** Covers the pages the phone read, for Gemini to read them instead. */
+    fun useGemini() {
+        val shown = state.value
+        val pages = readOnPhone?.takeIf { it.documentHash == shown.source?.documentHash } ?: return
+        val asked = pages.copy(kind = shown.paperKind)
+        queue.run(meanwhile = asked) { asked }
+    }
+
     private suspend fun askToCover(file: StatementFile, documentHash: String): StatementImport {
         val scanned = if (file.photos > MAX_SCAN_PAGES) {
             ScannedPages.TooMany
@@ -259,14 +299,8 @@ class StatementImporter internal constructor(
             }
         }
         return when (scanned) {
-            is ScannedPages.Pages -> StatementImport.Covering(
-                scanned.pages,
-                documentHash,
-                canReadOnPhone = withContext(Dispatchers.IO) { hasTextModels(app.assets) }
-            )
-
+            is ScannedPages.Pages -> StatementImport.Covering(scanned.pages, documentHash)
             ScannedPages.TooMany -> StatementImport.Failed(StatementRead.Reason.TooManyPages)
-
             ScannedPages.Unreadable -> StatementImport.Failed(StatementRead.Reason.Picture)
         }
     }
@@ -281,26 +315,6 @@ class StatementImporter internal constructor(
 
     fun choosePageKind(kind: PaperKind) = queue.update {
         if (it is StatementImport.Covering) it.copy(kind = kind) else it
-    }
-
-    /** Reads the whole pages on the phone, covered or not, as nothing is sent. */
-    fun readOnPhone() {
-        val asked = state.value as? StatementImport.Covering ?: return
-        queue.runOnce(
-            meanwhile = StatementImport.ReadingOnPhone,
-            ask = {
-                val start = SystemClock.elapsedRealtime()
-                readPages(app.assets, asked.pages).also {
-                    val seconds = (SystemClock.elapsedRealtime() - start) / 1000f
-                    Log.i(TAG, "Read ${asked.pages.size} pages on the phone in $seconds s")
-                }
-            },
-            then = { table ->
-                table?.let { readAs(asked.kind, PaperSource(it, asked.documentHash)) }
-                    ?.takeIf { !it.isEmpty }
-                    ?: asked.copy(problem = null, isUnreadOnPhone = true)
-            }
-        )
     }
 
     /**
@@ -645,7 +659,7 @@ class StatementImporter internal constructor(
         // Everything may have been deleted meanwhile, with the import.
         if (state.value === saving) {
             if (result is ImportSaved.Done) {
-                queue.next()
+                next()
             } else {
                 giveBack(result == ImportSaved.Changed)
             }
