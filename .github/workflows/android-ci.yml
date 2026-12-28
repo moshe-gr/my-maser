@@ -5,11 +5,11 @@ on:
     branches: [main]
   pull_request:
 
-# Cancel superseded runs on the same PR. On main a run finishes, so its version reaches the
-# testers; merges that wait for it go out in order, or together with the newest one.
+# Cancel superseded runs on the same PR. Each run on main has a group of its own, so it
+# always finishes and its version reaches the testers.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -153,6 +153,10 @@ jobs:
     if: github.event_name == 'push' && github.repository == 'moshe-gr/my-maser'
     needs: [device-tests, verify]
     runs-on: ubuntu-latest
+    # One upload at a time; the others wait, and none is dropped.
+    concurrency:
+      group: distribute
+      queue: max
     timeout-minutes: 30
     permissions:
       contents: read
