@@ -42,9 +42,10 @@ class RecordsSourceTest {
     private val rates = MutableStateFlow(RATES)
     private val setup = MutableStateFlow<BalanceSetup?>(BalanceSetup(null))
     private val dismissed = MutableStateFlow(emptySet<String>())
+    private val zone = MutableStateFlow<ZoneId>(NOW.zone)
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val source =
-        RecordsSource(stored, currency, rates, setup, dismissed, scope) { NOW }
+        RecordsSource(stored, currency, rates, setup, dismissed, zone, scope) { NOW }
 
     @After
     fun tearDown() = scope.cancel()
@@ -88,7 +89,7 @@ class RecordsSourceTest {
     @Test
     fun `the chat gets the records as soon as there's a balance`() {
         val late = MutableSharedFlow<Set<String>>(replay = 1)
-        val loading = RecordsSource(stored, currency, rates, setup, late, scope) { NOW }
+        val loading = RecordsSource(stored, currency, rates, setup, late, zone, scope) { NOW }
         assertNull(loading.current.value)
         assertNull(loading.chatData())
         late.tryEmit(setOf("key"))
@@ -168,6 +169,33 @@ class RecordsSourceTest {
             listOf(400.0, 300.0),
             source.current.value!!.shown.entries.map { it.amount }
         )
+    }
+
+    @Test
+    fun `when the time zone changes, entries take the rate of their day there`() {
+        rates.value = RateTable(
+            listOf(
+                ExchangeRate(DAY.minusDays(1).toEpochDay(), "ILS", 3.0),
+                ExchangeRate(DAY.minusDays(1).toEpochDay(), "USD", 1.0),
+                ExchangeRate(DAY.toEpochDay(), "ILS", 4.0),
+                ExchangeRate(DAY.toEpochDay(), "USD", 1.0)
+            )
+        )
+        // One in the morning at home is still the day before in New York.
+        stored.value = listOf(dollars.copy(timeStamp = NOW.withHour(1).toInstant().toEpochMilli()))
+        val home = source.current.value!!
+        assertEquals(40.0, home.balance!!, 1e-9)
+
+        zone.value = ZoneId.of("America/New_York")
+        val away = source.current.value!!
+        assertEquals(30.0, away.balance!!, 1e-9)
+        assertEquals(300.0, away.shownIn("ILS").entries.single().amount, 1e-9)
+        val data = source.chatData()!!
+        assertEquals(300.0, data.shekelEntries.single().amount, 1e-9)
+        assertEquals(zone.value, data.now.zone)
+        assertEquals(NOW.toInstant(), data.now.toInstant())
+        // What was already read keeps to one zone.
+        assertEquals(400.0, home.shownIn("ILS").entries.single().amount, 1e-9)
     }
 
     @Test
