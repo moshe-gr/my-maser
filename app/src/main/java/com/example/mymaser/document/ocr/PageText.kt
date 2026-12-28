@@ -349,10 +349,13 @@ private fun PlacedCharacter.shown(isOfNumber: Boolean, isSure: Boolean): String 
     return if (isOfNumber && !isRead) UNREAD_GLYPH else text.toString()
 }
 
-/** The letters of [BALANCE_WORDS] right beside a number, on either side of it. */
+/**
+ * The letters of [BALANCE_WORDS] right beside a number, on either side of it. At an end, the number
+ * may be the next piece.
+ */
 private fun List<PlacedCharacter>.ofBalance(): Set<PlacedCharacter> {
-    fun isNumberFrom(places: IntProgression) = places.map { this[it].text }
-        .firstOrNull { !it.isWhitespace() && it !in NUMBER_MARKS }?.isDigit() == true
+    fun mayBeNumberFrom(places: IntProgression) = places.map { this[it].text }
+        .firstOrNull { !it.isWhitespace() && it !in NUMBER_MARKS }?.isDigit() != false
     val found = mutableSetOf<PlacedCharacter>()
     var start = 0
     while (start < size) {
@@ -362,7 +365,7 @@ private fun List<PlacedCharacter>.ofBalance(): Set<PlacedCharacter> {
         val text = word.joinToString("") { it.text.toString() }
         // As it's printed, a Hebrew word is from right to left.
         val isOfBalance = (text in BALANCE_WORDS || text.reversed() in BALANCE_WORDS) &&
-            (isNumberFrom(start - 1 downTo 0) || isNumberFrom(end..lastIndex))
+            (mayBeNumberFrom(start - 1 downTo 0) || mayBeNumberFrom(end..lastIndex))
         if (isOfBalance) found += word
         start = maxOf(end, start + 1)
     }

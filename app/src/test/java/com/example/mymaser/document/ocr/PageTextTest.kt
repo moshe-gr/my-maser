@@ -259,7 +259,16 @@ class PageTextTest {
             }
         // Other words may have a letter that isn't sure, beside a number too.
         assertFalse('?' in read("דגבא 12", 1).first)
-        assertFalse('?' in read("ח דגבא", 0).first)
+        assertFalse('?' in read("דג ח בא", 3).first)
+        // It's in one piece with the column beside it, and its number is in another one.
+        val name = "דגבא" + " ".repeat(8)
+
+        fun apart(sureness: Float) = lines(
+            printed(name + "ח", 0f, 50f) { if (it == name.length) sureness else 1f },
+            printed("100.00", (name.length + 2) * STEP, 50f)
+        ).single()
+        assertEquals(-10_000L, apart(1f).firstNotNullOf(::parseBalance).minor)
+        assertEquals(emptyList<Any>(), apart(0.5f).mapNotNull(::parseBalance))
     }
 
     @Test
