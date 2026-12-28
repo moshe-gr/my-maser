@@ -2,10 +2,13 @@ package com.example.mymaser.finance.statement
 
 import com.example.mymaser.ai.reading.Page
 import com.example.mymaser.document.cellsOf
+import com.example.mymaser.finance.paper.readLoans
 import java.time.LocalDate
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private val TITLES = listOf("Balance", "Credit", "Debit", "Description", "Date")
@@ -91,12 +94,90 @@ class PagesTogetherTest {
     }
 
     @Test
+    fun `the pages of a table may have another one between them`() {
+        val between = COLUMNS.map { it + 60 }
+        val titles = listOf("Balance", "Debit", "Credit", "Description", "Date")
+        val third = listOf(row(6, "50.00", "", "1,200.00"), row(7, "", "200.00", "1,400.00"))
+        // The other one's days are as far from its columns as they're from none of the first's.
+        val other = second.map { listOf(it[0], it[2], it[1], it[3], it[4]) }
+        val apart = between.mapIndexed { index, right -> if (index < 3) right + 40 else right }
+        val table = pictureTable(
+            lines(0, first, titles = TITLES) + lines(1, other, apart, titles) + lines(2, third),
+            3
+        )!!
+        assertEquals(emptyList<Int>(), table.pagesApart)
+        assertEquals(
+            listOf(-10_000L, 30_000L, -20_000L, -15_000L, 40_000L, -5_000L, 20_000L),
+            parsed(table).rows.map { it.amount }
+        )
+    }
+
+    @Test
+    fun `a page isn't moved by one column away from the others`() {
+        fun page(page: Int, columns: List<Float>, vararg rows: List<String>) =
+            lines(page, rows.toList(), columns)
+        // As the balances would have it, the page is larger than its other column and its days say.
+        val stretched = listOf(COLUMNS[0] - 20, COLUMNS[1] + 13, COLUMNS[2] + 13) + COLUMNS.drop(3)
+        val table = pictureTable(
+            lines(0, first, titles = TITLES) + page(1, stretched, *second.toTypedArray()),
+            2
+        )!!
+        val parsed = parsed(table)
+        assertEquals(listOf(-10_000L, 30_000L, -20_000L), parsed.rows.map { it.amount })
+        assertEquals(2, parsed.unread.size)
+    }
+
+    @Test
+    fun `a line without its day may be a transaction, and a page's number isn't`() {
+        assertTrue(mayBeTransaction(listOf("400", "", "Shop", "")))
+        assertTrue(mayBeTransaction(listOf("400", "Shop", "?")))
+        assertTrue(mayBeTransaction(listOf("400", "??/11/2026")))
+        assertFalse(mayBeTransaction(listOf("2", "Page")))
+        assertFalse(mayBeTransaction(listOf("2")))
+        assertFalse(mayBeTransaction(listOf("The terms are on our site", "Thank you")))
+    }
+
+    @Test
+    fun `a loan on a page whose columns are elsewhere is there without its balance`() {
+        val titles = listOf("Balance", "Payment", "Interest", "Loan name", "Date")
+
+        fun loan(day: Int, balance: String, payment: String, name: String) =
+            listOf(balance, payment, if (payment.isEmpty()) "" else "4.5%", name, "0$day/11/2026")
+        val loans = listOf(
+            loan(1, "100,000.00", "900.00", "First loan"),
+            loan(2, "200,000.00", "950.00", "Second loan")
+        )
+        val apart = COLUMNS.mapIndexed { index, right -> if (index < 3) right + 40 else right }
+        val alone = listOf(listOf("300,000.00", "", "", "Third loan", ""))
+        val table = pictureTable(lines(0, loans, titles = titles) + lines(1, alone, apart), 2)!!
+        assertEquals(
+            listOf(10_000_000L, 20_000_000L, null),
+            readLoans(table.paper)!!.loans.map { it.balance }
+        )
+    }
+
+    @Test
+    fun `a row nothing could be read of is told of, once there are titles`() {
+        val unread = List(5) { "?" }
+        val rows = first + listOf(unread) + second
+        assertEquals(1, parsed(pictureTable(lines(0, rows, titles = TITLES), 1)!!).unread.size)
+        val over = lines(0, listOf(unread, TITLES) + first + second)
+        assertEquals(0, parsed(pictureTable(over, 1)!!).unread.size)
+    }
+
+    @Test
     fun `amounts whose own title wasn't found aren't taken for another's`() {
         val titles = TITLES.map { if (it == "Credit") "" else it }
         val table = pictureTable(lines(0, first + second, titles = titles), 1)!!
         val parsed = parsed(table)
         assertEquals(listOf(-10_000L, -20_000L, -15_000L), parsed.rows.map { it.amount })
         assertEquals(2, parsed.unread.size)
+        // With only the last one missing, the others add up, and yet the last balance isn't theirs.
+        val last = listOf(row(1, "100.00", "", "900.00"), row(2, "200.00", "", "700.00")) +
+            listOf(row(3, "50.00", "", "650.00"), row(4, "", "300.00", "950.00"))
+        val ending = parsed(pictureTable(lines(0, last, titles = titles), 1)!!)
+        assertEquals(3 to 1, ending.rows.size to ending.unread.size)
+        assertEquals(SumCheck.None to null, ending.sums to ending.closing)
         // In a PDF every title is there, and may be far from its amounts.
         val printed = pdfTable(cellsOf(lines(0, first, titles = titles)))
         assertEquals(emptySet<Int>(), printed.unplaced)

@@ -43,7 +43,7 @@ internal fun charactersOf(line: LineScores, alphabet: String): List<LineCharacte
         }
         if (best != 0) {
             val sureness = line.surenessOf(from, best)
-            val seen = LineCharacter(alphabet[best - 1], (strip + 0.5f) / line.strips, sureness)
+            val seen = LineCharacter(alphabet[best - 1], line.placeOf(strip, best), sureness)
             if (best != before) {
                 characters += seen
             } else if (sureness > characters.last().sureness) {
@@ -55,9 +55,20 @@ internal fun charactersOf(line: LineScores, alphabet: String): List<LineCharacte
     return characters
 }
 
-private fun LineScores.surenessOf(from: Int, best: Int): Float {
-    val highest = scores[from + best]
+/**
+ * How far along the line the letter [seen] surest at [strip] is. One between two strips is seen a
+ * little in both, and digits may only be a few strips wide.
+ */
+private fun LineScores.placeOf(strip: Int, seen: Int): Float {
+    val near = maxOf(strip - 1, 0)..minOf(strip + 1, strips - 1)
+    val shares = near.map { surenessOf(it * choices, seen) }
+    val middle = near.zip(shares) { at, share -> (at + 0.5f) * share }.sum() / shares.sum()
+    return middle / strips
+}
+
+private fun LineScores.surenessOf(from: Int, seen: Int): Float {
+    val own = scores[from + seen]
     var total = 0f
-    for (choice in 0 until choices) total += exp(scores[from + choice] - highest)
+    for (choice in 0 until choices) total += exp(scores[from + choice] - own)
     return 1 / total
 }

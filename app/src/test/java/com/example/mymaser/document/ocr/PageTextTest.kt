@@ -3,7 +3,9 @@ package com.example.mymaser.document.ocr
 import com.example.mymaser.document.UNREAD_GLYPH
 import com.example.mymaser.document.cellsOf
 import kotlin.math.cos
+import kotlin.math.ln
 import kotlin.math.sin
+import kotlin.math.tan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,6 +42,9 @@ private fun printed(
     )
 }
 
+/** The same, though it seems to run down by so many radians. */
+private fun ReadPiece.leaning(angle: Float) = copy(piece = piece.copy(angle = angle))
+
 private fun lines(vararg pieces: ReadPiece): List<List<String>> =
     cellsOf(glyphsOf(0, pieces.toList())).groupBy { it.y }.values.map { line ->
         line.map { it.text }
@@ -63,9 +68,19 @@ class PageTextTest {
         val line = scores(one to 9f, one to 20f, 0 to 20f, one to 20f, two to 20f, 0 to 20f)
         val read = charactersOf(line, ALPHABET)
         assertEquals("112", read.map { it.text }.joinToString(""))
-        // Where it's surest.
-        assertEquals(1.5f / 6, read.first().place, 0.001f)
+        // In the middle of where it's seen.
+        assertEquals(1f / 6, read.first().place, 0.001f)
         assertTrue(read.all { it.sureness > 0.99f })
+    }
+
+    @Test
+    fun `a letter between two strips is placed between them`() {
+        val one = ALPHABET.indexOf('1') + 1
+        // Surest in the second strip, and a third as likely as nothing in the one after it.
+        val line = scores(0 to 20f, one to 20f, 0 to 20f)
+        line.scores[2 * line.choices + one] = 20f - ln(3f)
+        val read = charactersOf(line, ALPHABET).single()
+        assertEquals((1.5f + 2.5f * 0.25f) / 1.25f / 3, read.place, 0.001f)
     }
 
     @Test
@@ -141,6 +156,22 @@ class PageTextTest {
     }
 
     @Test
+    fun `long names beside short amounts on a bent page don't make them unsure`() {
+        // Each side runs its own way, as on a page bent in the middle, and the rows are level.
+        val pieces = List(12) { row ->
+            val top = 100f + row * 24f
+            listOf(
+                printed("${10 + row}.00", 0f, top).leaning(-0.1f),
+                printed("אבגד אבגד", 900f, top).leaning(0.1f)
+            )
+        }.flatten()
+        assertEquals(
+            List(12) { listOf("${10 + it}.00", "דגבא דגבא") },
+            lines(*pieces.toTypedArray())
+        )
+    }
+
+    @Test
     fun `characters far apart aren't joined into one number`() {
         fun read(vararg parts: Pair<String, Float>): List<String> {
             val pieces = parts.map { [text, left] -> printed(text, left, 50f) }
@@ -182,6 +213,7 @@ class PageTextTest {
         assertEquals("1?234", read("1.234", 1))
         assertEquals("1?234.50", read("1,234.50", 1))
         assertEquals("?150.00", read("-150.00", 0))
+        assertEquals("?150.00", read("+150.00", 0))
         assertEquals("01?12", read("01/12", 2))
         // Not beside a digit, it's no more than a mark in a text.
         assertEquals("א.ב", read("ב.א", 1))
@@ -207,6 +239,14 @@ class PageTextTest {
         // As wide as the text there, at 5.5 points for each letter.
         assertEquals(4 * 5.5f, glyph.width, 0.1f)
         assertEquals(emptyList<List<String>>(), lines(stain))
+        // A row of a table is there all the same.
+        val row = listOf(0f, 200f, 400f).map {
+            printed("אבגד", it, 200f).copy(characters = emptyList(), isUnread = true)
+        }
+        assertEquals(
+            listOf(listOf("150.00", "דגבא"), listOf("?", "?", "?")),
+            lines(amount, name, *row.toTypedArray())
+        )
     }
 
     @Test
@@ -277,6 +317,24 @@ class PageTextTest {
         val [x, y] = cut.onPage(0.5f)
         assertEquals(150f, x, 1f)
         assertEquals(100f, y, 1f)
+    }
+
+    @Test
+    fun `short text is as tilted as all of it is, whatever stands out`() {
+        val tilt = 0.03f
+        // Digits, with a higher one at one end and a comma below the line at the other.
+        val map = TextMap(
+            120,
+            60,
+            FloatArray(120 * 60) {
+                val x = it % 120
+                val y = it / 120 - 25 - tilt * x
+                val top = if (x in 78..79) -2 else 0
+                val bottom = if (x in 40..41) 14 else 12
+                if (x in 30..80 && y >= top && y < bottom) 0.9f else 0f
+            }
+        )
+        assertEquals(tilt, tan(textPieces(map, 120, 60).single().angle), 0.01f)
     }
 
     @Test

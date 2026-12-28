@@ -182,6 +182,8 @@ sealed interface StatementImport {
             get() = total?.takeIf { kind == LoanPaperKind.Balance }
                 ?.let { all -> abs(all - loans.sumOf { typedToMinor(it.balance) ?: 0L }) }
 
+        fun choosing(kind: LoanPaperKind) = copy(kind = kind, isEdited = true)
+
         fun changing(index: Int, change: (LoanDraft) -> LoanDraft) = copy(
             loans = loans.mapIndexed { i, loan -> if (i == index) change(loan) else loan },
             isEdited = true
@@ -219,6 +221,9 @@ sealed interface StatementImport {
     ) : StatementImport {
         fun changing(change: (PayslipDraft) -> PayslipDraft) =
             copy(draft = change(draft), isEdited = true)
+
+        /** Null is to keep it beside the ones of the same month. */
+        fun replacing(id: Long?) = copy(replaces = id, isAnother = id == null, isEdited = true)
 
         /** What to save among those already [kept], or null while something isn't answered yet. */
         fun toSave(kept: List<PayslipWithDeposits>): PayslipToSave? {

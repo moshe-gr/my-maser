@@ -69,8 +69,11 @@ private const val WIDE_LETTER = 1.25f
 /** A digit the reader is less sure of than this isn't taken for read, nor a mark beside one. */
 private const val SURE_DIGIT = 0.6f
 
+/** A transaction has at least a day, a name and an amount. */
+private const val MIN_ROW = 3
+
 /** What makes another amount or day of the digits beside it. */
-private const val NUMBER_MARKS = ".,-−–/()"
+private const val NUMBER_MARKS = ".,+-−–/()"
 
 /** Vowel points, which no statement needs. */
 private val POINTS = '\u0591'..'\u05C7'
@@ -133,8 +136,9 @@ internal fun glyphsOf(page: Int, read: List<ReadPiece>): List<PdfGlyph> {
             characters = characters
         )
     }
-    // A stain by itself is no text.
-    val lines = linesOf(placed).filter { line -> line.any { !it.isUnread } }
+    // A stain or two by themselves are no text, but a whole row that couldn't be read is told of.
+    val lines = linesOf(placed)
+        .filter { line -> line.size >= MIN_ROW || line.any { !it.isUnread } }
         .map { line -> line.sortedBy { it.left } }
     var above = Float.NEGATIVE_INFINITY
     // Each piece is a little higher or lower than the next, though they're on one line.
@@ -211,10 +215,15 @@ private fun linesOf(pieces: List<PlacedPiece>): List<List<PlacedPiece>> {
  */
 private fun areOnOneLine(one: PlacedPiece, next: PlacedPiece, others: List<PlacedPiece>): Boolean {
     val y = (one.y + next.y) / 2
+    val middle = (one.center + next.center) / 2
     val around = others + one + next
+    // Both sides count the same: where one has longer texts, a bend would seem a tilt.
+    val sides = around.partition { it.center < middle }.toList()
     // Tilted all along the line, or bent so that it runs differently at each end.
-    val leans =
-        listOf(leanAt(y, around), listOf(one, next).map { leanAt(y, around, it.center) }.average())
+    val leans = listOf(
+        sides.map { leanAt(y, it) }.average(),
+        listOf(one, next).map { leanAt(y, around, it.center) }.average()
+    )
     val down = next.y - one.y
     val off =
         leans.maxOf { maxOf(abs(down), abs(down - it * (next.center - one.center)).toFloat()) }

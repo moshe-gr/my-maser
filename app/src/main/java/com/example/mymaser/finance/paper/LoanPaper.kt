@@ -9,6 +9,7 @@ import com.example.mymaser.finance.statement.dateOrder
 import com.example.mymaser.finance.statement.datesIn
 import com.example.mymaser.finance.statement.institutionIn
 import com.example.mymaser.finance.statement.isDate
+import com.example.mymaser.finance.statement.isPrintedBalance
 import com.example.mymaser.finance.statement.parseMoney
 import com.example.mymaser.finance.statement.readDate
 import com.example.mymaser.finance.statement.visible
@@ -651,9 +652,15 @@ private fun Paper.trackTable(order: DateOrder): Tracks? {
             break
         }
         if (!isInPlace) {
-            // Only its name is surely what it is.
-            val name = line.first().text.takeIf(LETTERS::containsMatchIn)?.let(::nameIn)
-            if (isShifted(header, at)) loans += ReadLoan(name)
+            // Only its name is surely what it is. In print, a Hebrew line begins at its right end.
+            val start = if (isPrinted && hasHebrew) line.last() else line.first()
+            val name = start.text.takeIf(LETTERS::containsMatchIn)?.let(::nameIn)
+            // It may have no more than a balance beside that.
+            val isLoan = isShifted(header, at) || (
+                isOfOtherFrame(header, at) && line.any { LETTERS.containsMatchIn(it.text) } &&
+                    line.any { isPrintedBalance(it.text) || isUnreadable(it.text) }
+                )
+            if (isLoan) loans += ReadLoan(name)
             continue
         }
         // A number may be printed where the names are.

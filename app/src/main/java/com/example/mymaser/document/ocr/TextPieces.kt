@@ -190,8 +190,9 @@ private fun TextPiece.level(): TextPiece =
     if (angle > QUARTER / 2) copy(width = height, height = width, angle = angle - QUARTER) else this
 
 /**
- * The piece along the bend of its own text. A rectangle around a bent line is higher than the line,
- * so its height is that of the text alone then.
+ * The piece along its own text, and along its bend if it has one. The rectangle around a short text
+ * lies along whichever two of its pixels stand out, which is off by as much as a page is tilted. A
+ * rectangle around a bent line is higher than the line, so its height is that of the text alone then.
  */
 private fun TextPiece.bentLike(group: Group): TextPiece {
     if (width < LONG_PIECE * height / 2) return this
@@ -206,8 +207,9 @@ private fun TextPiece.bentLike(group: Group): TextPiece {
     val curve = curveOf(inner)
     val heights = group.columns.values.map { it.last - it.first + 1f }.sorted()
     val text = heights[heights.size / 2]
-    if (width < LONG_PIECE * text) return this
-    if (abs(curve.bend) * width * width / 4 < LEAST_BEND * text) return this
+    if (width < LONG_PIECE * text || abs(curve.bend) * width * width / 4 < LEAST_BEND * text) {
+        return copy(angle = angle + atan(slopeOf(inner)).toFloat())
+    }
     // How far off the center itself is, and then the text is level where the curve is.
     val down = inner.map { [x, y] -> y - curve.at(x) }.average().toFloat()
     return TextPiece(

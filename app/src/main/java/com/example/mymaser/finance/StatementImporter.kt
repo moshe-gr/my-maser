@@ -233,7 +233,7 @@ class StatementImporter internal constructor(
         )
     }
 
-    fun chooseLoanPaper(kind: LoanPaperKind) = updateLoans { it.copy(kind = kind) }
+    fun chooseLoanPaper(kind: LoanPaperKind) = updateLoans { it.choosing(kind) }
 
     fun changeLoan(index: Int, change: (LoanDraft) -> LoanDraft) =
         updateLoans { it.changing(index, change) }
@@ -263,8 +263,7 @@ class StatementImporter internal constructor(
     fun changePayslip(change: (PayslipDraft) -> PayslipDraft) =
         updatePayslip { it.changing(change) }
 
-    /** Null is to keep it beside the ones of the same month. */
-    fun replacePayslip(id: Long?) = updatePayslip { it.copy(replaces = id, isAnother = id == null) }
+    fun replacePayslip(id: Long?) = updatePayslip { it.replacing(id) }
 
     /** The one to replace was of data that's gone, so the user chooses among those there are now. */
     private fun askedAgain(shown: StatementImport.PayslipReview) =

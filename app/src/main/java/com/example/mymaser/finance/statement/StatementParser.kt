@@ -156,9 +156,19 @@ private fun isLikeTransaction(row: List<String>, isReadOnPhone: Boolean = false)
     return amounts > 1 || (amounts == 1 && row.any(::isDay))
 }
 
-/** The same for a line whose titles can't be told, so that a whole number may be an amount too. */
-internal fun mayBeTransaction(row: List<String>): Boolean = isLikeTransaction(row) ||
-    (row.any(::isDay) && row.any { !isDay(it) && parseMoney(it) != null })
+/**
+ * The same for a line whose titles can't be told, so that a whole number may be an amount too. It's
+ * beside a day, or beside a name when the day is missing.
+ */
+internal fun mayBeTransaction(row: List<String>): Boolean = isLikeTransaction(row) || (
+    row.any { !isDay(it) && parseMoney(it) != null } &&
+        row.any { isDay(it) || isUnreadable(it) || isName(it) }
+    )
+
+private val PAGE_WORD = Regex("(?<!\\p{L})(?:עמוד|דף|page)(?!\\p{L})", RegexOption.IGNORE_CASE)
+
+private fun isName(text: String): Boolean =
+    text.any(Char::isLetter) && parseMoney(text) == null && !PAGE_WORD.containsMatchIn(text)
 
 /**
  * Whether a line over the titles, such as `Charged on 02/12/2026: 40.00`, tells of the statement and
@@ -246,7 +256,8 @@ internal fun TableFacts.parse(
     val balances = checkBalances(rows)
     val sums = balances?.check?.takeIf { it != SumCheck.None } ?: reader.totals()
     // Without a whole page, that the others add up says nothing, and the last balance may be on it.
-    val isWhole = !reader.hasPageBefore && table.emptyPages.isEmpty() && table.pagesApart.isEmpty()
+    val isWhole = !reader.hasPageBefore && table.emptyPages.isEmpty() &&
+        table.unplaced.none { mayBeTransaction(table.rows[it]) }
     val proven = if (isWhole) reader.proven + balances?.proven.orEmpty() else emptySet()
     return ParsedStatement(
         kind = shownKind,

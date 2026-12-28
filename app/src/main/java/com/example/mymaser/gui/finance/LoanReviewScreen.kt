@@ -143,6 +143,7 @@ private fun PaperChoice(
 private fun LoanFindings(state: StatementImport.LoanReview) {
     if (state.layout != null) {
         Finding(Icons.Outlined.Info, stringResource(R.string.finance_loan_unread))
+        MissingPages(state.table, isTable = false)
         return
     }
     if (state.table.isFromPictures) {

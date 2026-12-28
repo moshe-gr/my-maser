@@ -1,6 +1,8 @@
 package com.example.mymaser.document.ocr
 
 import ai.onnxruntime.OrtException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -85,7 +87,19 @@ class PageReaderTest {
         val whileFinding = cancelled { job -> FakeModels(onFind = { job.cancel() }) }
         assertEquals(1 to 0, whileFinding.found.get() to whileFinding.read.get())
         // Also while it's found out which way up it is; four lines are read at once.
-        val whileReading = cancelled { job -> FakeModels(onRead = { if (it == 1) job.cancel() }) }
+        val isCancelled = CountDownLatch(1)
+        val whileReading = cancelled { job ->
+            FakeModels(
+                onRead = {
+                    if (it == 1) {
+                        job.cancel()
+                        isCancelled.countDown()
+                    }
+                    // None of the others is done, and goes on to another line, before that.
+                    assertTrue(isCancelled.await(1, TimeUnit.MINUTES))
+                }
+            )
+        }
         assertTrue("${whileReading.read.get()}", whileReading.read.get() <= 4)
     }
 

@@ -285,7 +285,7 @@ class LoanReviewTest {
     fun `only what the user changed is lost by reading it again`() {
         val shown = review(LoanPaperKind.Balance, LoanDraft(currency = "ILS"))
         assertFalse(shown.isEdited)
-        assertFalse(shown.copy(kind = LoanPaperKind.Terms).isEdited)
+        assertTrue(shown.choosing(LoanPaperKind.Terms).isEdited)
         assertTrue(shown.changing(0) { it.copy(name = "Mine") }.isEdited)
     }
 

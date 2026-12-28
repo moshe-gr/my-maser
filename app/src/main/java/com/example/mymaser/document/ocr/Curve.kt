@@ -39,6 +39,13 @@ internal fun curveOf(line: List<Pair<Float, Float>>): Curve {
     )
 }
 
+/** The slope of the straight line that best fits a [line], as in [curveOf]. */
+internal fun slopeOf(line: List<Pair<Float, Float>>): Double {
+    val place = line.map { it.first.toDouble() }.average()
+    val places = line.sumOf { (it.first - place) * (it.first - place) }
+    return if (places == 0.0) 0.0 else line.sumOf { (it.first - place) * it.second } / places
+}
+
 /**
  * How the lines of a page run, in points from its middle. All are tilted and bent like [curve], and
  * in a photo taken from the side each is tilted by [twist] more for every point it's farther down.

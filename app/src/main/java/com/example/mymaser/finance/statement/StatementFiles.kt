@@ -3,6 +3,7 @@ package com.example.mymaser.finance.statement
 import com.example.mymaser.document.PdfGlyph
 import com.example.mymaser.document.PdfOpen
 import com.example.mymaser.document.PdfUnlocker
+import com.example.mymaser.document.UNREADABLE_CELL
 import com.example.mymaser.document.cellsOf
 import com.example.mymaser.finance.paper.paperOf
 
@@ -88,7 +89,7 @@ private fun readPdf(
 /** The table that the phone read off [pages] pictures, or null when they hold hardly any text. */
 internal fun pictureTable(glyphs: List<PdfGlyph>, pages: Int): StatementTable? {
     val cells = cellsOf(glyphs)
-    if (cells.size < MIN_PDF_CELLS) return null
+    if (cells.count { it.text != UNREADABLE_CELL } < MIN_PDF_CELLS) return null
     val read = cells.filter { cell -> cell.text.any(Char::isLetterOrDigit) }.map { it.page }.toSet()
     val together = together(cells)
     return pdfTable(together.cells, together.frames).copy(

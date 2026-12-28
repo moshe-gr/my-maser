@@ -245,7 +245,7 @@ private fun <C> Paper.titlesOf(at: Int, count: Int, labels: Labels<C>): PaperHea
 internal fun Paper.isInPlace(header: PaperHeader<*>, at: Int): Boolean =
     (widths == null || widths[at] == header.width) && !isOfOtherFrame(header, at)
 
-private fun Paper.isOfOtherFrame(header: PaperHeader<*>, at: Int): Boolean =
+internal fun Paper.isOfOtherFrame(header: PaperHeader<*>, at: Int): Boolean =
     frames != null && frames[at] != header.frame
 
 /** Whether [text] is a value, or was one that couldn't be read. */

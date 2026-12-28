@@ -57,7 +57,8 @@ internal fun pdfTable(cells: List<PdfCell>, frames: Map<Int, Int>? = null): Stat
     if (printed.size > MAX_ROWS) {
         return StatementTable(printed.take(MAX_ROWS + 1).map { it.texts() })
     }
-    val titled = withLikelyTitles(withJoinedTitles(withSplitTitles(printed)))
+    val titled =
+        withTitlesAgain(withLikelyTitles(withJoinedTitles(withSplitTitles(printed))), frames)
     val lines = withJoinedNames(withSplitCells(titled, frames), frames)
     val titles = lines.titles(frames)
     val first = lines.indexOfFirst { it.isTitles }
@@ -82,6 +83,23 @@ internal fun pdfTable(cells: List<PdfCell>, frames: Map<Int, Int>? = null): Stat
         unplaced = unplaced,
         pagesApart = apart.map { lines[it].cells.first().page + 1 }.distinct()
     )
+}
+
+/**
+ * With the titles of a frame once more where it goes on after another one's, as if they were printed
+ * there too.
+ */
+private fun withTitlesAgain(lines: List<PdfLine>, frames: Map<Int, Int>?): List<PdfLine> {
+    if (frames == null) return lines
+    val titles = mutableMapOf<Int, PdfLine>()
+    var shown: Int? = null
+    return lines.flatMap { line ->
+        val frame = frames.getValue(line.cells.first().page)
+        val again = titles[frame].takeIf { frame != shown && !line.isTitles }
+        if (line.isTitles) titles[frame] = line
+        if (line.isTitles || again != null) shown = frame
+        listOfNotNull(again, line)
+    }
 }
 
 /** The titles that each line is under; null before any, and where they're of another frame. */

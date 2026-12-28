@@ -131,6 +131,11 @@ private fun PageColumns.moveTo(before: PageColumns): Move? {
     val rough = Move(scale, there - anchor * scale)
 
     fun mostOff(column: ValueColumn) = COLUMN_OFF + OFF_BY_DISTANCE * abs(column.right - there)
+
+    fun ValueColumn.isAt(other: ValueColumn, move: Move): Boolean {
+        val column = moved(move)
+        return other.distanceTo(column) <= mostOff(column)
+    }
     val pairs = values.map { own ->
         val column = own.moved(rough)
         val near = before.values.filter { it.distanceTo(column) <= 2 * mostOff(column) }
@@ -140,16 +145,14 @@ private fun PageColumns.moveTo(before: PageColumns): Move? {
     }
     val same = pairs.filter { it.second != null }
     if (same.isEmpty()) return null
-    // The rest may be columns with nothing in them before, and then there's a title for them.
-    val isNew = pairs.filter { it.second == null }
-        .any { [own, _] -> before.titles.none { it.isOver(own.moved(rough)) } }
-    if (isNew) return null
     val otherDays = days.zip(before.days).dropLast(1)
-    val isOff = otherDays.any { [own, other] ->
-        val column = own.moved(rough)
-        other.distanceTo(column) > mostOff(column)
-    }
-    if (isOff) return null
+
+    /** The columns that agree with none may have had nothing in them before, but have a title. */
+    fun agrees(move: Move) = otherDays.all { [own, other] -> own.isAt(other, move) } &&
+        pairs.all { [own, other] ->
+            other?.let { own.isAt(it, move) } ?: before.titles.any { it.isOver(own.moved(move)) }
+        }
+    if (!agrees(rough)) return null
     // The farther it is from the days, the better a column tells how much larger the page is.
     val [own, other] = same.maxBy { abs(it.first.right - anchor) }
     val exact = other?.let {
@@ -157,5 +160,6 @@ private fun PageColumns.moveTo(before: PageColumns): Move? {
             .map { side -> (side(it) - there) / (side(own) - anchor) }
             .minBy { abs(it - scale) }
     } ?: scale
-    return Move(exact, there - anchor * exact).takeIf { exact in SCALES }
+    // By one column alone, others may be farther off than they were.
+    return Move(exact, there - anchor * exact).takeIf { exact in SCALES && agrees(it) }
 }

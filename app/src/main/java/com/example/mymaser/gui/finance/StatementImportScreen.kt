@@ -709,6 +709,12 @@ private fun SignChoice(
 internal fun PictureFindings(table: StatementTable, isTable: Boolean = true) {
     if (!table.isFromPictures) return
     Finding(Icons.Outlined.Info, stringResource(R.string.finance_from_pictures))
+    MissingPages(table, isTable)
+}
+
+/** The pages of pictures that nothing, or no table, could be read on. */
+@Composable
+internal fun MissingPages(table: StatementTable, isTable: Boolean) {
     listOf(
         table.emptyPages to R.plurals.finance_empty_pages,
         table.pagesApart.filter { isTable } to R.plurals.finance_pages_apart
