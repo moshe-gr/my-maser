@@ -5,8 +5,8 @@ Mission: find coroutine, Flow, thread and shared-state mistakes — races, lost 
 
 ## App specifics
 
-- `HistoryViewModel.runChange { }` launches in `viewModelScope` and runs the change in `NonCancellable` so writes complete even if the screen goes away.
-- `CurrencyRepository.ensureRates()` is serialised with a `Mutex`; it's called from `HistoryViewModel.init` (on every change of currencies/oldest entry), Settings and `ReminderWorker`.
+- `RecordChanges.start { }` runs changes to the records in a scope of the process, so they and their undo complete even if the screen goes away. Its `suspend` functions are only for use inside it: from `viewModelScope` they could be cancelled halfway. Other writes use `ViewModel.runChange { }` (`core/ViewModels.kt`): `viewModelScope` with `NonCancellable`.
+- `CurrencyRepository.ensureRates()` is serialised with a `Mutex`; it's called from `HomeViewModel.init` (on every change of currencies/oldest entry), Settings and `ReminderWorker`.
 - `GmailImportWorker.doWork` holds a companion `Mutex` (`runLock`) so the daily and "check now" runs never overlap (same process). Unique work names + `KEEP` policies.
 - `ReminderReceiver` uses `goAsync()` + `CoroutineScope(Dispatchers.IO)` + `finally { pending.finish() }`.
 - `silentGmailToken`/`clearGmailToken` bridge Play Services `Task`s with `suspendCancellableCoroutine`.

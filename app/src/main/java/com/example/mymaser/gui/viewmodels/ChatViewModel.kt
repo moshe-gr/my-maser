@@ -39,18 +39,24 @@ import com.example.mymaser.ai.readFiles
 import com.example.mymaser.ai.reviewChanges
 import com.example.mymaser.ai.savedAdds
 import com.example.mymaser.ai.sentBytes
+import com.example.mymaser.core.WhileShown
 import com.example.mymaser.document.MIME_PDF
 import com.example.mymaser.document.displayName
+import com.example.mymaser.history.EntryWarning
+import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.claimedTaxYearsFlow
 import com.example.mymaser.history.dismissedPredictionsFlow
 import com.example.mymaser.preferences.aiEnabledFlow
 import com.example.mymaser.preferences.maserBasisFlow
 import com.example.mymaser.preferences.maserPercentageFlow
+import com.example.mymaser.records.Notice
+import com.example.mymaser.records.Notices
+import com.example.mymaser.records.RecordChanges
+import com.example.mymaser.records.RecordsSource
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -107,9 +113,19 @@ internal fun ChatMessage.Answer.withSaved(chosen: ChosenChanges, applied: Applie
     saving = false
 )
 
-/** The answer once the change to each of the [undone] entries was taken back. */
+/**
+ * Goes back to what was saved [before], as an earlier part of the answer may still be. The ids of
+ * added entries stay known: one the user edited since is kept, and one that's gone is offered
+ * again anyway. Of the changed ones only those [undone] are forgotten.
+ */
 internal fun ChatMessage.Answer.withUndone(before: ChatMessage.Answer, undone: Set<Int>) =
     copy(saved = before.saved, savedEdits = savedEdits - (undone - before.savedEdits))
+
+/** Whether a day to be reminded on was saved, other than one that was there before. */
+internal val AppliedChanges.setsReminder: Boolean
+    get() = added.any { it.followUpOn != null } || edits.any { [before, after] ->
+        after.followUpOn != null && after.followUpOn != before.followUpOn
+    }
 
 /** How an attached file is shown; [name] is null when the phone doesn't give one. */
 data class ChatFile(val name: String?, val isPdf: Boolean)
@@ -153,6 +169,9 @@ data class OpenReview(val message: Int?, val review: ChangeReview)
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application
+    private val source = RecordsSource.getInstance(application)
+    private val changes = RecordChanges.getInstance(application)
+    private val notices = Notices.instance
     private val chat: AiChat = GeminiChat(application)
     private val questions =
         RecordQuestions(GeminiQueryPlanner(application), StoredPatterns(application)) {
@@ -178,7 +197,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             mostAsked(patterns, withSettings(data))
         }
             .flowOn(Dispatchers.Default)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            .stateIn(viewModelScope, WhileShown, emptyList())
 
     private val _review = MutableStateFlow<OpenReview?>(null)
 
@@ -193,8 +212,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val busy get() = _thinking.value || _draft.value.reading
 
-    fun loadMostAsked(data: ChatData?) {
-        if (data != null) askedAbout.value = data
+    /** The records as they are, which may change while an answer is on its way. */
+    private fun data(): ChatData? = source.chatData()
+
+    fun loadMostAsked() {
+        data()?.let { askedAbout.value = it }
     }
 
     /** Reads picked or scanned files on the phone; they're sent only with the next question. */
@@ -277,30 +299,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _draft.update { it.copy(attachments = it.attachments - attachment) }
 
     /** Asks the last question again after it failed, with its files, which went back to the draft. */
-    fun retry(data: () -> ChatData?, describe: (QueryAnswer) -> String) {
+    fun retry(describe: (QueryAnswer) -> String) {
         val messages = _messages.value
         if (messages.lastOrNull() !is ChatMessage.Problem || busy) return
         val question = messages.dropLast(1).lastOrNull() as? ChatMessage.Question ?: return
         _messages.value = messages.dropLast(2)
-        ask(question.text, data, describe.takeUnless { withoutForm })
+        ask(question.text, describe.takeUnless { withoutForm })
     }
 
     /**
      * [describe] puts an answer the phone worked out into words; without it the question goes
-     * straight to the conversation with Gemini. [data] gives the records as they are, as they may
-     * change while the answer is on its way.
+     * straight to the conversation with Gemini.
      */
-    fun ask(question: String, data: () -> ChatData?, describe: ((QueryAnswer) -> String)?) {
+    fun ask(question: String, describe: ((QueryAnswer) -> String)?) {
         val text = question.trim()
         if (text.isEmpty() || busy) return
         val sent = _draft.value
         _draft.value = ChatDraft()
         _messages.update { it + ChatMessage.Question(text, sent.attachments.map { a -> a.file }) }
-        send(text, sent, data, describe)
+        send(text, sent, describe)
     }
 
     /** Asks the last question again in the conversation with Gemini, as its form was wrong. */
-    fun askInstead(data: () -> ChatData?) {
+    fun askInstead() {
         val last = _messages.value.lastOrNull() as? ChatMessage.Answer
         if (last?.result == null || last.isUsed || busy) return
         val current = data() ?: return
@@ -309,14 +330,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         chat.forgetLast()
         viewModelScope.launch { questions.misunderstood(current) }
         _messages.update { it.dropLast(1) }
-        send(question.text, ChatDraft(), data, describe = null)
+        send(question.text, ChatDraft(), describe = null)
     }
 
     /**
      * Answers the last question about [name], picked from the names suggested for it. What the
      * phone can't answer about it either goes on to Gemini.
      */
-    fun askAbout(name: String, data: () -> ChatData?, describe: (QueryAnswer) -> String) {
+    fun askAbout(name: String, describe: (QueryAnswer) -> String) {
         val unknown = lastResult() as? QueryAnswer.UnknownName ?: return
         if (busy) return
         val now = data() ?: return
@@ -332,12 +353,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (answer == null) {
                 val meant = unknown.askedAbout(question.text, name)
                 _messages.update { it.dropLast(2) + ChatMessage.Question(meant) }
-                send(meant, ChatDraft(), data, describe = null)
+                send(meant, ChatDraft(), describe = null)
                 return@launch
             }
             val reply = remembered(question.text, answer, current, describe)
             _messages.update { it.dropLast(1) + reply }
-            openIfAsked(reply, data)
+            openIfAsked(reply)
             _thinking.value = false
         }
     }
@@ -366,15 +387,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * Answers one of the suggested questions on the phone, in the words [describe] gives. With files
      * attached the question may be about them, so it's asked like any other.
      */
-    fun askSuggested(
-        question: SuggestedQuestion,
-        text: String,
-        data: () -> ChatData?,
-        describe: (QueryAnswer) -> String
-    ) {
+    fun askSuggested(question: SuggestedQuestion, text: String, describe: (QueryAnswer) -> String) {
         val now = data()
         if (now == null || _draft.value.attachments.isNotEmpty()) {
-            ask(text, data, describe)
+            ask(text, describe)
             return
         }
         if (busy) return
@@ -393,12 +409,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun send(
-        text: String,
-        sent: ChatDraft,
-        data: () -> ChatData?,
-        describe: ((QueryAnswer) -> String)?
-    ) {
+    private fun send(text: String, sent: ChatDraft, describe: ((QueryAnswer) -> String)?) {
         _thinking.value = true
         withoutForm = describe == null
         viewModelScope.launch {
@@ -412,7 +423,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (reply is ChatMessage.Problem) _draft.value = sent
             _messages.update { it + reply }
             _thinking.value = false
-            openIfAsked(reply, data)
+            openIfAsked(reply)
         }
     }
 
@@ -420,10 +431,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * A change the user asked for opens right away, as reviewing it is all that's left to do,
      * unless they opened another review meanwhile. Its own button opens it then.
      */
-    private fun openIfAsked(reply: ChatMessage, data: () -> ChatData?) {
+    private fun openIfAsked(reply: ChatMessage) {
         if (_review.value != null || opening?.isActive == true) return
         if ((reply as? ChatMessage.Answer)?.result is QueryAnswer.Changes) {
-            openReview(_messages.value.lastIndex, data())
+            openReview(_messages.value.lastIndex)
         }
     }
 
@@ -460,17 +471,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Opens the changes the answer at [index] suggests, checked against the records as they are. */
-    fun openReview(index: Int, data: ChatData?) {
+    fun openReview(index: Int) {
         val answer = _messages.value.getOrNull(index) as? ChatMessage.Answer
-        openReview(answer?.proposal ?: return, data, message = index)
+        openReview(answer?.proposal ?: return, message = index)
     }
 
     /** Opens changes that a button under the last answer suggests, which count as saved from it. */
-    fun openFromAnswer(proposal: ChatProposal, data: ChatData?) =
-        openReview(proposal, data, message = _messages.value.lastIndex)
+    fun openFromAnswer(proposal: ChatProposal) =
+        openReview(proposal, message = _messages.value.lastIndex)
 
     /** Opens changes that a card suggests, or a button under the answer at [message]. */
-    fun openReview(proposal: ChatProposal, data: ChatData?, message: Int? = null) {
+    fun openReview(proposal: ChatProposal, message: Int? = null) {
+        val data = data()
         val answer = message?.let { _messages.value.getOrNull(it) as? ChatMessage.Answer }
         if (data == null || answer?.saving == true) return
         opening?.cancel()
@@ -489,43 +501,61 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Opens a reminder about the entry [id] on [day] for review. */
-    fun remind(id: Int, day: LocalDate, data: ChatData?) {
-        if (data == null) return
-        openFromAnswer(data.marking(listOf(id), EntryPatch(remindOn = day)), data)
+    fun remind(id: Int, day: LocalDate) {
+        val data = data() ?: return
+        openFromAnswer(data.marking(listOf(id), EntryPatch(remindOn = day)))
     }
 
     fun closeReview() {
         _review.value = null
     }
 
-    /** Closes the review to save it; false when it already was, so a double tap saves it once. */
-    fun finishReview(): Boolean {
+    fun check(entry: NewEntry): EntryWarning? = source.check(entry)
+
+    /** Closes the review and saves what was [chosen] in it, once even if it's tapped twice. */
+    fun saveReview(chosen: ChosenChanges) {
         // From a double tap on the answer: it would offer what's being saved again.
         opening?.cancel()
-        val open = _review.getAndUpdate { null } ?: return false
-        open.message?.let { index ->
-            _messages.update { it.withAnswer(index) { answer -> answer.copy(saving = true) } }
+        val message = (_review.getAndUpdate { null } ?: return).message
+        if (message != null) {
+            _messages.update { it.withAnswer(message) { answer -> answer.copy(saving = true) } }
         }
-        return true
+        val messages = _messages
+        changes.start {
+            val applied = applyChanges(chosen)
+            val before = message?.let { markSaved(it, chosen, applied) }
+            if (applied.size == 0) {
+                notices.post(Notice.NamesNotSaved)
+                return@start
+            }
+            val withNames = applied.links == chosen.links.size
+            notices.post(Notice.ChangesSaved(applied.size, withNames)) {
+                start {
+                    val undone = undoChanges(applied)
+                    if (message != null && before != null) {
+                        messages.update {
+                            it.withAnswer(message) { answer -> answer.withUndone(before, undone) }
+                        }
+                    }
+                }
+            }
+            if (applied.setsReminder) notices.checkReminders(app)
+        }
     }
 
     /**
      * Remembers what was saved from the answer at [index], and returns that answer as it was before,
-     * for [undoSaved].
+     * for [withUndone].
      */
-    fun markSaved(index: Int, chosen: ChosenChanges, applied: AppliedChanges): ChatMessage.Answer? {
+    private fun markSaved(
+        index: Int,
+        chosen: ChosenChanges,
+        applied: AppliedChanges
+    ): ChatMessage.Answer? {
         val before = _messages.value.getOrNull(index) as? ChatMessage.Answer ?: return null
         _messages.update { it.withAnswer(index) { answer -> answer.withSaved(chosen, applied) } }
         return before
     }
-
-    /**
-     * Goes back to what was saved [before], as an earlier part of the answer may still be. The ids of
-     * added entries stay known: one the user edited since is kept, and one that's gone is offered
-     * again anyway. Of the changed ones only those [undone] are forgotten.
-     */
-    fun undoSaved(index: Int, before: ChatMessage.Answer, undone: Set<Int>) =
-        _messages.update { it.withAnswer(index) { answer -> answer.withUndone(before, undone) } }
 
     private suspend fun withSettings(data: ChatData) = data.copy(
         aliases = app.nameAliasesFlow().first(),

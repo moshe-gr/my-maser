@@ -5,7 +5,7 @@ Mission: find jank, wasted work and memory spikes introduced by the change. Pref
 
 ## App specifics
 
-- The whole history is loaded into memory (`observeAll()`), converted (`toDisplay`) and fed through several `combine`/`map` chains in `HistoryViewModel` (`forecast`, `pace`, `predictions`, `rankedNames`, `reminderPrompt`) — each recomputes on every DB/setting emission. Histories are hundreds to a few thousand entries, so O(n) per emission is fine; O(n²) or repeated full scans per row are not.
+- The whole history is loaded into memory (`observeAll()`), converted once in `RecordsSource` (`Records`), and fed through several `combine`/`map` chains in `HomeViewModel` (`forecast`, `pace`, `predictions`, `reminderPrompt`) and `EntryFormViewModel` (`rankedNames`) — each recomputes on every DB/setting emission. Histories are hundreds to a few thousand entries, so O(n) per emission is fine; O(n²) or repeated full scans per row are not.
 - These `stateIn` flows run on `Dispatchers.Main` (viewModelScope) unless moved with `flowOn`.
 - Composables call pure functions like `computeHomeStats`, `computeOverview` inside `remember(keys)`.
 - File work: shares/picks read up to 14 MB into memory; PDFBox parses PDFs; ML Kit scanner returns images.
