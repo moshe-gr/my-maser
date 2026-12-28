@@ -21,6 +21,7 @@ import com.example.mymaser.R
 import com.example.mymaser.finance.FinanceLock
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.domain.Category
+import com.example.mymaser.finance.domain.CategoryFlow
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthPart
 import com.example.mymaser.finance.domain.Plans
@@ -34,9 +35,10 @@ private const val OVERVIEW = "finance/overview"
 private const val IMPORT = "finance/import"
 private const val ACCOUNT = "account"
 private const val MONTH = "month"
+private const val FLOW = "flow"
 private const val CATEGORY = "category"
 private const val TXNS =
-    "finance/transactions?$ACCOUNT={$ACCOUNT}&$MONTH={$MONTH}&$CATEGORY={$CATEGORY}"
+    "finance/transactions?$ACCOUNT={$ACCOUNT}&$MONTH={$MONTH}&$FLOW={$FLOW}&$CATEGORY={$CATEGORY}"
 private const val ALL_ACCOUNTS = -1L
 private const val BUDGETS = "finance/budgets"
 private const val GOALS = "finance/goals"
@@ -63,11 +65,18 @@ internal fun NavHostController.openStatementImport() = openOnce(IMPORT)
 /** A second tap before the page is there doesn't open it twice. */
 private fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
 
-private fun MonthPart.route() =
-    "finance/transactions?$MONTH=$month&$CATEGORY=${category?.name.orEmpty()}"
+/** An empty category is what has none, and without one it's all of them. */
+private fun MonthPart.route() = "finance/transactions?$MONTH=$month&$FLOW=${flow.name}" +
+    categories.joinToString("") { "&$CATEGORY=${it?.name.orEmpty()}" }
 
-private fun Bundle.monthPart(): MonthPart? = getString(MONTH)?.let {
-    MonthPart(YearMonth.parse(it), Category.fromName(getString(CATEGORY)))
+private fun Bundle.monthPart(): MonthPart? {
+    val month = getString(MONTH) ?: return null
+    val flow = getString(FLOW) ?: return null
+    return MonthPart(
+        YearMonth.parse(month),
+        CategoryFlow.valueOf(flow),
+        setOfNotNull(getString(CATEGORY)).map(Category::fromName).toSet()
+    )
 }
 
 /** The Finances tab and its pages, each behind the lock. */
@@ -169,6 +178,7 @@ internal fun NavGraphBuilder.financeGraph(
                 defaultValue = ALL_ACCOUNTS
             },
             navArgument(MONTH) { nullable = true },
+            navArgument(FLOW) { nullable = true },
             navArgument(CATEGORY) { nullable = true }
         )
     ) { entry ->
@@ -180,11 +190,13 @@ internal fun NavGraphBuilder.financeGraph(
             MaserReview(viewModel)
             val accounts by viewModel.accounts.collectAsStateWithLifecycle()
             val txns by viewModel.txns.collectAsStateWithLifecycle()
+            val money by viewModel.money.collectAsStateWithLifecycle()
             TransactionsScreen(
                 txns = txns,
+                money = money,
                 accounts = accounts?.map { it.account },
                 onlyAccount = accountId,
-                onlyPart = part,
+                part = part,
                 recorded = gaps?.recorded.orEmpty(),
                 basis = basis,
                 actions = TxnActions(

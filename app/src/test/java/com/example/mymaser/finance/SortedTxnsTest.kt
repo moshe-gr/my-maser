@@ -14,7 +14,6 @@ import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthPart
 import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
-import com.example.mymaser.finance.domain.TxnFilter
 import com.example.mymaser.finance.domain.filterTxns
 import com.example.mymaser.finance.domain.latestMonth
 import com.example.mymaser.finance.domain.mainCurrency
@@ -295,8 +294,8 @@ class SortedTxnsTest {
         assertEquals(listOf(Category.Transfer, Category.Transfer), sorted.categories())
         assertEquals(0, sorted.of(11).moneyIn)
         assertEquals(0, sorted.of(11).moneyOut)
-        assertEquals(0, sorted.of(11).movedIn)
-        assertEquals(0, sorted.of(11).movedOut)
+        assertEquals(0, sorted.of(11).totals.movedIn)
+        assertEquals(0, sorted.of(11).totals.movedOut)
     }
 
     @Test
@@ -347,8 +346,8 @@ class SortedTxnsTest {
         ).of(11)
         assertEquals(900_000, overview.moneyIn)
         assertEquals(0, overview.moneyOut)
-        assertEquals(320_000, overview.movedIn)
-        assertEquals(90_000, overview.movedOut)
+        assertEquals(320_000, overview.totals.movedIn)
+        assertEquals(90_000, overview.totals.movedOut)
         assertEquals(1_130_000, overview.left)
         assertTrue(overview.spending.isEmpty())
     }
@@ -367,7 +366,7 @@ class SortedTxnsTest {
         val overview = sorted.of(11)
         assertEquals(0, overview.moneyIn)
         assertEquals(100_000, overview.moneyOut)
-        assertEquals(50_000, overview.moved)
+        assertEquals(50_000, overview.totals.moved)
         assertEquals(-50_000, overview.left)
     }
 
@@ -376,7 +375,7 @@ class SortedTxnsTest {
         val out = txn(BANK, day(11, 1), -80_000, "העברה דיגיטל")
         val chosen = sort(out.copy(category = Category.Home.name)).of(11)
         assertEquals(80_000, chosen.moneyOut)
-        assertEquals(0, chosen.movedOut)
+        assertEquals(0, chosen.totals.movedOut)
         assertEquals(
             listOf(Category.Home, Category.Salary, null),
             sort(
@@ -395,7 +394,7 @@ class SortedTxnsTest {
         )
         assertTrue(sorted.none { it.isForMaser })
         assertEquals(0, sorted.of(11).left)
-        assertEquals(0, sorted.of(11).movedIn)
+        assertEquals(0, sorted.of(11).totals.movedIn)
     }
 
     @Test
@@ -659,7 +658,7 @@ class SortedTxnsTest {
         assertEquals(listOf(null, Category.Transfer, Category.Salary), paid.categories())
         assertTrue(paid.all { it.isForMaser })
         assertEquals(2_100_000, paid.of(11).moneyIn)
-        assertEquals(50_000, paid.of(11).movedIn)
+        assertEquals(50_000, paid.of(11).totals.movedIn)
         assertEquals(0, paid.of(11).moneyOut)
         // What a refund explains of it is less spent, and only the rest came in.
         val partly = sort(
@@ -674,7 +673,7 @@ class SortedTxnsTest {
             txn(BANK, day(11, 10), 50_000, "העברה מאת מקס לוי"),
             *purchases(CARD, day(11, 10), -20_000, 50_000)
         )
-        assertEquals(50_000, someone.of(11).movedIn)
+        assertEquals(50_000, someone.of(11).totals.movedIn)
         // Nor does it move money from the user's other account.
         val apart = sort(
             txn(BANK, day(11, 10), 50_000, "כאל"),
@@ -934,6 +933,8 @@ class SortedTxnsTest {
     fun `a category's transactions add up to its total`() {
         val sorted = sort(
             txn(BANK, day(11, 1), 900_000, "לדוגמה"),
+            txn(BANK, day(11, 2), 8_000, "העברה"),
+            txn(BANK, day(11, 3), -20_000, "העברה"),
             txn(BANK, day(11, 10), -30_000, "ישראכרט"),
             txn(BANK, day(11, 10), -7_000, "מקס"),
             txn(CARD, day(11, 1), -500, "חנות"),
@@ -942,11 +943,24 @@ class SortedTxnsTest {
         )
         val month = YearMonth.of(2026, 11)
         val searchable = sorted.map(::SearchableTxn)
-        sorted.of(11).spending.also { assertNotEquals(0, it.size) }.forEach { total ->
-            val part = TxnFilter(part = MonthPart(month, total.category))
-            val shown = filterTxns(searchable, part).flatMap { it.txns }
+        val overview = sorted.of(11)
+
+        fun shown(flow: CategoryFlow, vararg categories: Category?) =
+            filterTxns(searchable, MonthPart(month, flow, categories.toSet()).filter, day(12, 31))
+                .flatMap { it.txns }
+        overview.spending.also { assertNotEquals(0, it.size) }.forEach { total ->
+            val shown = shown(CategoryFlow.Out, total.category)
             assertEquals(total.total, -shown.sumOf { it.counted })
             assertEquals(total.txns, shown.size)
         }
+        assertEquals(overview.moneyIn, shown(CategoryFlow.In).sumOf { it.counted })
+        assertEquals(-overview.moneyOut, shown(CategoryFlow.Out).sumOf { it.counted })
+        assertEquals(
+            overview.totals.moved,
+            shown(CategoryFlow.Moved).sumOf { it.counted }.also { assertEquals(-12_000, it) }
+        )
+        // What the list says it comes to is what the month does.
+        val money = Money(sorted, accounts, emptyList(), "ILS", RateTable(emptyList()))
+        assertEquals(overview.totals, money.totals(sorted.filter { it.countedOn.monthValue == 11 }))
     }
 }

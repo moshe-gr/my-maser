@@ -13,24 +13,34 @@ import kotlin.math.roundToLong
 /** What went to one category, less what came back. */
 data class CategoryTotal(val category: Category?, val total: Long, val txns: Int)
 
-/** A month's money, in the smallest unit of [currency]. */
-data class MonthOverview(
-    val month: YearMonth,
-    val currency: String,
+/** What transactions come to, in the smallest unit of one currency. */
+data class FlowTotals(
     val moneyIn: Long,
     val moneyOut: Long,
     /** Transfers and loans, which are neither income nor spending as far as is known. */
     val movedIn: Long,
     val movedOut: Long,
-    /** What was spent on, most first. */
-    val spending: List<CategoryTotal>,
-    /** Transactions left out of the totals, as there's no exchange rate for them. */
-    val unconverted: Int,
-    /** Accounts whose statements don't cover the month, so there may be more to it. */
-    val incomplete: List<Account>
+    /** Transactions left out, as there's no exchange rate for them. */
+    val unconverted: Int
 ) {
     val moved: Long get() = movedIn - movedOut
     val left: Long get() = moneyIn - moneyOut + moved
+}
+
+/** A month's money, in the smallest unit of [currency]. */
+data class MonthOverview(
+    val month: YearMonth,
+    val currency: String,
+    val totals: FlowTotals,
+    /** What was spent on, most first. */
+    val spending: List<CategoryTotal>,
+    /** Accounts whose statements don't cover the month, so there may be more to it. */
+    val incomplete: List<Account>
+) {
+    val moneyIn: Long get() = totals.moneyIn
+    val moneyOut: Long get() = totals.moneyOut
+    val left: Long get() = totals.left
+    val unconverted: Int get() = totals.unconverted
 }
 
 /** All that's needed to tell any month. */
@@ -51,6 +61,9 @@ class Money(
 
     fun month(month: YearMonth): MonthOverview =
         monthOverview(sorted, month, currency, accounts, statements, byStatement, ::convert)
+
+    /** What any of the transactions come to, counted as a month counts them. */
+    fun totals(of: List<SortedTxn>): FlowTotals = flowTotals(of.counted(currency, ::convert))
 
     /** The month the user [chose], as long as there's anything in it, or the latest. */
     fun shownMonth(chosen: String?, today: LocalDate): YearMonth {
@@ -99,6 +112,33 @@ fun latestMonth(sorted: List<SortedTxn>): YearMonth? =
     (sorted.filter { it.kind == StatementKind.Bank }.ifEmpty { sorted })
         .maxOfOrNull { it.countedOn }?.let(YearMonth::from)
 
+/** A transaction that's part of a total. Its [amount] is null when there's no rate for it. */
+private class Counted(val flow: CategoryFlow, val category: Category?, val amount: Long?)
+
+private fun List<SortedTxn>.counted(
+    currency: String,
+    convert: (amount: Long, from: String, day: LocalDate) -> Long?
+): List<Counted> = filter { it.countedAs != CategoryFlow.Neither }.map {
+    val amount = if (it.txn.currency == currency) {
+        it.counted
+    } else {
+        convert(it.counted, it.txn.currency, it.countedOn)
+    }
+    Counted(it.flow, it.category, amount)
+}
+
+private fun flowTotals(counted: List<Counted>): FlowTotals {
+    fun amounts(flow: CategoryFlow) = counted.filter { it.flow == flow }.mapNotNull { it.amount }
+    val [movedIn, movedOut] = amounts(CategoryFlow.Moved).partition { it > 0 }
+    return FlowTotals(
+        moneyIn = amounts(CategoryFlow.In).sum(),
+        moneyOut = -amounts(CategoryFlow.Out).sum(),
+        movedIn = movedIn.sum(),
+        movedOut = -movedOut.sum(),
+        unconverted = counted.count { it.amount == null }
+    )
+}
+
 /** [convert] gives an amount of a currency on a day in [currency], or null without a rate. */
 fun monthOverview(
     sorted: List<SortedTxn>,
@@ -110,34 +150,17 @@ fun monthOverview(
     byStatement: Map<Long, List<SortedTxn>> = sorted.byStatement(),
     convert: (amount: Long, from: String, day: LocalDate) -> Long?
 ): MonthOverview {
-    var unconverted = 0
-    val counted = sorted.mapNotNull { sorted ->
-        val isCounted = YearMonth.from(sorted.countedOn) == month && sorted.counted != 0L &&
-            sorted.flow != CategoryFlow.Neither
-        if (!isCounted) return@mapNotNull null
-        val amount = if (sorted.txn.currency == currency) {
-            sorted.counted
-        } else {
-            convert(sorted.counted, sorted.txn.currency, sorted.countedOn)
-        }
-        if (amount == null) unconverted++
-        amount?.let { sorted to it }
-    }
-    val byFlow = counted.groupBy { it.first.flow }
-    val outgoing = byFlow[CategoryFlow.Out].orEmpty()
-    val [movedIn, movedOut] =
-        byFlow[CategoryFlow.Moved].orEmpty().map { it.second }.partition { it > 0 }
+    val counted = sorted.filter { YearMonth.from(it.countedOn) == month }
+        .counted(currency, convert)
     return MonthOverview(
         month = month,
         currency = currency,
-        moneyIn = byFlow[CategoryFlow.In].orEmpty().sumOf { it.second },
-        moneyOut = -outgoing.sumOf { it.second },
-        movedIn = movedIn.sum(),
-        movedOut = -movedOut.sum(),
-        spending = outgoing.groupBy { it.first.category }
-            .map { [category, of] -> CategoryTotal(category, -of.sumOf { it.second }, of.size) }
-            .sortedByDescending { it.total },
-        unconverted = unconverted,
+        totals = flowTotals(counted),
+        spending = counted.filter { it.flow == CategoryFlow.Out }.groupBy { it.category }
+            .mapNotNull { [category, all] ->
+                val of = all.mapNotNull { it.amount }
+                CategoryTotal(category, -of.sum(), of.size).takeIf { of.isNotEmpty() }
+            }.sortedByDescending { it.total },
         incomplete = accounts.filter { account ->
             periods(statements.filter { it.accountId == account.id }, byStatement).none {
                 !it.from.isAfter(month.atDay(1).plusDays(QUIET_DAYS)) &&

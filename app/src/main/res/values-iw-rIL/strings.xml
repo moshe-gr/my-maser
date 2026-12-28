@@ -597,6 +597,24 @@
     <string name="finance_search_hint">חיפוש טקסט או סכום</string>
     <string name="finance_money_in">נכנס</string>
     <string name="finance_money_out">יצא</string>
+    <string name="finance_filters">סינון</string>
+    <string name="finance_filter_remove">הסר סינון</string>
+    <string name="finance_filter_period">מתי</string>
+    <string name="finance_filter_last_month">החודש שעבר</string>
+    <string name="finance_filter_days">בחירת ימים…</string>
+    <string name="finance_filter_day_from">מיום</string>
+    <string name="finance_filter_day_until">עד יום</string>
+    <string name="finance_filter_from">מ־%1$s</string>
+    <string name="finance_filter_until">עד %1$s</string>
+    <string name="finance_filter_type">נספר בתור</string>
+    <string name="finance_filter_amount">סכום</string>
+    <string name="finance_filter_at_least">לפחות</string>
+    <string name="finance_filter_at_most">לכל היותר</string>
+    <string name="finance_filter_installments">רק תשלומים</string>
+    <string name="finance_order">מיון</string>
+    <string name="finance_order_newest">מהחדש לישן</string>
+    <string name="finance_order_oldest">מהישן לחדש</string>
+    <string name="finance_order_largest">מהגדול לקטן</string>
     <string name="finance_no_transactions">אין תנועות להצגה</string>
     <string name="finance_rename">שנה שם</string>
     <string name="finance_account_name">שם החשבון</string>
@@ -980,6 +998,11 @@
         <item quantity="one">חשבון אחד</item>
         <item quantity="two">%d חשבונות</item>
         <item quantity="other">%d חשבונות</item>
+    </plurals>
+    <plurals name="finance_filter_show">
+        <item quantity="one">הצג תנועה אחת</item>
+        <item quantity="two">הצג %d תנועות</item>
+        <item quantity="other">הצג %d תנועות</item>
     </plurals>
     <plurals name="finance_txns_count">
         <item quantity="one">תנועה אחת</item>

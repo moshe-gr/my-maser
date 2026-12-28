@@ -573,6 +573,25 @@
     <string name="finance_search_hint">Search text or amount</string>
     <string name="finance_money_in">Money in</string>
     <string name="finance_money_out">Money out</string>
+    <string name="finance_filters">Filters</string>
+    <string name="finance_filter_remove">Remove filter</string>
+    <string name="finance_filter_period">When</string>
+    <string name="finance_filter_last_month">Last month</string>
+    <string name="finance_filter_days">Choose days…</string>
+    <string name="finance_filter_day_from">From day</string>
+    <string name="finance_filter_day_until">Until day</string>
+    <string name="finance_filter_between" translatable="false">%1$s – %2$s</string>
+    <string name="finance_filter_from">From %1$s</string>
+    <string name="finance_filter_until">Up to %1$s</string>
+    <string name="finance_filter_type">Counted as</string>
+    <string name="finance_filter_amount">Amount</string>
+    <string name="finance_filter_at_least">At least</string>
+    <string name="finance_filter_at_most">At most</string>
+    <string name="finance_filter_installments">Only installments</string>
+    <string name="finance_order">Sort by</string>
+    <string name="finance_order_newest">Newest first</string>
+    <string name="finance_order_oldest">Oldest first</string>
+    <string name="finance_order_largest">Largest first</string>
     <string name="finance_no_transactions">No transactions to show</string>
     <string name="finance_rename">Rename</string>
     <string name="finance_account_name">Account name</string>
@@ -680,7 +699,6 @@
     <string name="finance_previous_month">Previous month</string>
     <string name="finance_next_month">Next month</string>
     <string name="finance_month_incomplete">There may be more to this month. The statements here don\'t cover all of it for: %1$s</string>
-    <string name="finance_part_title" translatable="false">%1$s, %2$s</string>
     <string name="finance_not_counted">Not counted</string>
     <string name="finance_category">Category</string>
     <string name="finance_category_always">Always for this name</string>
@@ -949,6 +967,10 @@
     <plurals name="finance_accounts_count">
         <item quantity="one">%d account</item>
         <item quantity="other">%d accounts</item>
+    </plurals>
+    <plurals name="finance_filter_show">
+        <item quantity="one">Show %d transaction</item>
+        <item quantity="other">Show %d transactions</item>
     </plurals>
     <plurals name="finance_txns_count">
         <item quantity="one">%d transaction</item>
