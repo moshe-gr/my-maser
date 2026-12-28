@@ -2,6 +2,7 @@ package com.example.mymaser.records
 
 import android.content.Context
 import com.example.mymaser.ai.query.ChatData
+import com.example.mymaser.core.timeZoneFlow
 import com.example.mymaser.currency.RateTable
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.data.CurrencyRepository
@@ -42,7 +43,8 @@ class Records(
     setup: BalanceSetup?,
     /** The regular entries that were said not to come, by their keys. */
     val dismissedPredictions: Set<String>,
-    private val zone: ZoneId
+    /** Where the user is, which tells the day an entry's rate is of. */
+    val zone: ZoneId
 ) {
     /** The entries converted to [currency]. */
     val shown: DisplayHistory = convert(currency)
@@ -69,6 +71,7 @@ class RecordsSource internal constructor(
     rates: Flow<RateTable>,
     setup: Flow<BalanceSetup?>,
     dismissedPredictions: Flow<Set<String>>,
+    zone: Flow<ZoneId>,
     scope: CoroutineScope,
     private val now: () -> ZonedDateTime = ZonedDateTime::now
 ) {
@@ -76,12 +79,12 @@ class RecordsSource internal constructor(
     val current: StateFlow<Records?> =
         combine(
             stored.distinctUntilChanged(),
-            currency,
+            combine(currency, zone, ::Pair),
             rates,
             setup,
             dismissedPredictions
-        ) { stored, currency, rates, setup, dismissed ->
-            Records(stored, currency, rates, setup, dismissed, now().zone)
+        ) { stored, [currency, zone], rates, setup, dismissed ->
+            Records(stored, currency, rates, setup, dismissed, zone)
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** The stored entry behind a converted one shown on screen. */
@@ -104,7 +107,7 @@ class RecordsSource internal constructor(
     fun chatData(): ChatData? {
         val records = current.value ?: return null
         val balance = records.balance ?: return null
-        val now = now()
+        val now = now().withZoneSameInstant(records.zone)
         val shekels = SupportedCurrency.ILS.code
         val inShekels = records.shownIn(shekels)
         return ChatData(
@@ -135,6 +138,7 @@ class RecordsSource internal constructor(
             CurrencyRepository.getInstance(appContext).rates,
             appContext.balanceSetupFlow(),
             appContext.dismissedPredictionsFlow(),
+            appContext.timeZoneFlow(),
             CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         )
     }
