@@ -12,7 +12,6 @@ import com.example.mymaser.document.isShareableUri
 import com.example.mymaser.document.isSupportedMimeType
 import com.example.mymaser.document.scannedMimeType
 import com.example.mymaser.document.sharedUris
-import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

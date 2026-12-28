@@ -11,7 +11,6 @@ import com.example.mymaser.ai.chat.ToolSpecs.RECORD_SET
 import com.example.mymaser.ai.chat.ToolSpecs.STATED_TOTAL
 import com.example.mymaser.ai.chat.ToolSpecs.STATEMENT
 import com.example.mymaser.ai.query.ChatData
-import com.example.mymaser.ai.query.includes
 import com.example.mymaser.ai.reading.receiptNumber
 import com.example.mymaser.ai.review.searchKey
 import com.example.mymaser.core.usableAmount

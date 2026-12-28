@@ -6,7 +6,6 @@ import com.example.mymaser.core.dataStore
 import com.example.mymaser.preferences.SettingsKeys
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONException
 import org.json.JSONObject
