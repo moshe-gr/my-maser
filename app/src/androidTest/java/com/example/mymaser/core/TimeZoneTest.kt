@@ -20,9 +20,10 @@ class TimeZoneTest {
     private fun setTimeZone(zone: ZoneId) {
         val output = instrumentation.uiAutomation
             .executeShellCommand("cmd alarm set-timezone ${zone.id}")
-        // Done once its output ends.
         ParcelFileDescriptor.AutoCloseInputStream(output).use {
-            while (it.read() != -1) Unit
+            while (it.read() != -1) {
+                // It's done once its output ends.
+            }
         }
     }
 
