@@ -78,7 +78,7 @@ private const val ROW_SHARE = 0.5f
 private const val NUMBER_MARKS = ".,+-−–/()"
 
 /** What tells beside a balance whether it's owed. */
-private val BALANCE_WORDS = setOf("ח", "חובה", "ז", "זכות")
+private val BALANCE_WORDS = setOf("ח", "חובה", "חחובה", "ז", "זכות", "זזכות")
 
 /** Vowel points, which no statement needs. */
 private val POINTS = '\u0591'..'\u05C7'

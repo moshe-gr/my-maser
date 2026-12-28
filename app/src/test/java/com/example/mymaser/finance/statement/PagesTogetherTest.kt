@@ -134,6 +134,21 @@ class PagesTogetherTest {
     }
 
     @Test
+    fun `a day isn't taken from another table than its own`() {
+        val titles = listOf("Balance", "Debit", "Credit", "Description", "Date")
+        val apart = COLUMNS.map { if (it < 300f) it + 100 else it + 60 }
+        val other = listOf(row(4, "", "50.00", "1,150.00"), row(5, "", "50.00", "1,200.00"))
+        // By its balance, the one without a day would be right after the other table's last.
+        val undated = row(6, "100.00", "", "1,100.00").dropLast(1) + ""
+        val pages = lines(0, first, titles = TITLES) +
+            lines(1, other.map { listOf(it[0], it[2], it[1], it[3], it[4]) }, apart, titles) +
+            lines(2, listOf(undated, row(7, "200.00", "", "900.00")))
+        val table = pictureTable(pages, 3)!!
+        assertEquals(emptyList<Int>(), table.pagesApart)
+        assertEquals(6 to 1, parsed(table).let { it.rows.size to it.unread.size })
+    }
+
+    @Test
     fun `two columns of a page aren't both taken for the same one`() {
         val columns = listOf(100f, 180f, 300f, 400f, 540f)
         val rows = listOf(row(4, "1.00", "2.00", "850.00"), row(5, "3.00", "4.00", "851.00"))
@@ -215,7 +230,15 @@ class PagesTogetherTest {
         fun ending(vararg last: List<String>) =
             parsed(pictureTable(lines(0, first + last, titles = TITLES), 1)!!)
         assertEquals(SumCheck.AddsUp to 100_000L, ending().let { it.sums to it.closing })
-        assertEquals(SumCheck.None to null, ending(unread).let { it.sums to it.closing })
+        val partly = listOf(
+            row(4, "15?.00", "", "85?.00"),
+            row(4, "150.00", "", "850.00").dropLast(1) + "0?/11/2026"
+        )
+        (partly + listOf(unread)).forEach { last ->
+            val read = ending(last)
+            assertEquals("$last", 3 to 1, read.rows.size to read.unread.size)
+            assertEquals("$last", SumCheck.None to null, read.sums to read.closing)
+        }
         // Two pieces, wherever they are; one may be the rest of a name, or a stain.
         listOf(listOf(3, 4) to 1, listOf(0, 3) to 1, listOf(3) to 0).forEach { [at, count] ->
             val pieces = List(5) { if (it in at) "?" else "" }

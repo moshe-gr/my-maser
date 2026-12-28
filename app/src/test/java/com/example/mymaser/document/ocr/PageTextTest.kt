@@ -257,6 +257,7 @@ class PageTextTest {
                 assertNull(shown, balance)
                 assertTrue(shown, '?' in shown)
             }
+        assertNull(read("הבוחח 1000000.00", 3, 4).second)
         // Other words may have a letter that isn't sure, beside a number too.
         assertFalse('?' in read("דגבא 12", 1).first)
         assertFalse('?' in read("דג ח בא", 3).first)

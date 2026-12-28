@@ -261,9 +261,13 @@ internal fun TableFacts.parse(
     }
     val rows = reader.rows
     val balances = checkBalances(rows)
-    val sums = balances?.check?.takeIf { it != SumCheck.None } ?: reader.totals()
+    // The last balance may be on a row that couldn't be read. A total is of all of them.
+    val areBalancesWhole = !reader.hasUnreadRow
+    val sums = balances?.check
+        ?.takeIf { it != SumCheck.None && (areBalancesWhole || it != SumCheck.AddsUp) }
+        ?: reader.totals()
     // Without a whole page, that the others add up says nothing, and the last balance may be on it.
-    val isWhole = !reader.hasPageBefore && !reader.hasUnreadRow && table.emptyPages.isEmpty() &&
+    val isWhole = !reader.hasPageBefore && table.emptyPages.isEmpty() &&
         table.unplaced.none { mayBeTransaction(table.rows[it]) }
     val proven = if (isWhole) reader.proven + balances?.proven.orEmpty() else emptySet()
     return ParsedStatement(
@@ -274,8 +278,8 @@ internal fun TableFacts.parse(
         pending = reader.pending,
         hasPageBefore = reader.hasPageBefore,
         linesTwice = if (table.mayOverlap) linesTwiceInTurn(rows, proven) else 0,
-        opening = balances?.opening.takeIf { isWhole },
-        closing = balances?.closing.takeIf { isWhole },
+        opening = balances?.opening.takeIf { isWhole && areBalancesWhole },
+        closing = balances?.closing.takeIf { isWhole && areBalancesWhole },
         balanceCurrency = balances?.currency,
         lastDigits = if (shownKind == StatementKind.Card) {
             reader.cards.ifEmpty { cards + reader.sectionCards }.singleOrNull()
@@ -363,7 +367,7 @@ private class StatementReader(
     var hasPageBefore = false
         private set
 
-    /** Whether nothing at all could be read of what may be a transaction. */
+    /** Whether something of pictures that may be a transaction couldn't be read. */
     var hasUnreadRow = false
         private set
 
@@ -412,6 +416,7 @@ private class StatementReader(
         titlesAt = again ?: at
         if (again != null) {
             isPending = wasPending[again] == true
+            dayPrinted = null
             sectionStart = rows.size
             above.clear()
             useColumns(shown, given ?: header)
@@ -456,6 +461,11 @@ private class StatementReader(
         unread += filled.joinToString(" ")
     }
 
+    private fun addUnread(text: String) {
+        unread += text
+        if (isFromPictures) hasUnreadRow = true
+    }
+
     fun read(row: List<String>) {
         val filled = row.map { it.visible() }.filter { it.isNotEmpty() }
         if (filled.isEmpty()) return
@@ -463,8 +473,7 @@ private class StatementReader(
         if (isReadOnPhone && columns.isNotEmpty() && isAllUnread(text)) {
             dayPrinted = null
             above.clear()
-            unread += text
-            hasUnreadRow = true
+            addUnread(text)
             return
         }
         val isLikely = isFromPictures && isLikeTransaction(row, isReadOnPhone)
@@ -491,7 +500,7 @@ private class StatementReader(
         if (!isInPlace(row)) {
             dayPrinted = null
             above.clear()
-            unread += text
+            addUnread(text)
             return
         }
         dayPrinted = day
@@ -582,12 +591,12 @@ private class StatementReader(
             // Something else where the day should be: a total only if it adds up.
             val isMaybeShop = hasMoved && day.isNotEmpty() && !TOTAL.containsMatchIn(day)
             val isTotal = checkTotal(cells, filled, isSure = !isMaybeShop)
-            if (isMaybeShop && !isTotal) unread += text
+            if (isMaybeShop && !isTotal) addUnread(text)
             return
         }
         if (hasMoved || filled.size > SECTION_CELLS || filled.any(::isPrintedAmount)) {
             above.clear()
-            if (hasMoved) unread += text
+            if (hasMoved) addUnread(text)
             return
         }
         above += filled
@@ -615,7 +624,7 @@ private class StatementReader(
             val isUncharged = kind == StatementKind.Card &&
                 cells[StatementColumn.Charged]?.isEmpty() == true &&
                 money(StatementColumn.Original) != null
-            if (isUncharged) pending++ else unread += text
+            if (isUncharged) pending++ else addUnread(text)
             return
         }
         val isPrice = moved.column == StatementColumn.Original
@@ -625,7 +634,7 @@ private class StatementReader(
                 isPrintedAmount(row.getOrNull(it).orEmpty())
         }
         if (isMaybeOther) {
-            unread += text
+            addUnread(text)
             return
         }
         val printedCurrency =
@@ -635,7 +644,7 @@ private class StatementReader(
             ).firstNotNullOfOrNull { column -> cells[column]?.takeIf { it.isNotEmpty() } }
         val ownCurrency = moved.money.currency ?: normalizeCurrency(printedCurrency)
         if (ownCurrency == null && printedCurrency != null) {
-            unread += text
+            addUnread(text)
             return
         }
         val amount = moved.money.minor

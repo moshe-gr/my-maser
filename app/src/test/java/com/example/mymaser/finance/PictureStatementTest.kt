@@ -307,6 +307,17 @@ class PictureStatementTest {
     }
 
     @Test
+    fun `the balance before a line that can't be read isn't the last one`() {
+        val shop = "01/12/2026|Shop|10.00||90.00"
+        val market = "02/12/2026|Market|10.00||80.00"
+        val whole = read(BANK, shop, market)
+        assertEquals(SumCheck.AddsUp to 8_000L, whole.sums to whole.closing)
+        val cut = read(BANK, shop, market, "03/12/2026|Books|1?.00||6?.00")
+        assertEquals(1, cut.unread.size)
+        assertEquals(SumCheck.None to null, cut.sums to cut.closing)
+    }
+
+    @Test
     fun `days without a year are read by the statement's own days`() {
         val rows = arrayOf("01/12|Shop|40.00||960.00", "02/12|Salary||500.00|1,460.00")
         val parsed = read("Statement period 01/12/2026 - 15/12/2026", BANK, *rows)
