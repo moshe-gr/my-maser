@@ -75,7 +75,7 @@ fun sortTxns(
             chargedOn = txn.chargeDay ?: lastDay,
             countedOn = txn.countedOn(lastDay),
             chosen = Category.fromName(txn.category),
-            rule = key?.let(taught::get),
+            rule = txn.ruleKeys(kind).firstNotNullOfOrNull(taught::get),
             words = key?.let {
                 byWords.getOrPut(key to kind) { categoryByWords(name, txn.amount, kind) }
             },

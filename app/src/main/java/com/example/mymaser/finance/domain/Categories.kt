@@ -21,25 +21,36 @@ enum class CategoryFlow {
     Neither
 }
 
+/** What spending is chosen under, as there's too much of it for one list. */
+enum class SpendingGroup { Home, Everyday, Family, Money }
+
 /** What a transaction is for. The names are stored, so they're never changed. */
-enum class Category(val flow: CategoryFlow) {
-    Groceries(Out),
-    EatingOut(Out),
-    Home(Out),
-    Bills(Out),
-    Transport(Out),
-    Health(Out),
-    Children(Out),
-    Clothing(Out),
-    Shopping(Out),
-    Leisure(Out),
-    Insurance(Out),
-    Taxes(Out),
-    Loans(Out),
-    Fees(Out),
-    Donations(Out),
-    Cash(Out),
-    OtherSpending(Out),
+enum class Category(val flow: CategoryFlow, val group: SpendingGroup? = null) {
+    Home(Out, SpendingGroup.Home),
+    Mortgage(Out, SpendingGroup.Home),
+    HomeGoods(Out, SpendingGroup.Home),
+    Bills(Out, SpendingGroup.Home),
+    Communication(Out, SpendingGroup.Home),
+    Groceries(Out, SpendingGroup.Everyday),
+    EatingOut(Out, SpendingGroup.Everyday),
+    Transport(Out, SpendingGroup.Everyday),
+    Car(Out, SpendingGroup.Everyday),
+    Health(Out, SpendingGroup.Everyday),
+    PersonalCare(Out, SpendingGroup.Everyday),
+    Clothing(Out, SpendingGroup.Everyday),
+    Shopping(Out, SpendingGroup.Everyday),
+    Children(Out, SpendingGroup.Family),
+    Education(Out, SpendingGroup.Family),
+    Leisure(Out, SpendingGroup.Family),
+    Gifts(Out, SpendingGroup.Family),
+    Judaica(Out, SpendingGroup.Family),
+    Donations(Out, SpendingGroup.Family),
+    Insurance(Out, SpendingGroup.Money),
+    Taxes(Out, SpendingGroup.Money),
+    Loans(Out, SpendingGroup.Money),
+    Fees(Out, SpendingGroup.Money),
+    Cash(Out, SpendingGroup.Money),
+    OtherSpending(Out, SpendingGroup.Money),
     Salary(In),
     Benefits(In),
     OtherIncome(In),
@@ -57,7 +68,7 @@ enum class Category(val flow: CategoryFlow) {
         fun fromName(name: String?): Category? = entries.firstOrNull { it.name == name }
 
         /** What the user may choose for [amount]. Money back from a shop is less spent on it. */
-        fun choices(amount: Long, kind: StatementKind): Map<CategoryFlow, List<Category>> {
+        fun choices(amount: Long, kind: StatementKind): List<Category> {
             val flows = if (isMoneyIn(amount, kind)) {
                 listOf(In, Moved, Neither, Out)
             } else {
@@ -66,7 +77,7 @@ enum class Category(val flow: CategoryFlow) {
             val all = entries.filter {
                 it != CardPayment && (it != LoanReceived || isMoneyIn(amount, kind))
             }
-            return flows.associateWith { flow -> all.filter { it.flow == flow } }
+            return flows.flatMap { flow -> all.filter { it.flow == flow } }
         }
     }
 }
@@ -94,6 +105,16 @@ internal fun Txn.ruleKey(kind: StatementKind): String? {
     return (if (isMoneyIn(amount, kind)) "+" else "-") + key
 }
 
+/** What a bank adds to some names and leaves out another time, as in `חברת החשמל-י`. */
+private const val BANK_MARK = " י"
+
+/** The [ruleKey], and that of the same name with a bank's mark or without it. */
+internal fun Txn.ruleKeys(kind: StatementKind): List<String> {
+    val key = ruleKey(kind) ?: return emptyList()
+    val bare = key.removeSuffix(BANK_MARK)
+    return listOf(key, if (bare == key) key + BANK_MARK else bare)
+}
+
 /** Words of banks and shops in Israel that tell what money out, or money back to a card, is for. */
 private val OUT_WORDS: Map<Category, String> = mapOf(
     Category.Groceries to "שופרסל,רמי לוי,אושר עד,יינות ביתן,יוחננוף,ויקטורי,טיב טעם,קרפור," +
@@ -102,23 +123,34 @@ private val OUT_WORDS: Map<Category, String> = mapOf(
     Category.EatingOut to "מסעדת,מסעדה,קפה,פיצה,פיצריה,פלאפל,שווארמה,בורגר,ארומה,קופיקס," +
         "גלידה,גלידת,וולט,תן ביס,סיבוס,מקדונלדס,wolt,cibus,mcdonalds,restaurant,cafe,coffee," +
         "pizza,burger",
-    Category.Home to "שכר דירה,שכד,ועד בית,משכנתא,משכנתאות,איקאה,הום סנטר,ikea,rent,mortgage",
+    Category.Home to "שכר דירה,שכד,ועד בית,rent",
+    Category.Mortgage to "משכנתא,משכנתאות,mortgage",
+    Category.HomeGoods to "איקאה,הום סנטר,רהיטי,רהיטים,ריהוט,מזרנים,כלי בית,טמבור,אינסטלטור," +
+        "אינסטלציה,חשמלאי,נגרות,שיפוצים,ikea,home center,furniture",
     Category.Bills to "חברת חשמל,חברת החשמל,חשמל,מים,הגיחון,מי אביבים,גז,סופרגז,אמישראגז,פזגז," +
-        "בזק,סלקום,פלאפון,פרטנר,הוט,הוט מובייל,גולן טלקום,רמי לוי תקשורת,ארנונה,עיריית," +
-        "מועצה מקומית,מועצה אזורית,electricity,water,pelephone,cellcom,yes,hot mobile",
-    Category.Transport to "רב קו,רכבת ישראל,הרכבת הקלה,אגד,מטרופולין,סופרבוס,מונית,מוניות,פז," +
-        "סונול,דלק,דור אלון,פנגו,סלופארק,חניון,חניה,חנייה,דרך ארץ,מוסך,רישוי רכב,gett,uber," +
-        "yango,moovit,pango,cellopark,parking,taxi,fuel",
+        "ארנונה,עיריית,מועצה מקומית,מועצה אזורית,electricity,water",
+    Category.Communication to "בזק,סלקום,פלאפון,פרטנר,הוט,הוט מובייל,גולן טלקום," +
+        "רמי לוי תקשורת,אקספון,bezeq,pelephone,cellcom,yes,hot mobile",
+    Category.Transport to "רב קו,רכבת ישראל,הרכבת הקלה,אגד,מטרופולין,סופרבוס,מונית,מוניות,gett," +
+        "uber,yango,moovit,taxi",
+    Category.Car to "פז,סונול,דלק,דור אלון,פנגו,סלופארק,חניון,חניה,חנייה,דרך ארץ,מוסך,צמיגים," +
+        "צמיגי,רישוי רכב,pango,cellopark,parking,fuel",
     Category.Health to "סופר פארם,סופרפארם,ניו פארם,גוד פארם,בית מרקחת,מכבי,כללית,מאוחדת,לאומית," +
         "קופת חולים,מרפאת,מרפאה,שיניים,אופטיקה,super pharm,pharmacy,clinic,dental",
-    Category.Children to "שכר לימוד,גני ילדים,צהרון,תלמוד תורה,סמינר,בית ספר,מעון,מעונות,קייטנה," +
-        "קייטנת,חוג,חוגים,אוניברסיטה,אוניברסיטת,מכללה,מכללת,שילב,tuition,school,university",
+    Category.PersonalCare to "מספרה,מספרת,קוסמטיקה,קוסמטיקאית,מניקור,סלון יופי,barber,cosmetics",
+    Category.Children to "גן ילדים,גני ילדים,צהרון,מעון,מעונות,קייטנה,קייטנת,חוג,חוגים,שילב," +
+        "צעצועים,צעצועי,toys",
+    Category.Education to "שכר לימוד,תלמוד תורה,סמינר,בית ספר,אוניברסיטה,אוניברסיטת,מכללה," +
+        "מכללת,tuition,school,university,college",
     Category.Clothing to "קסטרו,פוקס,זארה,רנואר,דלתא,ביגוד,הלבשה,אופנה,אופנת,נעלי,נעליים,הנעלה," +
         "שיין,zara,shein,fox",
-    Category.Shopping to "עליאקספרס,מחסני חשמל,אייבורי,סטימצקי,צומת ספרים,מקס סטוק,max stock," +
+    Category.Shopping to "עליאקספרס,מחסני חשמל,אייבורי,מקס סטוק,max stock," +
         "amazon,amzn,aliexpress,ebay,temu,ksp,ivory",
     Category.Leisure to "נטפליקס,ספוטיפיי,סינמה,מלון,אל על,ישראייר,ארקיע,נופש,מוזיאון,תיאטרון," +
         "netflix,spotify,cinema,hotel,booking,airbnb,el al,wizz,ryanair",
+    Category.Gifts to "מתנה,מתנות,פרחי,פרחים,אולמי,אולם אירועים,gift,gifts,flowers,buyme",
+    Category.Judaica to "יודאיקה,תשמישי קדושה,ספרי קודש,תפילין,מזוזות,סטימצקי,צומת ספרים," +
+        "judaica,books",
     Category.Insurance to "ביטוח,בטוח,ביטוח ישיר,הפניקס,מנורה מבטחים,שירביט,ליברה,insurance,aig",
     Category.Taxes to "מס הכנסה,רשות המסים,רשות המיסים,מעמ,ביטוח לאומי,בטוח לאומי,מס רכישה,קנס",
     Category.Loans to "הלוואה,הלואה,הלוואות,הלואות,loan",
@@ -156,25 +188,77 @@ private const val CARD_WORDS = "ישראכרט,כאל,ויזה כאל,ויזה,�
 
 private val CARD_NAMES = CARD_WORDS.split(",")
 
-private fun Map<Category, String>.byWords(): List<Pair<String, Category>> =
-    flatMap { [category, words] -> words.split(",").map { " $it " to category } }
-        // The longest says the most: a pharmacy may have the word for a grocery in its name.
-        .sortedByDescending { it.first.length }
+/** Of the banks themselves, which say nothing of what a line is for. */
+private val BANK_WORDS = setOf(
+    "בנק", "הפועלים", "פועלים", "לאומי", "דיסקונט", "מזרחי", "טפחות", "הבינלאומי", "בעמ", "bank"
+)
 
-private val IN_BY_WORDS = IN_WORDS.byWords()
-private val OUT_BY_WORDS = OUT_WORDS.byWords()
-private val BANK_OUT_BY_WORDS = (OUT_WORDS + (Category.CardPayment to CARD_WORDS)).byWords()
+/** Hebrew writes these as part of the word after them: to, in, from, the, and. */
+private const val PREFIXES = "לבמהושכ"
+
+/** With a letter less, a shorter word may be another one: `שמים` isn't `מים`. */
+private const val MIN_AFTER_PREFIX = 4
+
+/** Of a word cut short, this much has to be there. */
+private const val MIN_CUT = 5
+
+/** A shorter text than this surely had room for all of its last word. */
+private const val MIN_CUT_TEXT = 10
+
+/** Words, or several of them in a row, that tell what a transaction is for. */
+private class KnownWords(words: Map<Category, String>) {
+    private class Known(val text: String, val category: Category)
+
+    // The longest says the most: a pharmacy may have the word for a grocery in its name.
+    private val all = words.flatMap { [category, list] ->
+        list.split(",").map { Known(it, category) }
+    }.sortedByDescending { it.text.length }
+
+    private val afterPrefix = all.filter {
+        it.text.length >= MIN_AFTER_PREFIX && it.text.first() in 'א'..'ת'
+    }
+
+    fun categoryOf(shopKey: String): Category? {
+        val text = " $shopKey "
+        all.firstOrNull { " ${it.text} " in text }?.let { return it.category }
+        val found = afterPrefix.filter { known -> PREFIXES.any { " $it${known.text} " in text } }
+        return if (found.isEmpty()) cutShort(shopKey) else agreed(found)
+    }
+
+    /**
+     * Banks give a name only so much room, so the end of it may be the start of a known one. Never
+     * a card's: what's taken for its bill is matched with its purchases.
+     */
+    private fun cutShort(shopKey: String): Category? {
+        val words = shopKey.split(" ").dropLastWhile { it.length == 1 }
+        val shown = words.joinToString(" ")
+        val mayBeCut = shown != shopKey || shown.length >= MIN_CUT_TEXT
+        if (!mayBeCut || words.lastOrNull() in BANK_WORDS) return null
+        return words.indices.firstNotNullOfOrNull { from ->
+            val end = words.drop(from).joinToString(" ")
+            val starts = listOfNotNull(end, end.drop(1).takeIf { end.first() in PREFIXES })
+                .filter { it.length >= MIN_CUT }
+            val matches = all.filter { known -> starts.any(known.text::startsWith) }
+            matches.takeIf { it.isNotEmpty() }
+        }?.let(::agreed)?.takeIf { it != Category.CardPayment }
+    }
+
+    /** What all of [found] tell, but those that are only a part of another. Else it's a guess. */
+    private fun agreed(found: List<Known>): Category? = found.filter { one ->
+        found.none { it.text != one.text && " ${one.text} " in " ${it.text} " }
+    }.map { it.category }.distinct().singleOrNull()
+}
+
+private val IN_KNOWN = KnownWords(IN_WORDS)
+private val OUT_KNOWN = KnownWords(OUT_WORDS)
+private val BANK_OUT_KNOWN = KnownWords(OUT_WORDS + (Category.CardPayment to CARD_WORDS))
 
 /** What the words of a [shopKey] tell, or null. */
-internal fun categoryByWords(shopKey: String, amount: Long, kind: StatementKind): Category? {
-    val words = when {
-        isMoneyIn(amount, kind) -> IN_BY_WORDS
-        kind == StatementKind.Bank -> BANK_OUT_BY_WORDS
-        else -> OUT_BY_WORDS
-    }
-    val text = " $shopKey "
-    return words.firstOrNull { it.first in text }?.second
-}
+internal fun categoryByWords(shopKey: String, amount: Long, kind: StatementKind): Category? = when {
+    isMoneyIn(amount, kind) -> IN_KNOWN
+    kind == StatementKind.Bank -> BANK_OUT_KNOWN
+    else -> OUT_KNOWN
+}.categoryOf(shopKey)
 
 private val TRANSFER_WORDS = listOf("העברה", "העברת", "העב", "הע", "transfer", "trf")
 
@@ -193,10 +277,6 @@ internal fun saysOnlyMoved(shopKey: String): Boolean {
     return saysTransfer(shopKey) ||
         (words.any { it in PAYING_APPS } && words.all { it in PAYING_APPS || it in BANK_WORDS })
 }
-
-private val BANK_WORDS = setOf(
-    "בנק", "הפועלים", "פועלים", "לאומי", "דיסקונט", "מזרחי", "טפחות", "הבינלאומי", "בעמ", "bank"
-)
 
 /**
  * Whether money in may be a refund of a card. Its company also pays businesses what was bought from

@@ -14,14 +14,19 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.ChildCare
+import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DirectionsBus
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.FamilyRestroom
 import androidx.compose.material.icons.outlined.Gavel
+import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.HomeWork
 import androidx.compose.material.icons.outlined.LocalAtm
 import androidx.compose.material.icons.outlined.LocalHospital
@@ -29,14 +34,17 @@ import androidx.compose.material.icons.outlined.LocalMall
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Percent
+import androidx.compose.material.icons.outlined.RealEstateAgent
 import androidx.compose.material.icons.outlined.RequestQuote
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TheaterComedy
 import androidx.compose.material.icons.outlined.VolunteerActivism
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +68,7 @@ import com.example.mymaser.R
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.CategoryFlow
 import com.example.mymaser.finance.domain.SortedTxn
+import com.example.mymaser.finance.domain.SpendingGroup
 import com.example.mymaser.finance.domain.namesCard
 import com.example.mymaser.finance.domain.ruleKey
 import com.example.mymaser.finance.domain.saysNoName
@@ -74,13 +83,21 @@ private fun Category?.labelRes(): Int = when (this) {
     Category.Groceries -> R.string.finance_category_groceries
     Category.EatingOut -> R.string.finance_category_eating_out
     Category.Home -> R.string.finance_category_home
+    Category.Mortgage -> R.string.finance_category_mortgage
+    Category.HomeGoods -> R.string.finance_category_home_goods
     Category.Bills -> R.string.finance_category_bills
+    Category.Communication -> R.string.finance_category_communication
     Category.Transport -> R.string.finance_category_transport
+    Category.Car -> R.string.finance_category_car
     Category.Health -> R.string.finance_category_health
+    Category.PersonalCare -> R.string.finance_category_personal_care
     Category.Children -> R.string.finance_category_children
+    Category.Education -> R.string.finance_category_education
     Category.Clothing -> R.string.finance_category_clothing
     Category.Shopping -> R.string.finance_category_shopping
     Category.Leisure -> R.string.finance_category_leisure
+    Category.Gifts -> R.string.finance_category_gifts
+    Category.Judaica -> R.string.finance_category_judaica
     Category.Insurance -> R.string.finance_category_insurance
     Category.Taxes -> R.string.finance_category_taxes
     Category.Loans -> R.string.finance_category_loans
@@ -105,13 +122,21 @@ internal fun Category?.icon(): ImageVector = when (this) {
     Category.Groceries -> Icons.Outlined.ShoppingCart
     Category.EatingOut -> Icons.Outlined.Restaurant
     Category.Home -> Icons.Outlined.HomeWork
+    Category.Mortgage -> Icons.Outlined.RealEstateAgent
+    Category.HomeGoods -> Icons.Outlined.Handyman
     Category.Bills -> Icons.AutoMirrored.Outlined.ReceiptLong
+    Category.Communication -> Icons.Outlined.Wifi
     Category.Transport -> Icons.Outlined.DirectionsBus
+    Category.Car -> Icons.Outlined.DirectionsCar
     Category.Health -> Icons.Outlined.LocalHospital
+    Category.PersonalCare -> Icons.Outlined.ContentCut
     Category.Children -> Icons.Outlined.ChildCare
+    Category.Education -> Icons.Outlined.School
     Category.Clothing -> Icons.Outlined.Checkroom
     Category.Shopping -> Icons.Outlined.LocalMall
     Category.Leisure -> Icons.Outlined.TheaterComedy
+    Category.Gifts -> Icons.Outlined.CardGiftcard
+    Category.Judaica -> Icons.AutoMirrored.Outlined.MenuBook
     Category.Insurance -> Icons.Outlined.Security
     Category.Taxes -> Icons.Outlined.Gavel
     Category.Loans -> Icons.Outlined.RequestQuote
@@ -129,12 +154,24 @@ internal fun Category?.icon(): ImageVector = when (this) {
 }
 
 @StringRes
-private fun CategoryFlow.labelRes(): Int = when (this) {
+internal fun CategoryFlow.labelRes(): Int = when (this) {
     CategoryFlow.In -> R.string.finance_money_in
     CategoryFlow.Out -> R.string.finance_money_out
     CategoryFlow.Moved -> R.string.finance_moved
     CategoryFlow.Neither -> R.string.finance_not_counted
 }
+
+@StringRes
+internal fun SpendingGroup.labelRes(): Int = when (this) {
+    SpendingGroup.Home -> R.string.finance_group_home
+    SpendingGroup.Everyday -> R.string.finance_group_everyday
+    SpendingGroup.Family -> R.string.finance_group_family
+    SpendingGroup.Money -> R.string.finance_group_money
+}
+
+/** Under a heading each: all of a [CategoryFlow], or a [SpendingGroup] of what's spent. */
+internal fun List<Category>.byHeading(): Map<Int, List<Category>> =
+    groupBy { it.group?.labelRes() ?: it.flow.labelRes() }
 
 /** Lets the user say what a transaction is for, and whether that goes for all of its name. */
 @Composable
@@ -202,9 +239,10 @@ private fun CategoryList(
     modifier: Modifier = Modifier
 ) {
     Column(modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
-        Category.choices(sorted.txn.amount, sorted.kind).forEach { [flow, categories] ->
+        val choices = Category.choices(sorted.txn.amount, sorted.kind)
+        choices.byHeading().forEach { [heading, categories] ->
             Text(
-                stringResource(flow.labelRes()),
+                stringResource(heading),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier

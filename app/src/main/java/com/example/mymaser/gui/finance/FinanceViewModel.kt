@@ -48,6 +48,7 @@ import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.mainCurrency
 import com.example.mymaser.finance.domain.ruleKey
+import com.example.mymaser.finance.domain.ruleKeys
 import com.example.mymaser.finance.domain.shouldSuggestBackup
 import com.example.mymaser.finance.domain.sortTxns
 import com.example.mymaser.finance.domain.summarize
@@ -321,7 +322,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         if (sorted.txn.category != null) {
             dao.setCategory(sorted.txn.id, null)
         } else {
-            sorted.txn.ruleKey(sorted.kind)?.let { dao.forgetCategory(it) }
+            sorted.txn.ruleKeys(sorted.kind).forEach { dao.forgetCategory(it) }
         }
     }
 

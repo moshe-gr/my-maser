@@ -21,6 +21,7 @@ import com.example.mymaser.finance.domain.mainCurrency
 import com.example.mymaser.finance.domain.monthOverview
 import com.example.mymaser.finance.domain.monthsOf
 import com.example.mymaser.finance.domain.ruleKey
+import com.example.mymaser.finance.domain.ruleKeys
 import com.example.mymaser.finance.domain.saysNoName
 import com.example.mymaser.finance.domain.shopKey
 import com.example.mymaser.finance.domain.sortTxns
@@ -118,7 +119,7 @@ class SortedTxnsTest {
                 Category.Health,
                 null,
                 Category.Leisure,
-                Category.Home,
+                Category.Mortgage,
                 Category.Salary,
                 Category.Benefits,
                 Category.Taxes,
@@ -133,6 +134,56 @@ class SortedTxnsTest {
     fun `a word is only found whole`() {
         assertNull(sort(txn(CARD, day(11, 1), -100, "מימון לדוגמה")).single().category)
         assertNull(sort(txn(CARD, day(11, 1), -100, "Foxglove")).single().category)
+    }
+
+    private fun categoryOf(description: String, amount: Long = -100, account: Long = BANK) =
+        sort(txn(account, day(11, 1), amount, description)).single().category
+
+    @Test
+    fun `a letter before a word doesn't hide it, unless the word is short`() {
+        assertEquals(Category.Mortgage, categoryOf("לאומי למשכנתאות"))
+        assertEquals(Category.Groceries, categoryOf("קניה בשופרסל", account = CARD))
+        assertEquals(Category.Education, categoryOf("תשלום לבית ספר"))
+        // Both are there, and the longer one says more.
+        assertEquals(Category.Taxes, categoryOf("תשלום לביטוח לאומי"))
+        assertEquals(Category.Health, categoryOf("קניה בסופר פארם", account = CARD))
+        assertNull(categoryOf("שמים", account = CARD))
+        // One of each, so either would be a guess.
+        assertNull(categoryOf("ממכבי לשופרסל"))
+    }
+
+    @Test
+    fun `a name the bank cut short is known by what's left of it`() {
+        assertEquals(Category.Mortgage, categoryOf("לאומי למשכנת-י"))
+        assertEquals(Category.Mortgage, categoryOf("בנק לדוגמה משכנת"))
+        assertEquals(Category.Health, categoryOf("תשלום קופת חול-י"))
+        assertEquals(Category.Salary, categoryOf("העברת משכור-י", amount = 100))
+        // Too little is left, or it may be more than one thing.
+        assertNull(categoryOf("לאומי למשכ-י"))
+        assertNull(categoryOf("חנות לדוגמה super", account = CARD))
+        // Not cut, only a bank's or another shop's whole name.
+        assertNull(categoryOf("סניף בנק לאומי", account = CARD))
+        assertNull(categoryOf("משכנת", account = CARD))
+        // A card's bill has to be named, as its purchases are taken off it.
+        assertNull(categoryOf("חנות לדוגמה ישראכר"))
+    }
+
+    @Test
+    fun `a rule goes for a name with the bank's mark and without it`() {
+        val marked = txn(BANK, day(11, 1), -100, "קרן לדוגמה-י")
+        val bare = txn(BANK, day(11, 2), -100, "קרן לדוגמה")
+        listOf(marked, bare).forEach { taught ->
+            val rule = ShopRule(taught.ruleKey(StatementKind.Bank)!!, Category.Loans.name)
+            val sorted = sort(marked, bare, rules = listOf(rule))
+            assertEquals(List(2) { Category.Loans }, sorted.categories())
+            assertTrue(sorted.all { rule.key in it.txn.ruleKeys(it.kind) })
+        }
+        val both = listOf(marked to Category.Loans, bare to Category.Donations)
+            .map { [one, category] -> ShopRule(one.ruleKey(StatementKind.Bank)!!, category.name) }
+        assertEquals(
+            listOf(Category.Loans, Category.Donations),
+            sort(marked, bare, rules = both).categories()
+        )
     }
 
     @Test
@@ -174,7 +225,7 @@ class SortedTxnsTest {
         )
         assertEquals(listOf(Category.Donations, null, null, null), sorted.categories())
         val school = txn(CARD, day(11, 1), -100, "תלמוד תורה אורות")
-        assertEquals(Category.Children, sort(school).single().category)
+        assertEquals(Category.Education, sort(school).single().category)
         assertEquals(
             Category.Donations,
             sort(school, names = listOf("תלמוד תורה אורות")).single().category
@@ -219,12 +270,18 @@ class SortedTxnsTest {
     fun `every category can be chosen but the one that's worked out`() {
         listOf(-1L to StatementKind.Bank, 1L to StatementKind.Bank, 1L to StatementKind.Card)
             .forEach { [amount, kind] ->
-                val offered = Category.choices(amount, kind).values.flatten()
+                val offered = Category.choices(amount, kind)
                 assertEquals(offered.distinct(), offered)
                 assertTrue(Category.CardPayment !in offered)
             }
         // Money back to a card is less spent, and never income.
-        assertTrue(CategoryFlow.In !in Category.choices(1, StatementKind.Card))
+        assertTrue(Category.choices(1, StatementKind.Card).none { it.flow == CategoryFlow.In })
+        // Only what comes in can be a loan, and all that's spent has a heading to be under.
+        assertTrue(Category.LoanReceived !in Category.choices(-1, StatementKind.Bank))
+        assertTrue(
+            Category.entries.filter { it.flow == CategoryFlow.Out && it.group == null } ==
+                listOf(Category.CardPayment)
+        )
     }
 
     // Transfers.
@@ -814,10 +871,10 @@ class SortedTxnsTest {
             txn(BANK, day(11, 5), -100_000, "פיקדון")
         ).of(11)
         assertEquals(900_000, overview.moneyIn)
-        assertEquals(270_000, overview.moneyOut)
-        assertEquals(630_000, overview.left)
+        assertEquals(70_000, overview.moneyOut)
+        assertEquals(830_000, overview.left)
         assertEquals(
-            listOf(CategoryTotal(null, 250_000, 2), CategoryTotal(Category.Groceries, 20_000, 2)),
+            listOf(CategoryTotal(null, 50_000, 1), CategoryTotal(Category.Groceries, 20_000, 2)),
             overview.spending
         )
     }
