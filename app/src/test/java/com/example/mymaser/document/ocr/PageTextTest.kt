@@ -239,14 +239,26 @@ class PageTextTest {
         // As wide as the text there, at 5.5 points for each letter.
         assertEquals(4 * 5.5f, glyph.width, 0.1f)
         assertEquals(emptyList<List<String>>(), lines(stain))
-        // A row of a table is there all the same.
-        val row = listOf(0f, 200f, 400f).map {
-            printed("אבגד", it, 200f).copy(characters = emptyList(), isUnread = true)
-        }
-        assertEquals(
-            listOf(listOf("150.00", "דגבא"), listOf("?", "?", "?")),
-            lines(amount, name, *row.toTypedArray())
-        )
+    }
+
+    @Test
+    fun `a row that nothing could be read of is there all the same`() {
+        fun under(vararg row: ReadPiece): List<List<String>> =
+            lines(printed("150.00", 0f, 50f), printed("אבגד", 400f, 50f), *row).drop(1)
+
+        fun unread(left: Float, letters: Int = 4) =
+            printed("0".repeat(letters), left, 200f).copy(characters = emptyList(), isUnread = true)
+        assertEquals(listOf(listOf("?", "?", "?")), under(unread(0f), unread(200f), unread(400f)))
+        assertEquals(listOf(listOf("?", "?")), under(unread(0f, 20), unread(400f)))
+        // However wide it is, what's beside it is another cell.
+        val amount = printed("150.00", 400f, 200f)
+        assertEquals(listOf(listOf("?", "150.00")), under(unread(0f, 20), amount))
+        // All of its cells in one piece.
+        val whole = unread(0f, 36)
+        assertEquals(listOf(listOf("?", "?")), under(whole.copy(isBlank = true)))
+        // There were words without a digit, or it's too short.
+        assertEquals(emptyList<List<String>>(), under(whole))
+        assertEquals(emptyList<List<String>>(), under(unread(0f).copy(isBlank = true)))
     }
 
     @Test

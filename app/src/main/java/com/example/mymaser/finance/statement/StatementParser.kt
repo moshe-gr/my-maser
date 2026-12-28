@@ -170,6 +170,10 @@ private val PAGE_WORD = Regex("(?<!\\p{L})(?:עמוד|דף|page)(?!\\p{L})", Reg
 private fun isName(text: String): Boolean =
     text.any(Char::isLetter) && parseMoney(text) == null && !PAGE_WORD.containsMatchIn(text)
 
+/** Whether several things are on a line of which none could be read, as it may be a transaction. */
+private fun isAllUnread(text: String): Boolean =
+    text.split(' ').let { words -> words.size > 1 && words.all { it == UNREADABLE_CELL } }
+
 /**
  * Whether a line over the titles, such as `Charged on 02/12/2026: 40.00`, tells of the statement and
  * not of a page. A transaction may be called so too, but after its day, or with its balance right
@@ -428,6 +432,12 @@ private class StatementReader(
         val filled = row.map { it.visible() }.filter { it.isNotEmpty() }
         if (filled.isEmpty()) return
         val text = filled.joinToString(" ")
+        if (isReadOnPhone && columns.isNotEmpty() && isAllUnread(text)) {
+            dayPrinted = null
+            above.clear()
+            unread += text
+            return
+        }
         val isLikely = isFromPictures && isLikeTransaction(row, isReadOnPhone)
         if (isLikely && columns.isEmpty()) {
             above.clear()

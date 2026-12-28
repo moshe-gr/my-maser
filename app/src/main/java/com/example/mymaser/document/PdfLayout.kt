@@ -50,7 +50,7 @@ private fun List<PdfGlyph>.cells(): List<PdfCell> {
         when {
             // In large print a space is wider, though still narrower than a letter.
             last == null ||
-                glyph.x - (last.x + last.width) > maxOf(CELL_GAP, last.width, glyph.width) ->
+                glyph.x - (last.x + last.width) > maxOf(CELL_GAP, last.letter, glyph.letter) ->
                 cells += mutableListOf(glyph)
 
             // Some software prints a letter twice to make it bold.
@@ -85,6 +85,9 @@ internal fun PdfCell.words(): List<List<PdfGlyph>> {
     }
     return words
 }
+
+/** What couldn't be read may be a whole name, whose width says nothing of how large the print is. */
+private val PdfGlyph.letter: Float get() = if (text == UNREAD_GLYPH) 0f else width
 
 private fun PdfGlyph.isApartFrom(before: PdfGlyph) = x - (before.x + before.width) > WORD_GAP
 

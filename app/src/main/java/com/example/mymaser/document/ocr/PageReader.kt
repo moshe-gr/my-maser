@@ -61,7 +61,7 @@ private fun TextModels.read(page: GrayImage, piece: TextPiece): ReadLine {
     }
     return ReadLine(
         if (characters.isEmpty()) 0.0 else characters.map { it.sureness }.average(),
-        ReadPiece(piece, placed, isUnread = placed.isEmpty())
+        ReadPiece(piece, placed, isUnread = placed.isEmpty(), isBlank = characters.isEmpty())
     )
 }
 

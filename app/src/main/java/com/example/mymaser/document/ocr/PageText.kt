@@ -14,7 +14,9 @@ internal data class ReadPiece(
     val piece: TextPiece,
     val characters: List<PlacedCharacter>,
     /** There's something here, and nothing of it can be trusted. */
-    val isUnread: Boolean = false
+    val isUnread: Boolean = false,
+    /** Not even one character was seen, so that it may have been of digits too. */
+    val isBlank: Boolean = false
 )
 
 internal data class PlacedCharacter(val text: Char, val x: Float, val y: Float, val sureness: Float)
@@ -69,8 +71,8 @@ private const val WIDE_LETTER = 1.25f
 /** A digit the reader is less sure of than this isn't taken for read, nor a mark beside one. */
 private const val SURE_DIGIT = 0.6f
 
-/** A transaction has at least a day, a name and an amount. */
-private const val MIN_ROW = 3
+/** Print as wide as this much of what's on the page may be a row whose cells are close together. */
+private const val ROW_SHARE = 0.5f
 
 /** What makes another amount or day of the digits beside it. */
 private const val NUMBER_MARKS = ".,+-−–/()"
@@ -133,12 +135,14 @@ internal fun glyphsOf(page: Int, read: List<ReadPiece>): List<PdfGlyph> {
             right = characters.lastOrNull()?.x ?: (at + width / size / 2),
             lean = slope - level.slopeAt(x, below),
             step = LETTER_POINTS * one.piece.height / height / size,
-            characters = characters
+            characters = characters,
+            isBlank = one.isBlank
         )
     }
-    // A stain or two by themselves are no text, but a whole row that couldn't be read is told of.
+    val pageWidth = placed.maxOf { it.right } - placed.minOf { it.left }
+    // A stain by itself is no text, but what may be a whole row that couldn't be read is told of.
     val lines = linesOf(placed)
-        .filter { line -> line.size >= MIN_ROW || line.any { !it.isUnread } }
+        .filter { line -> line.size > 1 || line.any { !it.isUnread || it.isRow(pageWidth) } }
         .map { line -> line.sortedBy { it.left } }
     var above = Float.NEGATIVE_INFINITY
     // Each piece is a little higher or lower than the next, though they're on one line.
@@ -149,7 +153,11 @@ internal fun glyphsOf(page: Int, read: List<ReadPiece>): List<PdfGlyph> {
             val others = lines.filter { it !== line }.flatten()
             val isSure = line.zipWithNext().all { [one, next] -> areOnOneLine(one, next, others) }
             line.flatMap {
-                if (it.isUnread) listOf(it.unread(page, y)) else it.glyphs(page, y, isSure)
+                when {
+                    !it.isUnread -> it.glyphs(page, y, isSure)
+                    line.size == 1 -> it.unreadEnds(page, y)
+                    else -> listOf(it.unread(page, y))
+                }
             }
         }
 }
@@ -175,7 +183,8 @@ private class PlacedPiece(
     /** From one letter to the next in print as high as this. */
     val step: Float,
     /** Empty when it couldn't be read. */
-    val characters: List<PlacedCharacter>
+    val characters: List<PlacedCharacter>,
+    val isBlank: Boolean
 ) {
     val isUnread get() = characters.isEmpty()
     val center get() = (left + right) / 2
@@ -260,6 +269,13 @@ private fun leanAt(y: Float, pieces: List<PlacedPiece>, x: Float? = null): Doubl
 /** Something that couldn't be read keeps its place, or what's under it would seem to have none. */
 private fun PlacedPiece.unread(page: Int, y: Float) =
     PdfGlyph(page, left, y, right - left, UNREAD_GLYPH)
+
+/** What may be a row by itself, on a page whose print is [pageWidth] wide. */
+private fun PlacedPiece.isRow(pageWidth: Float) = isBlank && right - left >= ROW_SHARE * pageWidth
+
+/** A row in one piece has more than one cell, so something is unread at both of its ends. */
+private fun PlacedPiece.unreadEnds(page: Int, y: Float) = listOf(left, right - LETTER_POINTS)
+    .map { PdfGlyph(page, it, y, LETTER_POINTS, UNREAD_GLYPH) }
 
 /**
  * The reader tells only where the middle of each character is, so it's as wide as what's between

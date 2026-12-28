@@ -161,6 +161,13 @@ class PagesTogetherTest {
         val unread = List(5) { "?" }
         val rows = first + listOf(unread) + second
         assertEquals(1, parsed(pictureTable(lines(0, rows, titles = TITLES), 1)!!).unread.size)
+        // Two pieces, wherever they are; one may be the rest of a name, or a stain.
+        listOf(listOf(3, 4) to 1, listOf(0, 3) to 1, listOf(3) to 0).forEach { [at, count] ->
+            val pieces = List(5) { if (it in at) "?" else "" }
+            val page = lines(0, first + listOf(pieces) + second, titles = TITLES)
+            val parsed = parsed(pictureTable(page, 1)!!)
+            assertEquals("$at", 5 to count, parsed.rows.size to parsed.unread.size)
+        }
         val over = lines(0, listOf(unread, TITLES) + first + second)
         assertEquals(0, parsed(pictureTable(over, 1)!!).unread.size)
     }
