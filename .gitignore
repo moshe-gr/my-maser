@@ -15,6 +15,8 @@
 .cxx
 local.properties
 /app/google-services.json
+# Downloaded by :app:fetchOcrModels.
+/app/src/main/assets/ocr/
 # This repository is public: bank and card statements, and the app's own backups, never belong here.
 *.xls
 *.xlsx

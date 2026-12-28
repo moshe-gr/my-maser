@@ -1,6 +1,7 @@
 package com.example.mymaser.finance
 
 import android.app.Application
+import android.os.SystemClock
 import android.util.Log
 import com.example.mymaser.ai.gemini.AiError
 import com.example.mymaser.ai.gemini.AiResult
@@ -28,6 +29,8 @@ import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.ScanPage
 import com.example.mymaser.finance.scan.ScannedPages
 import com.example.mymaser.finance.scan.covered
+import com.example.mymaser.finance.scan.hasTextModels
+import com.example.mymaser.finance.scan.readPages
 import com.example.mymaser.finance.scan.scanPages
 import com.example.mymaser.finance.statement.ColumnMap
 import com.example.mymaser.finance.statement.StatementKind
@@ -256,8 +259,14 @@ class StatementImporter internal constructor(
             }
         }
         return when (scanned) {
-            is ScannedPages.Pages -> StatementImport.Covering(scanned.pages, documentHash)
+            is ScannedPages.Pages -> StatementImport.Covering(
+                scanned.pages,
+                documentHash,
+                canReadOnPhone = withContext(Dispatchers.IO) { hasTextModels(app.assets) }
+            )
+
             ScannedPages.TooMany -> StatementImport.Failed(StatementRead.Reason.TooManyPages)
+
             ScannedPages.Unreadable -> StatementImport.Failed(StatementRead.Reason.Picture)
         }
     }
@@ -274,6 +283,26 @@ class StatementImporter internal constructor(
         if (it is StatementImport.Covering) it.copy(kind = kind) else it
     }
 
+    /** Reads the whole pages on the phone, covered or not, as nothing is sent. */
+    fun readOnPhone() {
+        val asked = state.value as? StatementImport.Covering ?: return
+        queue.runOnce(
+            meanwhile = StatementImport.ReadingOnPhone,
+            ask = {
+                val start = SystemClock.elapsedRealtime()
+                readPages(app.assets, asked.pages).also {
+                    val seconds = (SystemClock.elapsedRealtime() - start) / 1000f
+                    Log.i(TAG, "Read ${asked.pages.size} pages on the phone in $seconds s")
+                }
+            },
+            then = { table ->
+                table?.let { readAs(asked.kind, PaperSource(it, asked.documentHash)) }
+                    ?.takeIf { !it.isEmpty }
+                    ?: asked.copy(problem = null, isUnreadOnPhone = true)
+            }
+        )
+    }
+
     /**
      * Sends the covered pages to Gemini, once, after the user said so. Nothing else in Finances is
      * ever sent.
@@ -285,13 +314,15 @@ class StatementImporter internal constructor(
             ask = { askGemini(asked) },
             then = { reply ->
                 when (reply) {
-                    is AiResult.Error -> asked.copy(problem = reply.reason)
+                    is AiResult.Error ->
+                        asked.copy(problem = reply.reason, isUnreadOnPhone = false)
 
                     // Back to the pages when nothing was read, rather than covering them all again.
                     // What was read and isn't understood is typed in, as from any other file.
                     is AiResult.Success ->
                         readAs(asked.kind, PaperSource(reply.value, asked.documentHash))
-                            .takeIf { !it.isEmpty } ?: asked.copy(problem = AiError.Failed)
+                            .takeIf { !it.isEmpty }
+                            ?: asked.copy(problem = AiError.Failed, isUnreadOnPhone = false)
                 }
             }
         )

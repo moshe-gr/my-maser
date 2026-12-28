@@ -1,5 +1,8 @@
 import com.android.build.api.dsl.ApplicationExtension
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.net.URI
+import java.security.MessageDigest
+import java.util.zip.ZipInputStream
 
 plugins {
     id("com.android.application")
@@ -91,10 +94,71 @@ dependencies {
     implementation(libs.play.services.auth)
     implementation(libs.pdfbox.android)
     implementation(libs.sqlcipher.android)
+    implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
+    // The same as on the phone, with the native code of computers.
+    testImplementation(libs.onnxruntime)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.room.testing)
+}
+
+/** Copies some files out of a zip on the web, after checking that each is exactly the one expected. */
+abstract class FetchFiles : DefaultTask() {
+    @get:Input
+    abstract val from: Property<String>
+
+    /** The name of each file in the zip, and its SHA-256. */
+    @get:Input
+    abstract val files: MapProperty<String, String>
+
+    @get:OutputDirectory
+    abstract val into: DirectoryProperty
+
+    @TaskAction
+    fun fetch() {
+        val wanted = files.get()
+        val found = mutableMapOf<String, ByteArray>()
+        ZipInputStream(URI(from.get()).toURL().openStream().buffered()).use { zip ->
+            generateSequence { zip.nextEntry }.forEach { entry ->
+                if (entry.name in wanted) found[entry.name] = zip.readBytes()
+            }
+        }
+        wanted.forEach { (name, expected) ->
+            val bytes = found[name] ?: throw GradleException("$name isn't in the zip")
+            val sha256 = MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+            if (sha256 != expected) throw GradleException("$name isn't the expected file: $sha256")
+            into.file(name.substringAfterLast('/')).get().asFile.writeBytes(bytes)
+        }
+    }
+}
+
+// The models that read photos and scans on the phone. They're too large for git, and the app
+// builds without them: it then offers only to send pages to Gemini. Run this once to try them.
+tasks.register<FetchFiles>("fetchOcrModels") {
+    description = "Downloads HeOCR's models, so the app can read photos and scans on the phone."
+    group = "build setup"
+    from = "https://files.pythonhosted.org/packages/d2/64/" +
+        "151cc83cb692899123d45369a982b860e929f3fc3ae8a86ec288a0294fa7/" +
+        "heocr-0.4.27-py3-none-any.whl"
+    files = mapOf(
+        "heocr/models_data/ppocrv5_mobile_det.onnx" to
+            "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
+        "heocr/models_data/heocr_lines_modern.onnx" to
+            "e046c16fda0c3e34742eb8c97c26761621a1771e260a321ff3771068a0fe0a87",
+        "heocr/models_data/NOTICE.ppocrv5_mobile_det" to
+            "0808e5625003dfe6f97cbdda9db4fbc1f6b1bdb6079c44ecacaded36159d56ab",
+        "heocr/models_data/LICENSE.ppocrv5_mobile_det" to
+            "da0d7089f8a95029e024c7f09e7172220b7525244d9076dfea0b309be661fb62",
+        "heocr/models_data/NOTICE.heocr_lines_modern" to
+            "f9f86c8eb91b08aca6a92bf4af0746989efbd142a07f51b3fa9a8dc263704e61",
+        "heocr/models_data/LICENSE.heocr_lines_modern" to
+            "da0d7089f8a95029e024c7f09e7172220b7525244d9076dfea0b309be661fb62",
+        "heocr/models_data/CREDITS.heocr_lines_modern.txt" to
+            "047f58def15917a183ada746d6af8b370f823b35846c57cecac81d0336dd4073"
+    )
+    into = layout.projectDirectory.dir("src/main/assets/ocr")
 }

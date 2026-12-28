@@ -1,5 +1,6 @@
 package com.example.mymaser.finance.statement
 
+import com.example.mymaser.document.PdfGlyph
 import com.example.mymaser.document.PdfOpen
 import com.example.mymaser.document.PdfUnlocker
 import com.example.mymaser.document.cellsOf
@@ -82,6 +83,14 @@ private fun readPdf(
         )
     }
     return pdfTable(cells).copy(printed = paperOf(cells)).orUnknown()
+}
+
+/** The table that the phone read off [pages] pictures, or null when they hold hardly any text. */
+internal fun pictureTable(glyphs: List<PdfGlyph>, pages: Int): StatementTable? {
+    val cells = cellsOf(glyphs)
+    if (cells.size < MIN_PDF_CELLS) return null
+    return pdfTable(cells)
+        .copy(isFromPictures = true, mayOverlap = pages > 1, printed = paperOf(cells))
 }
 
 private const val MIN_PDF_CELLS = 10

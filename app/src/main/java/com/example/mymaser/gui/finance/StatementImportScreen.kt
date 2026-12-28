@@ -131,6 +131,9 @@ internal fun StatementImportScreen(
 
         StatementImport.Reading -> Working(stringResource(R.string.finance_reading))
 
+        StatementImport.ReadingOnPhone ->
+            Working(stringResource(R.string.finance_scan_phone_reading))
+
         StatementImport.ReadingPictures ->
             Working(stringResource(R.string.finance_scan_reading))
 
@@ -766,7 +769,7 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
             ),
             true,
             {},
-            CoverActions({}, { _, _ -> }, {}, {}, {}),
+            CoverActions({}, { _, _ -> }, {}, {}, {}, {}),
             { _, _ -> },
             {},
             {},

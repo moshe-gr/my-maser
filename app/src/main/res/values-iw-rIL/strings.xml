@@ -633,11 +633,15 @@
     <string name="finance_scan_previous">העמוד הקודם</string>
     <string name="finance_scan_next">העמוד הבא</string>
     <string name="finance_scan_send_title">לשלוח ל־Google Gemini?</string>
-    <string name="finance_scan_send_text">הטלפון לא יכול לקרוא תמונות בעצמו. אם תאשר, העמודים יישלחו עם כל מה שלא כיסית, ו־Gemini יעתיק מהם את הטבלה. Google עשויה להשתמש במה שנשלח לשיפור שירותיה, וייתכן שאנשים שם יראו אותו.\n\nבדוק שוב שכל מה שפרטי מכוסה.</string>
+    <string name="finance_scan_send_text">אם תאשר, העמודים יישלחו עם כל מה שלא כיסית, ו־Gemini יעתיק מהם את הטבלה. Google עשויה להשתמש במה שנשלח לשיפור שירותיה, וייתכן שאנשים שם יראו אותו.\n\nבדוק שוב שכל מה שפרטי מכוסה.</string>
     <string name="finance_scan_send_confirm">שלח</string>
+    <string name="finance_scan_phone">קרא בטלפון הזה (ניסיון)</string>
+    <string name="finance_scan_phone_text">חדש, ועדיין בניסיון: הטלפון יכול לקרוא עמודים מודפסים בעצמו. שום דבר לא נשלח, ולכן אין צורך לכסות.</string>
+    <string name="finance_scan_phone_reading">הטלפון קורא את העמודים. זה יכול לקחת דקה…</string>
+    <string name="finance_scan_phone_failed">הטלפון לא הצליח לקרוא את זה. נסה תמונה ישרה וחדה, או כסה את מה שפרטי ושלח ל־Gemini.</string>
     <string name="finance_scan_reading">‏Gemini קורא את העמודים המכוסים. זה יכול לקחת כמה דקות…</string>
     <string name="finance_scan_failed">‏Gemini לא הצליח לקרוא את זה. נסה תמונה חדה יותר או פחות עמודים.</string>
-    <string name="finance_from_pictures">‏Gemini העתיק את זה מתמונות, וייתכן שטעה בספרה או דילג על שורה. השווה למסמך לפני השמירה.</string>
+    <string name="finance_from_pictures">זה הועתק מתמונות, וייתכן שיש טעות בספרה או ששורה חסרה. השווה למסמך לפני השמירה.</string>
     <string name="finance_layout_title">עזרה בקריאת הקובץ</string>
     <string name="finance_layout_text">כך הטבלה בנויה, בלי הספרות והאותיות של הפרטים. אפשר להעתיק את זה כדי לדווח על הבעיה. בדוק קודם שאין בכותרות משהו פרטי.</string>
     <string name="finance_copy">העתק</string>

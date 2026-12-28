@@ -6,7 +6,7 @@ import com.example.mymaser.finance.paper.paperOf
 /** A statement as rows of text, whatever kind of file it came from. */
 data class StatementTable(
     val rows: List<List<String>>,
-    /** Copied out of pictures by Gemini, which may misread a digit. */
+    /** Copied out of pictures, by Gemini or by the phone, which may misread a digit. */
     val isFromPictures: Boolean = false,
     /** Whether there were several, so that two may show the same lines. */
     val mayOverlap: Boolean = isFromPictures,

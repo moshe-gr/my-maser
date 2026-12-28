@@ -53,7 +53,11 @@ sealed interface StatementImport {
         /** What the user says the pages are. */
         val kind: PaperKind = PaperKind.Statement,
         /** Why Gemini didn't read it the last time it was sent. */
-        val problem: AiError? = null
+        val problem: AiError? = null,
+        /** Whether this app was built with what the phone needs to read them by itself. */
+        val canReadOnPhone: Boolean = false,
+        /** The phone tried, and found nothing it understands. */
+        val isUnreadOnPhone: Boolean = false
     ) : StatementImport {
         fun covering(page: Int, cover: PageCover) = changing(page) { it + cover }
 
@@ -63,6 +67,9 @@ sealed interface StatementImport {
         private fun changing(page: Int, change: (List<PageCover>) -> List<PageCover>) =
             copy(covers = covers.mapIndexed { i, on -> if (i == page) change(on) else on })
     }
+
+    /** The phone is reading the pages by itself. */
+    data object ReadingOnPhone : StatementImport
 
     /** Gemini has the covered pages, and hasn't answered yet. */
     data object ReadingPictures : StatementImport

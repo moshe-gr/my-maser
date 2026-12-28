@@ -609,11 +609,15 @@
     <string name="finance_scan_previous">Previous page</string>
     <string name="finance_scan_next">Next page</string>
     <string name="finance_scan_send_title">Send it to Google Gemini?</string>
-    <string name="finance_scan_send_text">Your phone can\'t read pictures by itself. If you agree, the pages are sent with everything you didn\'t cover, and Gemini copies the table out of them. Google may use what\'s sent to improve its services, and people there may see it.\n\nCheck once more that all that\'s private is covered.</string>
+    <string name="finance_scan_send_text">If you agree, the pages are sent with everything you didn\'t cover, and Gemini copies the table out of them. Google may use what\'s sent to improve its services, and people there may see it.\n\nCheck once more that all that\'s private is covered.</string>
     <string name="finance_scan_send_confirm">Send</string>
+    <string name="finance_scan_phone">Read on this phone (trial)</string>
+    <string name="finance_scan_phone_text">New, and still being tried out: your phone can read printed pages by itself. Nothing is sent, so nothing needs covering.</string>
+    <string name="finance_scan_phone_reading">Your phone is reading the pages. This can take a minute…</string>
+    <string name="finance_scan_phone_failed">Your phone couldn\'t read this. Try a straight, sharp picture, or cover what\'s private and send it to Gemini.</string>
     <string name="finance_scan_reading">Gemini is reading the covered pages. This can take a few minutes…</string>
     <string name="finance_scan_failed">Gemini couldn\'t read it. Try a sharper picture or fewer pages.</string>
-    <string name="finance_from_pictures">Gemini copied this from pictures and may have misread a digit or left out a line. Compare it with the paper before saving.</string>
+    <string name="finance_from_pictures">This was copied from pictures, so a digit may be misread or a line left out. Compare it with the paper before saving.</string>
     <string name="finance_layout_title">Help get it read</string>
     <string name="finance_layout_text">This is how its table is built, with the digits and letters of its details hidden. You can copy it to report the problem. Check first that nothing private is in the titles.</string>
     <string name="finance_copy">Copy</string>
