@@ -71,6 +71,8 @@ import com.example.mymaser.ai.query.AppAction
 import com.example.mymaser.ai.query.SuggestedQuestion
 import com.example.mymaser.ai.review.ChatProposal
 import com.example.mymaser.ai.review.NameLink
+import com.example.mymaser.document.ReadingProgress
+import com.example.mymaser.document.ReadingStep
 import com.example.mymaser.gui.components.AnimatedPresence
 import com.example.mymaser.gui.components.AnswerButtons
 import com.example.mymaser.gui.components.DocumentMenu
@@ -79,6 +81,7 @@ import com.example.mymaser.gui.components.IconBadge
 import com.example.mymaser.gui.components.LockedNote
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.QueryAnswerCard
+import com.example.mymaser.gui.components.ReadingLine
 import com.example.mymaser.gui.components.SkippedNote
 import com.example.mymaser.gui.components.messageRes
 import com.example.mymaser.gui.textRes
@@ -105,7 +108,9 @@ fun ChatScreen(
     messages: List<ChatMessage>,
     thinking: Boolean,
     draft: ChatDraft,
+    attachProgress: ReadingProgress?,
     onAttach: (List<Uri>) -> Unit,
+    onStopAttaching: () -> Unit,
     onRemoveAttachment: (ChatAttachment) -> Unit,
     onStatements: (attach: Boolean) -> Unit,
     onUnchecked: (attach: Boolean) -> Unit,
@@ -226,6 +231,9 @@ fun ChatScreen(
             }
         }
         Attachments(draft, onRemoveAttachment)
+        attachProgress?.let {
+            ReadingLine(it, onStopAttaching, Modifier.padding(horizontal = 16.dp))
+        }
         when {
             draft.reading -> Unit
 
@@ -316,7 +324,7 @@ private fun HeldDialog(
 /** The files going out with the next question, and why any that were picked aren't among them. */
 @Composable
 private fun Attachments(draft: ChatDraft, onRemove: (ChatAttachment) -> Unit) {
-    if (draft.attachments.isNotEmpty() || draft.reading) {
+    if (draft.attachments.isNotEmpty()) {
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -344,9 +352,6 @@ private fun Attachments(draft: ChatDraft, onRemove: (ChatAttachment) -> Unit) {
                         )
                     }
                 )
-            }
-            if (draft.reading) {
-                item { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) }
             }
         }
     }
@@ -554,6 +559,13 @@ private fun ChatScreenPreview() {
                 ),
                 locked = 1
             ),
+            attachProgress = ReadingProgress(
+                listOf(ReadingStep.Open, ReadingStep.CheckPictures),
+                current = ReadingStep.CheckPictures,
+                name = "receipt.jpg",
+                percent = 40
+            ),
+            onStopAttaching = {},
             onAttach = {},
             onRemoveAttachment = {},
             onStatements = {},

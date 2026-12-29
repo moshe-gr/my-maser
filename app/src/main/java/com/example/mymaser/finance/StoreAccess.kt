@@ -9,7 +9,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
-import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.finance.data.FinanceData
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,7 +25,7 @@ private const val TAG = "MyMaserFinance"
 
 /** Null while the data isn't open. Reading stops when it's closed to be deleted. */
 @OptIn(ExperimentalCoroutinesApi::class)
-internal fun <T> FinanceStore.observe(query: (FinanceDao) -> Flow<T>): Flow<T?> =
+internal fun <T> FinanceData.observe(query: (FinanceDao) -> Flow<T>): Flow<T?> =
     access.flatMapLatest { access ->
         val db = (access as? FinanceAccess.Ready)?.db ?: return@flatMapLatest flowOf(null)
         query(db.dao()).map<T, T?> { it }.catch { e ->
@@ -35,7 +35,7 @@ internal fun <T> FinanceStore.observe(query: (FinanceDao) -> Flow<T>): Flow<T?> 
     }
 
 /** Reads once the data is open; until then the screen says why it isn't, in place of this. */
-internal suspend fun <T> FinanceStore.ask(query: suspend (FinanceDao) -> T): T {
+internal suspend fun <T> FinanceData.ask(query: suspend (FinanceDao) -> T): T {
     open()
     while (true) {
         val db = access.filterIsInstance<FinanceAccess.Ready>().first().db
@@ -51,7 +51,7 @@ internal suspend fun <T> FinanceStore.ask(query: suspend (FinanceDao) -> T): T {
 }
 
 /** Null when the phone's storage is full or failing; everything stays as it was. */
-internal suspend fun <T : Any> FinanceStore.save(save: suspend (FinanceDao) -> T): T? {
+internal suspend fun <T : Any> FinanceData.save(save: suspend (FinanceDao) -> T): T? {
     open()
     val db = (access.value as? FinanceAccess.Ready)?.db ?: return null
     return try {
@@ -69,7 +69,7 @@ internal suspend fun <T : Any> FinanceStore.save(save: suspend (FinanceDao) -> T
  * The same for a [change] of the user's, made when the data was of [version]. False when there's
  * nothing to change, as all of it was replaced or what it's for is gone.
  */
-internal suspend fun FinanceStore.saveChange(
+internal suspend fun FinanceData.saveChange(
     version: Int,
     change: suspend (FinanceDao) -> Boolean
 ): Boolean? {

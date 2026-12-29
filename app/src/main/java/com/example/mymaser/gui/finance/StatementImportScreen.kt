@@ -24,7 +24,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -53,9 +52,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.document.ReadingProgress
+import com.example.mymaser.document.ReadingStep
 import com.example.mymaser.finance.PaperSource
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.canBeCovered
@@ -85,6 +85,7 @@ import com.example.mymaser.finance.statement.isMostlyUnread
 import com.example.mymaser.gui.components.ChipRow
 import com.example.mymaser.gui.components.ContentMaxWidth
 import com.example.mymaser.gui.components.Note
+import com.example.mymaser.gui.components.ReadingSteps
 import com.example.mymaser.gui.components.ScreenColumn
 import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.SegmentedChoice
@@ -101,6 +102,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun StatementImportScreen(
     state: StatementImport,
+    progress: ReadingProgress?,
     isAiOn: Boolean?,
     onSkip: () -> Unit,
     cover: CoverActions,
@@ -135,12 +137,8 @@ internal fun StatementImportScreen(
     when (state) {
         StatementImport.Idle -> Unit
 
-        StatementImport.Reading -> Working(stringResource(R.string.finance_reading))
-
-        is StatementImport.ReadingOnPhone -> PhoneWorking(state)
-
-        StatementImport.ReadingPictures ->
-            Working(stringResource(R.string.finance_scan_reading))
+        StatementImport.Reading, StatementImport.ReadingPictures ->
+            Working(progress, onStop = { isLeaving = true })
 
         is StatementImport.Covering -> CoverScreen(state, isAiOn, cover)
 
@@ -166,13 +164,13 @@ internal fun StatementImportScreen(
 
         // Without those there are already, one of them would look like a new one.
         is StatementImport.LoanReview -> if (holdings == null) {
-            Working(stringResource(R.string.finance_reading))
+            Working(progress?.at(ReadingStep.Compare), onStop = { isLeaving = true })
         } else {
             LoanReviewScreen(state, holdings, loans, again)
         }
 
         is StatementImport.PayslipReview -> if (payslips == null) {
-            Working(stringResource(R.string.finance_reading))
+            Working(progress?.at(ReadingStep.Compare), onStop = { isLeaving = true })
         } else {
             PayslipReviewScreen(state, payslips, payslip, again)
         }
@@ -192,26 +190,9 @@ internal fun StatementImportScreen(
 }
 
 @Composable
-private fun Working(text: String) = Box(Modifier.fillMaxSize(), Alignment.Center) {
-    Column(
-        modifier = Modifier.padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        CircularProgressIndicator()
-        Text(text, textAlign = TextAlign.Center)
-    }
+private fun Working(progress: ReadingProgress?, onStop: () -> Unit) = ScreenColumn {
+    if (progress != null) ReadingSteps(progress, onStop)
 }
-
-/** Each page takes a while, so with several it's told how far it is. */
-@Composable
-private fun PhoneWorking(state: StatementImport.ReadingOnPhone) = Working(
-    listOfNotNull(
-        stringResource(R.string.finance_scan_phone_reading),
-        stringResource(R.string.finance_scan_page, state.page, state.pages)
-            .takeIf { state.pages > 1 }
-    ).joinToString("\n\n")
-)
 
 @StringRes
 private fun StatementRead.Reason.text(): Int = when (this) {
@@ -817,6 +798,7 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
                 importedBefore = null,
                 layout = layout
             ),
+            null,
             true,
             {},
             CoverActions({}, { _, _ -> }, {}, {}, {}, {}),

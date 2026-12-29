@@ -3,23 +3,25 @@ package com.example.mymaser.gui.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.mymaser.ai.gemini.AiInput
 import com.example.mymaser.gui.components.ChangeReviewSheet
 import com.example.mymaser.gui.components.ImportReviewSheet
 import com.example.mymaser.gui.viewmodels.ChatViewModel
+import com.example.mymaser.gui.viewmodels.ForFinances
 import com.example.mymaser.gui.viewmodels.ImportViewModel
 
 /** What was read from documents or emails. [onOpenInFinances] takes those that belong there. */
 @Composable
 internal fun ImportReview(
     viewModel: ImportViewModel,
-    onOpenInFinances: (List<AiInput.File>) -> Unit,
+    onOpenInFinances: (List<ForFinances>) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val progress by viewModel.progress.collectAsStateWithLifecycle()
     val payslips by viewModel.payslipOffer.collectAsStateWithLifecycle()
     ImportReviewSheet(
         state = state,
+        progress = progress,
         onCheck = viewModel::check,
         // Finances opens once the review is closed.
         onConfirm = { onOpenInFinances(viewModel.saveReview(it)) },

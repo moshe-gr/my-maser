@@ -1,9 +1,7 @@
 package com.example.mymaser.finance
 
-import android.content.Context
 import com.example.mymaser.finance.data.DecidedTxns
 import com.example.mymaser.finance.data.FinanceDao
-import com.example.mymaser.finance.data.FinanceStore
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.ruleKey
 import com.example.mymaser.finance.domain.saysNoName
@@ -45,29 +43,27 @@ internal class MaserLinker(
         return saved
     }
 
-    /** Undoes [add]. */
-    suspend fun undo(saved: List<History>, reviewed: DecidedTxns) {
-        changes.undoSave(saved)
-        undoIgnore(reviewed)
+    /**
+     * Undoes [add]. An entry the user edited since is kept, with its transaction still linked to
+     * it, and returned.
+     */
+    suspend fun undo(saved: List<History>, reviewed: DecidedTxns): List<History> {
+        val kept = changes.undoSave(saved)
+        val ids = kept.map { it.id }.toSet()
+        keep { it.undecideMaser(reviewed, ids, dataVersion) }
+        return kept
     }
 
     /** The user says none of [decided] are for the records. */
     fun ignore(decided: DecidedTxns) = decide(decided, emptyMap(), emptyMap())
 
     /** Does nothing once a backup was restored, whose transactions may have the same ids. */
-    fun undoIgnore(decided: DecidedTxns) = keep { it.undecideMaser(decided, dataVersion) }
+    fun undoIgnore(decided: DecidedTxns) =
+        keep { it.undecideMaser(decided, emptySet(), dataVersion) }
 
     private fun decide(decided: DecidedTxns, added: Map<Long, Int>, names: Map<String, String>) =
         keep { it.decideMaser(decided, added, names, dataVersion) }
 
     private fun keep(change: suspend (FinanceDao) -> Boolean) =
         keeper.keep(affectsImports = true, change)
-
-    companion object {
-        fun create(context: Context) = MaserLinker(
-            RecordChanges.getInstance(context),
-            ChangeKeeper.getInstance(context),
-            FinanceStore.getInstance(context)::dataVersion
-        )
-    }
 }

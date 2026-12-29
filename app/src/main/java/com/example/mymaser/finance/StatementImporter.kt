@@ -8,9 +8,12 @@ import com.example.mymaser.ai.reading.GeminiTableReader
 import com.example.mymaser.ai.reading.PictureContent
 import com.example.mymaser.core.dataStore
 import com.example.mymaser.document.PdfBoxUnlocker
+import com.example.mymaser.document.ReadingProgress
+import com.example.mymaser.document.ReadingStep
+import com.example.mymaser.document.SentToGemini
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.FinanceDao
-import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.finance.data.FinanceData
 import com.example.mymaser.finance.data.SavedImport
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
@@ -82,13 +85,23 @@ sealed interface ImportSaved {
 /** The [pages] of a picture, or why there are none, and the [table] the phone read off them. */
 private data class PhoneRead(val pages: StatementImport, val table: StatementTable?)
 
+/** What was read already, taken for something else or with the columns the user chose. */
+private val AGAIN_STEPS = listOf(ReadingStep.FindDetails, ReadingStep.Compare)
+
+private val SENDING_STEPS = listOf(
+    ReadingStep.PreparePages,
+    ReadingStep.Gemini,
+    ReadingStep.CheckAnswer,
+    ReadingStep.Compare
+)
+
 /**
  * Takes files through to the database, one after the other: reading, asking about columns when they
  * aren't known, and a review. [runChange] runs what must not stop halfway.
  */
 class StatementImporter internal constructor(
     private val app: Application,
-    private val store: FinanceStore,
+    private val store: FinanceData,
     scope: CoroutineScope,
     private val runChange: (suspend () -> Unit) -> Unit
 ) {
@@ -97,6 +110,9 @@ class StatementImporter internal constructor(
     private val queue = StatementQueue(scope, ::read)
 
     val state: StateFlow<StatementImport> = queue.state
+
+    /** How far the reading is, while the [state] is that something is being read. */
+    val progress: StateFlow<ReadingProgress?> = queue.progress
 
     private val _openImport = MutableStateFlow(false)
 
@@ -168,6 +184,7 @@ class StatementImporter internal constructor(
         }
         return when (read) {
             is StatementRead.Table -> {
+                at(ReadingStep.FindDetails)
                 val source = PaperSource(read.table, hash)
                 val kind = withContext(Dispatchers.Default) { paperKindOf(read.table) }
                 readAs(kind, source).orPagesOf(file, source, dataVersion)
@@ -179,12 +196,15 @@ class StatementImporter internal constructor(
                 read.table == null -> StatementImport.Failed(read.reason)
 
                 else -> {
+                    at(ReadingStep.FindDetails)
                     val source = PaperSource(read.table, hash)
                     readLabels(source, read.reason).orPagesOf(file, source, dataVersion)
                 }
             }
         }
     }
+
+    private fun at(step: ReadingStep) = queue.reading?.change { it.at(step) }
 
     /**
      * What the phone read, or when it doesn't understand the PDF in [file], its pages to cover, as
@@ -232,7 +252,7 @@ class StatementImporter internal constructor(
     fun readAs(kind: PaperKind) {
         val source = state.value.source ?: return
         shownPdf = shownPdf?.let { ShownPdf(it.file, it.documentHash, kind) }
-        queue.run { readAs(kind, source) }
+        queue.run(steps = AGAIN_STEPS) { readAs(kind, source) }
     }
 
     private suspend fun reviewLoans(source: PaperSource): StatementImport {
@@ -240,9 +260,12 @@ class StatementImporter internal constructor(
         // Before asking for the loans, so that it's never newer than they are.
         val dataVersion = store.dataVersion
         val holdings = store.ask { it.holdings() }
+        // By the time it's read, the file on screen may be the next one.
+        val reading = queue.reading
         return withContext(Dispatchers.Default) {
             val read = readLoans(source.table.paper)
             Log.i(TAG, "Read ${read?.loans?.size ?: 0} loans")
+            reading?.change { it.at(ReadingStep.Compare) }
             StatementImport.LoanReview(
                 table = source.table,
                 documentHash = source.documentHash,
@@ -315,29 +338,24 @@ class StatementImporter internal constructor(
      * content with that, are the pages covered to be sent.
      */
     private suspend fun readPicture(file: StatementFile, documentHash: String): StatementImport {
+        queue.reading?.change { it.adding(ReadingStep.ReadPages) }
         val [pages, table] = phoneReading.of(documentHash) {
             val pages = askToCover(file, documentHash)
             PhoneRead(pages, (pages as? StatementImport.Covering)?.let { readOnPhone(it.pages) })
         }
         if (pages !is StatementImport.Covering) return pages
         if (table == null) return pages.orRead(null)
+        at(ReadingStep.FindDetails)
         val kind = withContext(Dispatchers.Default) { paperKindOf(table) }
         return readOnPhoneAs(pages.copy(kind = kind, source = PaperSource(table, documentHash)))
     }
 
-    /** The page it's at is told on the main thread, where a reading that was left can't come late. */
     private suspend fun readOnPhone(pages: List<ScanPage>): StatementTable? {
         val start = SystemClock.elapsedRealtime()
-        val table = readPages(app.assets, pages) { index ->
-            withContext(Dispatchers.Main.immediate) {
-                queue.update {
-                    if (it == StatementImport.Reading || it is StatementImport.ReadingOnPhone) {
-                        StatementImport.ReadingOnPhone(index + 1, pages.size)
-                    } else {
-                        it
-                    }
-                }
-            }
+        // Of this file, also when the next one's turn comes meanwhile.
+        val reading = queue.reading
+        val table = readPages(app.assets, pages) { share ->
+            reading?.change { it.reading(ReadingStep.ReadPages, share) }
         }
         val seconds = (SystemClock.elapsedRealtime() - start) / 1000f
         Log.i(TAG, "Read ${pages.size} pages on the phone in $seconds s")
@@ -372,7 +390,7 @@ class StatementImporter internal constructor(
         val source = shown.source?.takeIf { it.documentHash == pdf.documentHash } ?: return
         if (shown is StatementImport.Review && shown.isComparing) return
         val dataVersion = store.dataVersion
-        queue.run {
+        queue.run(steps = listOf(ReadingStep.DrawPages)) {
             val asked = drawn(pdf.file, pdf.documentHash)?.copy(isPdf = true)
                 ?.insteadOf(shown, dataVersion, pdf.kind)
             when (asked?.kind) {
@@ -454,14 +472,18 @@ class StatementImporter internal constructor(
         forgetPages()
         queue.runOnce(
             meanwhile = StatementImport.ReadingPictures,
+            steps = SENDING_STEPS,
             ask = { askGemini(asked) },
             then = { reply ->
                 when (reply) {
                     is AiResult.Error -> asked.afterProblem(reply.reason)
 
-                    is AiResult.Success -> asked.orSent(
-                        readAs(asked.kind, PaperSource(reply.value, asked.documentHash))
-                    )
+                    is AiResult.Success -> {
+                        at(ReadingStep.CheckAnswer)
+                        asked.orSent(
+                            readAs(asked.kind, PaperSource(reply.value, asked.documentHash))
+                        )
+                    }
                 }
             }
         )
@@ -470,6 +492,7 @@ class StatementImporter internal constructor(
     private suspend fun askGemini(asked: StatementImport.Covering): AiResult<StatementTable> =
         readCovered(asked, ::isAiOn, ScanPage::covered) { pictures ->
             Log.i(TAG, "Sending ${pictures.size} covered pages")
+            queue.reading?.change { it.sending(SentToGemini.CoveredPages) }
             pictureReader.read(pictures, asked.kind.content, ::isAiOn)
         }
 
@@ -527,7 +550,7 @@ class StatementImporter internal constructor(
     /** The user said which column is which. */
     fun useColumns() {
         val asked = state.value as? StatementImport.Columns ?: return
-        queue.run {
+        queue.run(steps = AGAIN_STEPS) {
             review(
                 asked.table,
                 asked.documentHash,
@@ -542,7 +565,7 @@ class StatementImporter internal constructor(
     /** The user says something was read from the wrong column. */
     fun fixColumns() {
         val shown = review?.takeIf { !it.isSaving && !it.isComparing } ?: return
-        queue.run {
+        queue.run(steps = listOf(ReadingStep.FindDetails)) {
             askForColumns(
                 shown.table,
                 shown.documentHash,
@@ -600,6 +623,7 @@ class StatementImporter internal constructor(
 
     /** [shown] beside what the data holds now. A new account's name may be typed meanwhile. */
     private suspend fun compare(shown: StatementImport.Review): StatementImport.Review {
+        at(ReadingStep.Compare)
         val accounts = store.ask { it.accounts() }
         val account = shown.accountAmong(accounts)
         val statements = store.ask { it.statements() }

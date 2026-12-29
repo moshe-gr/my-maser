@@ -16,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -196,6 +198,23 @@ class RecordsSourceTest {
         assertEquals(NOW.toInstant(), data.now.toInstant())
         // What was already read keeps to one zone.
         assertEquals(400.0, home.shownIn("ILS").entries.single().amount, 1e-9)
+    }
+
+    @Test
+    fun `entries come again when only the time zone changed, and not when nothing did`() {
+        val seen = mutableListOf<List<History>>()
+        scope.launch {
+            source.current.filterNotNull().entriesInZone { it.countable }.collect { seen += it }
+        }
+        val countable = source.current.value!!.countable
+        dismissed.value = setOf("key")
+        assertEquals(listOf(countable), seen)
+
+        zone.value = ZoneId.of("America/New_York")
+        assertEquals(listOf(countable, countable), seen)
+
+        stored.value = listOf(shekels)
+        assertEquals(listOf(countable, countable, listOf(shekels)), seen)
     }
 
     @Test

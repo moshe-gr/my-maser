@@ -131,6 +131,7 @@ internal fun NavGraphBuilder.financeGraph(
     composable(IMPORT) {
         val importer = viewModel.importer
         val state by importer.state.collectAsStateWithLifecycle()
+        val progress by importer.progress.collectAsStateWithLifecycle()
         val isAiOn by viewModel.isAiOn.collectAsStateWithLifecycle()
         val plans by viewModel.plans.collectAsStateWithLifecycle()
         LaunchedEffect(state == StatementImport.Idle) {
@@ -139,6 +140,7 @@ internal fun NavGraphBuilder.financeGraph(
         Gated(viewModel) {
             StatementImportScreen(
                 state = state,
+                progress = progress,
                 isAiOn = isAiOn,
                 onSkip = importer::skip,
                 cover = CoverActions(

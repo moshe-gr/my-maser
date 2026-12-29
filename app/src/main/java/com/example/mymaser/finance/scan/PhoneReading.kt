@@ -5,6 +5,7 @@ import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.util.Log
 import com.example.mymaser.document.PdfGlyph
+import com.example.mymaser.document.ReadShare
 import com.example.mymaser.document.ocr.GrayImage
 import com.example.mymaser.document.ocr.OnnxTextModels
 import com.example.mymaser.document.ocr.TextModels
@@ -30,14 +31,14 @@ private const val READER = "heocr_lines_modern.onnx"
 private val reading = Mutex()
 
 /**
- * The table in [pages], read on the phone alone; null when there's none it can read. [onPage] is
- * told which page comes next.
+ * The table in [pages], read on the phone alone; null when there's none it can read. [onRead] is
+ * told how far it is.
  */
 internal suspend fun readPages(
     assets: AssetManager,
     pages: List<ScanPage>,
-    onPage: suspend (Int) -> Unit = {}
-): StatementTable? = glyphsIn(assets, pages, onPage)?.let {
+    onRead: (ReadShare) -> Unit = {}
+): StatementTable? = glyphsIn(assets, pages, onRead)?.let {
     withContext(Dispatchers.Default) {
         unlessFailed(::logUnread) { pictureTable(it, pages.size) }
     }
@@ -51,14 +52,14 @@ private fun logUnread(problem: Throwable) {
 internal suspend fun glyphsIn(
     assets: AssetManager,
     pages: List<ScanPage>,
-    onPage: suspend (Int) -> Unit = {}
+    onRead: (ReadShare) -> Unit = {}
 ): List<PdfGlyph>? = reading.withLock {
     glyphsIn(
         // Opened for each reading, as they'd take a lot of memory for as long as they're open.
         open = { OnnxTextModels.open(assets.bytes(FINDER), assets.bytes(READER)) },
         pages = pages,
         toGray = { it.toBitmap()?.toGray() },
-        onPage = onPage,
+        onRead = onRead,
         onFailure = ::logUnread
     )
 }
@@ -71,10 +72,10 @@ internal suspend fun <M, P> glyphsIn(
     open: () -> M,
     pages: List<P>,
     toGray: (P) -> GrayImage?,
-    onPage: suspend (Int) -> Unit = {},
+    onRead: (ReadShare) -> Unit = {},
     onFailure: (Throwable) -> Unit = {}
 ): List<PdfGlyph>? where M : TextModels, M : AutoCloseable = withContext(Dispatchers.Default) {
-    unlessFailed(onFailure) { open().use { it.glyphsOnEach(pages, toGray, onPage)?.flatten() } }
+    unlessFailed(onFailure) { open().use { it.glyphsOnEach(pages, toGray, onRead)?.flatten() } }
 }
 
 /**
@@ -85,6 +86,7 @@ internal suspend fun <M, P> glyphsIn(
 internal suspend fun glyphsOfEach(
     assets: AssetManager,
     files: List<ByteArray>,
+    onRead: (ReadShare) -> Unit = {},
     pagesOf: (ByteArray) -> List<ScanPage>?
 ): List<List<List<PdfGlyph>>?> = reading.withLock {
     glyphsOfEach(
@@ -92,40 +94,51 @@ internal suspend fun glyphsOfEach(
         files = files,
         pagesOf = pagesOf,
         toGray = { it.toBitmap()?.toGray() },
+        onRead = onRead,
         onFailure = { Log.w(TAG, "The phone can't check a file", it) }
     )
 }
 
-/** The same with any models and pages. Files past [MAX_SCAN_PAGES] pages in all aren't read. */
+/**
+ * The same with any models and pages. Files past [MAX_SCAN_PAGES] pages in all aren't read. [onRead]
+ * is told how far it is with the pages of a single file, or else with the files.
+ */
 internal suspend fun <M, F, P> glyphsOfEach(
     open: () -> M,
     files: List<F>,
     pagesOf: (F) -> List<P>?,
     toGray: (P) -> GrayImage?,
+    onRead: (ReadShare) -> Unit = {},
     onFailure: (Throwable) -> Unit = {}
 ): List<List<List<PdfGlyph>>?> where M : TextModels, M : AutoCloseable =
     withContext(Dispatchers.Default) {
         var pagesLeft = MAX_SCAN_PAGES
 
-        suspend fun read(models: TextModels, file: F): List<List<PdfGlyph>>? {
+        suspend fun read(models: TextModels, index: Int): List<List<PdfGlyph>>? {
+            val file = files[index]
+            if (files.size > 1) onRead(ReadShare(index, files.size))
             if (pagesLeft == 0) return null
             val pages = pagesOf(file)?.takeIf { it.size <= pagesLeft } ?: return null
             pagesLeft -= pages.size
-            return models.glyphsOnEach(pages, toGray)
+            return models.glyphsOnEach(pages, toGray) {
+                onRead(if (files.size > 1) ReadShare(index, files.size, it.ofAll) else it)
+            }
         }
         unlessFailed(onFailure) {
-            open().use { models -> files.map { unlessFailed(onFailure) { read(models, it) } } }
+            open().use { models ->
+                files.indices.map { unlessFailed(onFailure) { read(models, it) } }
+            }
         } ?: files.map { null }
     }
 
 private suspend fun <P> TextModels.glyphsOnEach(
     pages: List<P>,
     toGray: (P) -> GrayImage?,
-    onPage: suspend (Int) -> Unit = {}
+    onRead: (ReadShare) -> Unit = {}
 ): List<List<PdfGlyph>>? = pages.mapIndexed { index, page ->
     currentCoroutineContext().ensureActive()
-    onPage(index)
-    glyphsOn(toGray(page) ?: return null, index)
+    onRead(ReadShare(index, pages.size))
+    glyphsOn(toGray(page) ?: return null, index) { onRead(ReadShare(index, pages.size, it)) }
 }
 
 /** Null after what may go wrong with the models, or with a page. */

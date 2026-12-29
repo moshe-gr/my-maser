@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -48,9 +49,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.text.BidiFormatter
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mymaser.R
 import com.example.mymaser.ai.gemini.AiError
+import com.example.mymaser.core.timeZoneFlow
+import com.example.mymaser.core.todayFlow
 import com.example.mymaser.gui.theme.MaserMotion
 import com.example.mymaser.gui.theme.maserColors
 import com.example.mymaser.history.History
@@ -87,14 +90,15 @@ private const val LARGE_TEXT_SCALE = 1.3f
 @Composable
 fun isLargeText(): Boolean = LocalDensity.current.fontScale > LARGE_TEXT_SCALE
 
-/** Today's date, checked again on every resume so an app left open overnight moves on. */
+/**
+ * Today's date. It moves on at midnight and with the time zone, and is checked again whenever the
+ * app is come back to.
+ */
 @Composable
 fun rememberToday(): LocalDate {
-    var today by remember { mutableStateOf(LocalDate.now()) }
-    LifecycleResumeEffect(Unit) {
-        today = LocalDate.now()
-        onPauseOrDispose {}
-    }
+    val context = LocalContext.current
+    val days = remember(context) { todayFlow(context.applicationContext.timeZoneFlow()) }
+    val today by days.collectAsStateWithLifecycle(remember { LocalDate.now() })
     return today
 }
 

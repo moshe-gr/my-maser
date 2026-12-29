@@ -35,6 +35,6 @@ Name the changed function, the behavior that's unprotected, and the concrete tes
 
 ## Avoid false positives
 
-- UI composables, ViewModels and workers aren't unit-tested in this project — don't demand tests for them; do demand that logic they contain is extracted when non-trivial.
+- UI composables, workers and ViewModels other than `ImportViewModel` and `FinanceViewModel` aren't unit-tested in this project — don't demand tests for them; do demand that logic they contain is extracted when non-trivial.
 - Thin wrappers over tested functions.
 - androidTest coverage for code that genuinely needs a device.

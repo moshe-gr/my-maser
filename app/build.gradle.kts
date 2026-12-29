@@ -81,6 +81,10 @@ configure<ApplicationExtension> {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions {
+        // What Android's own classes do in a unit test, such as writing to the log, is nothing.
+        unitTests.isReturnDefaultValues = true
+    }
     sourceSets {
         getByName("androidTest").assets.directories.add("$projectDir/schemas")
     }

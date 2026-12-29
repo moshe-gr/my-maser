@@ -482,14 +482,22 @@ interface FinanceDao {
         return true
     }
 
-    @Query("UPDATE Txn SET maserEntry = NULL, isNotMaser = 0 WHERE id IN (:ids)")
-    suspend fun undecideMaser(ids: Set<Long>)
+    /** Those linked to one of the [kept] entries stay so. */
+    @Query(
+        "UPDATE Txn SET maserEntry = NULL, isNotMaser = 0 WHERE id IN (:ids) " +
+            "AND (maserEntry IS NULL OR maserEntry NOT IN (:kept))"
+    )
+    suspend fun undecideMaser(ids: Set<Long>, kept: Set<Int>)
 
     /** Returns whether it was undone, as [undo] does. */
     @Transaction
-    suspend fun undecideMaser(decided: DecidedTxns, dataVersion: () -> Int): Boolean {
+    suspend fun undecideMaser(
+        decided: DecidedTxns,
+        kept: Set<Int>,
+        dataVersion: () -> Int
+    ): Boolean {
         if (dataVersion() != decided.dataVersion) return false
-        undecideMaser(decided.ids)
+        undecideMaser(decided.ids, kept)
         return true
     }
 

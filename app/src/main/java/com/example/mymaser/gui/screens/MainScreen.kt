@@ -27,6 +27,7 @@ import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.mymaser.R
+import com.example.mymaser.document.SentToGemini
 import com.example.mymaser.finance.StatementFile
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.RemindersOffDialog
@@ -54,8 +55,8 @@ private fun NavDestination?.isOn(screen: ScreenTypes) =
 @Composable
 fun MainScreen(
     navigationViewModel: NavigationViewModel = viewModel(),
-    importViewModel: ImportViewModel = viewModel(),
-    financeViewModel: FinanceViewModel = viewModel(),
+    importViewModel: ImportViewModel = viewModel(factory = ImportViewModel.Factory),
+    financeViewModel: FinanceViewModel = viewModel(factory = FinanceViewModel.Factory),
     homeViewModel: HomeViewModel = viewModel(),
     historyViewModel: HistoryViewModel = viewModel(),
     formViewModel: EntryFormViewModel = viewModel(),
@@ -113,7 +114,12 @@ fun MainScreen(
     ImportReview(
         importViewModel,
         onOpenInFinances = { files ->
-            financeViewModel.importFiles(files.map { StatementFile(it.bytes, name = null) })
+            financeViewModel.importFiles(
+                files.map {
+                    val sent = if (it.wasSent) SentToGemini.Documents else SentToGemini.Nothing
+                    StatementFile(it.file.bytes, name = null, sent = sent)
+                }
+            )
         },
         onOpenSettings = navigator::openSettings
     )

@@ -2,6 +2,7 @@ package com.example.mymaser.finance.scan
 
 import com.example.mymaser.ai.reading.Page
 import com.example.mymaser.document.PdfGlyph
+import com.example.mymaser.document.ReadShare
 import com.example.mymaser.document.UNREAD_GLYPH
 import com.example.mymaser.document.ocr.GrayImage
 import com.example.mymaser.document.ocr.LineScores
@@ -9,9 +10,11 @@ import com.example.mymaser.document.ocr.TextMap
 import com.example.mymaser.document.ocr.TextModels
 import com.example.mymaser.finance.statement.isStatementOn
 import java.io.IOException
+import java.util.Collections
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -36,6 +39,30 @@ private class NoText(private val onFind: () -> Unit = {}) :
     }
 }
 
+private fun GrayImage(width: Int, height: Int) =
+    GrayImage(width, height, FloatArray(width * height) { 255f })
+
+/** Finds [count] lines on every page, and nothing in any of them. */
+private class BlankLines(private val count: Int) :
+    TextModels,
+    AutoCloseable {
+    override val alphabet = ""
+
+    override fun find(page: GrayImage): TextMap {
+        val space = page.height / count
+        val likelihoods = FloatArray(page.width * page.height) { index ->
+            val [x, y] = index % page.width to index / page.width
+            val isText = y % space in space / 3..space * 2 / 3 && x in 40..page.width - 40
+            if (isText) 1f else 0f
+        }
+        return TextMap(page.width, page.height, likelihoods)
+    }
+
+    override fun read(line: GrayImage) = LineScores(1, floatArrayOf(1f))
+
+    override fun close() = Unit
+}
+
 class PhonePagesTest {
     private val page = GrayImage(64, 64, FloatArray(64 * 64) { 255f })
     private val failures = mutableListOf<Throwable>()
@@ -43,8 +70,8 @@ class PhonePagesTest {
     private fun read(
         models: NoText,
         pages: List<GrayImage?> = listOf(page),
-        onPage: suspend (Int) -> Unit = {}
-    ) = runBlocking { glyphsIn({ models }, pages, { it }, onPage) { failures += it } }
+        onRead: (ReadShare) -> Unit = {}
+    ) = runBlocking { glyphsIn({ models }, pages, { it }, onRead) { failures += it } }
 
     @Test
     fun `a page too large for the phone is said to be unread, and nothing stays open`() {
@@ -133,9 +160,54 @@ class PhonePagesTest {
     fun `each page is told as it comes`() {
         val told = mutableListOf<Int>()
         val models = NoText()
-        assertEquals(emptyList<PdfGlyph>(), read(models, List(3) { page }) { told += it })
+        assertEquals(emptyList<PdfGlyph>(), read(models, List(3) { page }) { told += it.part })
         assertEquals(listOf(0, 1, 2), told)
         assertTrue(models.isClosed && failures.isEmpty())
+    }
+
+    /** Lines are read side by side, so the last to be told isn't always the furthest. */
+    private fun List<ReadShare>.highest() = mapNotNull { it.ofAll }.max()
+
+    @Test
+    fun `each line that was read is told, up to all of them`() {
+        val told = Collections.synchronizedList(mutableListOf<ReadShare>())
+        assertNotNull(
+            runBlocking {
+                glyphsIn({ BlankLines(10) }, List(2) { GrayImage(640, 640) }, { it }, told::add)
+            }
+        )
+        assertEquals(setOf(2), told.map { it.parts }.toSet())
+        repeat(2) { page ->
+            val shares = told.filter { it.part == page }.map { it.read }
+            assertNull(shares.first())
+            // The longest lines are read first, to tell which way up the page is.
+            assertEquals((6..10).map { it / 10f }, shares.drop(1).map { it!! }.sorted())
+        }
+        assertEquals(1f, told.highest())
+    }
+
+    @Test
+    fun `of several files it's told how far it is with them all`() {
+        val told = Collections.synchronizedList(mutableListOf<ReadShare>())
+
+        fun read(vararg pages: Int) = runBlocking {
+            told.clear()
+            glyphsOfEach(
+                { BlankLines(10) },
+                pages.toList(),
+                { count -> List(count) { GrayImage(640, 640) }.ifEmpty { null } },
+                { it },
+                told::add
+            )
+        }
+
+        read(1, 0, 2)
+        assertEquals(setOf(3), told.map { it.parts }.toSet())
+        assertEquals(listOf(0, 1, 2), told.map { it.part }.distinct())
+        assertEquals(1f, told.highest())
+        // Of a single one, how far it is with its pages.
+        read(2)
+        assertEquals(setOf(2), told.map { it.parts }.toSet())
     }
 
     @Test

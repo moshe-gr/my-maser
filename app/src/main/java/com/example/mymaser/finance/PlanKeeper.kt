@@ -3,7 +3,7 @@ package com.example.mymaser.finance
 import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.Budget
 import com.example.mymaser.finance.data.FinanceDao
-import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.finance.data.FinanceData
 import com.example.mymaser.finance.data.Goal
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.LoanTerms
@@ -39,7 +39,7 @@ private fun days(): Flow<LocalDate> = flow {
  * the payslips, which add to none of these.
  */
 class PlanKeeper internal constructor(
-    store: FinanceStore,
+    store: FinanceData,
     money: Flow<Money?>,
     private val change: (suspend (FinanceDao) -> Unit) -> Unit
 ) {

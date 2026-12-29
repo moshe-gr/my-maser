@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.time.ZoneId
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -42,6 +43,12 @@ class TimeZoneTest {
         } finally {
             listening.cancel()
             setTimeZone(before)
+            // This process hears of it only later, and the next test must not start before that.
+            awaitTimeZone(before)
         }
+    }
+
+    private suspend fun awaitTimeZone(zone: ZoneId) = withTimeout(10_000) {
+        while (ZoneId.systemDefault() != zone) delay(20)
     }
 }

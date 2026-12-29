@@ -7,14 +7,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.datastore.preferences.core.Preferences
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.mymaser.ai.review.ReviewEntry
 import com.example.mymaser.ai.review.nameAliasesFlow
 import com.example.mymaser.ai.review.names
 import com.example.mymaser.core.WhileShown
 import com.example.mymaser.core.dataStore
+import com.example.mymaser.core.mainScope
 import com.example.mymaser.core.runChange
+import com.example.mymaser.currency.RateTable
 import com.example.mymaser.data.CurrencyRepository
 import com.example.mymaser.data.HistoryDb
 import com.example.mymaser.data.HistoryRepository
@@ -31,6 +36,7 @@ import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.data.DecidedTxns
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
+import com.example.mymaser.finance.data.FinanceData
 import com.example.mymaser.finance.data.FinanceStore
 import com.example.mymaser.finance.data.SavedImport
 import com.example.mymaser.finance.data.SavedLoans
@@ -73,9 +79,11 @@ import com.example.mymaser.records.Notice
 import com.example.mymaser.records.Notices
 import com.example.mymaser.records.RecordChanges
 import com.example.mymaser.records.RecordsSource
+import com.example.mymaser.records.sayKept
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -129,10 +137,20 @@ private data class Stored(
 )
 
 /** The accounts and transactions, importing statements into them, and their backup. */
-class FinanceViewModel(application: Application) : AndroidViewModel(application) {
+class FinanceViewModel internal constructor(
+    private val app: Application,
+    private val store: FinanceData,
+    private val records: HistoryRepository,
+    private val source: RecordsSource,
+    private val changes: RecordChanges,
+    private val keeper: ChangeKeeper,
+    private val notices: Notices,
+    rates: Flow<RateTable>,
+    /** Downloads what's missing for those currencies since that day. */
+    private val ensureRates: suspend (Set<String>, LocalDate) -> Unit,
+    scope: CoroutineScope
+) : ViewModel(scope) {
 
-    private val app = application
-    private val store = FinanceStore.getInstance(application)
     val access: StateFlow<FinanceAccess?> = store.access
 
     private val statements: Flow<List<Statement>?> = store.observe { it.observeStatements() }
@@ -141,13 +159,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     private val rules: Flow<List<ShopRule>?> = store.observe { it.observeRules() }
 
-    private val source = RecordsSource.getInstance(application)
-    private val changes = RecordChanges.getInstance(application)
-    private val linker = MaserLinker.create(application)
-    private val notices = Notices.instance
-    private val records = HistoryRepository(HistoryDb.getInstance(app).getHistoryDao())
+    private val linker = MaserLinker(changes, keeper, store::dataVersion)
     private val history: Flow<List<History>> = records.observeHistory()
-    private val currencies = CurrencyRepository.getInstance(app)
 
     /** What every transaction is for, and what each month comes to; null until read. */
     val money: StateFlow<Money?> = combine(
@@ -164,7 +177,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             }
         },
         history.map { it.names(isDonation = true) }.distinctUntilChanged().map(::DonationNames),
-        currencies.rates,
+        rates,
         app.displayCurrencyFlow()
     ) { stored, names, rates, chosen ->
         if (stored == null) return@combine null
@@ -212,8 +225,6 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             }
         }.flowOn(Dispatchers.Default).whileShown()
 
-    private val keeper = ChangeKeeper.getInstance(application)
-
     /** Whether something couldn't be saved, until the user tries it again or gives it up. */
     val hasUnsaved: StateFlow<Boolean> = keeper.hasUnsaved
 
@@ -243,7 +254,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         .stateIn(viewModelScope, WhileShown, null)
 
     /** The statements being imported. */
-    val importer = StatementImporter(application, store, viewModelScope, ::runChange)
+    val importer = StatementImporter(app, store, viewModelScope, ::runChange)
 
     init {
         viewModelScope.launch { keeper.importsAffected.collect { importer.refresh() } }
@@ -329,7 +340,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     /** Rates are of days and currencies only; nothing of the transactions is sent. */
     fun loadRates(used: Set<String>, since: LocalDate) {
         if (used.size < 2) return
-        viewModelScope.launch { currencies.ensureRates(used, since) }
+        viewModelScope.launch { ensureRates(used, since) }
     }
 
     // The maser records, which only the user adds to.
@@ -368,11 +379,12 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         val reviewed = DecidedTxns(review.mapNotNull { it.sourceId }.toSet(), reviewedVersion)
         val all = money.value?.sorted.orEmpty()
         val linker = linker
+        val notices = notices
         closeMaserReview()
         changes.start {
             val saved = linker.add(entries, reviewed, all)
             notices.post(Notice.EntriesSaved(entries.size)) {
-                start { linker.undo(saved, reviewed) }
+                start { notices.sayKept(linker.undo(saved, reviewed)) }
             }
         }
     }
@@ -467,6 +479,27 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             app.dataStore.noteDays {
                 it.remove(SettingsKeys.FINANCE_BACKED_UP_DAY)
                 it.remove(SettingsKeys.FINANCE_CHANGED_DAY)
+            }
+        }
+    }
+
+    companion object {
+        val Factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val currencies = CurrencyRepository.getInstance(app)
+                FinanceViewModel(
+                    app,
+                    FinanceStore.getInstance(app),
+                    HistoryRepository(HistoryDb.getInstance(app).getHistoryDao()),
+                    RecordsSource.getInstance(app),
+                    RecordChanges.getInstance(app),
+                    ChangeKeeper.getInstance(app),
+                    Notices.instance,
+                    currencies.rates,
+                    ensureRates = { used, since -> currencies.ensureRates(used, since) },
+                    mainScope()
+                )
             }
         }
     }

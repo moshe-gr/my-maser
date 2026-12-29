@@ -28,6 +28,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -189,6 +191,7 @@ private fun FilterContent(
     onClear: () -> Unit,
     onDone: () -> Unit
 ) {
+    var clears by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.padding(horizontal = 24.dp)) {
         Column(
             modifier = Modifier
@@ -219,7 +222,8 @@ private fun FilterContent(
                     label = { it.label() }
                 ) { chosen -> onChange(filter.copy(accounts = chosen.map { it.id }.toSet())) }
             }
-            AmountPart(filter, options.currency, onChange)
+            // An amount that can't be read is in the field alone, so clearing takes a new one.
+            key(clears) { AmountPart(filter, options.currency, onChange) }
             SwitchRow(
                 title = stringResource(R.string.finance_filter_installments),
                 checked = filter.isInstallments,
@@ -243,7 +247,12 @@ private fun FilterContent(
             itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TextButton(onClick = onClear) { Text(stringResource(R.string.clear_filters)) }
+            TextButton(
+                onClick = {
+                    clears++
+                    onClear()
+                }
+            ) { Text(stringResource(R.string.clear_filters)) }
             Button(
                 onClick = onDone,
                 // On a line of its own, as beside the other it's squeezed.

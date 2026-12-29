@@ -2,15 +2,20 @@ package com.example.mymaser.records
 
 import com.example.mymaser.ai.review.ChosenChanges
 import com.example.mymaser.ai.review.aliasesFrom
+import com.example.mymaser.currency.RateTable
 import com.example.mymaser.data.HistoryRepository
 import com.example.mymaser.data.PendingImport
 import com.example.mymaser.data.PendingImportDao
+import com.example.mymaser.history.BalanceSetup
 import com.example.mymaser.history.History
 import com.example.mymaser.history.HistoryDao
 import java.io.IOException
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /** What the user set, other than the default. */
@@ -20,6 +25,7 @@ internal const val PERCENTAGE = 20f
 internal class FakeRecords : AllOrNone {
     val stored = MutableStateFlow(emptyMap<Int, History>())
     val settledEmails = MutableStateFlow(emptySet<String>())
+    val pendingEmails = MutableStateFlow(emptyList<PendingImport>())
     val names = mutableMapOf<String, String>()
 
     /** The phone is full, for the entries' emails or for the names. */
@@ -44,6 +50,17 @@ internal class FakeRecords : AllOrNone {
         names = nameMemory
     )
 
+    /** Them as the screens see them, in shekels and as no rate is known. */
+    fun source(scope: CoroutineScope) = RecordsSource(
+        stored.map { it.values.toList() },
+        flowOf("ILS"),
+        flowOf(RateTable.EMPTY),
+        flowOf(BalanceSetup(null)),
+        flowOf(emptySet()),
+        flowOf(ZoneId.of("Asia/Jerusalem")),
+        scope
+    )
+
     override suspend fun <T> run(work: suspend () -> T): T {
         val before = stored.value to settledEmails.value
         transaction = ++transactions
@@ -63,7 +80,7 @@ internal class FakeRecords : AllOrNone {
         stored.value = change(stored.value)
     }
 
-    private val historyDao = object : HistoryDao {
+    val historyDao = object : HistoryDao {
         override suspend fun insertAll(entries: List<History>): List<Long> {
             val added = entries.map { if (it.id == 0) it.copy(id = ++lastId) else it }
             write { it + added.associateBy { entry -> entry.id } }
@@ -91,7 +108,7 @@ internal class FakeRecords : AllOrNone {
         override suspend fun setCurrencyForAll(currency: String) = error("Not used")
     }
 
-    private val emailDao = object : PendingImportDao {
+    val emailDao = object : PendingImportDao {
         override suspend fun markDone(ids: List<String>) {
             if (failsOnEmails) throw IOException()
             writes += transaction
@@ -109,7 +126,10 @@ internal class FakeRecords : AllOrNone {
 
         override suspend fun retryIds(ids: List<String>) = error("Not used")
 
-        override fun observePending() = error("Not used")
+        override fun observePending(): Flow<List<PendingImport>> =
+            combine(pendingEmails, settledEmails) { all, settled ->
+                all.filterNot { it.messageId in settled }
+            }
 
         override suspend fun countPending() = error("Not used")
 

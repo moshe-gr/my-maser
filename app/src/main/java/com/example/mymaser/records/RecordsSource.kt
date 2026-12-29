@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /** The records at one moment, so that all that's worked out from them agrees. */
@@ -63,6 +64,13 @@ class Records(
 
     private fun convert(to: String) = toDisplay(stored, to, rates, zone)
 }
+
+/**
+ * Their [entries] whenever those change, and after the time zone did, which may move one to another
+ * day or year.
+ */
+internal fun Flow<Records>.entriesInZone(entries: (Records) -> List<History>): Flow<List<History>> =
+    map { it.zone to entries(it) }.distinctUntilChanged().map { it.second }
 
 /** The records as they are now, the same for every screen and the chat. */
 class RecordsSource internal constructor(

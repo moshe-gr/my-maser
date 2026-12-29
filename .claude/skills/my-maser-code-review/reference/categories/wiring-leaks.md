@@ -7,7 +7,7 @@ Mission: the app has no DI framework — objects are wired by hand. Check that n
 
 - **Process singletons** via `companion object { @Volatile private var instance; fun getInstance(context) = instance ?: synchronized(this) { instance ?: X(context).also { instance = it } } }`, always storing `context.applicationContext`: `HistoryDb`, `CurrencyRepository`, `GeminiAiClient`.
 - **Top-level objects**: `GmailScheduler`, `ReminderScheduler`, `ChatTools` (stateless), `MaserMotion`, `SettingsKeys`.
-- **ViewModels**: `AndroidViewModel(app)` with no-arg factories; they construct `HistoryRepository(HistoryDb.getInstance(app).getHistoryDao())`, `LockedPdfOpener(app)`, `DocumentImporter(GeminiAiClient.getInstance(app)) { app.aiEnabledFlow().first() }`, `GeminiChat(app)`.
+- **ViewModels**: `AndroidViewModel(app)` that construct their own; `ImportViewModel` and `FinanceViewModel` are given theirs by their `Factory`. Between them: `HistoryRepository(HistoryDb.getInstance(app).getHistoryDao())`, `LockedPdfOpener(app)`, `DocumentImporter(GeminiAiClient.getInstance(app)) { app.aiEnabledFlow().first() }`, `GeminiChat(app)`.
 - **Workers** build what they need from `applicationContext` per run.
 - **Extension-based settings**: `Context.xFlow()`, `Context.setPreference()` on whatever Context is passed — the DataStore delegate is process-wide.
 - `LockedPdfOpener` creates `PdfBoxUnlocker` lazily (it initialises `PDFBoxResourceLoader` with the application context).

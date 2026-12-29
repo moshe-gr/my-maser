@@ -27,8 +27,8 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
     private var appearanceLoaded = false
     private val navigationViewModel: NavigationViewModel by viewModels()
-    private val importViewModel: ImportViewModel by viewModels()
-    private val financeViewModel: FinanceViewModel by viewModels()
+    private val importViewModel: ImportViewModel by viewModels { ImportViewModel.Factory }
+    private val financeViewModel: FinanceViewModel by viewModels { FinanceViewModel.Factory }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { !appearanceLoaded }

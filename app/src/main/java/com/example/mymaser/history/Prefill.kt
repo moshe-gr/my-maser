@@ -43,7 +43,9 @@ data class NewEntry(
     /** The quick-add note it was typed as, to learn its wording. */
     val typedAs: QuickNote? = null,
     /** See `ReviewEntry.sourceId`. */
-    val sourceId: Long? = null
+    val sourceId: Long? = null,
+    /** The email it was read from, if any. */
+    val emailId: String? = null
 )
 
 fun Prediction.toNewEntry() =

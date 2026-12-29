@@ -101,19 +101,23 @@ internal fun shopKey(description: String): String =
 
 /**
  * What a `ShopRule` for this transaction goes by, or null when it has no words. Money into a bank
- * account has rules of its own: a transfer from someone says nothing about one to someone.
+ * account has rules of its own: a transfer from someone says nothing about one to someone. [name]
+ * is its [shopKey], for a caller that has it already.
  */
-internal fun Txn.ruleKey(kind: StatementKind): String? {
-    val key = shopKey(description).ifEmpty { return null }
-    return (if (isMoneyIn(amount, kind)) "+" else "-") + key
+internal fun Txn.ruleKey(kind: StatementKind, name: String = shopKey(description)): String? {
+    if (name.isEmpty()) return null
+    return (if (isMoneyIn(amount, kind)) "+" else "-") + name
 }
 
 /** What a bank adds to some names and leaves out another time, as in `חברת החשמל-י`. */
 private const val BANK_MARK = " י"
 
 /** The [ruleKey], and that of the same name with a bank's mark or without it. */
-internal fun Txn.ruleKeys(kind: StatementKind): List<String> {
-    val key = ruleKey(kind) ?: return emptyList()
+internal fun Txn.ruleKeys(kind: StatementKind): List<String> =
+    ruleKey(kind)?.let(::ruleKeys).orEmpty()
+
+/** The same for a [key] that's known already. */
+internal fun ruleKeys(key: String): List<String> {
     val bare = key.removeSuffix(BANK_MARK)
     return listOf(key, if (bare == key) key + BANK_MARK else bare)
 }

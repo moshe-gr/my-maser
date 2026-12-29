@@ -72,6 +72,8 @@ private fun Notice.words(resources: Resources): String = when (this) {
 
     Notice.PayslipSaved -> resources.getString(R.string.finance_pay_saved)
 
+    is Notice.EditedKept -> resources.getQuantityString(R.plurals.undo_kept, count, count)
+
     Notice.EntryDeleted -> resources.getString(R.string.entry_deleted)
 
     Notice.NotForMaser -> resources.getString(R.string.finance_gap_ignored)

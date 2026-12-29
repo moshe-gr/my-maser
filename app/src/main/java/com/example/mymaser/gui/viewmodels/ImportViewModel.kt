@@ -3,8 +3,11 @@ package com.example.mymaser.gui.viewmodels
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.mymaser.ai.gemini.AiError
 import com.example.mymaser.ai.gemini.AiInput
 import com.example.mymaser.ai.gemini.AiResult
@@ -13,7 +16,9 @@ import com.example.mymaser.ai.quickadd.fromPatterns
 import com.example.mymaser.ai.quickadd.notePatterns
 import com.example.mymaser.ai.quickadd.parseQuickAdd
 import com.example.mymaser.ai.quickadd.withNote
+import com.example.mymaser.ai.reading.AiClient
 import com.example.mymaser.ai.reading.DocumentImporter
+import com.example.mymaser.ai.reading.DocumentOpener
 import com.example.mymaser.ai.reading.ExtractedEntry
 import com.example.mymaser.ai.reading.GeminiAiClient
 import com.example.mymaser.ai.reading.LockedPdfOpener
@@ -33,11 +38,17 @@ import com.example.mymaser.ai.review.names
 import com.example.mymaser.ai.review.prepareReview
 import com.example.mymaser.ai.review.rememberNameAliases
 import com.example.mymaser.core.WhileShown
+import com.example.mymaser.core.mainScope
 import com.example.mymaser.core.runChange
 import com.example.mymaser.data.HistoryDb
 import com.example.mymaser.data.HistoryRepository
 import com.example.mymaser.data.PendingImport
+import com.example.mymaser.data.PendingImportDao
 import com.example.mymaser.document.LayoutLesson
+import com.example.mymaser.document.ReadingBoard
+import com.example.mymaser.document.ReadingProgress
+import com.example.mymaser.document.ReadingStep
+import com.example.mymaser.document.SentToGemini
 import com.example.mymaser.document.after
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.NewEntry
@@ -52,6 +63,7 @@ import com.example.mymaser.records.RecordsSource
 import com.example.mymaser.records.save
 import java.time.LocalDate
 import java.time.ZonedDateTime
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -69,10 +81,8 @@ import kotlinx.coroutines.withContext
 sealed interface ImportState {
     data object Idle : ImportState
 
+    /** How far it is, is in [ImportViewModel.progress]. */
     data object Reading : ImportState
-
-    /** The phone is reading pictures by itself, before any of them is sent. */
-    data object Checking : ImportState
 
     /**
      * [emailIds] are the emails these entries came from, marked done once the user saves. With
@@ -105,6 +115,9 @@ sealed interface ImportState {
      */
     data class Unchecked(val count: Int) : ImportState
 }
+
+/** A document to go on with in Finances, and whether Gemini was already given it here. */
+data class ForFinances(val file: AiInput.File, val wasSent: Boolean = false)
 
 /**
  * [count] of the documents under review are payslips, whose other details can be kept in Finances.
@@ -153,26 +166,42 @@ internal data class ReadOptions(
     fun withGemini(shown: ImportState.Review?) = copy(readHere = false, before = shown)
 }
 
-/** Reads shared, scanned or picked documents into entries for the review sheet. */
-class ImportViewModel(application: Application) : AndroidViewModel(application) {
+private val DOCUMENT_STEPS = listOf(ReadingStep.Open, ReadingStep.Compare)
+private val TEXT_STEPS = listOf(ReadingStep.Gemini, ReadingStep.Compare)
 
-    private val app = application
-    private val history = HistoryRepository(HistoryDb.getInstance(application).getHistoryDao())
-    private val pendingImports = HistoryDb.getInstance(application).getPendingImportDao()
-    private val source = RecordsSource.getInstance(application)
-    private val changes = RecordChanges.getInstance(application)
-    private val notices = Notices.instance
+/** Reads shared, scanned or picked documents into entries for the review sheet. */
+class ImportViewModel internal constructor(
+    private val app: Application,
+    private val history: HistoryRepository,
+    private val pendingImports: PendingImportDao,
+    private val source: RecordsSource,
+    private val changes: RecordChanges,
+    private val notices: Notices,
+    private val client: AiClient,
+    private val documents: DocumentOpener,
+    scope: CoroutineScope
+) : ViewModel(scope) {
 
     /** Emails the daily Gmail check found entries in, not yet reviewed. */
     val pendingEmails: StateFlow<List<PendingImport>> = pendingImports.observePending()
         .stateIn(viewModelScope, WhileShown, emptyList())
-    private val importer = DocumentImporter(GeminiAiClient.getInstance(application)) {
-        application.aiEnabledFlow().first()
-    }
-    private val pdfs = LockedPdfOpener(application)
+    private val importer = DocumentImporter(
+        object : AiClient {
+            override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
+                sending()
+                return client.extract(inputs)
+            }
+        }
+    ) { app.aiEnabledFlow().first() }
 
     private val _state = MutableStateFlow<ImportState>(ImportState.Idle)
     val state: StateFlow<ImportState> = _state.asStateFlow()
+
+    private val board = ReadingBoard()
+
+    /** How far the reading is, while the [state] is that something is being read. */
+    val progress: StateFlow<ReadingProgress?> = board.progress
+    private var reading: ReadingBoard.Reading? = null
 
     private val _prefills = MutableSharedFlow<Prefill>(extraBufferCapacity = 1)
 
@@ -180,7 +209,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     val prefills: SharedFlow<Prefill> = _prefills.asSharedFlow()
 
     /** Known before the screens that need it open, or they'd first say that it's off. */
-    val aiEnabled: StateFlow<Boolean> = application.aiEnabledFlow()
+    val aiEnabled: StateFlow<Boolean> = app.aiEnabledFlow()
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /**
@@ -215,6 +244,14 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
     private var held: Held? = null
 
+    /** What Gemini was given of the documents on screen. */
+    private var sentFiles: Set<AiInput.File> = emptySet()
+
+    /** What's added to those once the next request goes out. */
+    private var filesToSend: Set<AiInput.File> = emptySet()
+
+    private fun List<AiInput.File>.forFinances() = map { ForFinances(it, it in sentFiles) }
+
     /** The payslips among what was read, kept while their review is open. */
     private var payslips: List<AiInput.File> = emptyList()
     private val _payslipOffer = MutableStateFlow<PayslipOffer?>(null)
@@ -227,9 +264,9 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Those the user wants in Finances. */
-    private fun takePayslips(): List<AiInput.File> {
-        val isWanted = _payslipOffer.value?.isWanted == true
-        return if (isWanted) payslips.also { offerPayslips(emptyList()) } else emptyList()
+    private fun takePayslips(): List<ForFinances> {
+        if (!arePayslipsWanted) return emptyList()
+        return payslips.forFinances().also { offerPayslips(emptyList()) }
     }
 
     private fun offerPayslips(found: List<AiInput.File>, isWanted: Boolean = false) {
@@ -238,11 +275,13 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             if (found.isEmpty()) null else PayslipOffer(found.size, isWanted)
     }
 
-    fun readShare(intent: Intent) = start { readShare(app, intent) }
+    fun readShare(intent: Intent) = read { readShare(app, intent) }
 
     fun readUris(uris: List<Uri>) {
-        if (uris.isNotEmpty()) start { readFiles(app, uris) }
+        if (uris.isNotEmpty()) read { readFiles(app, uris) }
     }
+
+    internal fun read(load: suspend () -> ReadDocuments) = start(load = load)
 
     /** Reads a typed or spoken note offline when possible or its wording is known, else with the model. */
     fun quickAdd(text: String) {
@@ -313,10 +352,11 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     private val arePayslipsWanted get() = _payslipOffer.value?.isWanted == true
 
     /** Hands over the statements for Finances, and goes on with the other documents, if any. */
-    fun takeStatements(): List<AiInput.File> {
+    fun takeStatements(): List<ForFinances> {
         val asked = held ?: return emptyList()
+        val taken = asked.statements.forFinances()
         goOn(asked.read.without(asked.statements), asked.unchecked - asked.statements.toSet())
-        return asked.statements
+        return taken
     }
 
     /** The user says they're no statements, or wants them read anyway. */
@@ -339,8 +379,13 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         goOn(asked.read.without(asked.unchecked))
     }
 
-    private fun Read.without(files: List<AiInput.File>) =
-        Read(documents.copy(inputs = documents.inputs.leavingOut(files)), options)
+    private fun Read.without(files: List<AiInput.File>): Read {
+        val left = documents.inputs.leavingOut(files)
+        return Read(
+            documents.copy(inputs = left, files = left.count { it is AiInput.File }),
+            options
+        )
+    }
 
     /** Reads what's left to read, once the user was asked about those still [unchecked]. */
     private fun goOn(read: Read, unchecked: List<AiInput.File> = emptyList()) {
@@ -350,7 +395,8 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
 
             unchecked.isNotEmpty() -> askUnchecked(Held(read, emptyList(), unchecked))
 
-            else -> start(options = read.options) { read.documents }
+            // Read again with Gemini, some of it may have been sent before the question.
+            else -> start(options = read.options, isAgain = true) { read.documents }
         }
     }
 
@@ -369,8 +415,12 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         if (emails.isEmpty()) return
         clear()
         job = viewModelScope.launch {
+            val read = emails.flatMap { email ->
+                entriesFromJson(email.entriesJson).map { it to email.messageId }
+            }
             _state.value = ImportState.Review(
-                entries = prepare(emails.flatMap { entriesFromJson(it.entriesJson) }),
+                entries = prepare(read.map { it.first })
+                    .zip(read) { entry, [_, emailId] -> entry.copy(emailId = emailId) },
                 skipped = 0,
                 emailIds = emails.map { it.messageId }
             )
@@ -390,7 +440,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
      * for that source from now on, and so is how the document was laid out. Returns the payslips the
      * user wants in Finances. Does nothing once the review is closed, as after a double tap.
      */
-    fun saveReview(entries: List<NewEntry>): List<AiInput.File> {
+    fun saveReview(entries: List<NewEntry>): List<ForFinances> {
         val review = _state.value as? ImportState.Review ?: return emptyList()
         changes.save(entries, notices, Notice.EntriesSaved(entries.size), review.emailIds)
         runChange { app.rememberNameAliases(aliasesFrom(entries, app.nameAliasesFlow().first())) }
@@ -399,11 +449,21 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Closes the review, and returns the payslips the user wants in Finances. */
-    fun closeReview(): List<AiInput.File> = takePayslips().also { dismiss() }
+    fun closeReview(): List<ForFinances> = takePayslips().also { dismiss() }
 
     fun dismiss() {
         clear()
+        board.stop()
         _state.value = ImportState.Idle
+    }
+
+    /** From here on something of it isn't only on the phone any more. */
+    private fun sending() {
+        sentFiles += filesToSend
+        reading?.change {
+            val isText = it.isNote || it.documents == 0
+            it.sending(if (isText) SentToGemini.Text else SentToGemini.Documents)
+        }
     }
 
     /** Stops what's running, and lets go of the documents kept to read again. */
@@ -412,12 +472,15 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         pendingRetry = null
         readOnPhone = null
         held = null
+        sentFiles = emptySet()
+        filesToSend = emptySet()
         offerPayslips(emptyList())
     }
 
     /**
      * A single entry read from a quick-add [note] opens in the form instead of the review. With
-     * [isAgain] it's of the documents on screen, whose payslips may be asked for before it's done.
+     * [isAgain] it's of the documents on screen, whose payslips may be asked for before it's done,
+     * and which may have been sent already.
      */
     private fun start(
         note: String? = null,
@@ -428,21 +491,36 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         load: suspend () -> ReadDocuments
     ) {
         val offered = if (isAgain) payslips else emptyList()
+        val sentBefore = if (isAgain) sentFiles else emptySet()
+        val sent = board.progress.value?.sent?.takeIf { isAgain } ?: SentToGemini.Nothing
         clear()
+        sentFiles = sentBefore
         offerPayslips(offered, options.keepPayslips)
+        val steps = if (note == null) DOCUMENT_STEPS else TEXT_STEPS
+        val reading = board.start(ReadingProgress(steps, isNote = note != null, sent = sent))
+        this.reading = reading
         _state.value = ImportState.Reading
         job = viewModelScope.launch {
             val loaded = load()
-            val opened = pdfs.openRedacted(
+            reading.change {
+                val shown = it.copy(name = loaded.name, documents = loaded.files)
+                if (loaded.files == 0) shown.startingOver(TEXT_STEPS) else shown
+            }
+            val opened = documents.openRedacted(
                 loaded.inputs,
                 options.readHere,
                 options.allowed,
                 options.sendWhole,
                 checkPictures = true,
                 cleared = options.cleared,
-                onPictures = { _state.value = ImportState.Checking }
+                // What's only a picture is for Gemini to read, unless it's held back.
+                onPictures = { share ->
+                    reading.change {
+                        it.adding(ReadingStep.CheckPictures, ReadingStep.Gemini)
+                            .reading(ReadingStep.CheckPictures, share)
+                    }
+                }
             )
-            _state.value = ImportState.Reading
             val read = Read(loaded, options.clearing(opened.cleared))
             val asked = Held(read, opened.statements, opened.unchecked)
             if (opened.statements.isNotEmpty()) {
@@ -458,11 +536,14 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 opened.inputs,
                 loaded.skipped + opened.unreadable,
                 loaded.entries + opened.entries,
-                opened.page ?: loaded.page
+                opened.page ?: loaded.page,
+                loaded.name,
+                loaded.files
             )
             val locked = lockedBefore + opened.locked
             val payslips = payslipsBefore + opened.payslips
             offerPayslips(payslips, options.keepPayslips)
+            if (documents.inputs.isEmpty()) reading.change { it.at(ReadingStep.Compare) }
             val basis = app.maserBasisFlow().first()
             val currency = app.displayCurrencyFlow().first()
             val onPhone = documents.entries
@@ -485,12 +566,15 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 _state.value = ImportState.Empty(documents.skipped, locked)
                 return@launch
             }
+            filesToSend =
+                loaded.inputs.filterIsInstance<AiInput.File>().toSet() - opened.onPhone
             val result = importer.read(
                 inputs = documents.inputs,
                 basis = basis,
                 fallbackCurrency = currency,
                 page = documents.page
             )
+            reading.change { it.at(ReadingStep.Compare) }
             val found = (result as? AiResult.Success)?.value?.let { onPhone + it }.orEmpty()
             val single = found.singleOrNull()
             if (note != null && single != null) {
@@ -531,6 +615,26 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         val aliases = app.nameAliasesFlow().first()
         return withContext(Dispatchers.Default) {
             prepareReview(entries, stored, aliases, ZonedDateTime.now())
+        }
+    }
+
+    companion object {
+        val Factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val db = HistoryDb.getInstance(app)
+                ImportViewModel(
+                    app,
+                    HistoryRepository(db.getHistoryDao()),
+                    db.getPendingImportDao(),
+                    RecordsSource.getInstance(app),
+                    RecordChanges.getInstance(app),
+                    Notices.instance,
+                    GeminiAiClient.getInstance(app),
+                    LockedPdfOpener(app),
+                    mainScope()
+                )
+            }
         }
     }
 }

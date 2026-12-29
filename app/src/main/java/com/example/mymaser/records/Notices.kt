@@ -1,6 +1,7 @@
 package com.example.mymaser.records
 
 import android.os.SystemClock
+import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +26,9 @@ sealed interface Notice {
     data class LoansSaved(val count: Int) : Saved
 
     data object PayslipSaved : Saved
+
+    /** An undo left [count] entries, as the user edited them since. */
+    data class EditedKept(val count: Int) : Notice
 
     data object EntryDeleted : Notice
 
@@ -117,5 +121,10 @@ internal fun RecordChanges.save(
     emailIds: List<String> = emptyList()
 ) = start {
     val saved = addEntries(entries, emailIds)
-    notices.post(notice) { start { undoSave(saved, emailIds) } }
+    notices.post(notice) { start { notices.sayKept(undoSave(saved, emailIds, entries)) } }
+}
+
+/** Says that an undo left the [kept] entries, if any. */
+internal fun Notices.sayKept(kept: List<History>) {
+    if (kept.isNotEmpty()) post(Notice.EditedKept(kept.size))
 }

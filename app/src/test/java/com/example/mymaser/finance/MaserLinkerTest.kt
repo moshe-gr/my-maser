@@ -34,8 +34,8 @@ private class FakeFinanceDao : FinanceDao by NOTHING_ELSE {
         decided[id] = entry
     }
 
-    override suspend fun undecideMaser(ids: Set<Long>) {
-        decided -= ids
+    override suspend fun undecideMaser(ids: Set<Long>, kept: Set<Int>) {
+        decided -= ids.filter { decided[it] !in kept }.toSet()
     }
 
     override suspend fun rule(key: String): ShopRule? = null
@@ -57,8 +57,11 @@ private class FakeFinanceDao : FinanceDao by NOTHING_ELSE {
         dataVersion: () -> Int
     ) = super.decideMaser(decided, added, names, dataVersion)
 
-    override suspend fun undecideMaser(decided: DecidedTxns, dataVersion: () -> Int) =
-        super.undecideMaser(decided, dataVersion)
+    override suspend fun undecideMaser(
+        decided: DecidedTxns,
+        kept: Set<Int>,
+        dataVersion: () -> Int
+    ) = super.undecideMaser(decided, kept, dataVersion)
 }
 
 class MaserLinkerTest {
@@ -127,6 +130,19 @@ class MaserLinkerTest {
         linker.undo(saved, reviewed)
         assertEquals(emptyList<History>(), fake.entries)
         assertEquals(emptyMap<Long, Int?>(), dao.decided)
+    }
+
+    @Test
+    fun `an undo keeps an entry edited since, still linked to its transaction`() = runBlocking {
+        val reviewed = DecidedTxns(setOf(1, 2, 3), version)
+        val saved =
+            linker.add(listOf(entry(1, "My Charity"), entry(2, "Other")), reviewed, all)
+        val edited = saved.first().copy(amount = 60.0)
+        fake.stored.value += edited.id to edited
+
+        assertEquals(listOf(edited), linker.undo(saved, reviewed))
+        assertEquals(listOf(edited), fake.entries)
+        assertEquals(mapOf<Long, Int?>(1L to edited.id), dao.decided)
     }
 
     @Test

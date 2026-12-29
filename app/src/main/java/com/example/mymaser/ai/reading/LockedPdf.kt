@@ -9,6 +9,7 @@ import com.example.mymaser.document.PdfBoxUnlocker
 import com.example.mymaser.document.PdfCell
 import com.example.mymaser.document.PdfOpen
 import com.example.mymaser.document.PdfUnlocker
+import com.example.mymaser.document.ReadShare
 import com.example.mymaser.document.cellsOf
 import com.example.mymaser.finance.statement.looksLikeStatement
 import com.example.mymaser.preferences.maserBasisFlow
@@ -26,7 +27,9 @@ import kotlinx.coroutines.withContext
  * both, when a page that could be read is a statement's. [partlyRead] of the [unreadable] are locked
  * PDFs that may be as well, but can't be sent whatever the user says, as Gemini can't open them.
  * [payslips] are among those that were read, on the phone or to be sent. [cleared] are the pictures
- * the phone read all of, and that aren't statements.
+ * the phone read all of, and that aren't statements. [withText] are the PDFs whose own text was
+ * enough to tell that by, on every page, so they needn't be read as pictures. [onPhone] are the
+ * PDFs that [entries] were read from, which aren't sent.
  */
 data class Unlocked(
     val inputs: List<AiInput>,
@@ -38,7 +41,9 @@ data class Unlocked(
     val unchecked: List<AiInput.File> = emptyList(),
     val partlyRead: Int = 0,
     val payslips: List<AiInput.File> = emptyList(),
-    val cleared: Set<AiInput.File> = emptySet()
+    val cleared: Set<AiInput.File> = emptySet(),
+    val withText: Set<AiInput.File> = emptySet(),
+    val onPhone: Set<AiInput.File> = emptySet()
 )
 
 /** For imports and the Gmail check, whose payslips and receipts are short. */
@@ -142,21 +147,25 @@ fun unlockPdfs(
         statements = statements.toList(),
         unchecked = unchecked.toList(),
         partlyRead = partlyRead.size,
-        payslips = pdfs.filterValues { it.cells?.let(::looksLikePayslip) == true }.keys.toList()
+        payslips = pdfs.filterValues { it.cells?.let(::looksLikePayslip) == true }.keys.toList(),
+        withText = pdfs.filterValues { it.isAllText }.keys,
+        onPhone = known.keys
     )
 }
 
 /**
- * Pictures, and PDFs that are nothing else, have no text to tell statements by, so the phone reads
- * them all for [areStatements], which gives null for one it couldn't check all of. That's also when
- * something else is held back, so that the user is asked about each file, and allows no other with
- * it. Those they were asked about, or that were checked, are [settled] and not read again.
+ * Pictures, and PDFs with a page that is nothing else, lack text to tell statements by, so the
+ * phone reads them all for [areStatements], which gives null for one it couldn't check all of.
+ * That's also when something else is held back, so that the user is asked about each file, and
+ * allows no other with it. Those they were asked about, or that were checked, are [settled] and
+ * not read again.
  */
 internal suspend fun Unlocked.checkingPictures(
     settled: Set<AiInput.File>,
     areStatements: suspend (List<AiInput.File>) -> List<Boolean?>
 ): Unlocked {
-    val pictures = inputs.filterIsInstance<AiInput.File>().filterNot { it in settled }
+    val pictures =
+        inputs.filterIsInstance<AiInput.File>().filterNot { it in settled || it in withText }
     if (pictures.isEmpty()) return this
     val checked = pictures.zip(areStatements(pictures)).groupBy({ it.second }, { it.first })
     val shown = checked[true].orEmpty()
@@ -210,6 +219,10 @@ private class OpenedPdf(
 
     /** What its pages say, or null when they're pictures, or can't be read. */
     val text: String? by lazy { content?.text?.takeUnless(::isOnlyStamp) }
+
+    /** Whether no page is a scan, which has nothing beside its picture, or only a stamp. */
+    val isAllText: Boolean
+        get() = text != null && content?.pictured.orEmpty().none(::isOnlyStamp)
 
     /**
      * Whether it may hold a statement the phone couldn't see. The part that could be read isn't
@@ -275,27 +288,54 @@ private const val OPEN_PDF_HEADER = "Text of a PDF, read on the user's phone:\n"
 internal fun lockedPdfChars(sent: String): Int? = sent.takeIf { it.startsWith(LOCKED_PDF_HEADER) }
     ?.removePrefix(LOCKED_PDF_HEADER)?.removeSuffix(PDF_TEXT_CUT)?.length
 
+/** Makes documents ready to be read, and holds back those that mustn't be sent without asking. */
+interface DocumentOpener {
+    /**
+     * For imports and the Gmail check, which only need amounts, names and dates: message text and
+     * every PDF that has text are redacted as well. With [readHere] off, documents the phone could
+     * read are sent too. With [checkPictures] the phone reads those first, but for the [cleared]
+     * ones, which takes a while, so [onPictures] is told how far it is.
+     */
+    suspend fun openRedacted(
+        inputs: List<AiInput>,
+        readHere: Boolean = true,
+        allowed: Set<AiInput.File> = emptySet(),
+        sendWhole: Set<AiInput.File> = emptySet(),
+        checkPictures: Boolean = false,
+        cleared: Set<AiInput.File> = emptySet(),
+        onPictures: (ReadShare) -> Unit = {}
+    ): Unlocked
+}
+
 /** Opens PDFs with the passwords saved in Settings, off the main thread. */
-class LockedPdfOpener(private val context: Context) {
+class LockedPdfOpener internal constructor(
+    private val context: Context,
+    newUnlocker: () -> PdfUnlocker,
+    /** For each picture whether it shows a statement, or null when the phone can't tell. */
+    private val areStatements: suspend (List<ByteArray>, (ReadShare) -> Unit) -> List<Boolean?>
+) : DocumentOpener {
 
-    private val unlocker by lazy { PdfBoxUnlocker(context) }
+    constructor(context: Context) : this(
+        context,
+        { PdfBoxUnlocker(context) },
+        { files, onRead -> looksLikeStatement(context.assets, files, onRead) }
+    )
 
-    /** Keeps at most [maxChars] of each PDF's text. */
+    private val unlocker by lazy(newUnlocker)
+
+    /**
+     * For the chat, which gets files as they are. Keeps at most [maxChars] of a locked PDF's text.
+     * With [allowStatements] nothing is held back, else [onPictures] is as in [openRedacted].
+     */
     suspend fun open(
         inputs: List<AiInput>,
         maxChars: Int = MAX_PDF_TEXT_CHARS,
         allowStatements: Boolean = false,
-        sendWhole: Set<AiInput.File> = emptySet()
+        sendWhole: Set<AiInput.File> = emptySet(),
+        onPictures: (ReadShare) -> Unit = {}
     ): Unlocked {
-        if (inputs.none { it is AiInput.File && it.mimeType == MIME_PDF }) {
-            return Unlocked(
-                inputs,
-                0,
-                0
-            )
-        }
         val passwords = context.pdfPasswords()
-        return withContext(Dispatchers.Default) {
+        val unlocked = withContext(Dispatchers.Default) {
             unlockPdfs(
                 inputs,
                 unlocker,
@@ -305,22 +345,25 @@ class LockedPdfOpener(private val context: Context) {
                 sendWhole = sendWhole
             )
         }
+        return if (allowStatements) unlocked else unlocked.checkedHere(sendWhole, onPictures)
     }
 
-    /**
-     * For imports and the Gmail check, which only need amounts, names and dates: message text and
-     * every PDF that has text are redacted as well. With [readHere] off, documents the phone could
-     * read are sent too. With [checkPictures] the phone reads those first, but for the [cleared]
-     * ones, which takes a while, so [onPictures] tells when it begins.
-     */
-    suspend fun openRedacted(
+    private suspend fun Unlocked.checkedHere(
+        settled: Set<AiInput.File>,
+        onPictures: (ReadShare) -> Unit
+    ) = checkingPictures(settled) { pictures ->
+        onPictures(ReadShare(0, pictures.size))
+        areStatements(pictures.map { it.bytes }, onPictures)
+    }
+
+    override suspend fun openRedacted(
         inputs: List<AiInput>,
-        readHere: Boolean = true,
-        allowed: Set<AiInput.File> = emptySet(),
-        sendWhole: Set<AiInput.File> = emptySet(),
-        checkPictures: Boolean = false,
-        cleared: Set<AiInput.File> = emptySet(),
-        onPictures: () -> Unit = {}
+        readHere: Boolean,
+        allowed: Set<AiInput.File>,
+        sendWhole: Set<AiInput.File>,
+        checkPictures: Boolean,
+        cleared: Set<AiInput.File>,
+        onPictures: (ReadShare) -> Unit
     ): Unlocked {
         val passwords = context.pdfPasswords()
         val basis = context.maserBasisFlow().first()
@@ -338,9 +381,6 @@ class LockedPdfOpener(private val context: Context) {
             )
         }
         if (!checkPictures) return unlocked
-        return unlocked.checkingPictures(settled = allowed + sendWhole + cleared) { pictures ->
-            onPictures()
-            looksLikeStatement(context.assets, pictures.map { it.bytes })
-        }
+        return unlocked.checkedHere(allowed + sendWhole + cleared, onPictures)
     }
 }
