@@ -64,7 +64,8 @@ class PdfBoxUnlockerTest {
 
     @Test
     fun aPlainPdfIsLeftAsAFile() {
-        assertEquals(PdfOpen.NotLocked(), unlocker.open(payslip(null), listOf("123456789")))
+        val opened = unlocker.open(payslip(null), listOf("123456789"))
+        assertEquals(PdfOpen.NotLocked(pages = 1), opened)
     }
 
     @Test
