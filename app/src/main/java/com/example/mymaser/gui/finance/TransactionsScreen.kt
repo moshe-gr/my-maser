@@ -54,6 +54,7 @@ import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.TxnFilter
 import com.example.mymaser.finance.domain.filterTxns
+import com.example.mymaser.finance.domain.withoutRate
 import com.example.mymaser.finance.isForMaser
 import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.StatementKind
@@ -154,7 +155,7 @@ internal fun TransactionsScreen(
                     )
                 }
             } else {
-                item(key = "totals") { FoundTotals(found, money) }
+                item(key = "totals") { FoundTotals(found, money, filter.comparesAmounts) }
             }
             days.forEach { [day, onDay] ->
                 day?.let {
@@ -213,8 +214,11 @@ private fun filterOptions(txns: List<SearchableTxn>, money: Money, accounts: Lis
 
 /** How many there are and what they come to, by the same rules as a month's totals. */
 @Composable
-private fun FoundTotals(found: List<SortedTxn>, money: Money) {
+private fun FoundTotals(found: List<SortedTxn>, money: Money, comparesAmounts: Boolean) {
     val totals = remember(found, money) { money.totals(found) }
+    val uncompared = remember(found, money, comparesAmounts) {
+        if (comparesAmounts) money.withoutRate(found) else 0
+    }
     val amounts = listOf(
         R.string.finance_money_in to totals.moneyIn,
         R.string.finance_money_out to totals.moneyOut,
@@ -238,7 +242,12 @@ private fun FoundTotals(found: List<SortedTxn>, money: Money) {
                 inButton = true
             )
         }
-        unconvertedTxnsText(totals.unconverted)?.let { Note(it) }
+        if (uncompared > 0) {
+            // These include all that the totals leave out.
+            Note(pluralStringResource(R.plurals.finance_uncompared, uncompared, uncompared))
+        } else {
+            unconvertedTxnsText(totals.unconverted)?.let { Note(it) }
+        }
     }
 }
 

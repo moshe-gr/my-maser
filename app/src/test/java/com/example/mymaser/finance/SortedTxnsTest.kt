@@ -30,6 +30,7 @@ import com.example.mymaser.finance.domain.searchable
 import com.example.mymaser.finance.domain.shopKey
 import com.example.mymaser.finance.domain.sortTxns
 import com.example.mymaser.finance.domain.unsorted
+import com.example.mymaser.finance.domain.withoutRate
 import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.StatementKind
 import java.lang.reflect.Proxy
@@ -1170,6 +1171,28 @@ class SortedTxnsTest {
         assertEquals("דבאג", shown(TxnFilter(order = TxnOrder.Largest)))
         assertEquals("בגד", shown(TxnFilter(atLeast = 100_000)))
         assertEquals("אג", shown(TxnFilter(atMost = 100_000)))
+    }
+
+    @Test
+    fun `the list tells of all it has without a rate, also of savings that no total counts`() {
+        val sorted = sort(
+            txn(BANK, day(11, 5), -60_000, "א"),
+            txn(BANK, day(11, 6), -50_000, "ב").copy(currency = "GBP"),
+            txn(BANK, day(11, 7), -900_000, "ג")
+                .copy(currency = "GBP", category = Category.Savings.name)
+        )
+        val money = Money(sorted, accounts, emptyList(), "ILS", RateTable.EMPTY)
+        assertEquals(1, money.totals(sorted).unconverted)
+        assertEquals(2, money.withoutRate(sorted))
+        assertEquals(
+            listOf(false, true, true, true),
+            listOf(
+                TxnFilter(),
+                TxnFilter(atLeast = 1),
+                TxnFilter(atMost = 1),
+                TxnFilter(order = TxnOrder.Largest)
+            ).map { it.comparesAmounts }
+        )
     }
 
     @Test

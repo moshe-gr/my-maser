@@ -1033,6 +1033,10 @@
         <item quantity="one">%d transaction in another currency isn\'t counted, as there\'s no exchange rate for it.</item>
         <item quantity="other">%d transactions in other currencies aren\'t counted, as there\'s no exchange rate for them.</item>
     </plurals>
+    <plurals name="finance_uncompared">
+        <item quantity="one">%d transaction in another currency isn\'t counted or compared by amount, as there\'s no exchange rate for it.</item>
+        <item quantity="other">%d transactions in other currencies aren\'t counted or compared by amount, as there\'s no exchange rate for them.</item>
+    </plurals>
     <plurals name="finance_gap_incomes">
         <item quantity="one">%d income</item>
         <item quantity="other">%d incomes</item>

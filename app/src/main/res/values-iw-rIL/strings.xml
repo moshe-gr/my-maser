@@ -1078,6 +1078,11 @@
         <item quantity="two">%d תנועות במטבעות אחרים לא נספרו, כי אין להן שער חליפין.</item>
         <item quantity="other">%d תנועות במטבעות אחרים לא נספרו, כי אין להן שער חליפין.</item>
     </plurals>
+    <plurals name="finance_uncompared">
+        <item quantity="one">תנועה אחת במטבע אחר לא נספרה ולא הושוותה לפי סכום, כי אין לה שער חליפין.</item>
+        <item quantity="two">%d תנועות במטבעות אחרים לא נספרו ולא הושוו לפי סכום, כי אין להן שער חליפין.</item>
+        <item quantity="other">%d תנועות במטבעות אחרים לא נספרו ולא הושוו לפי סכום, כי אין להן שער חליפין.</item>
+    </plurals>
     <plurals name="finance_gap_incomes">
         <item quantity="one">הכנסה אחת</item>
         <item quantity="two">%d הכנסות</item>

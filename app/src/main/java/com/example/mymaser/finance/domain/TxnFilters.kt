@@ -41,12 +41,16 @@ data class TxnFilter(
     /** Null is what has none. */
     val categories: Set<Category?> = emptySet(),
     val accounts: Set<Long> = emptySet(),
-    /** Of [SearchableTxn.size]. One without a rate is kept, as the list says it has some. */
+    /** Of [SearchableTxn.size]. One without a rate is kept, and the list says it has some. */
     val atLeast: Long? = null,
     val atMost: Long? = null,
     val isInstallments: Boolean = false,
     val order: TxnOrder = TxnOrder.Newest
 ) {
+    /** Whether an amount matters to what is shown, or to its order. */
+    val comparesAmounts: Boolean
+        get() = atLeast != null || atMost != null || order == TxnOrder.Largest
+
     fun holds(searchable: SearchableTxn, today: LocalDate): Boolean {
         val sorted = searchable.sorted
         val txn = sorted.txn
@@ -104,9 +108,13 @@ class SearchableTxn(
 }
 
 /** All of them, with their amounts in the main currency to compare. */
-fun Money.searchable(): List<SearchableTxn> = sorted.map {
-    SearchableTxn(it, convert(it.txn.amount, it.txn.currency, it.countedOn)?.let(::abs))
-}
+fun Money.searchable(): List<SearchableTxn> = sorted.map { SearchableTxn(it, sizeOf(it)) }
+
+/** How many [of] them have no rate to compare them by, also of those that no total counts. */
+fun Money.withoutRate(of: List<SortedTxn>): Int = of.count { sizeOf(it) == null }
+
+private fun Money.sizeOf(sorted: SortedTxn): Long? =
+    convert(sorted.txn.amount, sorted.txn.currency, sorted.countedOn)?.let(::abs)
 
 /** [txns], which come newest first, that fit [filter]. */
 fun filterTxns(txns: List<SearchableTxn>, filter: TxnFilter, today: LocalDate): List<TxnDay> {
