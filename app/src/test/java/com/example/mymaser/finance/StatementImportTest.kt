@@ -162,6 +162,12 @@ class StatementImportTest {
         // That would say that nothing was sent.
         val sent = pages.afterProblem(AiError.Network)
         assertEquals(sent, sent.orRead(null))
+        // Of a PDF, there's the form of the kind that the user chose to fill in, and no other's.
+        val pdf = pages.copy(isPdf = true, before = review(listOf(row("Shop"))))
+        val filling = pdf.orRead(form, dataVersion = 3) as StatementImport.Covering
+        assertEquals(form to 3, filling.before to filling.dataVersion)
+        val failed = StatementImport.Failed(StatementRead.Reason.Unknown)
+        assertNull((filling.orRead(failed) as StatementImport.Covering).before)
     }
 
     @Test
@@ -181,6 +187,13 @@ class StatementImportTest {
         val failed = StatementImport.Failed(StatementRead.Reason.Unknown, source = source)
         val unread = pages.insteadOf(failed, 3)!!
         assertEquals(null to source, unread.before to unread.source)
+        // A list of columns isn't what a loan's letter is, unless the user said so.
+        val chosen = columns.choosing(emptyMap(), StatementKind.Bank)
+        assertEquals(
+            listOf(PaperKind.Loan, PaperKind.Loan, PaperKind.Statement, PaperKind.Statement),
+            listOf(failed, columns, chosen, shown)
+                .map { pages.insteadOf(it, 3, likely = PaperKind.Loan)!!.kind }
+        )
     }
 
     @Test
@@ -202,6 +215,47 @@ class StatementImportTest {
         assertEquals(shown, asked.orSent(shown))
         val nothing = StatementImport.Failed(StatementRead.Reason.Unknown)
         assertEquals(pages.afterProblem(AiError.Failed), pages.orSent(nothing))
+    }
+
+    @Test
+    fun `what was read of a PDF that isn't understood is there to go back to`() {
+        val source = PaperSource(StatementTable(emptyList(), pdfPages = 1), "hash")
+        val partly = review(listOf(row("Shop")))
+        val form = StatementImport.LoanReview(
+            source.table,
+            "hash",
+            LoanPaperKind.Balance,
+            emptyList(),
+            layout = "xxx | 99"
+        )
+        listOf(partly, form).forEach { shown ->
+            val asked = pages.ofUnknownPdf(shown, PaperKind.Loan, source, dataVersion = 3)
+            assertEquals(shown to 3, asked.before to asked.dataVersion)
+            assertTrue(asked.isPdf && asked.isUnreadOnPhone)
+            assertEquals(shown, asked.afterProblem(AiError.Network).before)
+            // The phone didn't understand it either, so Gemini's reading is no worse.
+            assertEquals(form, asked.orSent(form))
+        }
+        assertTrue(form.isForm)
+        assertFalse(partly.isForm || form.choosing(LoanPaperKind.Terms).isForm)
+        val failed = StatementImport.Failed(StatementRead.Reason.Unknown, source = source)
+        assertNull(pages.ofUnknownPdf(failed, PaperKind.Loan, source, 3).before)
+    }
+
+    @Test
+    fun `pages that can't be drawn aren't offered again`() {
+        val table = StatementTable(emptyList(), pdfPages = 2)
+        val source = PaperSource(table, "hash")
+        listOf(
+            review(listOf(row("Shop"))).copy(table = table),
+            columns.copy(table = table),
+            StatementImport.LoanReview(table, "hash", LoanPaperKind.Balance, emptyList()),
+            StatementImport.PayslipReview(table, "hash", PayslipDraft(currency = "ILS")),
+            StatementImport.Failed(StatementRead.Reason.Unknown, source = source)
+        ).forEach { shown ->
+            assertTrue(shown.source!!.table.canBeCovered)
+            assertFalse(shown.withoutPages().source!!.table.canBeCovered)
+        }
     }
 
     @Test
@@ -357,5 +411,30 @@ class StatementImportTest {
         val named = typed.copy(account = typed.account.copy(name = "Mine"))
         assertEquals("Example Bank", typed.account.name)
         assertEquals("Mine", named.accountAmong(listOf(account)).name)
+    }
+
+    @Test
+    fun `columns are asked about only in a list of transactions`() {
+        fun columns(vararg rows: List<String>) = StatementImport.Columns(
+            StatementTable(rows.toList()),
+            "",
+            emptyMap(),
+            StatementKind.Bank,
+            emptyList(),
+            emptyList()
+        )
+        val list = columns(listOf("Sometime", "What"), listOf("01/12/2026", "Shop", "10.00"))
+        assertTrue(list.isUnderstoodAs(PaperKind.Statement))
+        assertFalse(list.isUnderstoodAs(PaperKind.Loan))
+        val letter = columns(listOf("As agreed", "in the branch"))
+        assertFalse(letter.isUnderstoodAs(PaperKind.Statement))
+    }
+
+    @Test
+    fun `Gemini may be asked for a PDF of as many pages as can be covered`() {
+        val covered = listOf(0, 1, 10, 11).map {
+            StatementTable(emptyList(), pdfPages = it).canBeCovered
+        }
+        assertEquals(listOf(false, true, true, false), covered)
     }
 }

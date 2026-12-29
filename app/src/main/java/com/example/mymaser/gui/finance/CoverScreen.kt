@@ -73,6 +73,7 @@ import com.example.mymaser.ai.gemini.AiError
 import com.example.mymaser.finance.PayslipDraft
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.isEdited
+import com.example.mymaser.finance.isForm
 import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.PagePlace
@@ -210,20 +211,38 @@ private fun CoverControls(
         }
     }
     if (state.isUnreadOnPhone) {
-        Finding(Icons.Outlined.Info, stringResource(R.string.finance_scan_phone_failed))
+        val text = if (state.isPdf) {
+            R.string.finance_scan_file_failed
+        } else {
+            R.string.finance_scan_phone_failed
+        }
+        Finding(Icons.Outlined.Info, stringResource(text))
     }
     val isOff = isAiOn == false
     val problem = if (isOff) AiError.Disabled else state.problem?.takeIf { it != AiError.Disabled }
     problem?.let {
         Finding(
             Icons.Outlined.ReportProblem,
-            stringResource(it.messageRes(R.string.finance_scan_failed)),
+            stringResource(
+                it.messageRes(
+                    if (state.isPdf) {
+                        R.string.finance_scan_pdf_failed
+                    } else {
+                        R.string.finance_scan_failed
+                    }
+                )
+            ),
             isProblem = true
         )
     }
     if (state.before != null) {
         OutlinedButton(onClick = onBackToPhone, enabled = !isBusy) {
-            Text(stringResource(R.string.finance_scan_back_to_phone))
+            val text = if (state.before.isForm) {
+                R.string.finance_scan_fill_in
+            } else {
+                R.string.finance_scan_back_to_phone
+            }
+            Text(stringResource(text))
         }
     }
     Text(stringResource(R.string.finance_scan_kind), style = MaterialTheme.typography.titleSmall)
@@ -239,7 +258,8 @@ private fun CoverControls(
     }
     SheetTitle(stringResource(R.string.finance_scan_title))
     Text(stringResource(R.string.finance_scan_text))
-    if (state.pages.size > 1) Note(stringResource(R.string.finance_scan_order))
+    // Those of a PDF are in the order it has them in.
+    if (state.pages.size > 1 && !state.isPdf) Note(stringResource(R.string.finance_scan_order))
     Note(stringResource(R.string.finance_scan_asked))
     FlowRow(
         modifier = Modifier.fillMaxWidth(),

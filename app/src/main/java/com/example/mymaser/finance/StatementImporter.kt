@@ -20,6 +20,7 @@ import com.example.mymaser.finance.paper.LoanPaperKind
 import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.paper.PayTotals
 import com.example.mymaser.finance.paper.describe
+import com.example.mymaser.finance.paper.likelyKindOf
 import com.example.mymaser.finance.paper.paperKindOf
 import com.example.mymaser.finance.paper.readLoans
 import com.example.mymaser.finance.paper.readPayslip
@@ -113,6 +114,12 @@ class StatementImporter internal constructor(
     /** The pages of what's on screen, when it's what the phone read off them. */
     private var readOnPhone: StatementImport.Covering? = null
 
+    /** The PDF on screen, whose pages are drawn only if Gemini is to read them. */
+    private var shownPdf: ShownPdf? = null
+
+    /** [kind] is what it most likely is, or what the user said it is. */
+    private class ShownPdf(val file: StatementFile, val documentHash: String, val kind: PaperKind)
+
     private val review get() = state.value as? StatementImport.Review
 
     fun opened() {
@@ -146,10 +153,13 @@ class StatementImporter internal constructor(
     private fun forgetPages() {
         phoneReading.forget()
         readOnPhone = null
+        shownPdf = null
     }
 
     private suspend fun read(file: StatementFile): StatementImport {
         val passwords = app.pdfPasswords()
+        // Before anything is compared with the data, so that it's never newer than that.
+        val dataVersion = store.dataVersion
         val [read, hash] = withContext(Dispatchers.Default) {
             val digest = MessageDigest.getInstance("SHA-256")
             file.parts.forEach(digest::update)
@@ -159,15 +169,41 @@ class StatementImporter internal constructor(
         return when (read) {
             is StatementRead.Table -> {
                 val source = PaperSource(read.table, hash)
-                readAs(withContext(Dispatchers.Default) { paperKindOf(read.table) }, source)
+                val kind = withContext(Dispatchers.Default) { paperKindOf(read.table) }
+                readAs(kind, source).orPagesOf(file, source, dataVersion)
             }
 
             is StatementRead.Failed -> when {
                 read.reason == StatementRead.Reason.Picture -> readPicture(file, hash)
+
                 read.table == null -> StatementImport.Failed(read.reason)
-                else -> readLabels(PaperSource(read.table, hash), read.reason)
+
+                else -> {
+                    val source = PaperSource(read.table, hash)
+                    readLabels(source, read.reason).orPagesOf(file, source, dataVersion)
+                }
             }
         }
+    }
+
+    /**
+     * What the phone read, or when it doesn't understand the PDF in [file], its pages to cover, as
+     * for a photo. So one laid out like no other can still be read, by Gemini. While that's off,
+     * what there is comes first, and the pages when the user asks for them.
+     */
+    private suspend fun StatementImport.orPagesOf(
+        file: StatementFile,
+        source: PaperSource,
+        dataVersion: Int
+    ): StatementImport {
+        if (!source.table.canBeCovered) return this
+        val kind = withContext(Dispatchers.Default) { likelyKindOf(source.table) }
+        shownPdf = ShownPdf(file, source.documentHash, kind)
+        if (isUnderstoodAs(kind) || !isAiOn()) return this
+        val pages = drawn(file, source.documentHash) ?: return withoutPages()
+        // Of a letter that nothing was read from, there's still a form of its kind to fill in.
+        val shown = if (paperKind == kind) this else readAs(kind, source)
+        return pages.ofUnknownPdf(shown, kind, source, dataVersion)
     }
 
     /** A letter has no table, and may still say what a loan comes to. */
@@ -195,6 +231,7 @@ class StatementImporter internal constructor(
     /** The user says that it's something else than what it was taken for. */
     fun readAs(kind: PaperKind) {
         val source = state.value.source ?: return
+        shownPdf = shownPdf?.let { ShownPdf(it.file, it.documentHash, kind) }
         queue.run { readAs(kind, source) }
     }
 
@@ -309,21 +346,49 @@ class StatementImporter internal constructor(
 
     /** What the phone read off [pages] as their kind, or the pages again when that isn't it. */
     private suspend fun readOnPhoneAs(pages: StatementImport.Covering): StatementImport {
+        val dataVersion = store.dataVersion
         val read = pages.source?.let { readAs(pages.kind, it) }
         // More may have been covered meanwhile.
         val now = state.value as? StatementImport.Covering ?: pages
-        val shown = now.orRead(read)
+        val shown = now.orRead(read, dataVersion)
         if (shown !is StatementImport.Covering) readOnPhone = now
         return shown
     }
 
     /** Covers the pages the phone read, for Gemini to read them instead. */
     fun useGemini() {
+        shownPdf?.let { pdf ->
+            if (readOnPhone == null) return useGemini(pdf)
+        }
         val asked = readOnPhone?.insteadOf(state.value, store.dataVersion) ?: return
         // From here on they're only in what's on screen.
         forgetPages()
         queue.run(meanwhile = asked) { asked }
     }
+
+    /** Its pages are drawn first, and what the phone read stays when they can't be. */
+    private fun useGemini(pdf: ShownPdf) {
+        val shown = state.value
+        val source = shown.source?.takeIf { it.documentHash == pdf.documentHash } ?: return
+        if (shown is StatementImport.Review && shown.isComparing) return
+        val dataVersion = store.dataVersion
+        queue.run {
+            val asked = drawn(pdf.file, pdf.documentHash)?.copy(isPdf = true)
+                ?.insteadOf(shown, dataVersion, pdf.kind)
+            when (asked?.kind) {
+                null -> shown.withoutPages()
+
+                shown.paperKind -> asked
+
+                // As when they're offered at once, there's a form of its kind to fill in.
+                else -> asked.copy(source = source, before = readAs(asked.kind, source))
+            }
+        }
+    }
+
+    /** The pages of a PDF, which isn't needed itself after this; null when they can't be drawn. */
+    private suspend fun drawn(file: StatementFile, documentHash: String) =
+        (askToCover(file, documentHash) as? StatementImport.Covering).also { shownPdf = null }
 
     /** Leaves the pages unsent, for what the phone read off them. */
     fun backToPhone() {

@@ -64,7 +64,8 @@ class PdfBoxUnlockerTest {
 
     @Test
     fun aPlainPdfIsLeftAsAFile() {
-        assertEquals(PdfOpen.NotLocked(), unlocker.open(payslip(null), listOf("123456789")))
+        val opened = unlocker.open(payslip(null), listOf("123456789"))
+        assertEquals(PdfOpen.NotLocked(pages = 1), opened)
     }
 
     @Test
@@ -88,7 +89,7 @@ class PdfBoxUnlockerTest {
             ByteArrayOutputStream().also { document.save(it) }.toByteArray()
         }
         listOf(MAX_READ_PAGES to false, MAX_READ_PAGES + 1 to true).forEach { [count, isLong] ->
-            assertEquals(PdfOpen.NotLocked(isLong), unlocker.open(pages(count), emptyList()))
+            assertEquals(PdfOpen.NotLocked(isLong, count), unlocker.open(pages(count), emptyList()))
         }
         // Pages with nothing on them could be read all the same.
         assertNull(unlocker.read(pages(2)))

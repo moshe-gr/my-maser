@@ -116,6 +116,8 @@ class StatementDatesTest {
     }
 }
 
+private const val IBAN = "IL620108000000099999999"
+
 class StatementParserTest {
     private val bank = table(
         "בנק לאומי",
@@ -767,6 +769,50 @@ class StatementParserTest {
         assertEquals("אמריקן אקספרס", name("כרטיס אמריקן אקספרס"))
     }
 
+    /** The IBAN is the example in SWIFT's registry. */
+    @Test
+    fun anIbanTellsTheBankAndTheAccountWhenNothingElseDoes() {
+        fun read(vararg preface: String) = parse(
+            table(
+                *preface,
+                "יתרה | חובה | זכות | תיאור | תאריך",
+                "1,500.00 | | 500.00 | הפקדה | 01/12/2026",
+                "1,400.00 | 100.00 | | חשמל | 02/12/2026"
+            )
+        ).let { it.institution to it.lastDigits }
+
+        // The number is printed before its label, and the bank's name is only in a picture.
+        val account = "999999/99 | חשבון מספר"
+        assertEquals(
+            "לאומי" to "9999",
+            read("IL62 0108 0000 0009 9999 999 | (IBAN) מספר זה\"ב", account)
+        )
+        assertEquals("הפועלים" to "8901", read("בנק הפועלים", "חשבון | 12-345-678901", IBAN))
+        val other = "IL880990000000099999999"
+        // A bank whose code isn't known has no name here, and its account is told all the same.
+        assertEquals(null to "9999", read("$other | זה\"ב"))
+        assertEquals("Leumi", ibanOwnerIn(listOf("IBAN $IBAN", "Balance"))!!.bank)
+        assertEquals("לאומי", ibanOwnerIn(listOf("IBAN $IBAN", "יתרה"))!!.bank)
+        // The same one twice is still one.
+        assertEquals("Leumi", ibanOwnerIn(listOf("IBAN $IBAN", IBAN.lowercase()))!!.bank)
+        // Another digit, or two accounts, tell nothing.
+        assertEquals(null to null, read("IL62 0108 0000 0009 9999 998 | זה\"ב"))
+        assertEquals(null to null, read("$IBAN | זה\"ב", "IL89 0108 0000 0009 9999 998"))
+    }
+
+    @Test
+    fun aCardIsntOfTheBankThatPaysForIt() {
+        val read = parse(
+            table(
+                "$IBAN | חשבון לחיוב",
+                "תאריך | בית עסק | סכום חיוב",
+                "01/12/2026 | מכולת | 50.00"
+            )
+        )
+        assertNull(read.institution)
+        assertNull(read.lastDigits)
+    }
+
     @Test
     fun aPdfsValuesGoUnderTheirOwnTitles() {
         val page = Page().apply {
@@ -1258,6 +1304,51 @@ class StatementParserTest {
         ).sums
         assertEquals(SumCheck.AddsUp, sums("עסקות בארץ - המשך"))
         assertEquals(SumCheck.Off(5000, null), sums("עסקות אחרות"))
+    }
+
+    @Test
+    fun theNumberOfThePageBesideTheTitlesMakesNoOtherTable() {
+        val title = "תאריך | בית עסק | סכום חיוב | הערות"
+        listOf(
+            arrayOf("עסקות בארץ - המשך", "$title | 2 מתוך 3"),
+            // On a line of its own, it's no name of another table either.
+            arrayOf("2 מתוך 3", title)
+        ).forEach { nextPage ->
+            val read = parse(
+                table(
+                    "עסקות בחו\"ל",
+                    title,
+                    "01/12/2026 | מלון | 10.00 |",
+                    "סה\"כ | | 10.00 |",
+                    "עסקות בארץ",
+                    title,
+                    "02/12/2026 | מכולת | 50.00 | .",
+                    *nextPage,
+                    "03/12/2026 | קפה | 15.00 | הוראת קבע |",
+                    "סה\"כ | | 65.00 | |"
+                )
+            )
+            assertEquals(SumCheck.AddsUp, read.sums)
+            assertEquals(listOf("", "", "הוראת קבע"), read.rows.map { it.details })
+        }
+    }
+
+    @Test
+    fun theMonthOverATableIsNoNumberOfAPage() {
+        val title = "תאריך | בית עסק | סכום חיוב"
+        val read = parse(
+            table(
+                "11/2026",
+                title,
+                "01/11/2026 | מלון | 10.00",
+                "סה\"כ | | 10.00",
+                "12/2026",
+                title,
+                "01/12/2026 | מכולת | 20.00",
+                "סה\"כ | | 20.00"
+            )
+        )
+        assertEquals(SumCheck.AddsUp, read.sums)
     }
 
     @Test

@@ -25,7 +25,8 @@ import kotlinx.coroutines.withContext
  * which may be statements too: the phone couldn't read all of what would be sent. A file may be in
  * both, when a page that could be read is a statement's. [partlyRead] of the [unreadable] are locked
  * PDFs that may be as well, but can't be sent whatever the user says, as Gemini can't open them.
- * [payslips] are among those that were read, on the phone or to be sent.
+ * [payslips] are among those that were read, on the phone or to be sent. [cleared] are the pictures
+ * the phone read all of, and that aren't statements.
  */
 data class Unlocked(
     val inputs: List<AiInput>,
@@ -36,7 +37,8 @@ data class Unlocked(
     val statements: List<AiInput.File> = emptyList(),
     val unchecked: List<AiInput.File> = emptyList(),
     val partlyRead: Int = 0,
-    val payslips: List<AiInput.File> = emptyList()
+    val payslips: List<AiInput.File> = emptyList(),
+    val cleared: Set<AiInput.File> = emptySet()
 )
 
 /** For imports and the Gmail check, whose payslips and receipts are short. */
@@ -59,10 +61,11 @@ const val MAX_CHAT_PDF_TEXT_CHARS = 200_000
  * text and PDFs that aren't locked are sent as redacted text too, and PDFs that [readKnownDocument]
  * or one of the learned [layouts] can read aren't sent at all, unless [readHere] is off. Photos and
  * scans can only be read as they are. The Tax Authority's report is always sent as its table alone.
- * Bank and card statements are held back, unless the user said to go on with [allowStatements]. So
- * are PDFs that would be sent though the phone couldn't check all of them, unless they're among
- * [sendWhole]: those the user agreed to send as they are, so they aren't read again. A message that
- * came with a file held back, or with one that stays locked, is left out too, see [leavingOut].
+ * Bank and card statements are held back, unless the user said to go on with all of them by
+ * [allowStatements], or with those in [allowed]. So are PDFs that would be sent though the phone
+ * couldn't check all of them, unless they're among [sendWhole]: those the user agreed to send as
+ * they are, so they aren't read again. A message that came with a file held back, or with one that
+ * stays locked, is left out too, see [leavingOut].
  */
 fun unlockPdfs(
     given: List<AiInput>,
@@ -73,7 +76,8 @@ fun unlockPdfs(
     readHere: Boolean = redactAll,
     layouts: List<LearnedLayout> = emptyList(),
     allowStatements: Boolean = false,
-    sendWhole: Set<AiInput.File> = emptySet()
+    sendWhole: Set<AiInput.File> = emptySet(),
+    allowed: Set<AiInput.File> = emptySet()
 ): Unlocked {
     val opened = given.filterIsInstance<AiInput.File>().filter { it.mimeType == MIME_PDF }
         .associateWith {
@@ -84,7 +88,7 @@ fun unlockPdfs(
     val statements = if (allowStatements) {
         emptySet()
     } else {
-        opened.filterValues { it.isStatement(layouts) }.keys
+        (opened - allowed).filterValues { it.isStatement(layouts) }.keys
     }
     val partlyRead = opened.filterValues { it.isPartlyRead }.keys - statements
     // Nobody can tell what's in one that stays locked, so its message waits for the password too.
@@ -139,6 +143,29 @@ fun unlockPdfs(
         unchecked = unchecked.toList(),
         partlyRead = partlyRead.size,
         payslips = pdfs.filterValues { it.cells?.let(::looksLikePayslip) == true }.keys.toList()
+    )
+}
+
+/**
+ * Pictures, and PDFs that are nothing else, have no text to tell statements by, so the phone reads
+ * them all for [areStatements], which gives null for one it couldn't check all of. That's also when
+ * something else is held back, so that the user is asked about each file, and allows no other with
+ * it. Those they were asked about, or that were checked, are [settled] and not read again.
+ */
+internal suspend fun Unlocked.checkingPictures(
+    settled: Set<AiInput.File>,
+    areStatements: suspend (List<AiInput.File>) -> List<Boolean?>
+): Unlocked {
+    val pictures = inputs.filterIsInstance<AiInput.File>().filterNot { it in settled }
+    if (pictures.isEmpty()) return this
+    val checked = pictures.zip(areStatements(pictures)).groupBy({ it.second }, { it.first })
+    val shown = checked[true].orEmpty()
+    val unread = checked[null].orEmpty()
+    return copy(
+        inputs = inputs.leavingOut(shown + unread),
+        statements = statements + shown,
+        unchecked = unchecked + unread,
+        cleared = checked[false].orEmpty().toSet()
     )
 }
 
@@ -283,18 +310,22 @@ class LockedPdfOpener(private val context: Context) {
     /**
      * For imports and the Gmail check, which only need amounts, names and dates: message text and
      * every PDF that has text are redacted as well. With [readHere] off, documents the phone could
-     * read are sent too.
+     * read are sent too. With [checkPictures] the phone reads those first, but for the [cleared]
+     * ones, which takes a while, so [onPictures] tells when it begins.
      */
     suspend fun openRedacted(
         inputs: List<AiInput>,
         readHere: Boolean = true,
-        allowStatements: Boolean = false,
-        sendWhole: Set<AiInput.File> = emptySet()
+        allowed: Set<AiInput.File> = emptySet(),
+        sendWhole: Set<AiInput.File> = emptySet(),
+        checkPictures: Boolean = false,
+        cleared: Set<AiInput.File> = emptySet(),
+        onPictures: () -> Unit = {}
     ): Unlocked {
         val passwords = context.pdfPasswords()
         val basis = context.maserBasisFlow().first()
         val layouts = context.learnedLayouts().filter { it.suits(basis) }
-        return withContext(Dispatchers.Default) {
+        val unlocked = withContext(Dispatchers.Default) {
             unlockPdfs(
                 inputs,
                 unlocker,
@@ -302,9 +333,14 @@ class LockedPdfOpener(private val context: Context) {
                 redactAll = true,
                 readHere = readHere,
                 layouts = layouts,
-                allowStatements = allowStatements,
-                sendWhole = sendWhole
+                sendWhole = sendWhole,
+                allowed = allowed
             )
+        }
+        if (!checkPictures) return unlocked
+        return unlocked.checkingPictures(settled = allowed + sendWhole + cleared) { pictures ->
+            onPictures()
+            looksLikeStatement(context.assets, pictures.map { it.bytes })
         }
     }
 }

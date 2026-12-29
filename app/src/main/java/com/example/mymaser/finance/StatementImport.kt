@@ -15,6 +15,7 @@ import com.example.mymaser.finance.paper.PaperKind
 import com.example.mymaser.finance.paper.PayTotals
 import com.example.mymaser.finance.paper.ReadLoans
 import com.example.mymaser.finance.paper.ReadPayslip
+import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.ScanPage
 import com.example.mymaser.finance.statement.ColumnMap
@@ -26,6 +27,7 @@ import com.example.mymaser.finance.statement.StatementColumn
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementRead
 import com.example.mymaser.finance.statement.StatementTable
+import com.example.mymaser.finance.statement.firstDatedRow
 import com.example.mymaser.finance.statement.isMostlyUnread
 import com.example.mymaser.finance.statement.mergeStatement
 import java.time.LocalDate
@@ -57,6 +59,8 @@ sealed interface StatementImport {
         val problem: AiError? = null,
         /** The phone tried first, and found nothing it understands. */
         val isUnreadOnPhone: Boolean = false,
+        /** The pages of a PDF with text, rather than photos or a scan. */
+        val isPdf: Boolean = false,
         /** What the phone read when it wasn't understood, as it may be another kind of paper. */
         val source: PaperSource? = null,
         /** What was shown of the phone's own reading, to go back to rather than send anything. */
@@ -247,6 +251,23 @@ data class PayslipToSave(val payslip: PayslipWithDeposits, val replaces: Long?)
 /** What a file was read into, to read it as something else when it was taken for the wrong kind. */
 data class PaperSource(val table: StatementTable, val documentHash: String)
 
+/** Whether Gemini may be asked to read the pages it's from, once they're covered. */
+internal val StatementTable.canBeCovered: Boolean
+    get() = isReadOnPhone || pdfPages in 1..MAX_SCAN_PAGES
+
+/** The same when the pages turned out not to be there to cover, so they aren't offered again. */
+internal fun StatementImport.withoutPages(): StatementImport {
+    fun StatementTable.alone() = copy(pdfPages = 0)
+    return when (this) {
+        is StatementImport.Failed -> copy(source = source?.run { copy(table = table.alone()) })
+        is StatementImport.Columns -> copy(table = table.alone())
+        is StatementImport.Review -> copy(table = table.alone())
+        is StatementImport.LoanReview -> copy(table = table.alone())
+        is StatementImport.PayslipReview -> copy(table = table.alone())
+        else -> this
+    }
+}
+
 /** Null when there's nothing to read again, or it's too late to. */
 internal val StatementImport.source: PaperSource?
     get() = when (this) {
@@ -277,6 +298,16 @@ internal val StatementImport.isUnderstood: Boolean
         else -> false
     }
 
+/**
+ * The same for a PDF that's most likely a paper of [kind]. Asking which column is which is of use only
+ * for a list of transactions, and not for a letter or a table of something else.
+ */
+internal fun StatementImport.isUnderstoodAs(kind: PaperKind): Boolean = isUnderstood &&
+    (
+        this !is StatementImport.Columns ||
+            (kind == PaperKind.Statement && table.firstDatedRow() >= 0)
+        )
+
 /** Whether the user did something in it that reading the document again would lose. */
 internal val StatementImport.isEdited: Boolean
     get() = when (this) {
@@ -289,39 +320,80 @@ internal val StatementImport.isEdited: Boolean
 
 /**
  * What to show once the phone read these pages as [read], or as nothing: that, or these pages again
- * when it isn't worth showing, for Gemini to read or for the user to say what they are.
+ * when it isn't worth showing, for Gemini to read or for the user to say what they are. What there is
+ * of a PDF all the same, such as a form of the kind the user chose, is there to go back to, as of the
+ * data at [dataVersion].
  */
-internal fun StatementImport.Covering.orRead(read: StatementImport?): StatementImport =
-    read?.takeIf { it.isUnderstood }
-        // After a problem with Gemini, it would say that nothing was sent.
-        ?: copy(isUnreadOnPhone = problem == null)
+internal fun StatementImport.Covering.orRead(
+    read: StatementImport?,
+    dataVersion: Int = this.dataVersion
+): StatementImport {
+    if (read?.isUnderstood == true) return read
+    // After a problem with Gemini, it would say that nothing was sent.
+    val asked = copy(isUnreadOnPhone = problem == null)
+    if (!isPdf) return asked
+    return asked.copy(
+        before = read.takeUnless { it is StatementImport.Failed },
+        dataVersion = dataVersion
+    )
+}
+
+/**
+ * These pages of a PDF for Gemini to read, as the phone read it into [source] and doesn't
+ * understand it as a paper of [kind]. What there is of it all the same, [shown], such as a part of
+ * the rows or a form to fill in, is there to go back to, as of the data at [dataVersion].
+ */
+internal fun StatementImport.Covering.ofUnknownPdf(
+    shown: StatementImport,
+    kind: PaperKind,
+    source: PaperSource,
+    dataVersion: Int
+) = copy(
+    kind = kind,
+    source = source,
+    isUnreadOnPhone = true,
+    isPdf = true,
+    before = shown.takeUnless { it is StatementImport.Failed },
+    dataVersion = dataVersion
+)
 
 /**
  * What to show once Gemini read these pages as [read]. What isn't understood is typed in, as from
- * any other file, but not in place of what the phone did read. When nothing was read it's back to
- * these pages, rather than covering them all again.
+ * any other file, but not in place of what the phone did read and understand. When nothing was read
+ * it's back to these pages, rather than covering them all again.
  */
 internal fun StatementImport.Covering.orSent(read: StatementImport): StatementImport =
-    read.takeIf { if (before == null) !it.isEmpty else it.isUnderstood }
+    read.takeIf { if (before == null || source != null) !it.isEmpty else it.isUnderstood }
         ?: afterProblem(AiError.Failed)
+
+/** An empty form, for the user to fill in what couldn't be read. */
+internal val StatementImport.isForm: Boolean
+    get() = !isEdited && when (this) {
+        is StatementImport.LoanReview -> layout != null
+        is StatementImport.PayslipReview -> layout != null
+        else -> false
+    }
 
 internal fun StatementImport.Covering.afterProblem(problem: AiError) =
     copy(problem = problem, isUnreadOnPhone = false)
 
 /**
  * These pages for Gemini to read instead of [shown], which the phone read off them when the data
- * was at [dataVersion]. Null when [shown] is of another document, or can't be left now.
+ * was at [dataVersion]. They're most likely a paper of [likely], which goes before how [shown] had
+ * to be shown when it wasn't understood. Null when [shown] is of another document, or can't be left now.
  */
 internal fun StatementImport.Covering.insteadOf(
     shown: StatementImport,
-    dataVersion: Int
+    dataVersion: Int,
+    likely: PaperKind = shown.paperKind
 ): StatementImport.Covering? {
     val source = shown.source?.takeIf { it.documentHash == documentHash } ?: return null
     if (shown is StatementImport.Review && shown.isComparing) return null
     // There's nothing to go back to when it couldn't be read, but it may be another kind.
     val isFailed = shown is StatementImport.Failed
+    val isUnread = isFailed || (shown is StatementImport.Columns && !shown.isEdited)
     return copy(
-        kind = shown.paperKind,
+        kind = if (isUnread) likely else shown.paperKind,
         problem = null,
         isUnreadOnPhone = isFailed,
         source = source.takeIf { isFailed },

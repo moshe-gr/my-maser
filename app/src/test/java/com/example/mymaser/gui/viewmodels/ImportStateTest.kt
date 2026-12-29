@@ -52,11 +52,12 @@ class ImportStateTest {
     }
 
     @Test
-    fun `reading again with Gemini keeps that the user allowed statements`() {
+    fun `reading again with Gemini keeps which statements the user allowed`() {
         val shown = ImportState.Review(emptyList(), skipped = 0)
-        val options = ReadOptions().anyway().withGemini(shown)
-        assertEquals(ReadOptions(readHere = false, allowStatements = true, shown), options)
-        assertEquals(options, ReadOptions().withGemini(shown).anyway())
+        val file = AiInput.File(byteArrayOf(1), MIME_PDF)
+        val options = ReadOptions().anyway(listOf(file)).withGemini(shown)
+        assertEquals(ReadOptions(readHere = false, allowed = setOf(file), shown), options)
+        assertEquals(options, ReadOptions().withGemini(shown).anyway(listOf(file)))
     }
 
     @Test
@@ -64,7 +65,19 @@ class ImportStateTest {
         val file = AiInput.File(byteArrayOf(1), MIME_PDF)
         val whole = ReadOptions().withWhole(listOf(file))
         assertEquals(ReadOptions(sendWhole = setOf(file)), whole)
-        assertEquals(emptySet<AiInput.File>(), ReadOptions().anyway().sendWhole)
-        assertEquals(setOf(file), whole.anyway().withGemini(null).sendWhole)
+        assertEquals(emptySet<AiInput.File>(), ReadOptions().anyway(listOf(file)).sendWhole)
+        assertEquals(emptySet<AiInput.File>(), whole.allowed)
+        assertEquals(setOf(file), whole.anyway(emptyList()).withGemini(null).sendWhole)
+    }
+
+    @Test
+    fun `pictures the phone checked stay checked, whatever is answered of the others`() {
+        val [statement, checked, other] = List(3) { AiInput.File(byteArrayOf(1), "image/jpeg") }
+        val options = ReadOptions().clearing(setOf(checked)).anyway(listOf(statement))
+        assertEquals(setOf(checked), options.withWhole(listOf(other)).withGemini(null).cleared)
+        assertEquals(setOf(checked, other), options.clearing(setOf(other)).cleared)
+        // Being checked lets nothing be sent that wasn't.
+        assertEquals(setOf(statement), options.allowed)
+        assertEquals(emptySet<AiInput.File>(), options.sendWhole)
     }
 }

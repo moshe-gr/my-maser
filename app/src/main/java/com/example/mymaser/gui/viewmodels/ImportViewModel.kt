@@ -71,6 +71,9 @@ sealed interface ImportState {
 
     data object Reading : ImportState
 
+    /** The phone is reading pictures by itself, before any of them is sent. */
+    data object Checking : ImportState
+
     /**
      * [emailIds] are the emails these entries came from, marked done once the user saves. With
      * [canUseGemini], what the phone read itself can be sent to Gemini instead. After a [failure]
@@ -97,8 +100,8 @@ sealed interface ImportState {
     data class Statement(val count: Int) : ImportState
 
     /**
-     * The phone couldn't check all of [count] PDFs, so they may be statements too. Nothing was sent;
-     * the user chooses between sending them whole and going on without them.
+     * The phone couldn't check all of [count] files, so they may be statements too. Nothing was
+     * sent; the user chooses between sending them whole and going on without them.
      */
     data class Unchecked(val count: Int) : ImportState
 }
@@ -126,19 +129,24 @@ internal fun afterFailure(
 
 /**
  * What the user already said about documents, for when they're read again: with [readHere] off
- * Gemini reads even what the phone can, and [allowStatements] says they're no statements or may be
- * sent all the same. [sendWhole] are files the phone couldn't check that may be sent as they are.
+ * Gemini reads even what the phone can, and those [allowed] are no statements or may be sent all
+ * the same. [sendWhole] are files the phone couldn't check that may be sent as they are, and
+ * [cleared] are pictures it did, so they aren't read again.
  * [before] is the review to go back to if that fails. [keepPayslips] is what they said of a
  * [PayslipOffer].
  */
 internal data class ReadOptions(
     val readHere: Boolean = true,
-    val allowStatements: Boolean = false,
+    val allowed: Set<AiInput.File> = emptySet(),
     val before: ImportState.Review? = null,
     val sendWhole: Set<AiInput.File> = emptySet(),
-    val keepPayslips: Boolean = false
+    val keepPayslips: Boolean = false,
+    val cleared: Set<AiInput.File> = emptySet()
 ) {
-    fun anyway() = copy(allowStatements = true)
+    /** Only of those [statements] they were asked about. */
+    fun anyway(statements: List<AiInput.File>) = copy(allowed = allowed + statements)
+
+    fun clearing(files: Set<AiInput.File>) = copy(cleared = cleared + files)
 
     fun withWhole(files: List<AiInput.File>) = copy(sendWhole = sendWhole + files)
 
@@ -315,7 +323,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     fun readStatementsAnyway() {
         val asked = held ?: return
         val read = asked.read
-        goOn(Read(read.documents, read.options.anyway()), asked.unchecked)
+        goOn(Read(read.documents, read.options.anyway(asked.statements)), asked.unchecked)
     }
 
     /** The user agrees to send all of the files the phone couldn't check. */
@@ -428,10 +436,15 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             val opened = pdfs.openRedacted(
                 loaded.inputs,
                 options.readHere,
-                options.allowStatements,
-                options.sendWhole
+                options.allowed,
+                options.sendWhole,
+                checkPictures = true,
+                cleared = options.cleared,
+                onPictures = { _state.value = ImportState.Checking }
             )
-            val asked = Held(Read(loaded, options), opened.statements, opened.unchecked)
+            _state.value = ImportState.Reading
+            val read = Read(loaded, options.clearing(opened.cleared))
+            val asked = Held(read, opened.statements, opened.unchecked)
             if (opened.statements.isNotEmpty()) {
                 held = asked
                 _state.value = ImportState.Statement(opened.statements.size)
@@ -456,7 +469,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
                 .toExtracted(basis, currency, LocalDate.now(), onPhone = true)
             // Not after a failed read, when the files the phone read aren't at hand any more.
             val canUseGemini = opened.entries.isNotEmpty() && app.aiEnabledFlow().first()
-            if (canUseGemini) readOnPhone = Read(loaded, options)
+            if (canUseGemini) readOnPhone = read
 
             suspend fun review(entries: List<ExtractedEntry>) = ImportState.Review(
                 entries = prepare(entries),
@@ -497,10 +510,10 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             _state.value = when (result) {
                 is AiResult.Error -> {
                     if (result.reason.canRetry) {
-                        pendingRetry = Retry(documents, locked, note, options, payslips)
+                        pendingRetry = Retry(documents, locked, note, read.options, payslips)
                     }
-                    val read = if (onPhone.isEmpty()) null else review(onPhone)
-                    afterFailure(result.reason, options.before, read)
+                    val shown = if (onPhone.isEmpty()) null else review(onPhone)
+                    afterFailure(result.reason, options.before, shown)
                 }
 
                 is AiResult.Success ->

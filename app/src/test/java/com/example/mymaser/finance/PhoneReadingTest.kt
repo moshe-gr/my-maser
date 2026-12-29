@@ -1,5 +1,6 @@
 package com.example.mymaser.finance
 
+import com.example.mymaser.document.cellsOf
 import com.example.mymaser.document.ocr.GrayImage
 import com.example.mymaser.document.ocr.OnnxTextModels
 import com.example.mymaser.document.ocr.glyphsOn
@@ -15,6 +16,7 @@ import com.example.mymaser.finance.statement.ParsedStatement
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.SumCheck
+import com.example.mymaser.finance.statement.looksLikeStatement
 import com.example.mymaser.finance.statement.parseStatement
 import com.example.mymaser.finance.statement.pictureTable
 import java.awt.Color
@@ -33,6 +35,7 @@ import kotlin.math.sin
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -194,6 +197,27 @@ class PhoneReadingTest {
         assertTrue(table.isFromPictures && table.isReadOnPhone)
         assertEquals(PaperKind.Statement, paperKindOf(table))
         assertWhole(parsed(table))
+    }
+
+    @Test
+    fun `pictures of statements and loans are told from receipts and payslips`() {
+        val letter = listOf(
+            listOf("העמדת הלוואה"),
+            listOf("סכום ההלוואה", "5,000.00"),
+            listOf("שיעור ריבית", "4.25%"),
+            listOf("מספר תשלומים", "12")
+        )
+        val receipt = listOf(
+            listOf("קבלה על תרומה מספר 1234"),
+            listOf("תאריך", "10/01/2026"),
+            listOf("סכום התרומה", "180.00")
+        )
+
+        fun isStatement(rows: List<List<String>>) =
+            looksLikeStatement(cellsOf(glyphsOn(page { print(rows) })))
+
+        listOf(STATEMENT, CARD, SCHEDULE, letter).forEach { assertTrue("$it", isStatement(it)) }
+        listOf(PAYSLIP, receipt).forEach { assertFalse("$it", isStatement(it)) }
     }
 
     @Test

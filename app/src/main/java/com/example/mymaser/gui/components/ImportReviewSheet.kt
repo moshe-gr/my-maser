@@ -186,7 +186,9 @@ fun ImportReviewSheet(
             when (state) {
                 ImportState.Idle -> Unit
 
-                ImportState.Reading -> Reading()
+                ImportState.Reading -> Reading(stringResource(R.string.import_reading))
+
+                ImportState.Checking -> Reading(stringResource(R.string.import_checking))
 
                 is ImportState.Empty -> Message(
                     text = stringResource(R.string.import_nothing_found).takeIf {
@@ -288,13 +290,13 @@ private fun UncheckedFound(count: Int, onSend: () -> Unit, onSkip: () -> Unit) {
 }
 
 @Composable
-private fun Reading() {
+private fun Reading(text: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         CircularProgressIndicator(modifier = Modifier.size(24.dp))
-        Text(stringResource(R.string.import_reading), style = MaterialTheme.typography.bodyLarge)
+        Text(text, style = MaterialTheme.typography.bodyLarge)
     }
 }
 

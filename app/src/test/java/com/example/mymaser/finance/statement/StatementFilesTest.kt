@@ -167,6 +167,30 @@ class StatementFilesTest {
     }
 
     @Test
+    fun allPagesOfAPdfThatCanBeDrawnCountAlsoThoseWithoutText() {
+        val page = Page().apply {
+            listOf(80f, 95f, 110f, 125f).forEach { y ->
+                listOf(100f, 200f, 300f).forEach { x -> right(1, y, x, "12.00") }
+            }
+        }
+        val whole = PdfOpen.Text("text", page.glyphs)
+
+        fun pages(opened: PdfOpen): Int {
+            val unlocker = object : PdfUnlocker {
+                override fun open(bytes: ByteArray, passwords: List<String>) = opened
+
+                override fun read(bytes: ByteArray) = whole
+            }
+            return (read("%PDF-1.4".toByteArray(), unlocker) as StatementRead.Table).table.pdfPages
+        }
+        assertEquals(1, pages(PdfOpen.NotLocked(pages = 1)))
+        // The text is all on the first of them.
+        assertEquals(12, pages(PdfOpen.NotLocked(pages = 12)))
+        // Android can't draw one with a password.
+        assertEquals(0, pages(whole))
+    }
+
+    @Test
     fun aFileCutShortIsNotShownAsWhole() {
         assertEquals(MAX_ROWS, rows("א,1\n".repeat(MAX_ROWS).toByteArray()).size)
         val long = "א,1\n".repeat(MAX_ROWS + 5)

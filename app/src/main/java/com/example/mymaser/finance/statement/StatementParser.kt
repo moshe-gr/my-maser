@@ -86,7 +86,15 @@ private val POSTED = Regex(
 /** Beside the name of a section that goes on over the page. */
 private val CONTINUED = Regex("(?<!\\p{L})המשך(?!\\p{L})|\\bcontinued\\b", RegexOption.IGNORE_CASE)
 private val PAGE_NUMBER = Regex("(?:עמוד|דף|page) ?\\d.*", RegexOption.IGNORE_CASE)
+
+/** `2/3`, and not `11/2026`, which names the month of what's under it. */
+private val PAGE_OF_PAGES =
+    Regex("(?:(?:עמוד|דף|page) ?)?\\d{1,3} ?(?:מתוך|of|/) ?\\d{1,3}", RegexOption.IGNORE_CASE)
 private val NUMBERS = Regex("\\d[\\d/.: -]*")
+
+/** Titles without the number of the page, which may be printed on their line. */
+private fun List<String>.withoutPage(): List<String> =
+    filterNot { it.isEmpty() || PAGE_OF_PAGES.matches(it) }
 
 /** Whether a line says what the ones around it are, rather than being a part of one of them. */
 internal fun isSectionText(text: String): Boolean =
@@ -118,6 +126,9 @@ internal class TableFacts(val table: StatementTable) {
     val cards by lazy { cardsIn(preface) }
     val account by lazy { accountIn(preface) }
     val institution by lazy { institutionIn(preface) }
+
+    /** For a bank's statement only, as a card's may name the account that pays for it. */
+    val ibanOwner by lazy { ibanOwnerIn(preface) }
     val layout by lazy { titles.takeIf { it.isNotEmpty() }?.let(::layoutKey) }
 
     /**
@@ -284,9 +295,10 @@ internal fun TableFacts.parse(
         lastDigits = if (shownKind == StatementKind.Card) {
             reader.cards.ifEmpty { cards + reader.sectionCards }.singleOrNull()
         } else {
-            reader.cards.ifEmpty { setOfNotNull(account) }.singleOrNull()
+            reader.cards.ifEmpty { setOfNotNull(account ?: ibanOwner?.lastDigits) }.singleOrNull()
         },
-        institution = institution,
+        institution = institution
+            ?: ibanOwner?.bank.takeIf { shownKind == StatementKind.Bank },
         // Columns past the titles are of a title Gemini left out, so they'd be wrong another time.
         layout = layout.takeUnless {
             table.isFromPictures && columns.orEmpty().keys.any { it >= titles.size }
@@ -423,10 +435,11 @@ private class StatementReader(
             return
         }
         val near = above.takeLast(SECTION_LINES)
-        val names = near.mapNotNull { it.singleOrNull() }.filterNot(PAGE_NUMBER::matches)
+        val names = near.mapNotNull { it.singleOrNull() }
+            .filterNot { PAGE_NUMBER.matches(it) || PAGE_OF_PAGES.matches(it) }
         // The same titles are those of a table that goes on over the page, unless it's named anew.
         val isContinued = rows.size > sectionStart && names.any(CONTINUED::containsMatchIn)
-        if (shown != titles || (names.isNotEmpty() && !isContinued)) {
+        if (shown.withoutPage() != titles.withoutPage() || (names.isNotEmpty() && !isContinued)) {
             isPending = names.any(PENDING::containsMatchIn)
             sectionStart = rows.size
         }
@@ -675,7 +688,9 @@ private class StatementReader(
             chargeDay = cells[StatementColumn.ChargeDate]?.let { readChargeDay(it, day) },
             originalAmount = original?.minor?.let(::abs)?.takeIf { isOther },
             originalCurrency = (originalCurrency ?: currency).takeIf { isOther },
-            details = withoutOwners(cells[StatementColumn.Details].orEmpty(), isFromPictures),
+            // A mark alone, such as a dot that keeps the page in shape, says nothing.
+            details = withoutOwners(cells[StatementColumn.Details].orEmpty(), isFromPictures)
+                .takeIf { it.any(Char::isLetterOrDigit) }.orEmpty(),
             reference = withoutOwners(cells[StatementColumn.Reference].orEmpty(), isFromPictures),
             installment = installmentIn(row),
             balance = cells[StatementColumn.Balance]?.let(::parseBalance)?.minor

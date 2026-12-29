@@ -1,9 +1,13 @@
 package com.example.mymaser.finance.scan
 
+import com.example.mymaser.ai.reading.Page
+import com.example.mymaser.document.PdfGlyph
+import com.example.mymaser.document.UNREAD_GLYPH
 import com.example.mymaser.document.ocr.GrayImage
 import com.example.mymaser.document.ocr.LineScores
 import com.example.mymaser.document.ocr.TextMap
 import com.example.mymaser.document.ocr.TextModels
+import com.example.mymaser.finance.statement.isStatementOn
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -40,7 +44,7 @@ class PhonePagesTest {
         models: NoText,
         pages: List<GrayImage?> = listOf(page),
         onPage: suspend (Int) -> Unit = {}
-    ) = runBlocking { readPages({ models }, pages, { it }, onPage) { failures += it } }
+    ) = runBlocking { glyphsIn({ models }, pages, { it }, onPage) { failures += it } }
 
     @Test
     fun `a page too large for the phone is said to be unread, and nothing stays open`() {
@@ -52,16 +56,84 @@ class PhonePagesTest {
         }
         // Also when the models themselves don't fit.
         val none = runBlocking {
-            readPages<NoText, GrayImage>({ throw OutOfMemoryError() }, listOf(page), { it })
+            glyphsIn<NoText, GrayImage>({ throw OutOfMemoryError() }, listOf(page), { it })
         }
         assertNull(none)
+    }
+
+    @Test
+    fun `a file that can't be read leaves the others read, by models opened once`() {
+        val opened = mutableListOf<NoText>()
+
+        fun each(vararg pages: Int, fail: (Int) -> Unit = {}): List<Boolean> = runBlocking {
+            glyphsOfEach(
+                open = { NoText().also { opened += it } },
+                files = pages.toList(),
+                pagesOf = { count ->
+                    fail(count)
+                    List(count) { page }.ifEmpty { null }
+                },
+                toGray = { it },
+                onFailure = { failures += it }
+            )
+        }.map { it != null }
+
+        assertEquals(listOf(true, false, true), each(1, 0, 2))
+        assertTrue(opened.single().isClosed)
+        assertEquals(
+            listOf(true, false, true),
+            each(1, 3, 2) { if (it == 3) throw OutOfMemoryError() }
+        )
+        assertEquals(1, failures.size)
+        // Those past what the phone has time for, together and not each.
+        assertEquals(
+            listOf(true, false, true, false),
+            each(MAX_SCAN_PAGES - 1, 2, 1, 1)
+        )
+        assertEquals(
+            listOf(null, null),
+            runBlocking {
+                glyphsOfEach<NoText, Int, GrayImage>(
+                    { throw OutOfMemoryError() },
+                    listOf(1, 1),
+                    { listOf(page) },
+                    { it }
+                )
+            }
+        )
+    }
+
+    @Test
+    fun `a file with a page that nothing was read on isn't said to be no statement`() {
+        fun print(vararg lines: String) = Page().apply {
+            lines.forEachIndexed { row, line ->
+                line.split("|").forEachIndexed { column, text ->
+                    left(0, 50f + 30 * row, 50f + 200 * column, text.trim())
+                }
+            }
+        }.glyphs
+        val receipt = print("Donation receipt", "Amount | 180.00")
+        val statement = print(
+            "Date | Description | Debit | Balance",
+            "01/12/2026 | Shop | 40.00 | 960.00",
+            "02/12/2026 | Shop | 60.00 | 900.00",
+            "03/12/2026 | Shop | 50.00 | 850.00"
+        )
+        assertEquals(false, isStatementOn(listOf(receipt)))
+        assertEquals(null, isStatementOn(listOf(emptyList())))
+        assertEquals(null, isStatementOn(listOf(receipt, emptyList())))
+        assertEquals(true, isStatementOn(listOf(statement, emptyList())))
+        // There is something on the page, and nobody can tell what.
+        val unread = print(UNREAD_GLYPH, UNREAD_GLYPH)
+        assertEquals(null, isStatementOn(listOf(unread)))
+        assertEquals(null, isStatementOn(listOf(receipt, unread)))
     }
 
     @Test
     fun `each page is told as it comes`() {
         val told = mutableListOf<Int>()
         val models = NoText()
-        assertNull(read(models, List(3) { page }) { told += it })
+        assertEquals(emptyList<PdfGlyph>(), read(models, List(3) { page }) { told += it })
         assertEquals(listOf(0, 1, 2), told)
         assertTrue(models.isClosed && failures.isEmpty())
     }

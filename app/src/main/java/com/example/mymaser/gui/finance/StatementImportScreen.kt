@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.finance.PaperSource
 import com.example.mymaser.finance.StatementImport
+import com.example.mymaser.finance.canBeCovered
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.PayslipWithDeposits
@@ -261,7 +262,7 @@ internal fun OtherKinds(state: StatementImport, again: ReadAgainActions) {
     // What they chose, until they agree to lose what they corrected.
     var asked by rememberSaveable { mutableStateOf<PaperKind?>(null) }
     Column {
-        if (state.source?.table?.isReadOnPhone == true) {
+        if (state.source?.table?.canBeCovered == true) {
             Note(stringResource(R.string.finance_gemini_instead_text))
             TextButton(onClick = again.onUseGemini) {
                 Text(stringResource(R.string.import_read_with_gemini))

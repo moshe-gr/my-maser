@@ -4,6 +4,7 @@ import ai.onnxruntime.OrtException
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.mymaser.document.PdfGlyph
 import com.example.mymaser.document.ocr.GrayImage
 import com.example.mymaser.document.ocr.OnnxTextModels
 import com.example.mymaser.document.ocr.TextModels
@@ -12,6 +13,7 @@ import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.pictureTable
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,49 +37,114 @@ internal suspend fun readPages(
     assets: AssetManager,
     pages: List<ScanPage>,
     onPage: suspend (Int) -> Unit = {}
-): StatementTable? = reading.withLock {
-    readPages(
+): StatementTable? = glyphsIn(assets, pages, onPage)?.let {
+    withContext(Dispatchers.Default) {
+        unlessFailed(::logUnread) { pictureTable(it, pages.size) }
+    }
+}
+
+private fun logUnread(problem: Throwable) {
+    Log.w(TAG, "The phone can't read the pages", problem)
+}
+
+/** What's printed on [pages], read on the phone alone; null when they can't be read. */
+internal suspend fun glyphsIn(
+    assets: AssetManager,
+    pages: List<ScanPage>,
+    onPage: suspend (Int) -> Unit = {}
+): List<PdfGlyph>? = reading.withLock {
+    glyphsIn(
         // Opened for each reading, as they'd take a lot of memory for as long as they're open.
         open = { OnnxTextModels.open(assets.bytes(FINDER), assets.bytes(READER)) },
         pages = pages,
         toGray = { it.toBitmap()?.toGray() },
         onPage = onPage,
-        onFailure = { Log.w(TAG, "The phone can't read the pages", it) }
+        onFailure = ::logUnread
     )
 }
 
-/** The same with the models that [open] opens, and pages of any kind that [toGray] shows them. */
-internal suspend fun <M, P> readPages(
+/**
+ * What's printed on [pages] of any kind, which [toGray] shows to the models that [open] opens; null
+ * when they can't be read.
+ */
+internal suspend fun <M, P> glyphsIn(
     open: () -> M,
     pages: List<P>,
     toGray: (P) -> GrayImage?,
     onPage: suspend (Int) -> Unit = {},
     onFailure: (Throwable) -> Unit = {}
-): StatementTable? where M : TextModels, M : AutoCloseable = withContext(Dispatchers.Default) {
-    try {
-        open().use { models ->
-            val glyphs = pages.flatMapIndexed { index, page ->
-                ensureActive()
-                onPage(index)
-                models.glyphsOn(toGray(page) ?: return@withContext null, index)
-            }
-            pictureTable(glyphs, pages.size)
+): List<PdfGlyph>? where M : TextModels, M : AutoCloseable = withContext(Dispatchers.Default) {
+    unlessFailed(onFailure) { open().use { it.glyphsOnEach(pages, toGray, onPage)?.flatten() } }
+}
+
+/**
+ * What's printed on each page of each of [files], with the models opened once for all of them; null
+ * for one that can't be read. [pagesOf] gives a file's pages when it's its turn, as all of them at once would
+ * take a lot of memory.
+ */
+internal suspend fun glyphsOfEach(
+    assets: AssetManager,
+    files: List<ByteArray>,
+    pagesOf: (ByteArray) -> List<ScanPage>?
+): List<List<List<PdfGlyph>>?> = reading.withLock {
+    glyphsOfEach(
+        open = { OnnxTextModels.open(assets.bytes(FINDER), assets.bytes(READER)) },
+        files = files,
+        pagesOf = pagesOf,
+        toGray = { it.toBitmap()?.toGray() },
+        onFailure = { Log.w(TAG, "The phone can't check a file", it) }
+    )
+}
+
+/** The same with any models and pages. Files past [MAX_SCAN_PAGES] pages in all aren't read. */
+internal suspend fun <M, F, P> glyphsOfEach(
+    open: () -> M,
+    files: List<F>,
+    pagesOf: (F) -> List<P>?,
+    toGray: (P) -> GrayImage?,
+    onFailure: (Throwable) -> Unit = {}
+): List<List<List<PdfGlyph>>?> where M : TextModels, M : AutoCloseable =
+    withContext(Dispatchers.Default) {
+        var pagesLeft = MAX_SCAN_PAGES
+
+        suspend fun read(models: TextModels, file: F): List<List<PdfGlyph>>? {
+            if (pagesLeft == 0) return null
+            val pages = pagesOf(file)?.takeIf { it.size <= pagesLeft } ?: return null
+            pagesLeft -= pages.size
+            return models.glyphsOnEach(pages, toGray)
         }
-    } catch (e: IOException) {
-        onFailure(e)
-        null
-    } catch (e: OrtException) {
-        onFailure(e)
-        null
-    } catch (e: LinkageError) {
-        // A phone the native code wasn't made for; Gemini can still read it.
-        onFailure(e)
-        null
-    } catch (e: OutOfMemoryError) {
-        // A page is by far the largest thing in memory, and nothing of it is kept.
-        onFailure(e)
-        null
+        unlessFailed(onFailure) {
+            open().use { models -> files.map { unlessFailed(onFailure) { read(models, it) } } }
+        } ?: files.map { null }
     }
+
+private suspend fun <P> TextModels.glyphsOnEach(
+    pages: List<P>,
+    toGray: (P) -> GrayImage?,
+    onPage: suspend (Int) -> Unit = {}
+): List<List<PdfGlyph>>? = pages.mapIndexed { index, page ->
+    currentCoroutineContext().ensureActive()
+    onPage(index)
+    glyphsOn(toGray(page) ?: return null, index)
+}
+
+/** Null after what may go wrong with the models, or with a page. */
+private inline fun <T> unlessFailed(onFailure: (Throwable) -> Unit, read: () -> T): T? = try {
+    read()
+} catch (e: IOException) {
+    onFailure(e)
+    null
+} catch (e: OrtException) {
+    onFailure(e)
+    null
+} catch (e: LinkageError) {
+    // A phone the native code wasn't made for; Gemini can still read it.
+    onFailure(e)
+    null
+} catch (e: OutOfMemoryError) {
+    // A page is by far the largest thing in memory, and nothing of it is kept.
+    onFailure(e)
+    null
 }
 
 private fun AssetManager.bytes(name: String): ByteArray =

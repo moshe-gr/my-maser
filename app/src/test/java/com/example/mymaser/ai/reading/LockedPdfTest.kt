@@ -9,6 +9,7 @@ import com.example.mymaser.document.PdfPage
 import com.example.mymaser.document.PdfUnlocker
 import com.example.mymaser.document.isGarbled
 import com.example.mymaser.document.joinPages
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -250,5 +251,106 @@ class LockedPdfTest {
     fun `a first line that doesn't fit is left out, not cut short`() {
         assertEquals(PDF_TEXT_CUT, redactPdfText("Shul 100", emptyList(), maxChars = 7))
         assertEquals(PDF_TEXT_CUT, redactPdfText("Shul 100\nGemach 5", emptyList(), maxChars = 0))
+    }
+
+    @Test
+    fun `a picture that shows a statement is never sent unasked, nor what was said of it`() {
+        val [loan, receipt, long, agreed] = List(4) { AiInput.File(byteArrayOf(1), "image/jpeg") }
+        val note = AiInput.Text("My loan of 5,000")
+        val ready = AiInput.Text("Text of a PDF", isReady = true)
+        val given = Unlocked(listOf(note, ready, loan, receipt, long, agreed), 0, 0)
+        val asked = mutableListOf<AiInput.File>()
+        val checked = runBlocking {
+            given.checkingPictures(settled = setOf(agreed)) { files ->
+                asked += files
+                files.map {
+                    when (it) {
+                        loan -> true
+                        long -> null
+                        else -> false
+                    }
+                }
+            }
+        }
+        assertEquals(listOf(loan, receipt, long), asked)
+        assertEquals(listOf(loan), checked.statements)
+        assertEquals(listOf(long), checked.unchecked)
+        assertEquals(listOf(ready, receipt, agreed), checked.inputs)
+        // Only what was looked at counts as checked.
+        assertEquals(setOf(receipt), checked.cleared)
+        val onlyReceipt = Unlocked(listOf(note, receipt), 0, 0)
+        assertEquals(
+            onlyReceipt.copy(cleared = setOf(receipt)),
+            runBlocking { onlyReceipt.checkingPictures(emptySet()) { listOf(false) } }
+        )
+    }
+
+    /** A statement with text, and pictures of which the phone tells as [areStatements] says. */
+    private class Shared(private vararg val areStatements: Boolean?) {
+        val pdf = AiInput.File(byteArrayOf(1), MIME_PDF)
+        val pictures = areStatements.map { AiInput.File(byteArrayOf(2), "image/jpeg") }
+        val read = mutableListOf<AiInput.File>()
+        private val statement = Page().apply {
+            right(1, 40f, 560f, "Account statement")
+            right(1, 80f, 500f, "01/12/2026")
+            right(1, 80f, 200f, "45.00")
+        }.glyphs
+        private val unlocker = object : PdfUnlocker {
+            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked()
+
+            override fun read(bytes: ByteArray) = PdfOpen.Text("Shop 45.00", statement)
+        }
+
+        fun open(
+            allowed: List<AiInput.File> = emptyList(),
+            sendWhole: List<AiInput.File> = emptyList(),
+            cleared: Set<AiInput.File> = emptySet()
+        ): Unlocked = runBlocking {
+            unlockPdfs(
+                listOf(pdf) + pictures,
+                unlocker,
+                emptyList(),
+                redactAll = true,
+                allowed = allowed.toSet(),
+                sendWhole = sendWhole.toSet()
+            ).checkingPictures((allowed + sendWhole + cleared).toSet()) { files ->
+                read += files
+                files.map { areStatements[pictures.indexOf(it)] }
+            }
+        }
+    }
+
+    @Test
+    fun `a picture of a statement is asked about together with a PDF of one`() {
+        val shared = Shared(true, false)
+        val [photo, receipt] = shared.pictures
+        val first = shared.open()
+        assertEquals(listOf(shared.pdf, photo), first.statements)
+        assertEquals(listOf<AiInput>(receipt), first.inputs)
+        // Allowing the PDF alone would still ask about the photo.
+        val other = shared.open(allowed = listOf(shared.pdf), cleared = first.cleared)
+        assertEquals(listOf(photo), other.statements)
+        shared.read.clear()
+        val second = shared.open(allowed = first.statements, cleared = first.cleared)
+        assertEquals(emptyList<AiInput.File>(), second.statements + second.unchecked)
+        assertEquals(listOf(photo, receipt), second.inputs.drop(1))
+        // The PDF goes as the text that was read, never as a file.
+        assertTrue("Shop 45.00" in (second.inputs.first() as AiInput.Text).text)
+        assertEquals(emptyList<AiInput.File>(), shared.read)
+    }
+
+    @Test
+    fun `a picture the phone couldn't check is asked about by itself, whatever else is allowed`() {
+        val shared = Shared(null)
+        val photo = shared.pictures.single()
+        val first = shared.open()
+        assertEquals(listOf(shared.pdf) to listOf(photo), first.statements to first.unchecked)
+        assertEquals(emptySet<AiInput.File>(), first.cleared)
+        val anyway = shared.open(allowed = first.statements)
+        assertEquals(listOf(photo), anyway.unchecked)
+        assertFalse(photo in anyway.inputs)
+        val agreed = shared.open(allowed = first.statements, sendWhole = first.unchecked)
+        assertEquals(emptyList<AiInput.File>(), agreed.unchecked)
+        assertTrue(photo in agreed.inputs)
     }
 }

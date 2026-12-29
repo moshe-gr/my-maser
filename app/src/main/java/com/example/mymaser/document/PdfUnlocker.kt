@@ -17,8 +17,11 @@ import java.io.StringWriter
 
 /** What opening a PDF on the phone gave. */
 sealed interface PdfOpen {
-    /** Also a file that can't be opened at all. [isLong] when it has over [MAX_READ_PAGES]. */
-    data class NotLocked(val isLong: Boolean = false) : PdfOpen
+    /**
+     * Also a file that can't be opened at all, with no [pages]. [isLong] when it has over
+     * [MAX_READ_PAGES].
+     */
+    data class NotLocked(val isLong: Boolean = false, val pages: Int = 0) : PdfOpen
 
     data object Locked : PdfOpen
 
@@ -70,7 +73,7 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
     override fun open(bytes: ByteArray, passwords: List<String>): PdfOpen {
         try {
             val pages = PDDocument.load(bytes).use { it.numberOfPages }
-            return PdfOpen.NotLocked(isLong = pages > MAX_READ_PAGES)
+            return PdfOpen.NotLocked(isLong = pages > MAX_READ_PAGES, pages)
         } catch (_: InvalidPasswordException) {
             // Needs a password; tried below.
         } catch (_: IOException) {
