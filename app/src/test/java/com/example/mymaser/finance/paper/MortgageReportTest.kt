@@ -299,6 +299,23 @@ class MortgageReportTest {
             assertTrue(read.loans.map { it.yearlyRate }.containsAll(listOf(4_000, 5_000)))
             assertTrue(read.hasOtherBalances)
         }
+        // With its rate the first is told from the other, so there are two and nothing is at odds.
+        read(
+            "דוח יתרות משכנתא",
+            titles,
+            "פריים | 200,000.00 | 4%",
+            "קבועה | 400,000.00 | 4.25%",
+            "יתרות ליום 31/12/2026",
+            titles,
+            "פריים | 200,000.00 | 4%",
+            "פריים | 200,000.00 | 5%"
+        ) { read ->
+            assertEquals(
+                listOf(200_000L to 4_000, 400_000L to 4_250, 200_000L to 5_000),
+                read.balances().zip(read.loans.map { it.yearlyRate })
+            )
+            assertFalse(read.hasOtherBalances)
+        }
     }
 
     @Test
