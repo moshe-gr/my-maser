@@ -180,6 +180,7 @@ private fun Ask(models: MainModels, navigator: MainNavigator) {
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val thinking by viewModel.thinking.collectAsStateWithLifecycle()
     val draft by viewModel.draft.collectAsStateWithLifecycle()
+    val attachProgress by viewModel.attachProgress.collectAsStateWithLifecycle()
     val mostAsked by viewModel.mostAsked.collectAsStateWithLifecycle()
     // Until the balance is worked out there's no data to go by.
     LaunchedEffect(history, messages.isEmpty(), totalMaser != null) {
@@ -194,7 +195,9 @@ private fun Ask(models: MainModels, navigator: MainNavigator) {
         messages = messages,
         thinking = thinking,
         draft = draft,
+        attachProgress = attachProgress,
         onAttach = viewModel::attach,
+        onStopAttaching = viewModel::stopAttaching,
         onRemoveAttachment = viewModel::removeAttachment,
         onStatements = viewModel::decideStatements,
         onUnchecked = viewModel::decideUnchecked,

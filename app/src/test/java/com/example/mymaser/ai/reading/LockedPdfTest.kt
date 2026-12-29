@@ -340,6 +340,38 @@ class LockedPdfTest {
     }
 
     @Test
+    fun `for the chat only what has no text of its own is read as a picture`() {
+        val photo = AiInput.File(byteArrayOf(1), "image/jpeg")
+        val letter = AiInput.File(byteArrayOf(2), MIME_PDF)
+        val scan = AiInput.File(byteArrayOf(3), MIME_PDF)
+        val unlocker = object : PdfUnlocker {
+            override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked()
+
+            override fun read(bytes: ByteArray) = PdfOpen.Text(
+                if (bytes.first() == 2.toByte()) "Received: 45.00" else "",
+                emptyList()
+            )
+        }
+        val read = mutableListOf<AiInput.File>()
+
+        fun open(areStatements: Boolean?) = runBlocking {
+            unlockPdfs(listOf(photo, letter, scan), unlocker, emptyList())
+                .checkingPictures(emptySet()) { files ->
+                    read += files
+                    files.map { areStatements }
+                }
+        }
+
+        val clear = open(false)
+        assertEquals(listOf(photo, scan), read)
+        assertEquals(listOf<AiInput>(photo, letter, scan), clear.inputs)
+        val statements = open(true)
+        assertEquals(listOf(photo, scan), statements.statements)
+        assertEquals(listOf<AiInput>(letter), statements.inputs)
+        assertEquals(listOf(photo, scan), open(null).unchecked)
+    }
+
+    @Test
     fun `a picture the phone couldn't check is asked about by itself, whatever else is allowed`() {
         val shared = Shared(null)
         val photo = shared.pictures.single()

@@ -21,6 +21,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,6 +90,46 @@ internal fun ReadingSteps(
         OutlinedButton(onClick = onStop, modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.reading_stop))
         }
+    }
+}
+
+/** The same on one line, for a file that's checked before it's attached to a question. */
+@Composable
+internal fun ReadingLine(
+    progress: ReadingProgress,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isPreview = LocalInspectionMode.current
+    var isShown by remember { mutableStateOf(isPreview) }
+    LaunchedEffect(Unit) {
+        delay(LIST_AFTER_MILLIS)
+        isShown = true
+    }
+    if (!isShown) return
+    val name = progress.name?.let(::isolated) ?: stringResource(R.string.reading_unnamed)
+    val isChecking = progress.current == ReadingStep.CheckPictures
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                stringResource(
+                    if (isChecking) R.string.reading_line_check else R.string.reading_line_open,
+                    name
+                ),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium
+            )
+            StepBar(progress)
+            if (progress.files > 1) {
+                Note(stringResource(R.string.reading_file, progress.file, progress.files))
+            }
+            SlowNote(progress.current)
+        }
+        TextButton(onClick = onStop) { Text(stringResource(R.string.reading_stop)) }
     }
 }
 
@@ -317,6 +358,24 @@ private fun ReadingWithGeminiPreview() {
                 listOf(ReadingStep.Open, ReadingStep.CheckPictures, ReadingStep.Compare),
                 documents = 3
             ).sending(SentToGemini.Documents),
+            onStop = {},
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}
+
+@ScreenPreviews
+@Composable
+private fun CheckingLinePreview() {
+    MaserPreview {
+        ReadingLine(
+            ReadingProgress(
+                listOf(ReadingStep.Open, ReadingStep.CheckPictures),
+                current = ReadingStep.CheckPictures,
+                name = "receipt.jpg",
+                files = 2,
+                percent = 40
+            ),
             onStop = {},
             modifier = Modifier.padding(16.dp)
         )

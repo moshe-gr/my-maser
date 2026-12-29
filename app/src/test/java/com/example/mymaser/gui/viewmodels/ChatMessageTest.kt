@@ -1,6 +1,8 @@
 package com.example.mymaser.gui.viewmodels
 
 import com.example.mymaser.ai.chat.ChatAnswer
+import com.example.mymaser.ai.gemini.AiInput
+import com.example.mymaser.ai.reading.Unlocked
 import com.example.mymaser.ai.review.AppliedChanges
 import com.example.mymaser.ai.review.ChatProposal
 import com.example.mymaser.ai.review.ChosenChanges
@@ -51,6 +53,34 @@ class ChatMessageTest {
         assertTrue(edited(marked, marked.copy(followUpOn = 20_001)))
         assertFalse(edited(marked, marked.copy(amount = 5.0)))
         assertFalse(edited(marked, marked.copy(followUpOn = null)))
+    }
+
+    @Test
+    fun `a photo that is or may be a statement waits for the user's word`() {
+        val file = ChatFile("photo.jpg", isPdf = false)
+        val photo = AiInput.File(byteArrayOf(1), "image/jpeg")
+        val nothing = Unlocked(emptyList(), locked = 0, unreadable = 0)
+
+        fun add(opened: Unlocked, bytesLeft: Int = 1) =
+            ChatDraft(reading = true).adding(file, opened, bytesLeft)
+
+        val receipt = add(nothing.copy(inputs = listOf(photo)))
+        assertEquals(listOf<AiInput>(photo), receipt.attachments.map { it.input })
+        assertTrue((receipt.statements + receipt.unchecked).isEmpty())
+
+        val statement = add(nothing.copy(statements = listOf(photo)))
+        assertTrue(statement.attachments.isEmpty())
+        assertEquals(listOf<AiInput>(photo), statement.onlyStatements.map { it.input })
+        assertTrue(statement.statementsDecided(attach = false).unchecked.isEmpty())
+
+        val unread = add(nothing.copy(unchecked = listOf(photo)))
+        assertTrue(unread.attachments.isEmpty())
+        assertEquals(listOf<AiInput>(photo), unread.unchecked.map { it.input })
+
+        // One that doesn't fit is said to be left out.
+        val tooLarge = add(nothing.copy(inputs = listOf(photo)), bytesLeft = 0)
+        assertTrue(tooLarge.attachments.isEmpty())
+        assertEquals(1, tooLarge.skipped)
     }
 
     @Test

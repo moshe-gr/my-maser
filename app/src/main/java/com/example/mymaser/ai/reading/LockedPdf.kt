@@ -27,7 +27,8 @@ import kotlinx.coroutines.withContext
  * both, when a page that could be read is a statement's. [partlyRead] of the [unreadable] are locked
  * PDFs that may be as well, but can't be sent whatever the user says, as Gemini can't open them.
  * [payslips] are among those that were read, on the phone or to be sent. [cleared] are the pictures
- * the phone read all of, and that aren't statements.
+ * the phone read all of, and that aren't statements. [withText] are the PDFs whose own text was
+ * enough to tell that by, so they needn't be read as pictures.
  */
 data class Unlocked(
     val inputs: List<AiInput>,
@@ -39,7 +40,8 @@ data class Unlocked(
     val unchecked: List<AiInput.File> = emptyList(),
     val partlyRead: Int = 0,
     val payslips: List<AiInput.File> = emptyList(),
-    val cleared: Set<AiInput.File> = emptySet()
+    val cleared: Set<AiInput.File> = emptySet(),
+    val withText: Set<AiInput.File> = emptySet()
 )
 
 /** For imports and the Gmail check, whose payslips and receipts are short. */
@@ -143,7 +145,8 @@ fun unlockPdfs(
         statements = statements.toList(),
         unchecked = unchecked.toList(),
         partlyRead = partlyRead.size,
-        payslips = pdfs.filterValues { it.cells?.let(::looksLikePayslip) == true }.keys.toList()
+        payslips = pdfs.filterValues { it.cells?.let(::looksLikePayslip) == true }.keys.toList(),
+        withText = pdfs.filterValues { it.text != null }.keys
     )
 }
 
@@ -157,7 +160,8 @@ internal suspend fun Unlocked.checkingPictures(
     settled: Set<AiInput.File>,
     areStatements: suspend (List<AiInput.File>) -> List<Boolean?>
 ): Unlocked {
-    val pictures = inputs.filterIsInstance<AiInput.File>().filterNot { it in settled }
+    val pictures =
+        inputs.filterIsInstance<AiInput.File>().filterNot { it in settled || it in withText }
     if (pictures.isEmpty()) return this
     val checked = pictures.zip(areStatements(pictures)).groupBy({ it.second }, { it.first })
     val shown = checked[true].orEmpty()
@@ -300,22 +304,19 @@ class LockedPdfOpener(private val context: Context) : DocumentOpener {
 
     private val unlocker by lazy { PdfBoxUnlocker(context) }
 
-    /** Keeps at most [maxChars] of each PDF's text. */
+    /**
+     * For the chat, which gets files as they are. Keeps at most [maxChars] of a locked PDF's text.
+     * With [allowStatements] nothing is held back, else [onPictures] is as in [openRedacted].
+     */
     suspend fun open(
         inputs: List<AiInput>,
         maxChars: Int = MAX_PDF_TEXT_CHARS,
         allowStatements: Boolean = false,
-        sendWhole: Set<AiInput.File> = emptySet()
+        sendWhole: Set<AiInput.File> = emptySet(),
+        onPictures: (ReadShare) -> Unit = {}
     ): Unlocked {
-        if (inputs.none { it is AiInput.File && it.mimeType == MIME_PDF }) {
-            return Unlocked(
-                inputs,
-                0,
-                0
-            )
-        }
         val passwords = context.pdfPasswords()
-        return withContext(Dispatchers.Default) {
+        val unlocked = withContext(Dispatchers.Default) {
             unlockPdfs(
                 inputs,
                 unlocker,
@@ -325,6 +326,15 @@ class LockedPdfOpener(private val context: Context) : DocumentOpener {
                 sendWhole = sendWhole
             )
         }
+        return if (allowStatements) unlocked else unlocked.checkedHere(sendWhole, onPictures)
+    }
+
+    private suspend fun Unlocked.checkedHere(
+        settled: Set<AiInput.File>,
+        onPictures: (ReadShare) -> Unit
+    ) = checkingPictures(settled) { pictures ->
+        onPictures(ReadShare(0, pictures.size))
+        looksLikeStatement(context.assets, pictures.map { it.bytes }, onPictures)
     }
 
     override suspend fun openRedacted(
@@ -352,9 +362,6 @@ class LockedPdfOpener(private val context: Context) : DocumentOpener {
             )
         }
         if (!checkPictures) return unlocked
-        return unlocked.checkingPictures(settled = allowed + sendWhole + cleared) { pictures ->
-            onPictures(ReadShare(0, pictures.size))
-            looksLikeStatement(context.assets, pictures.map { it.bytes }, onPictures)
-        }
+        return unlocked.checkedHere(allowed + sendWhole + cleared, onPictures)
     }
 }
