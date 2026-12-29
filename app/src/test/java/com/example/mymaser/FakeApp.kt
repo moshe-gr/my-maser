@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -36,11 +37,14 @@ internal object FakeApp : Application() {
     }
 }
 
-/** Runs [test] on one thread, as the screens' work is, and then stops what it left in its scope. */
+/**
+ * Runs [test] on one thread, as the screens' work is, and then stops what it left in its scope. It
+ * fails when that work does, and stops it then too.
+ */
 internal fun onOneThread(test: suspend (CoroutineScope) -> Unit) {
     Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { thread ->
-        val left = Job()
         runBlocking(thread) {
+            val left = Job(coroutineContext.job)
             withTimeout(30_000) { test(CoroutineScope(thread + left)) }
             left.cancelAndJoin()
         }

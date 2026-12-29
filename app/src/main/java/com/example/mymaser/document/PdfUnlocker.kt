@@ -35,7 +35,8 @@ sealed interface PdfOpen {
     /**
      * [glyphs] say where the text is printed, to read known documents by. With [isPartial], a page or
      * more couldn't be read, and what they say isn't here. With [isCut] there are more pages than
-     * are read. [pictured] is what each page that shows a picture says beside it, if anything.
+     * are read. [pictured] is what each page that shows a picture or lines says beside them, if
+     * anything.
      */
     data class Text(
         val text: String,
@@ -139,7 +140,7 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
 
 /**
  * What one page of a PDF says; [text] is null when most of it couldn't be read. With [isPictured]
- * it shows a picture too, or anything at all if it has no text.
+ * it shows a picture or lines too, or anything at all if it has no text.
  */
 internal class PdfPage(
     val text: String?,
@@ -219,7 +220,7 @@ private class PageStripper : PDFTextStripper() {
         glyphs = mutableListOf()
         printed = 0
         hasPicture = false
-        isPainted = page.hasNotes
+        isPainted = false
         writer.buffer.setLength(0)
         val isRead = try {
             super.processPage(page)
@@ -231,7 +232,8 @@ private class PageStripper : PDFTextStripper() {
             false
         }
         val text = if (isRead) writer.toString() else null
-        pages += PdfPage(text, glyphs, hasPicture || (isPainted && text.isNullOrBlank()))
+        val isCovered = page.hasNotes && text.isNullOrBlank()
+        pages += PdfPage(text, glyphs, hasPicture || isPainted || isCovered)
     }
 
     /** Pictures and lines are told of here too, though only text is read. */

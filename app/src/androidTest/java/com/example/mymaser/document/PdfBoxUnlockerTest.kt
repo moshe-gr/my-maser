@@ -137,10 +137,11 @@ class PdfBoxUnlockerTest {
                 picture(document)
             })
         )
-        // Letters may be drawn as lines, so those alone count too, but not under text.
+        // Letters may be drawn as lines, so those count too, with what text there is beside them.
         assertEquals(listOf(""), pictured({ text() }, { line() }))
+        assertEquals(emptyList<String>(), pictured({ text() }, {}))
         assertEquals(
-            emptyList<String>(),
+            listOf("Received 45.00"),
             pictured(
                 {
                     text()
