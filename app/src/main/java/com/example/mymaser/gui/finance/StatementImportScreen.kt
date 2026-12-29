@@ -694,8 +694,9 @@ private fun SignChoice(
  */
 @Composable
 internal fun PictureFindings(table: StatementTable, isTable: Boolean = true) {
-    if (!table.isFromPictures) return
-    Finding(Icons.Outlined.Info, stringResource(R.string.finance_from_pictures))
+    if (table.isFromPictures) {
+        Finding(Icons.Outlined.Info, stringResource(R.string.finance_from_pictures))
+    }
     MissingPages(table, isTable)
 }
 
@@ -711,7 +712,11 @@ internal fun MissingPages(table: StatementTable, isTable: Boolean) {
         )
     }
     listOf(
-        table.emptyPages to R.plurals.finance_empty_pages,
+        table.emptyPages to if (table.isFromPictures) {
+            R.plurals.finance_empty_pages
+        } else {
+            R.plurals.finance_unread_pages
+        },
         table.pagesApart.filter { isTable } to R.plurals.finance_pages_apart
     ).filter { [pages, _] -> pages.isNotEmpty() }.forEach { [pages, text] ->
         Finding(
@@ -825,7 +830,7 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
             { _, _ -> },
             {},
             emptyList(),
-            LoanActions({}, { _, _ -> }, {}),
+            LoanActions({}, { _, _ -> }, {}, {}),
             emptyList(),
             PayslipActions({}, {}, {}),
             ReadAgainActions({}, {})

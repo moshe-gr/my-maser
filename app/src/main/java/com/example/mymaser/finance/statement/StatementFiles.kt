@@ -5,6 +5,7 @@ import com.example.mymaser.document.PdfOpen
 import com.example.mymaser.document.PdfUnlocker
 import com.example.mymaser.document.UNREADABLE_CELL
 import com.example.mymaser.document.cellsOf
+import com.example.mymaser.finance.paper.findLoans
 import com.example.mymaser.finance.paper.isLoanPaper
 import com.example.mymaser.finance.paper.loanPages
 import com.example.mymaser.finance.paper.paperOf
@@ -75,7 +76,11 @@ private fun readPdf(
     }
     // Some of its transactions would be missing.
     if (content?.isCut == true) return StatementRead.Failed(StatementRead.Reason.TooLarge)
-    val cells = content?.takeUnless { it.isPartial }?.let { cellsOf(it.glyphs) }.orEmpty()
+    val unread = content?.unread.orEmpty()
+    // A loan's report has pages of explanations, so it's still read, saying which page is missing.
+    val cells = content?.takeUnless { it.isPartial && unread.isEmpty() }
+        ?.let { cellsOf(it.glyphs) }.orEmpty()
+        .takeUnless { unread.isNotEmpty() && paperOf(it).findLoans() == null }.orEmpty()
     // With hardly any text, the pages are pictures.
     if (cells.size < MIN_PDF_CELLS) {
         return StatementRead.Failed(
@@ -91,6 +96,7 @@ private fun readPdf(
     val paper = paperOf(cells)
     return pdfTable(cells).copy(
         printed = paper,
+        emptyPages = unread,
         pdfPages = pages,
         loanPages = if (pages > MAX_SCAN_PAGES && paper.isLoanPaper()) {
             loanPages(cells)

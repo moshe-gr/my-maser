@@ -275,6 +275,9 @@ class StatementImporter internal constructor(
                 loans = read?.toDrafts(currency, holdings, LocalDate.now())
                     ?: listOf(LoanDraft(currency = currency)),
                 total = read?.total,
+                missing = read?.missing ?: 0,
+                hasOtherSchedule = read?.hasOtherSchedule == true,
+                hasOtherBalances = read?.hasOtherBalances == true,
                 layout = if (read == null) source.table.paper.describe() else null,
                 dataVersion = dataVersion
             )
@@ -299,6 +302,8 @@ class StatementImporter internal constructor(
 
     fun changeLoan(index: Int, change: (LoanDraft) -> LoanDraft) =
         updateLoans { it.changing(index, change) }
+
+    fun addLoan() = updateLoans { it.adding() }
 
     private fun updateLoans(change: (StatementImport.LoanReview) -> StatementImport.LoanReview) =
         queue.update { if (it is StatementImport.LoanReview && !it.isSaving) change(it) else it }

@@ -254,6 +254,12 @@ sealed interface StatementImport {
         val loans: List<LoanDraft>,
         /** See [ReadLoans.total]. */
         val total: Long? = null,
+        /** See [ReadLoans.missing]. */
+        val missing: Int = 0,
+        /** See [ReadLoans.hasOtherSchedule]. */
+        val hasOtherSchedule: Boolean = false,
+        /** See [ReadLoans.hasOtherBalances]. */
+        val hasOtherBalances: Boolean = false,
         /** Describes a paper nothing was read from, without what it says. */
         val layout: String? = null,
         val isSaving: Boolean = false,
@@ -267,7 +273,7 @@ sealed interface StatementImport {
          * Null when there's nothing to compare.
          */
         val offBy: Long?
-            get() = total?.takeIf { kind == LoanPaperKind.Balance }
+            get() = total?.takeIf { kind != LoanPaperKind.Terms }
                 ?.let { all -> abs(all - loans.sumOf { typedToMinor(it.balance) ?: 0L }) }
 
         fun choosing(kind: LoanPaperKind) =
@@ -275,6 +281,16 @@ sealed interface StatementImport {
 
         fun changing(index: Int, change: (LoanDraft) -> LoanDraft) = copy(
             loans = loans.mapIndexed { i, loan -> if (i == index) change(loan) else loan },
+            isEdited = true
+        )
+
+        /** With an empty one, for what the paper says and wasn't read. */
+        fun adding() = copy(
+            loans =
+                loans +
+                    loans.last().let {
+                        LoanDraft(kind = it.kind, currency = it.currency, day = it.day)
+                    },
             isEdited = true
         )
 

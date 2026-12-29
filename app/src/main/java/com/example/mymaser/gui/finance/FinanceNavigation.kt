@@ -172,6 +172,7 @@ internal fun NavGraphBuilder.financeGraph(
                 loans = LoanActions(
                     onChoosePaper = importer::chooseLoanPaper,
                     onChange = importer::changeLoan,
+                    onAdd = importer::addLoan,
                     onSave = { importer.saveLoans(viewModel::importSaved) }
                 ),
                 payslips = plans?.payslips,

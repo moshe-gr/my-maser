@@ -920,6 +920,13 @@
     <string name="finance_loan_incomplete">Fill in what\'s missing to save.</string>
     <string name="finance_loan_adds_up">The balances add up to the paper\'s own total</string>
     <string name="finance_loan_off">The balances are off by %1$s from the paper\'s own total. Something may be missing or misread.</string>
+    <plurals name="finance_loans_missing">
+        <item quantity="one">The paper speaks of %1$d more loan or track that wasn\'t read. Add it if it\'s still owed.</item>
+        <item quantity="other">The paper speaks of %1$d more loans or tracks that weren\'t read. Add those that are still owed.</item>
+    </plurals>
+    <string name="finance_loan_other_balances">The paper gives more than one balance for the same loan, maybe of different days. Check that these are the current ones.</string>
+    <string name="finance_schedule_other">The paper has a payment schedule too, but it isn\'t clear which loan it\'s of, so it isn\'t used.</string>
+    <string name="finance_loan_add_track">Add another loan or track</string>
     <string name="finance_loan_same">Two of these are set to the same loan. Choose another one, or a new loan.</string>
     <string name="finance_loan_paper_balance">What\'s still owed</string>
     <string name="finance_loan_paper_terms">The loan\'s terms</string>
@@ -1010,6 +1017,10 @@
     <plurals name="finance_lines_twice">
         <item quantity="one">%d line comes twice in a row. That\'s fine if you paid twice. If two pictures show the same line, it\'s counted twice: then don\'t save it, and import pictures that don\'t overlap.</item>
         <item quantity="other">%d lines come twice in a row. That\'s fine if you paid twice. If two pictures show the same lines, they\'re counted twice: then don\'t save it, and import pictures that don\'t overlap.</item>
+    </plurals>
+    <plurals name="finance_unread_pages">
+        <item quantity="one">Page %1$s couldn\'t be read, so what it says is missing here.</item>
+        <item quantity="other">Pages %1$s couldn\'t be read, so what they say is missing here.</item>
     </plurals>
     <plurals name="finance_empty_pages">
         <item quantity="one">Nothing was read on page %1$s. Unless it\'s blank, what it says is missing here: import it again with a clearer picture.</item>

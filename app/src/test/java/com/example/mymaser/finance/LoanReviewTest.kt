@@ -87,6 +87,32 @@ class LoanReviewTest {
     }
 
     @Test
+    fun `of several tracks each is saved by what the paper has of it`() {
+        val table = rows(
+            "דוח יתרות משכנתא ליום 30/11/2026",
+            "מסלול | יתרה לסילוק | ריבית | תשלום חודשי",
+            "קבועה | 400,000.00 | 4.25% | 2,500.00",
+            "פריים | 2,000.00 | 5.5% | 1,010.00",
+            "סה\"כ | 402,000.00 | | 3,510.00",
+            "לוח סילוקין - פריים",
+            *SCHEDULE.rows.drop(2).map { it.joinToString("|") }.toTypedArray()
+        )
+        val loans = drafts(table)
+        val read = review(LoanPaperKind.Schedule, *loans.toTypedArray()).copy(total = 40_200_000)
+        assertEquals(0L, read.offBy)
+        val [fixed, prime] = read.updates(emptyList(), TODAY)!!
+        assertEquals(40_000_000L to null, fixed.balance.amount to fixed.plan)
+        assertEquals(LocalDate.of(2026, 11, 30), fixed.balance.day)
+        assertEquals(100_000L to 3, prime.balance.amount to prime.payments.size)
+        // One that wasn't read can be added, and has to be filled in.
+        val more = read.adding()
+        assertEquals(3 to true, more.loans.size to more.isEdited)
+        assertNull(more.updates(emptyList(), TODAY))
+        val last = more.changing(2) { it.copy(name = "מדד", balance = "1000") }
+        assertEquals(3, last.updates(emptyList(), TODAY)!!.size)
+    }
+
+    @Test
     fun `a schedule without days needs the first one`() {
         val draft = drafts(
             rows(

@@ -51,8 +51,15 @@ data class LoanDraft(
     /** A schedule that numbers its payments and doesn't date them. */
     val needsFirstDay: Boolean get() = schedule?.payments?.any { it.day == null } == true
 
+    /**
+     * What it's read by in a [paper] of several loans: a schedule may be there for only some of them,
+     * and of the others it says what's owed.
+     */
+    fun goesBy(paper: LoanPaperKind): LoanPaperKind =
+        if (paper == LoanPaperKind.Schedule && schedule == null) LoanPaperKind.Balance else paper
+
     /** The plan of the payments with what's typed so far, or null while they can't be known. */
-    fun plan(paper: LoanPaperKind): LoanSchedule? = when (paper) {
+    fun plan(paper: LoanPaperKind): LoanSchedule? = when (goesBy(paper)) {
         LoanPaperKind.Balance -> null
         LoanPaperKind.Schedule -> printedPlan()
         LoanPaperKind.Terms -> calculatedPlan()
@@ -105,7 +112,7 @@ data class LoanDraft(
                 currency = currency,
                 lastDigits = lastDigits
             )
-        if (paper == LoanPaperKind.Balance) {
+        if (goesBy(paper) == LoanPaperKind.Balance) {
             val point = BalancePoint(0, day ?: return null, typedToMinor(balance) ?: return null)
             // One without the other tells nothing of when it ends, but the balance is still good.
             return LoanUpdate(holding, point, TermsInput(payment, rate).terms)

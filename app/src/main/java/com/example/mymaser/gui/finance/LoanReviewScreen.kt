@@ -5,17 +5,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +67,7 @@ import java.time.LocalDate
 internal class LoanActions(
     val onChoosePaper: (LoanPaperKind) -> Unit,
     val onChange: (index: Int, (LoanDraft) -> LoanDraft) -> Unit,
+    val onAdd: () -> Unit,
     val onSave: () -> Unit
 )
 
@@ -86,11 +92,16 @@ internal fun LoanReviewScreen(
         state.loans.forEachIndexed { index, loan ->
             LoanCard(
                 loan,
-                state.kind,
+                loan.goesBy(state.kind),
                 holdings.loansIn(loan.currency),
                 isOneOfMany = state.loans.size > 1,
                 today
             ) { change -> actions.onChange(index, change) }
+        }
+        OutlinedButton(onClick = actions.onAdd, enabled = !state.isSaving) {
+            Icon(Icons.Outlined.Add, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.finance_loan_add_track))
         }
         val targets = state.loans.filter { it.isIncluded }.mapNotNull { it.target }
         if (targets.distinct().size < targets.size) {
@@ -150,6 +161,24 @@ private fun LoanFindings(state: StatementImport.LoanReview) {
         PictureFindings(state.table, isTable = state.kind == LoanPaperKind.Schedule)
     } else {
         Note(stringResource(R.string.finance_loan_compare))
+        MissingPages(state.table, isTable = false)
+    }
+    if (state.missing > 0) {
+        Finding(
+            Icons.Outlined.ReportProblem,
+            pluralStringResource(R.plurals.finance_loans_missing, state.missing, state.missing),
+            isProblem = true
+        )
+    }
+    if (state.hasOtherBalances) {
+        Finding(
+            Icons.Outlined.ReportProblem,
+            stringResource(R.string.finance_loan_other_balances),
+            isProblem = true
+        )
+    }
+    if (state.hasOtherSchedule) {
+        Finding(Icons.Outlined.Info, stringResource(R.string.finance_schedule_other))
     }
     state.offBy?.let { by ->
         if (by == 0L) {
@@ -166,7 +195,7 @@ private fun LoanFindings(state: StatementImport.LoanReview) {
         }
     }
     if (state.kind == LoanPaperKind.Schedule) {
-        state.loans.firstNotNullOfOrNull { it.schedule }?.let { ScheduleFindings(it) }
+        state.loans.singleOrNull()?.schedule?.let { ScheduleFindings(it) }
     }
 }
 
@@ -223,6 +252,9 @@ private fun LoanCard(
         }
         val target = holdings.firstOrNull { it.id == loan.target }
         LoanTarget(loan, target, holdings, onChange)
+        if (isOneOfMany && paper == LoanPaperKind.Schedule) {
+            loan.schedule?.let { ScheduleFindings(it) }
+        }
         when (paper) {
             LoanPaperKind.Balance -> BalanceDetails(loan, target == null, today, onChange)
             LoanPaperKind.Schedule -> ScheduleDetails(loan, target == null, today, onChange)
@@ -520,7 +552,7 @@ private fun LoanReviewSample(
             layout = layout
         ),
         listOf(Holding(2, HoldingKind.Mortgage, "המשכנתה שלי", "ILS")),
-        LoanActions({}, { _, _ -> }, {}),
+        LoanActions({}, { _, _ -> }, {}, {}),
         ReadAgainActions({}, {})
     )
 }

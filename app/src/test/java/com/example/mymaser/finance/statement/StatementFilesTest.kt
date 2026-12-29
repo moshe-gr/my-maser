@@ -3,6 +3,7 @@ package com.example.mymaser.finance.statement
 import com.example.mymaser.ai.reading.Page
 import com.example.mymaser.document.PdfOpen
 import com.example.mymaser.document.PdfUnlocker
+import com.example.mymaser.finance.paper.readLoans
 import java.io.ByteArrayOutputStream
 import java.nio.charset.Charset
 import java.time.LocalDate
@@ -213,6 +214,44 @@ class StatementFilesTest {
         assertEquals(listOf(3), loanPages(11))
         // All of these can be covered, so none has to be chosen.
         assertEquals(emptyList<Int>(), loanPages(10))
+    }
+
+    @Test
+    fun aLoanReportWithAPageThatCantBeReadIsStillReadAndSaysWhich() {
+        fun opened(vararg lines: Pair<String, String>): StatementRead {
+            val page = Page().apply {
+                lines.forEachIndexed { at, [label, value] ->
+                    right(1, 60f + at * 20, 560f, label)
+                    right(1, 60f + at * 20, 300f, value)
+                }
+            }
+            val content =
+                PdfOpen.Text("text", page.glyphs, isPartial = true, unread = listOf(2, 5))
+            return read(
+                "%PDF-1.4".toByteArray(),
+                object : PdfUnlocker {
+                    override fun open(bytes: ByteArray, passwords: List<String>) =
+                        PdfOpen.NotLocked(pages = 5)
+
+                    override fun read(bytes: ByteArray) = content
+                }
+            )
+        }
+        val loan = opened(
+            "דוח יתרות משכנתא" to "2026",
+            "יתרה לסילוק" to "400,000.00",
+            "ריבית" to "4.25%",
+            "תשלום חודשי" to "2,500.00",
+            "מספר תשלומים" to "240"
+        ) as StatementRead.Table
+        assertEquals(listOf(2, 5), loan.table.emptyPages)
+        assertEquals(40_000_000L, readLoans(loan.table.paper)!!.loans.single().balance)
+        // Of a statement, transactions would be missing.
+        val statement = opened(*Array(6) { "01/12/2026" to "400.00" })
+        assertEquals(
+            StatementRead.Reason.Picture,
+            (statement as StatementRead.Failed).reason
+        )
     }
 
     @Test
