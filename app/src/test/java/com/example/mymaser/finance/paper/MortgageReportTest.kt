@@ -295,8 +295,10 @@ class MortgageReportTest {
             "פריים | 200,000.00 | 4%",
             "פריים | 200,000.00 | 5%"
         ) { read ->
-            assertTrue(read.loans.size >= 3)
-            assertTrue(read.loans.map { it.yearlyRate }.containsAll(listOf(4_000, 5_000)))
+            assertEquals(
+                listOf(200_000L to null, 400_000L to 4_250, 200_000L to 4_000, 200_000L to 5_000),
+                read.balances().zip(read.loans.map { it.yearlyRate })
+            )
             assertTrue(read.hasOtherBalances)
         }
         // With its rate the first is told from the other, so there are two and nothing is at odds.
@@ -329,7 +331,8 @@ class MortgageReportTest {
             "11-221111 | קבועה | 100,000.00 | 4%",
             "11-222222 | קבועה | 100,000.00 | 4%"
         ) { read ->
-            assertTrue(read.loans.map { it.lastDigits }.containsAll(listOf("1111", "2222")))
+            assertEquals(listOf(null, "1111", "2222"), read.loans.map { it.lastDigits })
+            assertEquals(List(3) { 100_000L }, read.balances())
             assertTrue(read.hasOtherBalances)
             assertNull(read.total)
         }
@@ -355,6 +358,60 @@ class MortgageReportTest {
             assertEquals(listOf(null, 25_000_000L), read.loans.map { it.borrowed })
             assertNull(read.loans.first().lastDay)
             assertEquals(1, read.missing)
+        }
+    }
+
+    /** What's owed on two tracks, which doesn't say their interest. */
+    private val owedWithoutRates = arrayOf(
+        "יתרות ליום 31/12/2026",
+        "מסלול | יתרה לסילוק | תשלום חודשי",
+        "פריים | 200,000.00 | 1,300.00",
+        "קבועה | 400,000.00 | 2,500.00"
+    )
+
+    private fun detailsOf(day: String, rate: String, last: String) = arrayOf(
+        "פרטי המסלולים ליום $day",
+        "מסלול | סכום מקורי | מועד תשלום אחרון | ריבית",
+        "פריים | 250,000.00 | $last | $rate",
+        "קבועה | 500,000.00 | 10/11/2045 | 4.25%"
+    )
+
+    @Test
+    fun `a rate that's of another day doesn't keep away the details of this one`() {
+        val older = detailsOf("31/12/2025", "4%", "10/11/2039")
+        val newer = detailsOf("31/12/2026", "5%", "10/11/2040")
+        listOf(older + newer, newer + older).forEach { both ->
+            read("דוח משכנתא", *owedWithoutRates, *both) { read ->
+                assertEquals(listOf(200_000L, 400_000L), read.balances())
+                assertEquals(listOf(5_000, 4_250), read.loans.map { it.yearlyRate })
+                assertEquals(LocalDate.of(2040, 11, 10), read.loans.first().lastDay)
+                assertEquals(0, read.missing)
+            }
+        }
+        // Two rates of one day are still those of two tracks.
+        val other = detailsOf("31/12/2025", "3%", "10/11/2035")
+        read("דוח משכנתא", *owedWithoutRates, *older, *other) { read ->
+            assertEquals(listOf(4_000, 4_250), read.loans.map { it.yearlyRate })
+            assertEquals(LocalDate.of(2039, 11, 10), read.loans.first().lastDay)
+            assertEquals(1, read.missing)
+        }
+    }
+
+    @Test
+    fun `a rate out of older balances doesn't keep away the details of the newer`() {
+        read(
+            "דוח משכנתא",
+            "יתרות ליום 31/12/2025",
+            "מסלול | יתרה לסילוק | ריבית",
+            "פריים | 210,000.00 | 4%",
+            "קבועה | 410,000.00 | 4.25%",
+            *owedWithoutRates,
+            *detailsOf("31/12/2026", "5%", "10/11/2040")
+        ) { read ->
+            assertEquals(listOf(200_000L, 400_000L), read.balances())
+            assertEquals(listOf(5_000, 4_250), read.loans.map { it.yearlyRate })
+            assertEquals(LocalDate.of(2040, 11, 10), read.loans.first().lastDay)
+            assertEquals(0, read.missing)
         }
     }
 

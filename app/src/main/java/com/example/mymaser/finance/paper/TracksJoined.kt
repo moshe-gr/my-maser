@@ -6,7 +6,7 @@ import java.time.LocalDate
 internal class OwedTable(val loans: List<ReadLoan>, val day: LocalDate?)
 
 internal class JoinedTracks(
-    val loans: List<ReadLoan>,
+    val tracks: List<Track>,
     /** One of them has another balance in another table, or may be the same as another one here. */
     val hasOtherBalances: Boolean,
     /** The newest day, when the tables tell of the same loans on several. */
@@ -14,11 +14,19 @@ internal class JoinedTracks(
     /** How many loans each of the tables has that weren't in one before it. */
     val added: List<Int>
 ) {
+    val loans: List<ReadLoan> get() = tracks.map { it.loan }
     val sum: Long get() = loans.sumOf { it.balance ?: 0L }
 }
 
-/** A loan with what tells it from others, worked out once as each is held against all of them. */
-private class Track(val loan: ReadLoan, val day: LocalDate? = null) {
+/**
+ * A loan with what tells it from others, worked out once as each is held against all of them. Its
+ * rate is of [rateDay], as it may come from another table than what's owed does.
+ */
+internal class Track(
+    val loan: ReadLoan,
+    val day: LocalDate?,
+    private val rateDay: LocalDate? = day
+) {
     val key: String? = loan.name?.let(::labelKey)
 
     /** Whether [other], out of another table, may be the same loan by its name and its number. */
@@ -32,8 +40,8 @@ private class Track(val loan: ReadLoan, val day: LocalDate? = null) {
     fun hasBalanceOf(other: Track) = loan.balance != null && loan.balance == other.loan.balance
 
     /** An interest that isn't the same is another track's, unless it changed since. */
-    fun mayHaveRateOf(other: Track) =
-        isSame(loan.yearlyRate, other.loan.yearlyRate) || isOfOtherDay(other)
+    fun mayHaveRateOf(other: Track) = isSame(loan.yearlyRate, other.loan.yearlyRate) ||
+        (rateDay != null && other.rateDay != null && rateDay != other.rateDay)
 
     fun mayHaveDetailsOf(other: Track) = mayBe(other) && mayHaveRateOf(other)
 
@@ -52,12 +60,27 @@ private class Track(val loan: ReadLoan, val day: LocalDate? = null) {
 
     /** Both in one, with the balance of the newer. */
     fun with(other: Track): Track {
-        if (!isOfOtherDay(other)) return Track(loan.with(other.loan), day ?: other.day)
+        if (!isOfOtherDay(other)) return asOf(other.day).filledFrom(other)
         val [newer, older] =
             listOf(this, other).sortedByDescending { it.day }
         // What was owed on another day doesn't stand for a balance that can't be read.
-        return Track(newer.loan.with(older.loan).copy(balance = newer.loan.balance), newer.day)
+        return newer.filledFrom(older, newer.loan.balance)
     }
+
+    /** This one with what it doesn't say and [other] does, and the rate of its own day if known. */
+    fun filledFrom(other: Track, balance: Long? = loan.balance ?: other.loan.balance): Track {
+        val isOfItsDay = rateDay != day && other.rateDay == day && other.loan.yearlyRate != null
+        val rateFrom = if (loan.yearlyRate == null || isOfItsDay) other else this
+        return Track(
+            loan.with(other.loan)
+                .copy(balance = balance, yearlyRate = rateFrom.loan.yearlyRate),
+            day,
+            rateFrom.rateDay ?: day
+        )
+    }
+
+    /** This one as of [other] where it doesn't say the day. */
+    fun asOf(other: LocalDate?) = Track(loan, day ?: other, rateDay ?: other)
 
     /** Whether it's another balance, or can't be told to be the same. */
     fun differsFrom(other: Track): Boolean {
@@ -142,7 +165,7 @@ private fun joined(tables: List<OwedTable>, byName: Boolean): JoinedTracks {
         }
         if (byName && areSame) 0 else left.size
     }
-    return JoinedTracks(all.map { it.loan }, hasOthers, newest, added)
+    return JoinedTracks(all, hasOthers, newest, added)
 }
 
 /** The place of the only one here that [track], one of [all] in its table, surely is. */
@@ -153,35 +176,31 @@ private fun List<Track>.placeOf(track: Track, all: List<Track>): Int? {
 }
 
 /**
- * The loans of this one with what [details] says of them, each of them told by its number or its
- * name, and by its rate where both say it.
+ * These with what [details] says of them, each of them told by its number or its name, and by its
+ * rate where both say it.
  */
-internal fun OwedTable.withDetails(details: OwedTable): OwedTable {
-    val all = loans.map { Track(it, day) }
+internal fun List<Track>.withDetails(details: OwedTable): List<Track> {
     val tracks = details.loans.map { Track(it, details.day) }
-    val found = all.map { one ->
+    return map { one ->
         // Two of one name can't be told apart.
         val own = tracks.singleOrNull { one.mayHaveDetailsOf(it) }
-            ?.takeIf { track -> all.count { it.mayHaveDetailsOf(track) } == 1 }
-        if (own == null) one.loan else one.loan.with(own.loan)
+            ?.takeIf { track -> count { it.mayHaveDetailsOf(track) } == 1 }
+        if (own == null) one else one.filledFrom(own)
     }
-    return OwedTable(found, day)
 }
 
 /** How many loans [details] tells of that are none of these, as far as it can be told. */
-internal fun OwedTable.missingOf(details: OwedTable): Int {
-    val all = loans.map { Track(it, day) }
+internal fun List<Track>.missingOf(details: OwedTable): Int {
     val tracks = details.loans.map { Track(it, details.day) }
         .distinctBy { Triple(it.key, it.loan.lastDigits, it.loan.yearlyRate) }
-    val others = tracks.filter { track -> all.none { it.mayHaveDetailsOf(track) } }
-    val isNumbered = all.all { it.loan.lastDigits != null }
+    val others = tracks.filter { track -> none { it.mayHaveDetailsOf(track) } }
+    val isNumbered = all { it.loan.lastDigits != null }
     // The same track may be called otherwise in each table, unless others are called the same.
-    val isByName = all.all { it.key != null } &&
-        tracks.any { track -> all.any { it.mayBe(track) } }
+    val isByName = all { it.key != null } && tracks.any { track -> any { it.mayBe(track) } }
     val missing = others.count { track ->
         // One of the same name and another rate is another one.
-        all.any { it.mayBe(track) } ||
+        any { it.mayBe(track) } ||
             if (track.loan.lastDigits != null) isNumbered else isByName && track.key != null
     }
-    return maxOf(missing, tracks.size - loans.size, 0)
+    return maxOf(missing, tracks.size - size, 0)
 }
