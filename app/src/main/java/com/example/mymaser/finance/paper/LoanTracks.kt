@@ -536,59 +536,92 @@ private fun Paper.labelAndRest(line: PaperLine): Pair<PaperCell, PaperLine>? {
 private fun Paper.tablesOfTracksBesideEachOther(order: DateOrder): Map<Int, Pair<TrackTable, Int>> =
     buildMap {
         var at = 0
+        var from = 0
+        var over: SideTable? = null
         while (at < lines.size) {
-            val rows = rowsOfTracksBesideEachOther(at)
-            if (rows == null) {
+            val rows = rowsOfTracksBesideEachOther(at, isUnderAnother = over != null)
+            val table = rows?.let { tracksBesideEachOther(at, it, order) }
+            if (table == null) {
+                over = null
                 at++
                 continue
             }
-            val table = tracksBesideEachOther(at, rows, order)
-            if (table != null) put(at, table to at + rows)
-            at += if (table != null) rows else 1
+            val both = over?.with(table)
+            if (both == null) from = at
+            at += rows
+            over = both ?: table
+            put(from, over.toTable() to at)
         }
     }
+
+/** A track that's beside others, with what's owed as it's printed, in all and of the principal. */
+private class SideTrack(val loan: ReadLoan, val inAll: Long?, val ofPrincipal: Long?) {
+    /** Whether [other] owes just as much, or about that much, or null when it can't be told. */
+    fun isSameAs(other: SideTrack): Boolean? {
+        val same = listOf(inAll to other.inAll, ofPrincipal to other.ofPrincipal)
+            .mapNotNull { [one, two] -> if (one == null || two == null) null else isNear(one, two) }
+        if (same.isNotEmpty()) return same.all { it }
+        val [all, principal] = listOf(inAll to other.ofPrincipal, other.inAll to ofPrincipal)
+            .firstOrNull { [one, two] -> one != null && two != null } ?: return null
+        if (all == null || principal == null) return null
+        // As that's less sure, nothing else may tell them apart.
+        return abs(all - principal) <= maxOf(all, principal) / ADDED_WITHIN &&
+            listOf(ReadLoan::yearlyRate, ReadLoan::borrowed, ReadLoan::lastDay).all { detail ->
+                isSame(detail(loan), detail(other.loan))
+            }
+    }
+
+    fun withoutBalance() =
+        SideTrack(loan.copy(balance = null, principal = null), inAll, ofPrincipal)
+
+    fun with(other: SideTrack) =
+        SideTrack(loan.with(other.loan), inAll ?: other.inAll, ofPrincipal ?: other.ofPrincipal)
+}
+
+/** A table with a track in each column, which [naming] says the names or the numbers of. */
+private class SideTable(
+    val tracks: List<SideTrack>,
+    val total: Long?,
+    val day: LocalDate?,
+    val naming: Set<LoanField>,
+    val isOfPrincipal: Boolean
+) {
+    /** Both in one when [other] has the numbers of the same tracks and this their names, or so. */
+    fun with(other: SideTable): SideTable? {
+        if (naming.any { it in other.naming } || tracks.size != other.tracks.size) return null
+        val same = tracks.zip(other.tracks) { one, two -> one.isSameAs(two) }
+        if (false in same || true !in same) return null
+        val [first, second] = if (isOfPrincipal) other to this else this to other
+        val isAlike = isOfPrincipal == other.isOfPrincipal
+        return SideTable(
+            // The principal alone doesn't stand for what's owed in all, even if that's unread.
+            first.tracks.zip(second.tracks) { one, two ->
+                one.with(if (isAlike) two else two.withoutBalance())
+            },
+            first.total ?: second.total.takeIf { isAlike },
+            day ?: other.day,
+            naming + other.naming,
+            first.isOfPrincipal
+        )
+    }
+
+    fun toTable() =
+        TrackTable(TableKind.Balances, listOf(TablePart(tracks.map { it.loan }, total, 0L)), day)
+}
 
 /** Whether these are the titles of a table with a track in each row. */
 private fun PaperLine.hasTitles(): Boolean =
     any { LOAN_LABELS.find(it.text) != null && !it.isTotalTitle() }
 
-/** The balances of a line, by whether they're of the principal alone. */
-private class SideBalances(val amounts: List<Long?>, val isPrincipal: Boolean) {
-    /** What's owed in all is somewhat more than the principal, and else it's just the same. */
-    fun isOfSameLoans(other: SideBalances) = amounts.size == other.amounts.size &&
-        amounts.zip(other.amounts).all { [one, two] ->
-            one != null && two != null &&
-                (isNear(one, two) || (isPrincipal != other.isPrincipal && isAbout(one, two)))
-        }
-
-    private fun isAbout(one: Long, two: Long) = abs(one - two) <= maxOf(one, two) / ADDED_WITHIN
-}
-
-private fun Paper.balancesOn(on: IntRange): List<SideBalances> = on.mapNotNull { at ->
-    val [title, rest] = labelAndRest(lines[at]) ?: return@mapNotNull null
-    if (LOAN_LABELS.find(title.text)?.value != LoanField.Balance) return@mapNotNull null
-    SideBalances(rest.map { debtIn(it.text) }, isPrincipalOnly(title.text))
-}
+/** What the line [at] is of, when a track in each column has it. */
+private fun Paper.sideLabelOn(at: Int): IndexedValue<LoanField>? =
+    lines.getOrNull(at)?.let(::labelAndRest)?.let { [title, _] -> LOAN_LABELS.find(title.text) }
 
 /** How many lines from the line [at] on are a table with a track in each column, or null. */
-private fun Paper.rowsOfTracksBesideEachOther(at: Int): Int? {
-    fun labelOn(line: Int) = lines.getOrNull(line)?.let(::labelAndRest)
-        ?.let { [title, _] -> LOAN_LABELS.find(title.text) }
+private fun Paper.rowsOfTracksBesideEachOther(at: Int, isUnderAnother: Boolean): Int? {
+    fun hasBalance(on: IntRange) = on.any { sideLabelOn(it)?.value == LoanField.Balance }
 
-    fun fieldsOn(on: IntRange) = on.mapNotNull { labelOn(it)?.value }.toSet()
-
-    fun hasBalance(on: IntRange) = LoanField.Balance in fieldsOn(on)
-
-    fun oweSame(before: IntRange, after: IntRange) = balancesOn(before).any { one ->
-        balancesOn(after).any { one.isOfSameLoans(it) }
-    }
-
-    // Names again, by whichever label, are other loans. Numbers after names may be the same ones'.
-    fun isAnotherTable(before: IntRange, after: IntRange) = hasBalance(before) &&
-        hasBalance(after) &&
-        (NAMING.any { it in fieldsOn(before) && it in fieldsOn(after) } || !oweSame(before, after))
-
-    val naming = labelOn(at)?.takeIf { it.value in NAMING } ?: return null
+    val naming = sideLabelOn(at)?.takeIf { it.value in NAMING } ?: return null
     val [_, names] = labelAndRest(lines[at]) ?: return null
     if (names.size < MIN_SIDE_TRACKS || names.hasTitles()) return null
     val last = at + lines.drop(at).takeWhile { line ->
@@ -597,24 +630,24 @@ private fun Paper.rowsOfTracksBesideEachOther(at: Int): Int? {
         } == true
     }.size
     // Named again it's another table, unless it only says more of the same ones on the next page.
-    val named = (at + 1 until last).filter { labelOn(it)?.value in NAMING }
+    val named = (at + 1 until last).filter { sideLabelOn(it)?.value in NAMING }
     // Their names and their numbers are together over it.
     val again = named.filter { it - 1 != at && it - 1 !in named }
     var end = again.zip(again.drop(1) + last).firstOrNull { [from, to] ->
-        (from until to).any { labelOn(it) == naming && texts[it] != texts[at] } ||
-            isAnotherTable(at until from, from until to)
+        (from until to).any { sideLabelOn(it) == naming && texts[it] != texts[at] } ||
+            (hasBalance(at until from) && hasBalance(from until to))
     }?.first ?: last
     // The one number over another table is of the loans in that.
-    val isBeforeAnother = labelOn(end)?.value in NAMING
-    if (isBeforeAnother && labelOn(end - 1)?.value == LoanField.Number &&
+    val isBeforeAnother = sideLabelOn(end)?.value in NAMING
+    if (isBeforeAnother && sideLabelOn(end - 1)?.value == LoanField.Number &&
         labelAndRest(lines[end - 1])?.second?.size == 1
     ) {
         end--
     }
-    return (end - at).takeIf { it > MIN_SIDE_LINES }
+    return (end - at).takeIf { isUnderAnother || last - at > MIN_SIDE_LINES }
 }
 
-private fun Paper.tracksBesideEachOther(at: Int, rows: Int, order: DateOrder): TrackTable? {
+private fun Paper.tracksBesideEachOther(at: Int, rows: Int, order: DateOrder): SideTable? {
     val isPicture = widths != null
     val [_, names] = labelAndRest(lines[at]) ?: return null
     val found = names.map { mutableListOf<Labeled<LoanField>>() }
@@ -649,7 +682,15 @@ private fun Paper.tracksBesideEachOther(at: Int, rows: Int, order: DateOrder): T
         // Another one that can be read may be less, as of the principal alone.
         val isUnread = unread[track]?.let { balance == null || it < balance } == true
         val loan = loanOf(found[track], order)
-        names[track] to if (isUnread) loan.copy(balance = null, principal = null) else loan
+
+        fun printed(isPrincipal: Boolean) = found[track]
+            .filter { it.field == LoanField.Balance && isOfPrincipal(it.rank) == isPrincipal }
+            .minByOrNull { it.rank }?.let { debtIn(it.text) }
+        names[track] to SideTrack(
+            if (isUnread) loan.copy(balance = null, principal = null) else loan,
+            inAll = printed(isPrincipal = false),
+            ofPrincipal = printed(isPrincipal = true)
+        )
     }
     val [totals, tracks] = loans.partition { [name, _] -> name.isTotalTitle() }
     val areLoans = tracks.size >= MIN_SIDE_TRACKS && names.indices.all { track ->
@@ -659,9 +700,14 @@ private fun Paper.tracksBesideEachOther(at: Int, rows: Int, order: DateOrder): T
     if (!areLoans) return null
     // In Hebrew the first track is the one on the right.
     val inOrder = if (isPrinted && hasHebrew) tracks.asReversed() else tracks
-    val part = TablePart(inOrder.map { it.second }, totals.singleOrNull()?.second?.balance, 0L)
-    val day = headingsOver(at).firstNotNullOfOrNull { onlyDayIn(it, order) }
-    return TrackTable(TableKind.Balances, listOf(part), day)
+    val labels = (at until at + rows).mapNotNull(::sideLabelOn)
+    return SideTable(
+        inOrder.map { it.second },
+        total = totals.singleOrNull()?.second?.loan?.balance,
+        day = headingsOver(at).firstNotNullOfOrNull { onlyDayIn(it, order) },
+        naming = labels.map { it.value }.filter { it in NAMING }.toSet(),
+        isOfPrincipal = labels.none { it.value == LoanField.Balance && !isOfPrincipal(it.index) }
+    )
 }
 
 private fun PaperCell.isTotalTitle(): Boolean = listOf(this).isTotal()

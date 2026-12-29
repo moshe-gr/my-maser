@@ -98,12 +98,12 @@ internal class Track private constructor(private val said: List<Said>, val day: 
     }
 }
 
-private fun isSame(one: Any?, other: Any?) = one == null || other == null || one == other
+internal fun isSame(one: Any?, other: Any?) = one == null || other == null || one == other
 
 private fun isOtherDay(one: LocalDate?, other: LocalDate?) = !isSame(one, other)
 
 /** What [this] doesn't say and [other] does, when nothing they both say differs but the balance. */
-private fun ReadLoan.with(other: ReadLoan) = copy(
+internal fun ReadLoan.with(other: ReadLoan) = copy(
     name = name ?: other.name,
     lastDigits = lastDigits ?: other.lastDigits,
     balance = balance ?: other.balance,

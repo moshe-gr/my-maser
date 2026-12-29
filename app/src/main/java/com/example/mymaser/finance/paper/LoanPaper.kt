@@ -329,6 +329,9 @@ private fun ranksOf(labels: List<String>): Set<Int> =
 private val PRINCIPAL_RANKS = ranksOf(PRINCIPAL_BALANCES)
 private val MORTGAGE_NUMBER_RANKS = ranksOf(MORTGAGE_NUMBERS)
 
+/** Whether the balance of [rank] is of the principal alone. */
+internal fun isOfPrincipal(rank: Int): Boolean = rank in PRINCIPAL_RANKS
+
 /** Whether [number] is the one of a whole mortgage, which may have several loans. */
 internal fun isOfWholeMortgage(number: Labeled<LoanField>): Boolean =
     number.rank in MORTGAGE_NUMBER_RANKS
@@ -960,7 +963,7 @@ internal fun loanOf(found: List<LabeledLoan>, order: DateOrder): ReadLoan {
     val balance = found.filter { it.field == LoanField.Balance }.minByOrNull { it.rank }
     val values = found.map { it.field }.distinct()
         .mapNotNull { field -> text(field)?.let { field to it } }.toMap()
-    val owed = owedBy(values, isPrincipal = balance?.rank in PRINCIPAL_RANKS)
+    val owed = owedBy(values, isPrincipal = balance != null && isOfPrincipal(balance.rank))
     return ReadLoan(
         name = text(LoanField.Name)?.let(::loanNameIn),
         lastDigits = text(LoanField.Number)?.let(::digitsOf),

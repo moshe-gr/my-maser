@@ -392,6 +392,54 @@ class MortgageReportTest {
     }
 
     @Test
+    fun `a total beside loans doesn't make the same ones others`() {
+        val named = arrayOf(
+            "מסלול | קבועה | פריים | סה\"כ",
+            "יתרה לסילוק | 400,000.00 | 200,000.00 | 600,000.00",
+            "ריבית | 4.25% | 5.5% |"
+        )
+        val byNumber = arrayOf(
+            "מספר הלוואה | 11-221111 | 11-222222",
+            "יתרת קרן | 390,000.00 | 195,000.00",
+            "ריבית | 4.25% | 5.5%"
+        )
+        listOf(named + byNumber, byNumber + named).forEach { tables ->
+            read("דוח יתרות משכנתא", *tables) { read ->
+                assertEquals(listOf(400_000L, 200_000L), read.balances())
+                assertEquals(listOf("1111", "2222"), read.loans.map { it.lastDigits })
+                assertEquals(60_000_000L to false, read.total to read.hasOtherBalances)
+            }
+        }
+    }
+
+    @Test
+    fun `loans of the same principal that owe something else are others`() {
+        val principal = "יתרת קרן | 390,000.00 | 195,000.00"
+        val named = arrayOf("מסלול | קבועה | פריים", principal, twoBeside[1], twoBeside[2])
+        val numbers = "מספר הלוואה | 11-223333 | 11-224444"
+        val all = listOf(400_000L, 200_000L, 600_000L, 400_000L)
+        val byNumber = arrayOf(numbers, principal, "יתרה לסילוק | 600,000.00 | 400,000.00")
+        read("דוח יתרות משכנתא", *named, *byNumber) { read ->
+            assertEquals(all, read.balances())
+            assertEquals(listOf(null, null, "3333", "4444"), read.loans.map { it.lastDigits })
+        }
+        // About as much isn't enough when their interest isn't the same.
+        val others = arrayOf(numbers, "יתרת קרן | 380,000.00 | 190,000.00", "ריבית | 3% | 2%")
+        read("דוח יתרות משכנתא", *twoBeside, *others) { read ->
+            assertEquals(listOf(400_000L, 200_000L, 380_000L, 190_000L), read.balances())
+        }
+    }
+
+    @Test
+    fun `two lines under another table are one too`() {
+        val more = arrayOf("מסלול | משתנה | זכאות", "יתרה לסילוק | 100,000.00 | 80,000.00")
+        read("דוח יתרות משכנתא", *twoBeside, *more) { read ->
+            assertEquals(listOf(400_000L, 200_000L, 100_000L, 80_000L), read.balances())
+            assertFalse(read.hasOtherBalances)
+        }
+    }
+
+    @Test
     fun `loans with their numbers and what they owe once more aren't others`() {
         val names = "מסלול | קבועה | פריים"
         val numbers = "מספר הלוואה | 11-221111 | 11-222222"
