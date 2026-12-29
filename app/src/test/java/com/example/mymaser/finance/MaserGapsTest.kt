@@ -105,10 +105,12 @@ class MaserGapsTest {
         val transfer = txn(290_000, Category.Transfer, description = "העברה דיגיטל")
         val gaps = gaps(listOf(transfer))
         assertEquals(listOf(transfer), gaps.missing)
-        assertTrue(
+        assertEquals(1 to 0, gaps.incomes to gaps.donations)
+        val review =
             toReview(gaps.missing, emptyList(), emptyMap(), emptyList(), TODAY.atStartOfDay(ZONE))
-                .single().isUnsure
-        )
+                .single()
+        assertTrue(review.isUnsure)
+        assertEquals(false to 2_900.0, review.entry.isDonation to review.entry.amount)
     }
 
     @Test

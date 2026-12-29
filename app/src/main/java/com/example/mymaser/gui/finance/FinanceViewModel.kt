@@ -47,8 +47,8 @@ import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.mainCurrency
-import com.example.mymaser.finance.domain.ruleKey
 import com.example.mymaser.finance.domain.ruleKeys
+import com.example.mymaser.finance.domain.searchable
 import com.example.mymaser.finance.domain.shouldSuggestBackup
 import com.example.mymaser.finance.domain.sortTxns
 import com.example.mymaser.finance.domain.summarize
@@ -174,7 +174,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     }.flowOn(Dispatchers.Default).whileShown()
 
     /** Newest first; null until read. */
-    val txns: StateFlow<List<SearchableTxn>?> = money.map { it?.sorted?.map(::SearchableTxn) }
+    val txns: StateFlow<List<SearchableTxn>?> = money.map { it?.searchable() }
         .flowOn(Dispatchers.Default).whileShown()
 
     /** Null until read, and then it isn't known whether a salary needs its payslip. */
@@ -313,8 +313,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     /** With [always], for all of that name now and later; those the user set one by one stay. */
     fun setCategory(sorted: SortedTxn, category: Category, always: Boolean) = change { dao ->
-        val key = sorted.txn.ruleKey(sorted.kind).takeIf { always }
-        dao.chooseCategory(sorted.txn.id, category.name, key)
+        val keys = if (always) sorted.txn.ruleKeys(sorted.kind) else emptyList()
+        dao.chooseCategory(sorted.txn.id, category.name, keys.firstOrNull(), keys.drop(1))
     }
 
     /** Takes back the user's own choice for it, or else the one for all of its name. */

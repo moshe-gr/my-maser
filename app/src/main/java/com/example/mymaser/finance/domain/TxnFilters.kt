@@ -41,20 +41,22 @@ data class TxnFilter(
     /** Null is what has none. */
     val categories: Set<Category?> = emptySet(),
     val accounts: Set<Long> = emptySet(),
-    /** In the smallest unit of the transaction's own currency, whichever way it went. */
+    /** Of [SearchableTxn.size]. One without a rate is kept, as the list says it has some. */
     val atLeast: Long? = null,
     val atMost: Long? = null,
     val isInstallments: Boolean = false,
     val order: TxnOrder = TxnOrder.Newest
 ) {
-    fun holds(sorted: SortedTxn, today: LocalDate): Boolean {
+    fun holds(searchable: SearchableTxn, today: LocalDate): Boolean {
+        val sorted = searchable.sorted
         val txn = sorted.txn
+        val size = searchable.size
         return period.holds(sorted.countedOn, today) &&
             (flows.isEmpty() || sorted.countedAs in flows) &&
             (categories.isEmpty() || sorted.category in categories) &&
             (accounts.isEmpty() || txn.accountId in accounts) &&
-            (atLeast == null || abs(txn.amount) >= atLeast) &&
-            (atMost == null || abs(txn.amount) <= atMost) &&
+            (atLeast == null || size == null || size >= atLeast) &&
+            (atMost == null || size == null || size <= atMost) &&
             (!isInstallments || txn.installment != null)
     }
 }
@@ -83,7 +85,11 @@ data class TxnDay(val day: LocalDate?, val txns: List<SortedTxn>)
  * A transaction with its text and amounts ready to search, as preparing them for thousands takes
  * too long to do again at each letter typed.
  */
-class SearchableTxn(val sorted: SortedTxn) {
+class SearchableTxn(
+    val sorted: SortedTxn,
+    /** Its amount in the main currency, whichever way it went, or null without a rate. */
+    val size: Long? = abs(sorted.txn.amount)
+) {
     val txn: Txn get() = sorted.txn
     private val texts = listOf(txn.description, txn.details, txn.note, txn.reference)
         .filter { it.isNotEmpty() }.map(::nameKey)
@@ -97,20 +103,26 @@ class SearchableTxn(val sorted: SortedTxn) {
     fun isFor(typed: String): Boolean = amounts.any { it.startsWith(typed) }
 }
 
+/** All of them, with their amounts in the main currency to compare. */
+fun Money.searchable(): List<SearchableTxn> = sorted.map {
+    SearchableTxn(it, convert(it.txn.amount, it.txn.currency, it.countedOn)?.let(::abs))
+}
+
 /** [txns], which come newest first, that fit [filter]. */
 fun filterTxns(txns: List<SearchableTxn>, filter: TxnFilter, today: LocalDate): List<TxnDay> {
     val key = nameKey(filter.text)
     val amount = filter.text.replace(",", "").trim().takeIf { it.any(Char::isDigit) }
     val found = txns.filter { searchable ->
-        filter.holds(searchable.sorted, today) && (
+        filter.holds(searchable, today) && (
             key.isEmpty() || searchable.mentions(key) ||
                 (amount != null && searchable.isFor(amount))
             )
-    }.map { it.sorted }
+    }
     if (filter.order == TxnOrder.Largest) {
-        return listOf(TxnDay(null, found.sortedByDescending { abs(it.txn.amount) }))
+        // Those without a rate come last.
+        return listOf(TxnDay(null, found.sortedByDescending { it.size }.map { it.sorted }))
             .filter { it.txns.isNotEmpty() }
     }
-    return (if (filter.order == TxnOrder.Oldest) found.asReversed() else found)
+    return (if (filter.order == TxnOrder.Oldest) found.asReversed() else found).map { it.sorted }
         .groupBy { it.txn.day }.map { [day, onDay] -> TxnDay(day, onDay) }
 }

@@ -11,12 +11,21 @@ class Unsorted(
     val isNamed: Boolean
 ) {
     val latest: SortedTxn get() = txns.first()
+
+    /** In the currency of [latest], or null when they aren't all in it. */
+    val ownTotal: Long?
+        get() = txns.sumOf { it.counted }
+            .takeIf { txns.all { it.txn.currency == latest.txn.currency } }
 }
+
+private val SortedTxn.isUnsorted get() = category == null && counted != 0L
+
+/** Whether [unsorted] has any, without the work of putting them together. */
+val Money.hasUnsorted: Boolean get() = sorted.any { it.isUnsorted }
 
 /** What counts and nothing tells what it's for, the largest first. */
 fun Money.unsorted(): List<Unsorted> {
-    val [named, others] = sorted.filter { it.category == null && it.counted != 0L }
-        .partition { it.isNamed }
+    val [named, others] = sorted.filter { it.isUnsorted }.partition { it.isNamed }
     val byName = named.groupBy { it.txn.ruleKeys(it.kind).toSet() }.values
     return (byName.map { it to true } + others.map { listOf(it) to false })
         .map { [txns, isNamed] ->

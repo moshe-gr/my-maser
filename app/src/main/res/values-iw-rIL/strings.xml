@@ -610,7 +610,7 @@
     <string name="finance_filter_amount">סכום</string>
     <string name="finance_filter_at_least">לפחות</string>
     <string name="finance_filter_at_most">לכל היותר</string>
-    <string name="finance_filter_installments">רק תשלומים</string>
+    <string name="finance_filter_installments">רק עסקאות בתשלומים</string>
     <string name="finance_order">מיון</string>
     <string name="finance_order_newest">מהחדש לישן</string>
     <string name="finance_order_oldest">מהישן לחדש</string>
@@ -751,7 +751,7 @@
     <string name="finance_category_fees">עמלות וריבית</string>
     <string name="finance_category_cash">מזומן</string>
     <string name="finance_category_other_spending">הוצאות אחרות</string>
-    <string name="finance_category_mortgage">משכנתא</string>
+    <string name="finance_category_mortgage">משכנתה</string>
     <string name="finance_category_home_goods">תיקונים וריהוט לבית</string>
     <string name="finance_category_communication">טלפון ואינטרנט</string>
     <string name="finance_category_car">רכב</string>

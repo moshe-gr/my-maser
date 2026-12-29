@@ -49,7 +49,7 @@ import com.example.mymaser.finance.domain.FlowTotals
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthOverview
 import com.example.mymaser.finance.domain.MonthPart
-import com.example.mymaser.finance.domain.unsorted
+import com.example.mymaser.finance.domain.hasUnsorted
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.gui.components.LabelValueRow
 import com.example.mymaser.gui.components.Note
@@ -83,7 +83,7 @@ internal fun MonthSection(
     MonthTotals(overview) { onOpenPart(MonthPart(month, it)) }
     MonthNotes(overview)
     Spending(overview) { onOpenPart(MonthPart(month, CategoryFlow.Out, setOf(it))) }
-    val hasUnsorted = remember(money) { money.unsorted().isNotEmpty() }
+    val hasUnsorted = remember(money) { money.hasUnsorted }
     if (hasUnsorted) {
         OutlinedButton(onClick = onOpenUnsorted, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.finance_unsorted_open))

@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -55,6 +55,7 @@ import com.example.mymaser.gui.components.ChipRow
 import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.SheetTitle
 import com.example.mymaser.gui.components.SwitchRow
+import com.example.mymaser.gui.components.isLargeText
 import com.example.mymaser.gui.components.monthYearLabel
 import com.example.mymaser.gui.components.rememberSheetState
 import com.example.mymaser.gui.components.rememberToday
@@ -141,8 +142,7 @@ internal fun FilterChips(
     modifier: Modifier = Modifier
 ) {
     ChipRow(modifier) {
-        FilterChip(
-            selected = false,
+        AssistChip(
             onClick = onOpen,
             label = { Text(stringResource(R.string.finance_filters)) },
             leadingIcon = { ChipIcon(Icons.Outlined.FilterList) }
@@ -236,15 +236,19 @@ private fun FilterContent(
                 }
             }
         }
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TextButton(onClick = onClear) { Text(stringResource(R.string.clear_filters)) }
-            Button(onClick = onDone, modifier = Modifier.weight(1f)) {
+            Button(
+                onClick = onDone,
+                // On a line of its own, as beside the other it's squeezed.
+                modifier = if (isLargeText()) Modifier.fillMaxWidth() else Modifier.weight(1f)
+            ) {
                 Text(
                     pluralStringResource(R.plurals.finance_filter_show, found, found),
                     textAlign = TextAlign.Center

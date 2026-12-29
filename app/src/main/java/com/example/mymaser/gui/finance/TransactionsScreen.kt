@@ -147,7 +147,12 @@ internal fun TransactionsScreen(
                 )
             }
             if (found.isEmpty()) {
-                item(key = "none") { Note(stringResource(R.string.finance_no_transactions)) }
+                item(key = "none") {
+                    Note(
+                        stringResource(R.string.finance_no_transactions),
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
             } else {
                 item(key = "totals") { FoundTotals(found, money) }
             }
@@ -336,7 +341,7 @@ private fun TxnItem(
     val txn = sorted.txn
     val isStacked = isLargeText()
     val lines = listOfNotNull(
-        txn.day.shortLabel().takeIf { showsDay },
+        if (showsDay) txn.day.shortLabel() else null,
         sorted.category.label(),
         account?.label(),
         txn.installment?.let {

@@ -126,9 +126,9 @@ private fun UnsortedItem(
 ) {
     val txn = unsorted.latest.txn
     val isStacked = isLargeText()
-    val total = @Composable {
+    val total: @Composable () -> Unit = {
         unsorted.total?.let { SignedAmount(it, currency) }
-            ?: SignedAmount(txn.amount, txn.currency)
+            ?: unsorted.ownTotal?.let { SignedAmount(it, txn.currency) }
     }
     val lines = listOfNotNull(
         if (unsorted.txns.size > 1) {
