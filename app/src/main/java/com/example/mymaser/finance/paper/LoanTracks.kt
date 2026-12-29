@@ -451,8 +451,7 @@ internal fun Paper.trackTables(order: DateOrder, numbers: List<Labeled<LoanField
     val printed = balances.flatMap { table -> table.parts.mapNotNull { it.total } } +
         totalAmounts()
     val joined = joinedTracks(balances.map { OwedTable(it.loans, it.day) }, printed)
-    // The newest first, as what it says is what stays.
-    val more = details.map { OwedTable(it.loans, it.day) }.sortedByDescending { it.day }
+    val more = details.map { OwedTable(it.loans, it.day) }
     val day = joined.day ?: balances.mapNotNull { it.day }.distinct().singleOrNull()
     val all = more.fold(joined.tracks.map { it.asOf(day) }) { known, table ->
         known.withDetails(table)

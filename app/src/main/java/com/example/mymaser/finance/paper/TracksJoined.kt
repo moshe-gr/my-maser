@@ -18,15 +18,23 @@ internal class JoinedTracks(
     val sum: Long get() = loans.sumOf { it.balance ?: 0L }
 }
 
+/** What one table says of a loan, and of which day. */
+private class Said(val loan: ReadLoan, val day: LocalDate?)
+
 /**
- * A loan with what tells it from others, worked out once as each is held against all of them. Its
- * rate is of [rateDay], as it may come from another table than what's owed does.
+ * A loan as all of the tables that tell of it say, with what's owed on it as of [day]. What tells
+ * it from others is worked out once, as each is held against all of them.
  */
-internal class Track(
-    val loan: ReadLoan,
-    val day: LocalDate?,
-    private val rateDay: LocalDate? = day
-) {
+internal class Track private constructor(private val said: List<Said>, val day: LocalDate?) {
+    constructor(loan: ReadLoan, day: LocalDate?) : this(listOf(Said(loan, day)), day)
+
+    /** What's said of the balance's own day stands before the rest, and then what's newest. */
+    val loan: ReadLoan = said
+        .sortedWith(compareByDescending<Said> { it.day == day }.thenByDescending { it.day })
+        .map { it.loan }
+        .reduce { one, other -> one.with(other) }
+        // What was owed on another day doesn't stand for a balance that can't be read.
+        .copy(balance = said.filter { it.day == day }.firstNotNullOfOrNull { it.loan.balance })
     val key: String? = loan.name?.let(::labelKey)
 
     /** Whether [other], out of another table, may be the same loan by its name and its number. */
@@ -39,13 +47,16 @@ internal class Track(
 
     fun hasBalanceOf(other: Track) = loan.balance != null && loan.balance == other.loan.balance
 
-    /** An interest that isn't the same is another track's, unless it changed since. */
-    fun mayHaveRateOf(other: Track) = isSame(loan.yearlyRate, other.loan.yearlyRate) ||
-        (rateDay != null && other.rateDay != null && rateDay != other.rateDay)
+    /** An interest that isn't the same is another track's, unless it's of another day. */
+    fun mayHaveRateOf(other: Track) = said.all { one ->
+        other.said.all {
+            isSame(one.loan.yearlyRate, it.loan.yearlyRate) || isOtherDay(one.day, it.day)
+        }
+    }
 
     fun mayHaveDetailsOf(other: Track) = mayBe(other) && mayHaveRateOf(other)
 
-    fun isOfOtherDay(other: Track) = day != null && other.day != null && day != other.day
+    fun isOfOtherDay(other: Track) = isOtherDay(day, other.day)
 
     /**
      * Whether they surely are one: tracks of two loans may have one name, but not one number too,
@@ -59,28 +70,16 @@ internal class Track(
     }
 
     /** Both in one, with the balance of the newer. */
-    fun with(other: Track): Track {
-        if (!isOfOtherDay(other)) return asOf(other.day).filledFrom(other)
-        val [newer, older] =
-            listOf(this, other).sortedByDescending { it.day }
-        // What was owed on another day doesn't stand for a balance that can't be read.
-        return newer.filledFrom(older, newer.loan.balance)
-    }
+    fun with(other: Track) = Track(
+        asOf(other.day).said + other.asOf(day).said,
+        listOfNotNull(day, other.day).maxOrNull()
+    )
 
-    /** This one with what it doesn't say and [other] does, and the rate of its own day if known. */
-    fun filledFrom(other: Track, balance: Long? = loan.balance ?: other.loan.balance): Track {
-        val isOfItsDay = rateDay != day && other.rateDay == day && other.loan.yearlyRate != null
-        val rateFrom = if (loan.yearlyRate == null || isOfItsDay) other else this
-        return Track(
-            loan.with(other.loan)
-                .copy(balance = balance, yearlyRate = rateFrom.loan.yearlyRate),
-            day,
-            rateFrom.rateDay ?: day
-        )
-    }
+    /** This one with what [details] says of it too. */
+    fun withDetails(details: Track) = Track(said + details.asOf(day).said, day)
 
     /** This one as of [other] where it doesn't say the day. */
-    fun asOf(other: LocalDate?) = Track(loan, day ?: other, rateDay ?: other)
+    fun asOf(other: LocalDate?) = Track(said.map { Said(it.loan, it.day ?: other) }, day ?: other)
 
     /** Whether it's another balance, or can't be told to be the same. */
     fun differsFrom(other: Track): Boolean {
@@ -92,6 +91,8 @@ internal class Track(
 }
 
 private fun isSame(one: Any?, other: Any?) = one == null || other == null || one == other
+
+private fun isOtherDay(one: LocalDate?, other: LocalDate?) = !isSame(one, other)
 
 /** What [this] doesn't say and [other] does, when nothing they both say differs but the balance. */
 private fun ReadLoan.with(other: ReadLoan) = copy(
@@ -185,7 +186,7 @@ internal fun List<Track>.withDetails(details: OwedTable): List<Track> {
         // Two of one name can't be told apart.
         val own = tracks.singleOrNull { one.mayHaveDetailsOf(it) }
             ?.takeIf { track -> count { it.mayHaveDetailsOf(track) } == 1 }
-        if (own == null) one else one.filledFrom(own)
+        if (own == null) one else one.withDetails(own)
     }
 }
 

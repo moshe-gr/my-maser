@@ -416,6 +416,36 @@ class MortgageReportTest {
     }
 
     @Test
+    fun `what the newest balances don't say is told by the newest that do, in any order`() {
+        fun owed(day: String, prime: String, fixed: String) = arrayOf(
+            "יתרות ליום $day",
+            "מסלול | יתרה לסילוק | ריבית | תשלום חודשי",
+            "פריים | $prime",
+            "קבועה | $fixed"
+        )
+        val oldest =
+            owed("31/12/2024", "220,000.00 | 4% | 1,200.00", "420,000.00 | 4.25% | 2,500.00")
+        val older =
+            owed("31/12/2025", "210,000.00 | 5% | 1,300.00", "410,000.00 | 4.25% | 2,500.00")
+        val newest = owed("31/12/2026", "200,000.00 | |", "400,000.00 | 4.25% | 2,500.00")
+        listOf(
+            newest + oldest + older,
+            newest + older + oldest,
+            older + newest + oldest,
+            older + oldest + newest,
+            oldest + newest + older,
+            oldest + older + newest
+        ).forEach { tables ->
+            read("דוח משכנתא", *tables) { read ->
+                assertEquals(listOf(200_000L, 400_000L), read.balances())
+                assertEquals(listOf(5_000, 4_250), read.loans.map { it.yearlyRate })
+                assertEquals(listOf(130_000L, 250_000L), read.loans.map { it.payment })
+                assertEquals(LocalDate.of(2026, 12, 31), read.day)
+            }
+        }
+    }
+
+    @Test
     fun `no total makes balances of two days into two loans`() {
         fun owed(day: String, amount: String) = arrayOf(
             "יתרות ליום $day",
