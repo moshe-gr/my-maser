@@ -745,6 +745,7 @@
     <string name="finance_category_other_income">Other income</string>
     <string name="finance_category_savings">Savings</string>
     <string name="finance_category_transfer">Transfer</string>
+    <string name="finance_category_own_transfer">Between my accounts</string>
     <string name="finance_category_card">Card, not broken down</string>
     <string name="finance_category_loan_received">Loan received</string>
     <string name="finance_counted_transfer">Nothing here tells what this transfer was for, so it counts under Transfers and loans, not as income or spending. If you know, choose a category.</string>
@@ -780,6 +781,7 @@
     <string name="finance_budget_limit">At most in a month</string>
     <string name="finance_budget_left">%1$s left</string>
     <string name="finance_budget_over">%1$s over</string>
+    <string name="finance_budget_covers">Also covers: %1$s</string>
     <string name="finance_spent_of">Spent %1$s of %2$s</string>
     <string name="finance_usual">Lately about %1$s a month</string>
     <string name="finance_goals">Savings goals</string>

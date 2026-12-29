@@ -181,7 +181,7 @@ class FinanceRulesTest {
             paid,
             parts,
             sorted(4, -50_000, null),
-            sorted(5, -20_000, Category.Transfer, DAY.minusYears(1))
+            sorted(5, -20_000, Category.OtherTransfer, DAY.minusYears(1))
         ).map(::SearchableTxn)
 
         fun ids(filter: TxnFilter) =
@@ -189,7 +189,10 @@ class FinanceRulesTest {
         assertEquals(listOf(2L, 4L), ids(TxnFilter(flows = setOf(CategoryFlow.Out))))
         // What another line stands for is in no total, whatever it's for.
         assertEquals(listOf(1L), ids(TxnFilter(flows = setOf(CategoryFlow.Neither))))
-        assertEquals(listOf(4L, 5L), ids(TxnFilter(categories = setOf(null, Category.Transfer))))
+        assertEquals(
+            listOf(4L, 5L),
+            ids(TxnFilter(categories = setOf(null, Category.OtherTransfer)))
+        )
         assertEquals(listOf(1L, 4L, 5L), ids(TxnFilter(atLeast = 20_000, atMost = 50_000)))
         assertEquals(listOf(2L), ids(TxnFilter(isInstallments = true)))
         assertEquals(
@@ -198,7 +201,8 @@ class FinanceRulesTest {
         )
         assertEquals(listOf(3L, 4L, 1L, 5L, 2L), ids(TxnFilter(order = TxnOrder.Largest)))
         assertEquals(listOf(5L, 4L, 2L, 1L, 3L), ids(TxnFilter(order = TxnOrder.Oldest)))
-        assertTrue(filterTxns(txns, TxnFilter(text = "no", order = TxnOrder.Largest), DAY).isEmpty())
+        val none = TxnFilter(text = "no", order = TxnOrder.Largest)
+        assertTrue(filterTxns(txns, none, DAY).isEmpty())
     }
 
     @Test

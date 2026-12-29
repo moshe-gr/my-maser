@@ -768,6 +768,7 @@
     <string name="finance_category_other_income">הכנסה אחרת</string>
     <string name="finance_category_savings">חיסכון</string>
     <string name="finance_category_transfer">העברה</string>
+    <string name="finance_category_own_transfer">בין החשבונות שלי</string>
     <string name="finance_category_card">כרטיס אשראי, בלי פירוט</string>
     <string name="finance_category_loan_received">הלוואה שהתקבלה</string>
     <string name="finance_counted_transfer">שום דבר כאן לא אומר למה נועדה ההעברה, ולכן היא נספרת בהעברות והלוואות ולא כהכנסה או כהוצאה. אם ידוע לך, אפשר לבחור קטגוריה.</string>
@@ -802,6 +803,7 @@
     <string name="finance_budget_limit">לכל היותר בחודש</string>
     <string name="finance_budget_left">נשארו %1$s</string>
     <string name="finance_budget_over">חריגה של %1$s</string>
+    <string name="finance_budget_covers">כולל גם: %1$s</string>
     <string name="finance_spent_of">הוצאת %1$s מתוך %2$s</string>
     <string name="finance_usual">לאחרונה בערך %1$s בחודש</string>
     <string name="finance_goals">יעדי חיסכון</string>

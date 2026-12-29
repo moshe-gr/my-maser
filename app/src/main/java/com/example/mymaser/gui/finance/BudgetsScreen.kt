@@ -27,6 +27,7 @@ import com.example.mymaser.finance.domain.BudgetUse
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthBudgets
+import com.example.mymaser.finance.domain.alsoCovered
 import com.example.mymaser.finance.domain.minorToTyped
 import com.example.mymaser.finance.domain.monthBudgets
 import com.example.mymaser.finance.domain.typedToMinor
@@ -60,6 +61,10 @@ internal fun BudgetsScreen(money: Money, budgets: List<Budget>, actions: BudgetA
         monthBudgets(budgets, overview, money::convert)
     }
     val usual = remember(money, month) { usualSpending(money, month) }
+
+    // Of all that a budget for it is for.
+    fun usualFor(category: Category): Long? = (alsoCovered(category, budgets) + category)
+        .mapNotNull(usual::get).takeIf { it.isNotEmpty() }?.sum()
     ScreenColumn {
         if (budgets.isEmpty()) {
             EmptyState(
@@ -100,12 +105,17 @@ internal fun BudgetsScreen(money: Money, budgets: List<Budget>, actions: BudgetA
         }
         val set = budgets.map { it.category }.toSet()
         val others = BUDGET_CATEGORIES.filter { it.name !in set }
-            .sortedByDescending { usual[it] ?: 0 }
+            .sortedByDescending { usualFor(it) ?: 0 }
         if (others.isNotEmpty()) {
             SectionHeader(stringResource(R.string.finance_budgets_add))
             Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
                 others.forEach { category ->
-                    UnbudgetedRow(category, usual[category], money.currency) { editing = category }
+                    UnbudgetedRow(
+                        category,
+                        alsoCovered(category, budgets),
+                        usualFor(category),
+                        money.currency
+                    ) { editing = category }
                 }
             }
         }
@@ -114,7 +124,8 @@ internal fun BudgetsScreen(money: Money, budgets: List<Budget>, actions: BudgetA
         BudgetDialog(
             category = category,
             budget = budgets.firstOrNull { it.category == category.name },
-            usual = usual[category],
+            alsoCovers = alsoCovered(category, budgets),
+            usual = usualFor(category),
             currency = money.currency,
             onSet = { amount, currency ->
                 editing = null
@@ -153,7 +164,16 @@ private fun BudgetRow(use: BudgetUse, currency: String, onClick: () -> Unit) {
                 formatMinor(use.limit, currency)
             )
         )
+        AlsoCovers(use.alsoCovers)
     }
+}
+
+/** So that it's clear why more was spent than on the category alone. */
+@Composable
+private fun AlsoCovers(categories: List<Category>) {
+    if (categories.isEmpty()) return
+    val names = categories.map { it.label() }.joinToString(", ")
+    Note(stringResource(R.string.finance_budget_covers, names))
 }
 
 /** In its own currency, as it can't be compared with what was spent. */
@@ -171,16 +191,23 @@ private fun UnconvertedRow(budget: Budget, onClick: () -> Unit) {
 }
 
 @Composable
-private fun UnbudgetedRow(category: Category, usual: Long?, currency: String, onClick: () -> Unit) =
-    CategoryLine(category, onClick) {
-        Text(category.label(), style = MaterialTheme.typography.bodyLarge)
-        usual?.let { Note(stringResource(R.string.finance_usual, formatMinor(it, currency))) }
-    }
+private fun UnbudgetedRow(
+    category: Category,
+    alsoCovers: List<Category>,
+    usual: Long?,
+    currency: String,
+    onClick: () -> Unit
+) = CategoryLine(category, onClick) {
+    Text(category.label(), style = MaterialTheme.typography.bodyLarge)
+    usual?.let { Note(stringResource(R.string.finance_usual, formatMinor(it, currency))) }
+    AlsoCovers(alsoCovers)
+}
 
 @Composable
 private fun BudgetDialog(
     category: Category,
     budget: Budget?,
+    alsoCovers: List<Category>,
     usual: Long?,
     currency: String,
     onSet: (Long, currency: String) -> Unit,
@@ -199,6 +226,7 @@ private fun BudgetDialog(
     ) {
         MoneyField(typed, { typed = it }, stringResource(R.string.finance_budget_limit), of)
         usual?.let { Note(stringResource(R.string.finance_usual, formatMinor(it, currency))) }
+        AlsoCovers(alsoCovers)
     }
 }
 

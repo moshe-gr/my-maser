@@ -107,7 +107,8 @@ private fun Category?.labelRes(): Int = when (this) {
     Category.Benefits -> R.string.finance_category_benefits
     Category.OtherIncome -> R.string.finance_category_other_income
     Category.Savings -> R.string.finance_category_savings
-    Category.Transfer -> R.string.finance_category_transfer
+    Category.Transfer -> R.string.finance_category_own_transfer
+    Category.OtherTransfer -> R.string.finance_category_transfer
     Category.LoanReceived -> R.string.finance_category_loan_received
     Category.CardPayment -> R.string.finance_category_card
 }
@@ -146,7 +147,7 @@ internal fun Category?.icon(): ImageVector = when (this) {
     Category.Benefits -> Icons.Outlined.FamilyRestroom
     Category.OtherIncome -> Icons.Outlined.AccountBalanceWallet
     Category.Savings -> Icons.Outlined.Savings
-    Category.Transfer -> Icons.Outlined.SwapHoriz
+    Category.Transfer, Category.OtherTransfer -> Icons.Outlined.SwapHoriz
     Category.LoanReceived -> Icons.Outlined.RequestQuote
     Category.CardPayment -> Icons.Outlined.CreditCard
 }

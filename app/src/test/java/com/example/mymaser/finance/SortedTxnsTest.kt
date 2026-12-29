@@ -186,7 +186,7 @@ class SortedTxnsTest {
         listOf("שמעון כהן", "משה שמעון", "ההסתדרות הכללית", "הספרייה הלאומית").forEach {
             assertNull(it, categoryOf(it))
         }
-        assertEquals(Category.Transfer, categoryOf("העברה שמעון כהן"))
+        assertEquals(Category.OtherTransfer, categoryOf("העברה שמעון כהן"))
         // One of each, so either would be a guess.
         assertNull(categoryOf("ממכבי לשופרסל"))
     }
@@ -204,7 +204,7 @@ class SortedTxnsTest {
         assertNull(categoryOf("חומוס זכרון", account = CARD))
         assertNull(categoryOf("פיצוחי זכרון-י", account = CARD))
         assertNull(categoryOf("רכישת תוכנית"))
-        assertEquals(Category.Transfer, categoryOf("העברה לאיחוד"))
+        assertEquals(Category.OtherTransfer, categoryOf("העברה לאיחוד"))
         // Too little is left, or it may be more than one thing.
         assertNull(categoryOf("לאומי למשכ-י"))
         assertNull(categoryOf("חנות לדוגמה super", account = CARD))
@@ -395,8 +395,7 @@ class SortedTxnsTest {
             txn(BANK, day(11, 1), -90_000, "העברה"),
             txn(BANK, day(11, 1), 90_000, "העברה")
         )
-        assertEquals(List(4) { null } + List(2) { Category.Transfer }, sorted.categories())
-        assertTrue(sorted.none { it.isBetweenOwn })
+        assertEquals(List(4) { null } + List(2) { Category.OtherTransfer }, sorted.categories())
         val named = sort(
             txn(BANK, day(11, 1), -70_000, "לדוגמה ${MASK}2222"),
             txn(OTHER_BANK, day(11, 1), 70_000, "אחר")
@@ -411,13 +410,15 @@ class SortedTxnsTest {
             txn(OTHER_BANK, day(11, 1), 50_000, "העברה"),
             txn(OTHER_BANK, day(11, 2), 50_000, "העברה")
         )
-        assertEquals(listOf(true, true, false), sorted.map { it.isBetweenOwn })
+        assertEquals(
+            listOf(Category.Transfer, Category.Transfer, Category.OtherTransfer),
+            sorted.categories()
+        )
         val rent = sort(
             txn(BANK, day(11, 1), -50_000, "העברה").copy(category = Category.Home.name),
             txn(OTHER_BANK, day(11, 1), 50_000, "העברה")
         )
-        assertEquals(listOf(Category.Home, Category.Transfer), rent.categories())
-        assertTrue(rent.none { it.isBetweenOwn })
+        assertEquals(listOf(Category.Home, Category.OtherTransfer), rent.categories())
     }
 
     @Test
@@ -445,7 +446,7 @@ class SortedTxnsTest {
             txn(BANK, day(11, 10), -100_000, "פרעון הלוואה")
         )
         assertEquals(
-            listOf(Category.LoanReceived, Category.Transfer, Category.Loans),
+            listOf(Category.LoanReceived, Category.OtherTransfer, Category.Loans),
             sorted.categories()
         )
         val overview = sorted.of(11)
@@ -483,6 +484,21 @@ class SortedTxnsTest {
     }
 
     @Test
+    fun `the user may say a transfer is between their own accounts, and it isn't counted`() {
+        val out = txn(BANK, day(11, 1), -300_000, "הוראת קבע לדוגמה")
+        val into = txn(BANK, day(11, 2), 100_000, "העברה לדוגמה")
+        // As it was stored before transfers were counted.
+        val rules = listOf(ShopRule(out.ruleKey(StatementKind.Bank)!!, category = "Transfer"))
+        val sorted = sort(out, into.copy(category = "Transfer"), rules = rules)
+        assertEquals(0, sorted.of(11).left)
+        assertTrue(sorted.none { it.isForMaser })
+        listOf(out, into).forEach {
+            assertTrue(Category.Transfer in Category.choices(it.amount, StatementKind.Bank))
+        }
+        assertEquals(-200_000, sort(out, into).of(11).left)
+    }
+
+    @Test
     fun `a transfer by someone named as a card leaves both totals, unless it pays a bill`() {
         val transfer = arrayOf(
             txn(BANK, day(11, 10), -50_000, "העברה מקס לוי"),
@@ -494,7 +510,7 @@ class SortedTxnsTest {
         assertEquals(0, sorted.of(11).moneyOut)
         val bill = sort(*transfer, *purchases(CARD, day(11, 10), -20_000, -30_000))
         assertEquals(
-            listOf(Category.CardPayment, Category.Transfer),
+            listOf(Category.CardPayment, Category.OtherTransfer),
             bill.take(2).map { it.category }
         )
         assertEquals(0, bill.first().counted)
@@ -675,7 +691,7 @@ class SortedTxnsTest {
             txn(BANK, day(11, 5), -20_000, "BIT"),
             txn(CARD, day(11, 5), -20_000, "BIT", day(11, 5))
         )
-        assertEquals(List(2) { Category.Transfer }, sorted.categories())
+        assertEquals(List(2) { Category.OtherTransfer }, sorted.categories())
         assertEquals(listOf(0L, -20_000L), sorted.map { it.counted })
         val totals = sorted.of(11).totals
         assertEquals(0L to 20_000L, totals.moneyOut to totals.movedOut)
@@ -752,7 +768,7 @@ class SortedTxnsTest {
             txn(BANK, day(11, 11), 50_000, "העברה מאת מקס לוי"),
             txn(BANK, day(11, 12), 900_000, "ישראכרט משכורת")
         )
-        assertEquals(listOf(null, Category.Transfer, Category.Salary), paid.categories())
+        assertEquals(listOf(null, Category.OtherTransfer, Category.Salary), paid.categories())
         assertTrue(paid.all { it.isForMaser })
         assertEquals(2_100_000, paid.of(11).moneyIn)
         assertEquals(50_000, paid.of(11).totals.movedIn)
@@ -776,8 +792,7 @@ class SortedTxnsTest {
             txn(BANK, day(11, 10), 50_000, "כאל"),
             txn(OTHER_BANK, day(11, 10), -50_000, "העברה לדוגמה")
         )
-        assertEquals(listOf(null, Category.Transfer), apart.categories())
-        assertTrue(apart.none { it.isBetweenOwn })
+        assertEquals(listOf(null, Category.OtherTransfer), apart.categories())
     }
 
     @Test
@@ -1155,10 +1170,9 @@ class SortedTxnsTest {
             txn(BANK, day(11, 3), -70_000, "העברה ל"),
             txn(BANK, day(11, 4), -80_000, "העברה עצמית")
         )
-        assertEquals(List(4) { Category.Transfer }, sorted.categories())
         assertEquals(
-            List(3) { CategoryFlow.Moved } + CategoryFlow.Neither,
-            sorted.map { it.flow }
+            List(3) { Category.OtherTransfer } + Category.Transfer,
+            sorted.categories()
         )
     }
 }

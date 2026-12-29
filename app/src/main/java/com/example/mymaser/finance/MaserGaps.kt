@@ -51,7 +51,7 @@ data class MaserGaps(
 
 /** Came from someone and nothing tells what for, so it may be income or not. */
 private val SortedTxn.isUnexplained: Boolean
-    get() = category == Category.Transfer && !isDecided && !isBetweenOwn
+    get() = category == Category.OtherTransfer && !isDecided
 
 /**
  * Money that came in, rather than back or from another place of the user's own. The month doesn't

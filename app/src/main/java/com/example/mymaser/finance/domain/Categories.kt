@@ -56,8 +56,11 @@ enum class Category(val flow: CategoryFlow, val group: SpendingGroup? = null) {
     OtherIncome(In),
     Savings(Neither),
 
+    /** Between the user's own accounts, one of which may not be here. */
+    Transfer(Neither),
+
     /** To or from someone, when nothing tells what for. */
-    Transfer(Moved),
+    OtherTransfer(Moved),
     LoanReceived(Moved),
 
     /** A bank's line for a card's bill, whose purchases count in its place as far as they're here. */

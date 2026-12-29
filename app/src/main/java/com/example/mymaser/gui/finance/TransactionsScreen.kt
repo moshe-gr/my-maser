@@ -552,12 +552,12 @@ private fun CategoryOf(
 
 /** What a month's totals make of it, when it isn't plainly earned or spent. */
 @StringRes
-private fun SortedTxn.whyNotInTotals(): Int? = when {
-    isBetweenOwn -> R.string.finance_counted_own
-    category == Category.CardPayment -> R.string.finance_card_not_here
-    category == Category.Transfer -> R.string.finance_counted_transfer
-    category == Category.LoanReceived -> R.string.finance_counted_loan
-    category == Category.Savings -> R.string.finance_counted_savings
+private fun SortedTxn.whyNotInTotals(): Int? = when (category) {
+    Category.CardPayment -> R.string.finance_card_not_here
+    Category.Transfer -> R.string.finance_counted_own
+    Category.OtherTransfer -> R.string.finance_counted_transfer
+    Category.LoanReceived -> R.string.finance_counted_loan
+    Category.Savings -> R.string.finance_counted_savings
     else -> null
 }
 
