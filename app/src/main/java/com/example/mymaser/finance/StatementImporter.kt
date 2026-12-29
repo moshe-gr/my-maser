@@ -233,14 +233,10 @@ class StatementImporter internal constructor(
         source: PaperSource,
         reason: StatementRead.Reason
     ): StatementImport {
-        val [kind, layout] = withContext(Dispatchers.Default) {
-            paperKindOf(source.table) to source.table.paper.describe()
-        }
-        return if (kind == PaperKind.Statement) {
-            StatementImport.Failed(reason, layout, source)
-        } else {
-            readAs(kind, source)
-        }
+        val kind = withContext(Dispatchers.Default) { paperKindOf(source.table) }
+        if (kind != PaperKind.Statement) return readAs(kind, source)
+        val layout = withContext(Dispatchers.Default) { source.table.paper.describe() }
+        return StatementImport.Failed(reason, layout, source)
     }
 
     private suspend fun readAs(kind: PaperKind, source: PaperSource): StatementImport =
@@ -452,7 +448,9 @@ class StatementImporter internal constructor(
                 val pages = drawn(choice, numbers)
                 PhoneRead(pages, readOnPhone(pages))
             }
-            understood(pages, table)
+            // Another time it may work.
+            if (pages !is StatementImport.Covering) phoneReading.forget()
+            understood(choice.withCovers(pages, numbers), table)
         }
     }
 
@@ -460,13 +458,15 @@ class StatementImporter internal constructor(
         choice: StatementImport.Choosing,
         numbers: List<Int>
     ): StatementImport {
-        val scanned = withContext(Dispatchers.Default) {
-            scanPages(listOf(choice.pdf), numbers = numbers) { ensureActive() }
-        }
-        if (scanned !is ScannedPages.Pages) return choice.copy(isUnreadable = true)
+        val pages = choice.asked.pagesAt(numbers) { missing ->
+            val scanned = withContext(Dispatchers.Default) {
+                scanPages(listOf(choice.pdf), numbers = missing) { ensureActive() }
+            }
+            (scanned as? ScannedPages.Pages)?.pages
+        } ?: return choice.copy(isUnreadable = true)
         // The pages hold the PDF from here on.
         shownPdf = null
-        return choice.asked.having(scanned.pages, numbers)
+        return choice.asked.having(pages, numbers)
     }
 
     /** The user wants other pages of a long PDF than the ones chosen before. */

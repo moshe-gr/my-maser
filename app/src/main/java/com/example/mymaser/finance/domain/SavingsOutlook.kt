@@ -29,6 +29,10 @@ data class SavingOutlook(
     val isOld: Boolean
 ) {
     val amount: Long get() = abs(worth.latest.amount)
+
+    /** Only one of them when they're since the same day. */
+    fun changes(): List<Change> =
+        listOfNotNull(sinceLast, sinceYear).distinct().filter { it.amount != 0L }
 }
 
 fun savingOutlooks(worth: List<Worth>, today: LocalDate): List<SavingOutlook> =

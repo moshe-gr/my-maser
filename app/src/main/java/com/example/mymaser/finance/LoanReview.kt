@@ -13,6 +13,7 @@ import com.example.mymaser.finance.domain.TermsInput
 import com.example.mymaser.finance.domain.borrowedFor
 import com.example.mymaser.finance.domain.equalPayment
 import com.example.mymaser.finance.domain.equalPayments
+import com.example.mymaser.finance.domain.isStillOwed
 import com.example.mymaser.finance.domain.minorToTyped
 import com.example.mymaser.finance.domain.rateToTyped
 import com.example.mymaser.finance.domain.typedToMinor
@@ -21,6 +22,8 @@ import com.example.mymaser.finance.paper.LoanPaperKind
 import com.example.mymaser.finance.paper.PrintedSchedule
 import com.example.mymaser.finance.paper.ReadLoan
 import com.example.mymaser.finance.paper.ReadLoans
+import com.example.mymaser.finance.paper.ScheduleCheck
+import com.example.mymaser.finance.statement.StatementTable
 import java.time.LocalDate
 
 /** What a paper means by a total: only what was borrowed, or the interest with it. */
@@ -56,6 +59,11 @@ data class LoanDraft(
 ) {
     /** A schedule that numbers its payments and doesn't date them. */
     val needsFirstDay: Boolean get() = schedule?.payments?.any { it.day == null } == true
+
+    /** What's still owed after the last payment of its schedule, when that isn't the loan's end. */
+    val stopsWith: Long?
+        get() = schedule?.payments?.lastOrNull()
+            ?.takeIf { isStillOwed(it.balance, it.payment) }?.balance
 
     /**
      * What it's read by in a [paper] of several loans: a schedule may be there for only some of them,
@@ -119,7 +127,9 @@ data class LoanDraft(
                 lastDigits = lastDigits
             )
         val lent = typedToMinor(borrowed)
-        if (lent == null && borrowed.isNotBlank()) return null
+        // Of the terms it isn't asked for, as their total says it.
+        val isAsked = goesBy(paper) != LoanPaperKind.Terms
+        if (isAsked && lent == null && borrowed.isNotBlank()) return null
         if (goesBy(paper) == LoanPaperKind.Balance) {
             val point = BalancePoint(0, day ?: return null, typedToMinor(balance) ?: return null)
             // One without the other tells nothing of when it ends, but the balance is still good.
@@ -138,20 +148,39 @@ data class LoanDraft(
             terms = termsOf(plan, today),
             plan = plan.plan,
             payments = plan.payments,
-            // Its last day is the last payment's.
-            details = details(if (plan.plan.isCalculated) plan.plan.opening else lent, null)
+            details = details(
+                if (plan.plan.isCalculated) plan.plan.opening else lent,
+                // Of a whole plan it's the day of the last payment.
+                lastDay.takeIf { plan.isCutShort }
+            )
         )
     }
 
-    /** Its interest, and the payment to go on with should it once leave the plan. */
-    private fun termsOf(plan: LoanSchedule, today: LocalDate): LoanTerms? = typedToRate(rate)?.let {
-        LoanTerms(0, (plan.nextAfter(today) ?: plan.payments.last()).payment, it)
+    /**
+     * Its interest, and the payment to go on with once it's past the plan or off it. Nothing when
+     * it isn't paid each month, as terms are.
+     */
+    private fun termsOf(plan: LoanSchedule, today: LocalDate): LoanTerms? {
+        val yearly = typedToRate(rate) ?: return null
+        if (plan.monthsApart != 1) return null
+        return plan.loanPaymentAfter(today)?.takeIf { it > 0 }?.let { LoanTerms(0, it, yearly) }
     }
 
     private fun details(lent: Long?, lastDay: LocalDate?): LoanDetails? =
         LoanDetails(0, lent?.takeIf { it > 0 }, lastDay, nextRateDay, isLinked)
             .takeUnless { it.isEmpty }
 }
+
+/**
+ * What [schedule] out of this table says of itself. With pages missing, payments may be too, though
+ * those that came go on from each other.
+ */
+internal fun StatementTable.checkOf(schedule: PrintedSchedule): ScheduleCheck =
+    if (schedule.check == ScheduleCheck.AddsUp && (leftOut > 0 || emptyPages.isNotEmpty())) {
+        ScheduleCheck.None
+    } else {
+        schedule.check
+    }
 
 /** Those a loan's paper may be of. */
 internal fun List<Holding>.loansIn(currency: String): List<Holding> =

@@ -519,6 +519,40 @@ class StatementImportTest {
     }
 
     @Test
+    fun `what was covered since the pages were first read stays when they're chosen again`() {
+        val scan = long.copy(isPdf = false)
+        val drawn = listOf(ScanPage(byteArrayOf(2)), ScanPage(byteArrayOf(9)))
+        // It's what is kept, with nothing covered yet.
+        val before = scan.having(drawn, listOf(2, 9))
+        val cover = PageCover(listOf(PagePoint(0f, 0f)), 0.1f)
+        val again = before.covering(0, cover).choosingAgain()!!
+        assertTrue(again.isForPhone)
+        val kept = again.withCovers(before, listOf(2, 9)) as StatementImport.Covering
+        assertEquals(listOf(listOf(cover), emptyList()), kept.covers)
+        assertEquals(drawn to listOf(2, 9), kept.pages to kept.numbers)
+        // Pages that couldn't be drawn are said so as before.
+        val failed = again.copy(isUnreadable = true)
+        assertEquals(failed, again.withCovers(failed, listOf(2, 9)))
+    }
+
+    @Test
+    fun `only pages that aren't here yet are drawn when others are chosen`() {
+        fun page(number: Int) = ScanPage(byteArrayOf(number.toByte()))
+        val asked = long.having(listOf(page(2), page(9)), listOf(2, 9))
+        val drawn = mutableListOf<Int>()
+
+        fun choose(vararg numbers: Int) = asked.pagesAt(numbers.toList()) { missing ->
+            drawn += missing
+            missing.map(::page)
+        }?.map { it.picture.single().toInt() }
+        assertEquals(listOf(2, 5, 9), choose(2, 5, 9))
+        assertEquals(listOf(5), drawn)
+        assertEquals(listOf(9), choose(9))
+        assertEquals(listOf(5), drawn)
+        assertNull(asked.pagesAt(listOf(2, 5)) { null })
+    }
+
+    @Test
     fun `the phone reads the chosen pages of a scan first, unless the user turned to Gemini`() {
         fun isForPhone(asked: StatementImport.Covering) =
             (asked.orChoosing() as StatementImport.Choosing).isForPhone

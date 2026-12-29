@@ -949,12 +949,14 @@
     <string name="finance_loans_owed_short">חוב של %1$s</string>
     <string name="finance_loans_monthly">תשלום בכל חודש</string>
     <string name="finance_loans_trend">החוב בסוף כל חודש</string>
+    <string name="finance_loans_linked">חוב צמוד למדד או לריבית הפריים</string>
     <string name="finance_loans_estimate">חלק ממה שצפוי הוא הערכה, כאילו התשלומים והריבית לא ישתנו.</string>
     <string name="finance_loan_rate_short">%1$s לשנה</string>
     <string name="finance_loan_next_short">התשלום הבא: %2$s, ב־%1$s</string>
     <string name="finance_loan_monthly_short">%1$s לחודש</string>
     <string name="finance_loan_paid_off">שולם</string>
     <string name="finance_loan_split">%1$s על הקרן, %2$s ריבית</string>
+    <string name="finance_loan_split_other">%1$s על הקרן, %2$s ריבית, %3$s עמלות, ביטוח או הצמדה</string>
     <string name="finance_loan_payments_left">תשלומים שנשארו</string>
     <string name="finance_loan_interest_year">ריבית ששולמה השנה</string>
     <string name="finance_loan_next_rate">עדכון הריבית הבא</string>
@@ -984,7 +986,7 @@
     <string name="finance_loan_adds_up">היתרות מסתכמות לסכום שבמסמך</string>
     <string name="finance_loan_off">יש הפרש של %1$s בין היתרות לסכום שבמסמך. ייתכן שמשהו חסר או נקרא לא נכון.</string>
     <plurals name="finance_loans_missing">
-        <item quantity="one">במסמך מוזכרים עוד הלוואה או מסלול שלא נקראו. הוסף אותם אם נשאר בהם חוב.</item>
+        <item quantity="one">במסמך מוזכרת עוד הלוואה אחת (או מסלול) שלא נקראה. הוסף אותה אם נשאר בה חוב.</item>
         <item quantity="two">במסמך מוזכרים עוד %1$d הלוואות או מסלולים שלא נקראו. הוסף את אלה שנשאר בהם חוב.</item>
         <item quantity="other">במסמך מוזכרים עוד %1$d הלוואות או מסלולים שלא נקראו. הוסף את אלה שנשאר בהם חוב.</item>
     </plurals>
@@ -1013,6 +1015,7 @@
     <string name="finance_schedule_period">תשלומים</string>
     <string name="finance_schedule_today">נשאר לשלם היום</string>
     <string name="finance_schedule_next">התשלום הבא, %1$s</string>
+    <string name="finance_schedule_stops">לוח הסילוקין נעצר כשעוד נשאר חוב של %1$s, ולכן חסרים בו התשלומים האחרונים.</string>
     <string name="finance_schedule_last">תשלום אחרון</string>
     <string name="finance_schedule_interest">ריבית שנשארה לשלם</string>
     <string name="finance_schedule_followed">היתרה יורדת מעצמה, לפי לוח הסילוקין.</string>
@@ -1085,8 +1088,8 @@
     </plurals>
     <plurals name="finance_unread_pages">
         <item quantity="one">לא היה אפשר לקרוא את עמוד %1$s, ולכן חסר כאן מה שכתוב בו.</item>
-        <item quantity="two">לא היה אפשר לקרוא את עמודים %1$s, ולכן חסר כאן מה שכתוב בהם.</item>
-        <item quantity="other">לא היה אפשר לקרוא את עמודים %1$s, ולכן חסר כאן מה שכתוב בהם.</item>
+        <item quantity="two">לא היה אפשר לקרוא את העמודים %1$s, ולכן חסר כאן מה שכתוב בהם.</item>
+        <item quantity="other">לא היה אפשר לקרוא את העמודים %1$s, ולכן חסר כאן מה שכתוב בהם.</item>
     </plurals>
     <plurals name="finance_empty_pages">
         <item quantity="one">בעמוד %1$s לא נקרא דבר. אם הוא לא ריק, חסר כאן מה שכתוב בו: ייבא שוב עם תמונה ברורה יותר.</item>

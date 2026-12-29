@@ -57,7 +57,7 @@ import com.example.mymaser.finance.domain.SavingOutlook
 import com.example.mymaser.finance.domain.loanOutlooks
 import com.example.mymaser.finance.domain.monthBudgets
 import com.example.mymaser.finance.domain.netWorthNow
-import com.example.mymaser.finance.domain.nextPayments
+import com.example.mymaser.finance.domain.nextPayment
 import com.example.mymaser.finance.domain.savingOutlooks
 import com.example.mymaser.finance.domain.totalOf
 import com.example.mymaser.finance.statement.StatementKind
@@ -254,21 +254,15 @@ private fun LoansAndSavings(money: Money, plans: Plans, links: PlanLinks) {
 @Composable
 private fun loansText(loans: List<LoanOutlook>, money: Money, today: LocalDate): String {
     val total = remember(loans, money, today) { totalOf(loans, today, money::convert) }
-    val next = remember(loans) { nextPayments(loans) }
-    val day = next.firstOrNull()?.next?.day
-    // Without a rate for one of them it would be too little.
-    val payment = next.map { money.convert(it.next?.payment ?: 0, it.holding.currency, today) }
-        .takeIf { null !in it }?.sumOf { it ?: 0 }
+    val next = remember(loans, money, today) { nextPayment(loans, today, money::convert) }
     return listOfNotNull(
         stringResource(R.string.finance_loans_owed_short, formatMinor(total.owed, money.currency)),
         withoutRateText(total.unconverted),
-        if (day == null || payment == null) {
-            null
-        } else {
+        next?.let {
             stringResource(
                 R.string.finance_loan_next_short,
-                day.shortLabel(),
-                formatMinor(payment, money.currency)
+                it.day.shortLabel(),
+                formatMinor(it.amount, money.currency)
             )
         }
     ).joinToString(" · ")

@@ -103,7 +103,7 @@ private fun isLeftAfter(balances: List<Long>): Boolean {
         !paidOff.zipWithNext().all { [one, next] -> isNear(one, next) }
 }
 
-private fun isNear(one: Long, other: Long) = abs(one - other) <= ROUNDED
+internal fun isNear(one: Long, other: Long) = abs(one - other) <= ROUNDED
 
 /** Each way in which all of [rows] agree. */
 private fun columnsOf(rows: List<List<Long>>): List<Map<ScheduleColumn, Int>> {

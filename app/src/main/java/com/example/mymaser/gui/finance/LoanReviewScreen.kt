@@ -39,6 +39,7 @@ import com.example.mymaser.R
 import com.example.mymaser.finance.LoanDraft
 import com.example.mymaser.finance.LoanTotal
 import com.example.mymaser.finance.StatementImport
+import com.example.mymaser.finance.checkOf
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.domain.MAX_LOAN_PAYMENTS
@@ -99,6 +100,7 @@ internal fun LoanReviewScreen(
                 loan,
                 loan.goesBy(state.kind),
                 holdings.loansIn(loan.currency),
+                state.table,
                 isOneOfMany = state.loans.size > 1,
                 today
             ) { change -> actions.onChange(index, change) }
@@ -200,13 +202,14 @@ private fun LoanFindings(state: StatementImport.LoanReview) {
         }
     }
     if (state.kind == LoanPaperKind.Schedule) {
-        state.loans.singleOrNull()?.schedule?.let { ScheduleFindings(it) }
+        state.loans.singleOrNull()?.let { ScheduleFindings(it, state.table) }
     }
 }
 
 @Composable
-private fun ScheduleFindings(schedule: PrintedSchedule) {
-    when (val check = schedule.check) {
+private fun ScheduleFindings(loan: LoanDraft, table: StatementTable) {
+    val schedule = loan.schedule ?: return
+    when (val check = remember(table, schedule) { table.checkOf(schedule) }) {
         ScheduleCheck.AddsUp ->
             Finding(Icons.Outlined.CheckCircle, stringResource(R.string.finance_schedule_adds_up))
 
@@ -235,6 +238,12 @@ private fun ScheduleFindings(schedule: PrintedSchedule) {
             isProblem = true
         )
     }
+    loan.stopsWith?.let {
+        Finding(
+            Icons.Outlined.Info,
+            stringResource(R.string.finance_schedule_stops, formatMinor(it, loan.currency))
+        )
+    }
 }
 
 @Composable
@@ -242,6 +251,7 @@ private fun LoanCard(
     loan: LoanDraft,
     paper: LoanPaperKind,
     holdings: List<Holding>,
+    table: StatementTable,
     isOneOfMany: Boolean,
     today: LocalDate,
     onChange: ((LoanDraft) -> LoanDraft) -> Unit
@@ -258,7 +268,7 @@ private fun LoanCard(
         val target = holdings.firstOrNull { it.id == loan.target }
         LoanTarget(loan, target, holdings, onChange)
         if (isOneOfMany && paper == LoanPaperKind.Schedule) {
-            loan.schedule?.let { ScheduleFindings(it) }
+            ScheduleFindings(loan, table)
         }
         when (paper) {
             LoanPaperKind.Balance -> BalanceDetails(loan, target == null, today, onChange)
@@ -285,7 +295,7 @@ private fun ColumnScope.MoreDetails(
 ) {
     // The terms have what was borrowed as their total.
     val hasBorrowed = paper != LoanPaperKind.Terms
-    var isOpen by rememberSaveable {
+    var isOpen by rememberSaveable(hasBorrowed) {
         mutableStateOf(
             loan.nextRateDay != null || loan.lastDay != null ||
                 (hasBorrowed && loan.borrowed.isNotBlank())
@@ -301,7 +311,9 @@ private fun ColumnScope.MoreDetails(
         loan.borrowed,
         { borrowed -> onChange { it.copy(borrowed = borrowed) } },
         loan.lastDay,
-        if (paper == LoanPaperKind.Balance) {
+        if (paper == LoanPaperKind.Balance ||
+            (paper == LoanPaperKind.Schedule && loan.stopsWith != null)
+        ) {
             { day -> onChange { it.copy(lastDay = day) } }
         } else {
             null
@@ -551,11 +563,14 @@ private fun PlanResult(loan: LoanDraft, paper: LoanPaperKind, today: LocalDate) 
         formatMinor(schedule.balanceOn(today), loan.currency),
         style
     )
-    LabelValueRow(
-        stringResource(R.string.finance_schedule_interest),
-        formatMinor(schedule.interestAfter(today), loan.currency),
-        style
-    )
+    // Only of the payments that are here, it would be too little.
+    if (!schedule.isCutShort) {
+        LabelValueRow(
+            stringResource(R.string.finance_schedule_interest),
+            formatMinor(schedule.interestAfter(today), loan.currency),
+            style
+        )
+    }
     if (schedule.plan.isCalculated || schedule.plan.isLinked) {
         Note(stringResource(R.string.finance_loan_estimate))
     }

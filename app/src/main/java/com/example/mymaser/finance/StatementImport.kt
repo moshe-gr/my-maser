@@ -484,6 +484,28 @@ internal fun StatementImport.Covering.orChoosing(likely: List<Int> = emptyList()
     return StatementImport.Choosing(pdf, this, chosen, isSuggested = chosen.isNotEmpty())
 }
 
+/**
+ * What was made [before] of the pages at [numbers], with what's covered on them by now, as it's kept
+ * from when the user first chose them.
+ */
+internal fun StatementImport.Choosing.withCovers(
+    before: StatementImport,
+    numbers: List<Int>
+): StatementImport =
+    if (before is StatementImport.Covering) asked.having(before.pages, numbers) else before
+
+/** The pages at [numbers], of which [draw] makes only those that aren't here. Null if it can't. */
+internal inline fun StatementImport.Covering.pagesAt(
+    numbers: List<Int>,
+    draw: (missing: List<Int>) -> List<ScanPage>?
+): List<ScanPage>? {
+    val here = this.numbers.zip(pages).toMap()
+    val missing = numbers.filter { it !in here }
+    val drawn = if (missing.isEmpty()) emptyList() else draw(missing) ?: return null
+    val all = here + missing.zip(drawn)
+    return numbers.map { all[it] ?: return null }
+}
+
 /** To choose other pages than these, or null when they're all there are. */
 internal fun StatementImport.Covering.choosingAgain(): StatementImport.Choosing? = pdf?.let {
     val kept = numbers.filterIndexed { page, _ -> page !in skipped }

@@ -7,11 +7,13 @@ import com.example.mymaser.document.ReadingStep
 import com.example.mymaser.document.SentToGemini
 import com.example.mymaser.finance.ChangeKeeper
 import com.example.mymaser.finance.FakeFinance
+import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.NO_FINANCES
 import com.example.mymaser.finance.StatementFile
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
+import com.example.mymaser.finance.data.SavedLoans
 import com.example.mymaser.finance.saveChange
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementRead
@@ -23,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,6 +91,28 @@ class FinanceViewModelTest {
         model.accounts.first { it?.isEmpty() == true }
         assertEquals(NO_FINANCES, finance.stored)
     }
+
+    @Test
+    fun `the loans page opens once after loans are saved, when nothing else is read`() =
+        test { model ->
+            val loans = ImportSaved.Done(SavedLoans(listOf(1), emptyList(), finance.dataVersion))
+            model.importSaved(ImportSaved.Failed)
+            model.importSaved(ImportSaved.Changed)
+            assertFalse(model.openLoans.value)
+            model.importSaved(loans)
+            assertTrue(model.openLoans.value)
+            model.loansOpened()
+            assertFalse(model.openLoans.value)
+
+            // Another file waits, so its page stays.
+            model.importFiles(listOf(statement("Invented Grocer")))
+            model.importSaved(loans)
+            assertFalse(model.openLoans.value)
+            model.awaitReview()
+            model.importer.save("Bank", model::importSaved)
+            model.importer.state.first { it == StatementImport.Idle }
+            assertFalse(model.openLoans.value)
+        }
 
     @Test
     fun `a skipped statement leaves nothing, and the next one comes`() = test { model ->

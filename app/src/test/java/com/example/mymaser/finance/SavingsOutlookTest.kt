@@ -51,6 +51,19 @@ class SavingsOutlookTest {
     }
 
     @Test
+    fun `one change is told once, and none at all isn't told`() {
+        val old = TODAY.minusMonths(14)
+
+        fun changes(before: Long) = savings(
+            listOf(HoldingKind.Pension),
+            BalancePoint(1, old, before),
+            BalancePoint(1, TODAY, 1_500)
+        ).single().changes()
+        assertEquals(listOf(Change(500, old)), changes(1_000))
+        assertEquals(emptyList<Change>(), changes(1_500))
+    }
+
+    @Test
     fun `only what's put aside is there, by its kind`() {
         val kinds = listOf(
             HoldingKind.Savings,

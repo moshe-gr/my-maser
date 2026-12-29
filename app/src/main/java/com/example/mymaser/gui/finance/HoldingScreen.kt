@@ -101,7 +101,8 @@ internal fun HoldingScreen(
                     MaterialTheme.typography.titleLarge.tabular
                 )
                 Note(stringResource(R.string.finance_as_of, worth.latest.day.shortLabel()))
-                if (isFollowed) Note(stringResource(R.string.finance_schedule_followed))
+                val goesOn = loan?.isNextDated == true
+                if (goesOn) Note(stringResource(R.string.finance_schedule_followed))
                 if (loan == null) SavingChanges(worth, today)
                 Button(onClick = { isUpdating = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.finance_balance_update))
@@ -151,7 +152,8 @@ internal fun HoldingScreen(
             terms,
             details,
             today,
-            hasTerms = holding.kind.hasTerms && !isFollowed,
+            // A schedule that goes on to the end knows better.
+            hasTerms = holding.kind.hasTerms && (!isFollowed || loan.stopsWith != null),
             // One that's linked by its schedule stays so with it.
             hasLinked = schedule?.plan?.isLinked != true,
             onChange = { name, changed, about ->
@@ -207,9 +209,18 @@ private val HoldingKind.hasTerms get() = this == HoldingKind.Loan || this == Hol
 private fun LoanPart(loan: LoanOutlook) {
     LoanAhead(loan)
     if (loan.neverEnds) Note(stringResource(R.string.finance_loan_never))
+    loan.stopsWith?.let {
+        Note(
+            stringResource(
+                R.string.finance_schedule_stops,
+                formatMinor(it, loan.holding.currency)
+            )
+        )
+    }
     if (loan.ahead.isEmpty()) return
     SectionHeader(stringResource(R.string.finance_loan_years))
     LoanYears(remember(loan) { loan.years() }, loan.holding.currency)
+    if (!loan.isWhole) return
     SectionHeader(stringResource(R.string.finance_loan_more_title))
     PayingMore(loan)
 }

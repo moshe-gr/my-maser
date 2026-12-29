@@ -19,7 +19,6 @@ import androidx.navigation.compose.navigation
 import androidx.navigation.navArgument
 import com.example.mymaser.R
 import com.example.mymaser.finance.FinanceLock
-import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.CategoryFlow
@@ -69,10 +68,10 @@ internal fun financePageTitle(route: String?): Int? = when (route) {
 /** Opens the tab at the statement being imported. */
 internal fun NavHostController.openStatementImport() = openOnce(IMPORT)
 
-/** Where what was just saved is, once nothing else is read. Not when the user went elsewhere. */
-private fun NavHostController.showLoans(import: StatementImport) {
+/** Where the loans are that were just saved. Not when the user went elsewhere. */
+internal fun NavHostController.showLoans() {
     val route = currentDestination?.route
-    if (import != StatementImport.Idle || (route != IMPORT && route != OVERVIEW)) return
+    if (route != IMPORT && route != OVERVIEW) return
     popBackStack(IMPORT, inclusive = true)
     openOnce(LOANS)
 }
@@ -188,16 +187,7 @@ internal fun NavGraphBuilder.financeGraph(
                     onChoosePaper = importer::chooseLoanPaper,
                     onChange = importer::changeLoan,
                     onAdd = importer::addLoan,
-                    onSave = {
-                        importer.saveLoans {
-                            viewModel.importSaved(it)
-                            if (it is ImportSaved.Done) {
-                                navController.showLoans(
-                                    importer.state.value
-                                )
-                            }
-                        }
-                    }
+                    onSave = { importer.saveLoans(viewModel::importSaved) }
                 ),
                 payslips = plans?.payslips,
                 payslip = PayslipActions(

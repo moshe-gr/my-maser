@@ -20,6 +20,7 @@ import com.example.mymaser.finance.statement.readDate
 import com.example.mymaser.finance.statement.visible
 import com.example.mymaser.finance.statement.withoutLongNumbers
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
@@ -186,15 +187,21 @@ private val PAYMENTS = labels(
     payment amount, monthly installment, regular payment
     """
 )
-private val NUMBERS = labels(
+
+/** Of a file with all of its loans or tracks, and none of them. */
+private val MORTGAGE_NUMBERS = labels(
     """
-    מספר הלוואה, מספר ההלוואה, מספר הלואה, מס הלוואה, מס ההלוואה, מס הלואה, מספר תיק, מספר משכנתא,
-    מספר חשבון הלוואה, מספר תת הלוואה, מס תת הלוואה, תת הלוואה, מספר הלוואה תת הלוואה,
-    הלוואה תת הלוואה, מספר חשבון משכנתא, מזהה הלוואה, הלוואה מספר, הלוואה מס, הלואה מספר, הלואה מס, loan id, loan reference,
-    loan number, loan no, loan account, loan account number, mortgage number,
-    mortgage account number
+    מספר תיק, מספר משכנתא, מספר חשבון משכנתא, mortgage number, mortgage account number
     """
 )
+private val NUMBERS = labels(
+    """
+    מספר הלוואה, מספר ההלוואה, מספר הלואה, מס הלוואה, מס ההלוואה, מס הלואה,
+    מספר חשבון הלוואה, מספר תת הלוואה, מס תת הלוואה, תת הלוואה, מספר הלוואה תת הלוואה,
+    הלוואה תת הלוואה, מזהה הלוואה, הלוואה מספר, הלוואה מס, הלואה מספר, הלואה מס, loan id,
+    loan reference, loan number, loan no, loan account, loan account number
+    """
+) + MORTGAGE_NUMBERS
 private val NAMES = labels(
     """
     מסלול, שם מסלול, שם המסלול, סוג מסלול, סוג המסלול, תיאור מסלול, תיאור המסלול, שם החלק,
@@ -313,6 +320,16 @@ internal val LOAN_LABELS = Labels(
         """
     )
 )
+
+private fun ranksOf(labels: List<String>): Set<Int> =
+    labels.mapNotNull { LOAN_LABELS.find(it)?.index }.toSet()
+
+private val PRINCIPAL_RANKS = ranksOf(PRINCIPAL_BALANCES)
+private val MORTGAGE_NUMBER_RANKS = ranksOf(MORTGAGE_NUMBERS)
+
+/** Whether [number] is the one of a whole mortgage, which may have several loans. */
+internal fun isOfWholeMortgage(number: Labeled<LoanField>): Boolean =
+    number.rank in MORTGAGE_NUMBER_RANKS
 
 internal enum class ScheduleColumn {
     Number,
@@ -826,7 +843,10 @@ private fun scheduleOf(
 private val PARTS = listOf(ScheduleColumn.Interest, ScheduleColumn.Linkage, ScheduleColumn.Fee)
 
 private val PERCENT = Regex("(\\d{1,2}(?:\\.\\d+)?) ?%|% ?(\\d{1,2}(?:\\.\\d+)?)")
-private val RATE_NUMBER = Regex("\\d{1,2}(?:\\.\\d{1,3}0*)?")
+private val RATE_NUMBER = Regex("\\d{1,2}(?:\\.\\d+)?")
+
+/** Thousandths of a percent are all that's kept. */
+private const val RATE_DECIMALS = 3
 
 /** `4.25%` or, when it's all there is, `4.25`. One given as prime and so much more isn't known. */
 internal fun rateIn(text: String): Int? {
@@ -834,7 +854,10 @@ internal fun rateIn(text: String): Int? {
     if (isLinked(shown) || '+' in shown) return null
     val number = PERCENT.matchEntire(shown)?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
         ?: shown.takeIf { RATE_NUMBER.matches(it) } ?: return null
-    return typedToRate(number) ?: typedToRate(number.trimEnd('0'))
+    val rate = BigDecimal(number)
+    // Under one and with so many digits, it may be a part of one, as 0.0425 is of 4.25%.
+    if (rate < BigDecimal.ONE && rate.stripTrailingZeros().scale() > RATE_DECIMALS) return null
+    return typedToRate(rate.setScale(RATE_DECIMALS, RoundingMode.HALF_UP).toPlainString())
 }
 
 private val COUNT = Regex("(\\d{1,4})(?: ?(?:תשלומים|חודשים|חודש|months?|payments|installments))?")
@@ -898,9 +921,12 @@ internal fun isLoanValue(field: LoanField, text: String): Boolean = when (field)
 
     LoanField.Linkage -> WORD_LETTERS.containsMatchIn(text)
 
+    // One that can't be read still tells that the principal isn't all that's owed.
+    LoanField.LinkageAmount -> parseMoney(text) != null || isUnreadable(text)
+
     LoanField.Balance, LoanField.Payment, LoanField.Borrowed, LoanField.PaidBack,
-    LoanField.Total, LoanField.LinkageAmount, LoanField.InterestAmount,
-    LoanField.InterestLinkage, LoanField.Fee, LoanField.Arrears -> parseMoney(text) != null
+    LoanField.Total, LoanField.InterestAmount, LoanField.InterestLinkage, LoanField.Fee,
+    LoanField.Arrears -> parseMoney(text) != null
 }
 
 private const val MAX_NAME_CHARS = 60
@@ -914,10 +940,13 @@ internal fun loanOf(found: List<LabeledLoan>, order: DateOrder): ReadLoan {
     fun text(field: LoanField) = found.best(field)
 
     fun money(field: LoanField) = text(field)?.let(::parseMoney)?.minor?.let(::abs)
+    val balance = found.filter { it.field == LoanField.Balance }.minByOrNull { it.rank }
+    val values = found.map { it.field }.distinct()
+        .mapNotNull { field -> text(field)?.let { field to it } }.toMap()
     return ReadLoan(
         name = text(LoanField.Name)?.let(::loanNameIn),
         lastDigits = text(LoanField.Number)?.let(::digitsOf),
-        balance = money(LoanField.Balance),
+        balance = owedBy(values, isPrincipal = balance?.rank in PRINCIPAL_RANKS),
         yearlyRate = text(LoanField.Rate)?.let(::rateIn),
         payment = money(LoanField.Payment)?.takeIf { it > 0 },
         isLinked = listOf(LoanField.Name, LoanField.Rate, LoanField.Linkage)
@@ -1095,10 +1124,10 @@ internal fun Paper.hasSchedule(): Boolean = schedule != null
 internal fun Paper.hasTitledSchedule(): Boolean = titledSchedule() != null
 
 /** As many as there are, which may be more than can be loans. */
-internal fun Paper.findLoans(): ReadLoans? = real.loansWith(schedule)
+internal fun Paper.findLoans(): ReadLoans? = loans
 
 /** The loans of a paper with these [payments], if it has a schedule. */
-private fun Paper.loansWith(payments: FoundSchedule?): ReadLoans? {
+internal fun Paper.loansWith(payments: FoundSchedule?): ReadLoans? {
     val schedule = payments?.read
     val several = payments?.several.orEmpty()
     if (schedule == null && several.isEmpty() && !isAboutLoan()) return null
@@ -1112,7 +1141,11 @@ private fun Paper.loansWith(payments: FoundSchedule?): ReadLoans? {
     }
     // The rows of a schedule that can't be read are payments all the same, and not loans.
     val beside = without(payments?.lines.orEmpty())
-    val tracks = (beside.tracksBesideEachOther(order) ?: beside.trackTables(order))
+    val numbers = if (beside === this) found else beside.labeled(LOAN_LABELS, ::isLoanValue)
+    val tracks = (
+        beside.tracksBesideEachOther(order)
+            ?: beside.trackTables(order, numbers.filter { it.field == LoanField.Number })
+        )
         // A schedule says all there is of its own loan, so beside it only balances count.
         ?.takeIf { payments == null || it.loans.any { loan -> loan.balance != null } }
     val scheduled = several.ifEmpty {
@@ -1146,7 +1179,7 @@ private fun Paper.loansWith(payments: FoundSchedule?): ReadLoans? {
         },
         holding = holdingKind(),
         institution = institutionIn(texts),
-        day = found.best(LoanField.Day)?.let { readDate(it, order) }
+        day = tracks?.day ?: found.best(LoanField.Day)?.let { readDate(it, order) }
             ?: DATED.firstDayIn(texts, order),
         currency = currency(),
         loans = if (loans.size == 1) {
@@ -1155,7 +1188,7 @@ private fun Paper.loansWith(payments: FoundSchedule?): ReadLoans? {
             loans
         },
         total = tracks?.total,
-        missing = missingBeside(loans, found),
+        missing = maxOf(missingBeside(loans, found), tracks?.missing ?: 0),
         hasOtherSchedule = tracks != null && payments != null &&
             (isLeftOver || scheduled.isEmpty()),
         hasOtherBalances = tracks?.hasOtherBalances == true
@@ -1170,8 +1203,8 @@ private fun missingBeside(loans: List<ReadLoan>, found: List<LabeledLoan>): Int 
     val numbered = if (null in known) {
         0
     } else {
-        found.filter { it.field == LoanField.Number }.mapNotNull { digitsOf(it.text) }.distinct()
-            .count { it !in known }
+        found.filter { it.field == LoanField.Number && !isOfWholeMortgage(it) }
+            .mapNotNull { digitsOf(it.text) }.distinct().count { it !in known }
     }
     return maxOf(counted - loans.size, numbered, 0)
 }

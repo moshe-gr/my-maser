@@ -25,7 +25,6 @@ import com.example.mymaser.currency.formatPercent
 import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.domain.LoanOutlook
 import com.example.mymaser.finance.domain.LoanYear
-import com.example.mymaser.finance.domain.payingMore
 import com.example.mymaser.finance.domain.typedToMinor
 import com.example.mymaser.gui.components.LabelValueRow
 import com.example.mymaser.gui.components.Note
@@ -79,7 +78,7 @@ internal fun LoanAhead(loan: LoanOutlook) {
             PaidOff(loan)
             if (next != null) {
                 AheadRow(
-                    if (loan.hasSchedule) {
+                    if (loan.isNextDated) {
                         stringResource(R.string.finance_schedule_next, next.day.shortLabel())
                     } else {
                         // Only a schedule knows the day of it.
@@ -87,12 +86,20 @@ internal fun LoanAhead(loan: LoanOutlook) {
                     },
                     formatMinor(next.payment, currency)
                 )
-                Note(splitText(next.payment - next.interest, next.interest, currency))
+                val principal = loan.nextPrincipal ?: 0L
+                Note(
+                    splitText(
+                        principal,
+                        next.interest,
+                        next.payment - principal - next.interest,
+                        currency
+                    )
+                )
             }
             loan.yearlyRate?.let {
                 AheadRow(stringResource(R.string.finance_loan_rate), rateText(it))
             }
-            if (next != null) {
+            if (loan.isWhole) {
                 AheadRow(
                     stringResource(R.string.finance_loan_payments_left),
                     loan.ahead.size.toString()
@@ -126,9 +133,7 @@ internal fun LoanAhead(loan: LoanOutlook) {
                 )
             }
             if (loan.isLinked) Note(stringResource(R.string.finance_loan_linked))
-            if (next != null &&
-                loan.isEstimate
-            ) {
+            if (next != null && loan.isEstimate) {
                 Note(stringResource(R.string.finance_loan_estimate))
             }
         }
@@ -140,11 +145,14 @@ private fun AheadRow(label: String, value: String) =
     LabelValueRow(label, value, MaterialTheme.typography.titleMedium.tabular)
 
 @Composable
-private fun splitText(principal: Long, interest: Long, currency: String) = stringResource(
-    R.string.finance_loan_split,
-    formatMinor(principal, currency),
-    formatMinor(interest, currency)
-)
+private fun splitText(principal: Long, interest: Long, other: Long, currency: String): String {
+    val [off, paid, rest] = listOf(principal, interest, other).map { formatMinor(it, currency) }
+    return if (other > 0) {
+        stringResource(R.string.finance_loan_split_other, off, paid, rest)
+    } else {
+        stringResource(R.string.finance_loan_split, off, paid)
+    }
+}
 
 /** Before the rest is asked for. */
 private const val YEARS_SHOWN = 5
@@ -164,9 +172,10 @@ internal fun LoanYears(years: List<LoanYear>, currency: String) {
                             R.string.finance_loan_year_left,
                             formatMinor(year.balance, currency)
                         ),
-                        MaterialTheme.typography.bodyLarge.tabular
+                        MaterialTheme.typography.bodyLarge.tabular,
+                        inButton = true
                     )
-                    Note(splitText(year.principal, year.interest, currency))
+                    Note(splitText(year.principal, year.interest, year.other, currency))
                 }
             }
             if (years.size > YEARS_SHOWN) {

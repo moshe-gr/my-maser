@@ -7,6 +7,7 @@ import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.paper.LoanPaperKind
 import com.example.mymaser.finance.paper.PaperKind
+import com.example.mymaser.finance.paper.ScheduleCheck
 import com.example.mymaser.finance.paper.paperKindOf
 import com.example.mymaser.finance.paper.readLoans
 import com.example.mymaser.finance.statement.StatementRead
@@ -105,6 +106,9 @@ class LoanReviewTest {
         assertEquals(40_000_000L to null, fixed.balance.amount to fixed.plan)
         assertEquals(LocalDate.of(2026, 11, 30), fixed.balance.day)
         assertEquals(100_000L to 3, prime.balance.amount to prime.payments.size)
+        assertEquals(LoanTerms(0, 250_000, 4_250), fixed.terms)
+        // Of its falling payments, the one that's next after today.
+        assertEquals(LoanTerms(0, 100_333, 5_500), prime.terms)
         // One that wasn't read can be added, and has to be filled in.
         val more = read.adding()
         assertEquals(3 to true, more.loans.size to more.isEdited)
@@ -166,6 +170,57 @@ class LoanReviewTest {
         ).toUpdate(LoanPaperKind.Terms, emptyList(), TODAY)!!
         assertEquals(LoanDetails(0, 120_000, null, changes, isLinked = true), terms.details)
         assertEquals(LoanTerms(0, 10_000, 0), terms.terms)
+    }
+
+    @Test
+    fun `what isn't on the screen doesn't keep a loan from being saved`() {
+        // Typed while it went by what's owed, and hidden once it goes by its terms.
+        val draft = LoanDraft(
+            name = "Loan",
+            currency = "ILS",
+            borrowed = "8,0.0.0",
+            total = "1200",
+            totalIs = LoanTotal.Borrowed,
+            count = "12",
+            rate = "0",
+            firstDay = TODAY.plusDays(5)
+        )
+        val update = draft.toUpdate(LoanPaperKind.Terms, emptyList(), TODAY)!!
+        assertEquals(120_000L, update.details?.borrowed)
+    }
+
+    /** 1% a month and 50.00 of insurance, with 1,000.00 still owed after the last row. */
+    private val insured = rows(
+        "לוח סילוקין",
+        "תאריך | תשלום | קרן | ריבית | ביטוח | יתרה",
+        "10/12/2026 | 1,080.00 | 1,000.00 | 30.00 | 50.00 | 2,000.00",
+        "10/01/2027 | 1,070.00 | 1,000.00 | 20.00 | 50.00 | 1,000.00"
+    )
+
+    @Test
+    fun `a schedule that stops while a balance is owed keeps the last day the paper says`() {
+        val draft = drafts(insured).single()
+            .copy(name = "Loan", rate = "12", lastDay = LocalDate.of(2027, 2, 10))
+        val update = draft.toUpdate(LoanPaperKind.Schedule, emptyList(), TODAY)!!
+        assertEquals(LocalDate.of(2027, 2, 10), update.details?.lastDay)
+        // The insurance doesn't go to the loan.
+        assertEquals(LoanTerms(0, 102_000, 12_000), update.terms)
+        // One that goes on to its end knows the day better.
+        val whole = drafts(SCHEDULE).single().copy(name = "Loan", lastDay = TODAY.plusYears(1))
+        assertNull(whole.toUpdate(LoanPaperKind.Schedule, emptyList(), TODAY)!!.details)
+    }
+
+    @Test
+    fun `payments once a quarter aren't saved as what's paid each month`() {
+        val table = rows(
+            "לוח סילוקין",
+            "תאריך | תשלום | קרן | ריבית | יתרה",
+            "10/12/2026 | 1,030.00 | 1,000.00 | 30.00 | 2,000.00",
+            "10/03/2027 | 1,020.00 | 1,000.00 | 20.00 | 1,000.00",
+            "10/06/2027 | 1,010.00 | 1,000.00 | 10.00 | 0.00"
+        )
+        val draft = drafts(table).single().copy(name = "Loan", rate = "4")
+        assertNull(draft.toUpdate(LoanPaperKind.Schedule, emptyList(), TODAY)!!.terms)
     }
 
     @Test
@@ -364,5 +419,15 @@ class LoanReviewTest {
             val update = draft.toUpdate(LoanPaperKind.Balance, listOf(it), TODAY)!!
             assertEquals(0L to "A", update.holding.id to update.holding.name)
         }
+    }
+
+    @Test
+    fun `that the payments add up says nothing of a schedule with pages missing`() {
+        val printed = readLoans(SCHEDULE.paper)!!.loans.single().schedule!!
+        assertEquals(ScheduleCheck.AddsUp, SCHEDULE.checkOf(printed))
+        assertEquals(ScheduleCheck.None, SCHEDULE.copy(leftOut = 2).checkOf(printed))
+        assertEquals(ScheduleCheck.None, SCHEDULE.copy(emptyPages = listOf(3)).checkOf(printed))
+        val off = printed.copy(check = ScheduleCheck.Off(1, 2))
+        assertEquals(off.check, SCHEDULE.copy(leftOut = 2).checkOf(off))
     }
 }

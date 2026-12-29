@@ -923,12 +923,14 @@
     <string name="finance_loans_owed_short">%1$s owed</string>
     <string name="finance_loans_monthly">Paid each month</string>
     <string name="finance_loans_trend">Owed at the end of each month</string>
+    <string name="finance_loans_linked">Linked to an index or the prime rate</string>
     <string name="finance_loans_estimate">What\'s ahead is partly an estimate, as if payments and interest never change.</string>
     <string name="finance_loan_rate_short">%1$s a year</string>
     <string name="finance_loan_next_short">Next payment: %2$s on %1$s</string>
     <string name="finance_loan_monthly_short">%1$s a month</string>
     <string name="finance_loan_paid_off">Paid off</string>
     <string name="finance_loan_split">%1$s off the loan, %2$s interest</string>
+    <string name="finance_loan_split_other">%1$s off the loan, %2$s interest, %3$s fees, insurance or linkage</string>
     <string name="finance_loan_payments_left">Payments left</string>
     <string name="finance_loan_interest_year">Interest paid this year</string>
     <string name="finance_loan_next_rate">Interest is set again on</string>
@@ -986,6 +988,7 @@
     <string name="finance_schedule_period">Payments</string>
     <string name="finance_schedule_today">Owed today</string>
     <string name="finance_schedule_next">Next payment, %1$s</string>
+    <string name="finance_schedule_stops">The schedule stops with %1$s still owed, so its last payments are missing.</string>
     <string name="finance_schedule_last">Last payment</string>
     <string name="finance_schedule_interest">Interest still to pay</string>
     <string name="finance_schedule_followed">It goes down by itself, by the payment schedule.</string>

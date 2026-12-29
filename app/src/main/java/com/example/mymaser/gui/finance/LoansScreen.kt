@@ -87,6 +87,7 @@ internal fun LoansScreen(
                     modifier = Modifier.padding(16.dp)
                 )
             }
+            Note(stringResource(R.string.finance_worth_trend_note))
         }
         ImportStatementButton(
             onImport,
@@ -144,7 +145,7 @@ private fun LoansSum(total: LoansTotal, currency: String) {
             }
             if (total.linked > 0) {
                 LabelValueRow(
-                    stringResource(R.string.finance_loan_linked),
+                    stringResource(R.string.finance_loans_linked),
                     formatMinor(total.linked, currency),
                     style
                 )
@@ -210,7 +211,7 @@ private fun LoanOutlook.about(): List<String> {
         when {
             next == null || payment == null -> null
 
-            hasSchedule -> stringResource(
+            isNextDated -> stringResource(
                 R.string.finance_loan_next_short,
                 next.day.shortLabel(),
                 payment

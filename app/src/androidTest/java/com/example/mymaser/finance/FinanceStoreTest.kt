@@ -214,11 +214,16 @@ class FinanceStoreTest {
             "Other" to 5L,
             dao.holdings().single().name to dao.loanTerms().single().payment
         )
-        dao.changeHolding(loan.id, "Other", terms = null, details = null)
+        // The user cleared what was lent.
+        assertTrue(dao.loanDetails().isEmpty())
+        val details = LoanDetails(loan.id, borrowed = 900, lastDay = DAY)
+        dao.changeHolding(loan.id, "Other", terms = null, details = details)
         assertTrue(dao.loanTerms().isEmpty())
+        assertEquals(listOf(details), dao.loanDetails())
         dao.changeHolding(loan.id, "Other", LoanTerms(loan.id, 5, 0), details = null)
         dao.deleteHolding(loan.id)
         assertTrue(dao.balances().isEmpty() && dao.loanTerms().isEmpty())
+        assertTrue(dao.loanDetails().isEmpty())
         // One deleted meanwhile isn't brought back by its balance.
         assertThrows(SQLiteException::class.java) {
             runBlocking { dao.saveBalances(listOf(BalancePoint(loan.id, DAY, 80))) }
@@ -663,9 +668,11 @@ class FinanceStoreTest {
         val before = dao.snapshot()
         val known = before.holdings.single()
         val new = Holding(kind = HoldingKind.Loan, name = "New", currency = "ILS")
+        // Nothing in it is as it was, or it wouldn't show that it's given back.
+        val details = LoanDetails(0, 90_000_000, DAY.plusYears(9), DAY.plusYears(1))
         val saved = dao.saveLoans(
             listOf(
-                update(known, 80_000_000).copy(terms = LoanTerms(0, 7, 7)),
+                update(known, 80_000_000).copy(terms = LoanTerms(0, 7, 7), details = details),
                 update(new, 5_000)
             ),
             store.dataVersion,
@@ -674,6 +681,11 @@ class FinanceStoreTest {
         assertEquals(2, saved.count)
         assertEquals(listOf(80_000_000L, 5_000L), dao.balances().map { it.amount })
         assertEquals(4, dao.loanPayments().size)
+        assertEquals(
+            // What was linked once stays so.
+            details.copy(holdingId = known.id, isLinked = true),
+            dao.loanDetails().single { it.holdingId == known.id }
+        )
         assertTrue(dao.undoLoans(saved, store::dataVersion))
         assertEquals(before, dao.snapshot())
         // One that was deleted meanwhile stops all of them.

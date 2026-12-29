@@ -29,6 +29,7 @@ import com.example.mymaser.finance.MaserGaps
 import com.example.mymaser.finance.MaserLinker
 import com.example.mymaser.finance.PlanKeeper
 import com.example.mymaser.finance.StatementFile
+import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.StatementImporter
 import com.example.mymaser.finance.ask
 import com.example.mymaser.finance.data.Account
@@ -296,6 +297,15 @@ class FinanceViewModel internal constructor(
 
     fun importFiles(files: List<StatementFile>) = importer.add(files.map { { it } })
 
+    private val _openLoans = MutableStateFlow(false)
+
+    /** Loans were just saved and nothing else is read, so their page is to be opened. */
+    val openLoans: StateFlow<Boolean> = _openLoans.asStateFlow()
+
+    fun loansOpened() {
+        _openLoans.value = false
+    }
+
     /** Says how saving an import went, and offers to undo it. */
     fun importSaved(result: ImportSaved) = when (result) {
         ImportSaved.Changed -> notices.post(Notice.StatementChanged)
@@ -308,6 +318,9 @@ class FinanceViewModel internal constructor(
                 is SavedStatement -> Notice.StatementSaved(saved.txns)
                 is SavedLoans -> Notice.LoansSaved(saved.count)
                 is SavedPayslip -> Notice.PayslipSaved
+            }
+            if (saved is SavedLoans && importer.state.value == StatementImport.Idle) {
+                _openLoans.value = true
             }
             val keeper = keeper
             val version = store::dataVersion

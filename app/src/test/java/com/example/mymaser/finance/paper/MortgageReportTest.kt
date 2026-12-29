@@ -3,6 +3,7 @@ package com.example.mymaser.finance.paper
 import com.example.mymaser.finance.statement.StatementTable
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,6 +29,7 @@ class MortgageReportTest {
         val left = (count - 1 - index) * principal
         val interest = (left + principal) / 400.0
         "10/%02d/%d | %.2f | %d.00 | %.2f | %d.00".format(
+            Locale.ROOT,
             month.monthValue,
             month.year,
             principal + interest,
@@ -211,6 +213,26 @@ class MortgageReportTest {
                 )
             )
         )
+        // Its last letter is another one than in what's of several.
+        read(
+            "דוח יתרות משכנתא",
+            "מספר הלוואה | יתרה לסילוק | ריבית",
+            "11-222333 | 400,000.00 | 4.25%",
+            "שולם בשנת 2026",
+            "מספר הלוואה | קרן | הפרשי קרן | ריבית | הפרשי ריבית | סה\"כ",
+            "11-222333 | 12,000.00 | 0.00 | 17,000.00 | 0.00 | 29,000.00"
+        ) { read ->
+            assertEquals(listOf(400_000L) to false, read.balances() to read.hasOtherBalances)
+        }
+        listOf("שולם בשנת 2026", "סך הכל שולם").forEach { heading ->
+            val paper = table(
+                "דוח יתרות משכנתא",
+                heading,
+                "מספר הלוואה | קרן | הפרשי קרן | ריבית | הפרשי ריבית | סה\"כ",
+                "11-222333 | 12,000.00 | 0.00 | 17,000.00 | 0.00 | 29,000.00"
+            )
+            assertNull(heading, readLoans(paper))
+        }
     }
 
     @Test
@@ -319,5 +341,544 @@ class MortgageReportTest {
         val rows = table("לוח סילוקין", titles, *schedule(300, 1000)).describe().lines()
         assertEquals(6, rows.size)
         assertEquals("(297 …)", rows.last())
+    }
+
+    @Test
+    fun `tracks after a subtotal are read too, up to the total of all`() {
+        val tables = arrayOf(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרה לסילוק | ריבית",
+            "קבועה לא צמודה | 400,000.00 | 4.25%",
+            "סה\"כ הלוואה 1 | 400,000.00 |",
+            "פריים | 150,000.00 | 5.5%",
+            "משתנה | 50,000.00 | 5%",
+            "סה\"כ הלוואה 2 | 200,000.00 |"
+        )
+        read(*tables, "סה\"כ | 600,000.00 |") { read ->
+            assertEquals(listOf(400_000L, 150_000L, 50_000L), read.balances())
+            assertEquals(listOf(4_250, 5_500, 5_000), read.loans.map { it.yearlyRate })
+            assertEquals(60_000_000L, read.total)
+            assertFalse(read.hasOtherBalances)
+        }
+        // The totals of its parts come to all of them too.
+        read(*tables) { assertEquals(60_000_000L, it.total) }
+        // One that isn't what they come to is still shown.
+        read(*tables, "סה\"כ | 700,000.00 |") { assertEquals(70_000_000L, it.total) }
+        // Each part may have a heading of its own, and a page ends in between.
+        read(
+            *tables.take(4).toTypedArray(),
+            "עמוד 1 מתוך 2",
+            "הלוואה 2",
+            *tables.drop(4)
+                .toTypedArray()
+        ) { read ->
+            assertEquals(listOf(400_000L, 150_000L, 50_000L), read.balances())
+            assertEquals(60_000_000L, read.total)
+        }
+    }
+
+    @Test
+    fun `a total before the last track says nothing of all of them`() {
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרה לסילוק | ריבית",
+            "קבועה לא צמודה | 400,000.00 | 4.25%",
+            "סה\"כ | 400,000.00 |",
+            "פריים | 200,000.00 | 5.5%"
+        ) { read ->
+            assertEquals(listOf(400_000L, 200_000L), read.balances())
+            assertNull(read.total)
+        }
+    }
+
+    @Test
+    fun `what's under the total and is no track isn't a loan`() {
+        read(
+            *summary,
+            "עמלת פירעון מוקדם | 1,200.00 | |",
+            "ליום הדוח | 30/11/2026",
+            "שער הדולר | 3.65",
+            "המדד הידוע | 105.20 | 0.3% |"
+        ) { read ->
+            assertEquals(listOf(400_000L, 200_000L), read.balances())
+            assertEquals(60_000_000L, read.total)
+        }
+        // A fee may be added after the tracks, and then the total isn't of them alone.
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרה לסילוק | ריבית",
+            "קבועה לא צמודה | 400,000.00 | 4.25%",
+            "פריים | 200,000.00 | 5.5%",
+            "סה\"כ | 600,000.00 |",
+            "עמלת פירעון מוקדם | 1,200.00 |",
+            "סה\"כ לסילוק | 601,200.00 |"
+        ) { read ->
+            assertEquals(listOf(400_000L, 200_000L), read.balances())
+            assertEquals(60_000_000L, read.total)
+        }
+    }
+
+    @Test
+    fun `loans under the same titles are each told by what's over them`() {
+        val titles = "מסלול | יתרה לסילוק | ריבית"
+        val loans = arrayOf(
+            "דוח יתרות משכנתא",
+            "מספר הלוואה: 11-222333",
+            titles,
+            "קבועה | 400,000.00 | 4.25%",
+            "פריים | 200,000.00 | 5.5%",
+            "סה\"כ | 600,000.00 |",
+            "מספר הלוואה: 11-222444",
+            "קבועה | 100,000.00 | 4.25%",
+            "פריים | 50,000.00 | 5.5%",
+            "סה\"כ | 150,000.00 |"
+        )
+        listOf(loans, loans + "סה\"כ כולל | 750,000.00 |").forEach { rows ->
+            read(*rows) { read ->
+                assertEquals(listOf(400_000L, 200_000L, 100_000L, 50_000L), read.balances())
+                assertEquals(
+                    listOf("2333", "2333", "2444", "2444"),
+                    read.loans.map { it.lastDigits }
+                )
+                assertEquals(75_000_000L, read.total)
+                assertFalse(read.hasOtherBalances)
+            }
+        }
+        // Another day is no other loan.
+        read(
+            "דוח משכנתא",
+            "יתרות ליום 31/12/2026",
+            titles,
+            "קבועה | 400,000.00 | 4.25%",
+            "סה\"כ | 400,000.00 |",
+            "יתרות ליום 31/12/2025",
+            "קבועה | 420,000.00 | 4.25%",
+            "סה\"כ | 420,000.00 |"
+        ) { read ->
+            assertEquals(listOf(400_000L), read.balances())
+            assertTrue(read.hasOtherBalances)
+            assertNull(read.total)
+        }
+    }
+
+    @Test
+    fun `a row that isn't surely a track is told by the total after it`() {
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרה לסילוק | ריבית",
+            "קבועה | 400,000.00 | 4.25%",
+            "סה\"כ | 400,000.00 |",
+            "מענק מותנה | 200,000.00 |",
+            "סה\"כ | 600,000.00 |"
+        ) { read ->
+            assertEquals(listOf(400_000L), read.balances())
+            assertEquals(60_000_000L, read.total)
+        }
+        // What was paid isn't owed, though it's under the same titles.
+        read(
+            *summary,
+            "ששולם בשנת 2026",
+            "קבועה לא צמודה | 12,000.00 | 4.25% | 1,000.00",
+            "סה\"כ | 12,000.00 | | 1,000.00"
+        ) { read ->
+            assertEquals(listOf(400_000L, 200_000L), read.balances())
+            assertEquals(60_000_000L, read.total)
+        }
+    }
+
+    /** What was owed of [tracks] on [day], by their names alone. */
+    private fun owedOn(day: String, vararg tracks: String, total: String) = arrayOf(
+        "יתרות ליום $day",
+        "מסלול | יתרה לסילוק | ריבית",
+        *tracks,
+        "סה\"כ | $total |"
+    )
+
+    @Test
+    fun `tracks without numbers in tables of two days are the same ones`() {
+        val now = owedOn(
+            "31/12/2026",
+            "קבועה לא צמודה | 400,000.00 | 4.25%",
+            "פריים | 200,000.00 | 5.5%",
+            total = "600,000.00"
+        )
+        val before = owedOn(
+            "31/12/2025",
+            "קבועה לא צמודה | 420,000.00 | 4.25%",
+            "פריים | 210,000.00 | 6%",
+            total = "630,000.00"
+        )
+        // The newer one counts, wherever it is.
+        listOf(now + before, before + now).forEach { tables ->
+            read("דוח משכנתא", *tables) { read ->
+                assertEquals(listOf(400_000L, 200_000L), read.balances())
+                assertEquals(listOf(4_250, 5_500), read.loans.map { it.yearlyRate })
+                assertEquals(LocalDate.of(2026, 12, 31), read.day)
+                assertTrue(read.hasOtherBalances)
+                assertNull(read.total)
+            }
+        }
+
+        // Without days, and without totals.
+        fun rows(vararg amounts: String) = arrayOf(
+            "מסלול | יתרה לסילוק | ריבית",
+            "קבועה לא צמודה | ${amounts[0]} | 4.25%",
+            "פריים | ${amounts[1]} | 5.5%"
+        )
+        read(
+            "דוח משכנתא",
+            *rows("400,000.00", "200,000.00"),
+            *rows("420,000.00", "210,000.00")
+        ) { read ->
+            assertEquals(listOf(400_000L, 200_000L), read.balances())
+            assertTrue(read.hasOtherBalances)
+            assertNull(read.total)
+        }
+        // The same amounts are only printed once more.
+        read("דוח משכנתא", *now, *now) { read ->
+            assertEquals(listOf(400_000L, 200_000L), read.balances())
+            assertFalse(read.hasOtherBalances)
+        }
+    }
+
+    @Test
+    fun `two loans with tracks of the same names add up only when it's sure`() {
+        fun loan(number: Int, fixed: String, prime: String, total: String) = arrayOf(
+            "הלוואה $number",
+            "מסלול | יתרה לסילוק | ריבית",
+            "קבועה | $fixed | 4.25%",
+            "פריים | $prime | 5.5%",
+            "סה\"כ הלוואה $number | $total |"
+        )
+        val first = loan(1, "400,000.00", "200,000.00", "600,000.00")
+        val second = loan(2, "100,000.00", "50,000.00", "150,000.00")
+        // Only what all of it comes to tells that they're two.
+        read("דוח משכנתא", *first, *second, "סך הכל | 750,000.00 |") { read ->
+            assertEquals(listOf(400_000L, 200_000L, 100_000L, 50_000L), read.balances())
+            assertEquals(75_000_000L, read.total)
+            assertFalse(read.hasOtherBalances)
+        }
+        read("דוח משכנתא", *first, *second) { read ->
+            assertTrue(read.hasOtherBalances)
+            assertNull(read.total)
+        }
+        // At another rate, or with only some of the names, it's surely not all the same.
+        val other = arrayOf(
+            "הלוואה 2",
+            "מסלול | יתרה לסילוק | ריבית",
+            "פריים | 50,000.00 | 5.9%",
+            "סה\"כ הלוואה 2 | 50,000.00 |"
+        )
+        read("דוח משכנתא", *first, *other) { read ->
+            assertEquals(listOf(400_000L, 200_000L, 50_000L), read.balances())
+            assertTrue(read.hasOtherBalances)
+            assertNull(read.total)
+        }
+    }
+
+    @Test
+    fun `what an index took off isn't owed`() {
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרת קרן | הפרשי הצמדה | ריבית | סה\"כ",
+            "קבועה צמודה | 400,000.00 | -1,200.00 | 4.25% | 398,800.00",
+            "סה\"כ | 400,000.00 | -1,200.00 | | 398,800.00"
+        ) { read ->
+            assertEquals(listOf(398_800L), read.balances())
+            assertEquals(39_880_000L, read.total)
+        }
+        // Without what the row comes to, and with every debt printed as a minus.
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרת קרן | הפרשי הצמדה | ריבית",
+            "קבועה צמודה | 100,000.00 | -350.00 | 3%",
+            "סה\"כ | 100,000.00 | -350.00 |"
+        ) { read ->
+            assertEquals(listOf(99_650L), read.balances())
+            assertEquals(9_965_000L, read.total)
+        }
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרת קרן | הפרשי הצמדה | ריבית",
+            "קבועה צמודה | -100,000.00 | 350.00 | 3%",
+            "קבועה צמודה 2 | -100,000.00 | -500.00 | 3%"
+        ) { assertEquals(listOf(99_650L, 100_500L), it.balances()) }
+        read(
+            "דוח שנתי למשכנתא",
+            "יתרות ליום 31/12/2026",
+            "מספר הלוואה | קרן | הפרשי קרן | ריבית | הפרשי ריבית | סה\"כ",
+            "11-222333 | 400,000.00 | -1,200.00 | 12.50 | 0.00 | 398,812.50",
+            "11-222444 | 200,000.00 | 0.00 | 9.00 | 0.00 | 200,009.00"
+        ) { read ->
+            assertEquals(listOf(39_881_250L, 20_000_900L), read.loans.map { it.balance })
+        }
+    }
+
+    @Test
+    fun `what an index added is owed too, also beside each other and by labels`() {
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | קבועה צמודה | פריים | סה\"כ",
+            "יתרת קרן | 400,000.00 | 200,000.00 | 600,000.00",
+            "הפרשי הצמדה | 30,000.00 | 0.00 | 30,000.00",
+            "ריבית | 4.25% | 5.5% |"
+        ) { read ->
+            assertEquals(listOf(430_000L, 200_000L), read.balances())
+            assertEquals(63_000_000L, read.total)
+        }
+        read(
+            "דוח יתרות משכנתא",
+            "יתרת קרן | 100,000.00",
+            "הפרשי הצמדה | 3,000.00",
+            "שיעור ריבית | 4%"
+        ) { assertEquals(listOf(103_000L), it.balances()) }
+        // It's in the amount to pay it off already.
+        read(
+            "דוח יתרות משכנתא",
+            "יתרת קרן | 100,000.00",
+            "הפרשי הצמדה | 3,000.00",
+            "יתרה לסילוק | 103,000.00",
+            "שיעור ריבית | 4%"
+        ) { assertEquals(listOf(103_000L), it.balances()) }
+    }
+
+    @Test
+    fun `what an index added and can't be read leaves the balance to the user`() {
+        val read = readLoans(
+            pictured(
+                "דוח יתרות משכנתא",
+                "מסלול | יתרת קרן | הפרשי הצמדה | ריבית",
+                "קבועה צמודה | 400,000.00 | 3?,000.00 | 4.25%",
+                "פריים | 200,000.00 | 0.00 | 5.5%"
+            )
+        )!!
+        assertEquals(listOf(null, 200_000L), read.balances())
+    }
+
+    @Test
+    fun `an unusual rate doesn't make amounts of the others`() {
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרה לסילוק | ריבית",
+            "קבועה לא צמודה | 400,000.00 | 4.2534",
+            "פריים | 200,000.00 | 5.5",
+            "משתנה | 100,000.00 | 3.9",
+            "סה\"כ | 700,000.00 | 4.6667"
+        ) { assertEquals(listOf(4_253, 5_500, 3_900), it.loans.map { one -> one.yearlyRate }) }
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרה לסילוק | ריבית",
+            "קבועה לא צמודה | 400,000.00 | 1,250.00",
+            "פריים | 200,000.00 | 5.50"
+        ) { assertEquals(listOf(null, null), it.loans.map { one -> one.yearlyRate }) }
+    }
+
+    @Test
+    fun `the number of the whole mortgage isn't another loan`() {
+        val tables = arrayOf(
+            "דוח יתרות משכנתא",
+            "מספר משכנתא: 99-888777",
+            "מספר תיק: 55-666000",
+            "מספר הלוואה | יתרה לסילוק | ריבית",
+            "11-222333 | 400,000.00 | 4.25%",
+            "11-222444 | 200,000.00 | 5.5%"
+        )
+        read(*tables) { assertEquals(0, it.missing) }
+        read(*tables, "סה\"כ | 600,000.00 |") { assertEquals(0, it.missing) }
+    }
+
+    @Test
+    fun `a track whose parts don't come to its total is still there`() {
+        val details = arrayOf(
+            "מספר הלוואה | סכום מקורי | מועד תשלום אחרון",
+            "11-222333 | 500,000.00 | 10/11/2045",
+            "11-222444 | 250,000.00 | 10/11/2040"
+        )
+        val titles = "מספר הלוואה | קרן | הפרשי קרן | ריבית | הפרשי ריבית | ביטוח | סה\"כ"
+        val first = "11-222333 | 400,000.00 | 0.00 | 10.00 | 0.00 | 0.00 | 400,010.00"
+        read(
+            "דוח שנתי למשכנתא",
+            *details,
+            "יתרות ליום 31/12/2026",
+            titles,
+            first,
+            "11-222444 | 200,000.00 | 0.00 | 9.00 | 0.00 | 85.00 | 200,094.00"
+        ) { read ->
+            assertEquals(listOf("2333", "2444"), read.loans.map { it.lastDigits })
+            assertEquals(listOf(400_010L, null), read.balances())
+        }
+        // One that's only in the table of details may be paid off, but that isn't said.
+        read("דוח שנתי למשכנתא", *details, "יתרות ליום 31/12/2026", titles, first) { read ->
+            assertEquals(listOf(400_010L), read.balances())
+            assertEquals(1, read.missing)
+        }
+    }
+
+    @Test
+    fun `a sentence with an example in it isn't a heading of one`() {
+        read(
+            "דוח יתרות משכנתא",
+            "לדוגמה, במסלול פריים הריבית משתנה עם הפריים",
+            *summary.drop(2).toTypedArray()
+        ) { assertEquals(listOf(400_000L, 200_000L), it.balances()) }
+        read(
+            "דוח יתרות משכנתא",
+            "בדוגמה שלהלן מוצג חישוב הריבית לפי ימים",
+            *summary.drop(2).toTypedArray()
+        ) { assertEquals(listOf(400_000L, 200_000L), it.balances()) }
+    }
+
+    @Test
+    fun `an example in English isn't anyone's loan`() {
+        fun loan(vararg over: String) = readLoans(
+            table("Mortgage statement", *over, "Loan amount | 100,000.00", "Interest rate | 3%")
+        )
+        listOf(
+            "Example:",
+            "Example",
+            "For example:",
+            "Example: a loan of 100,000 for 20 years",
+            "Example calculation",
+            "Examples of a loan"
+        ).forEach { assertNull(it, loan(it)) }
+        assertEquals(10_000_000L, loan("Exemplary service since 1950")!!.loans.single().borrowed)
+        assertEquals(10_000_000L, loan()!!.loans.single().borrowed)
+    }
+
+    @Test
+    fun `an example ends with its page`() {
+        listOf("דוגמה לחישוב:", "For example:").forEach { heading ->
+            val paper = printed(
+                heading,
+                "סכום ההלוואה | 100,000.00",
+                "יתרה לסילוק | 400,000.00"
+            )
+
+            fun left(vararg pages: Int) = paper.copy(pages = pages.toList()).real.texts
+            assertEquals(heading, listOf(paper.texts.last()), left(1, 1, 2))
+            assertEquals(heading, emptyList<String>(), left(1, 1, 1))
+        }
+    }
+
+    @Test
+    fun `an example that Gemini copied doesn't take the loan after it along`() {
+        val loan = readLoans(
+            pictured(
+                "דוגמה לחישוב:",
+                "סכום ההלוואה | 100,000.00",
+                "תשלום חודשי | 700.00",
+                "סכום ההלוואה | 500,000.00",
+                "יתרה לסילוק | 412,345.00",
+                "שיעור ריבית | 4.25%"
+            )
+        )!!.loans.single()
+        assertEquals(
+            listOf(50_000_000L, 41_234_500L, null),
+            listOf(loan.borrowed, loan.balance, loan.payment)
+        )
+        assertEquals(4_250, loan.yearlyRate)
+    }
+
+    @Test
+    fun `a schedule goes to the track that's named over it, by its whole name`() {
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרה לסילוק | ריבית",
+            "קבועה | 400,000.00 | 4.25%",
+            "קבועה צמודה | 200,000.00 | 3.5%",
+            "לוח סילוקין - קבועה צמודה",
+            titles,
+            *schedule(24, 1000)
+        ) { read ->
+            // It begins at neither of what's owed, so only the name tells.
+            assertEquals(listOf(null, 24), read.loans.map { it.schedule?.payments?.size })
+            assertFalse(read.hasOtherSchedule)
+        }
+    }
+
+    @Test
+    fun `tracks of one name don't get each other's details`() {
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרה לסילוק | ריבית",
+            "פריים | 200,000.00 | 5.5%",
+            "פריים | 100,000.00 | 5%",
+            "פרטים",
+            "מסלול | סכום מקורי | מועד תשלום אחרון",
+            "פריים | 250,000.00 | 10/11/2045",
+            "פריים | 150,000.00 | 10/11/2040"
+        ) { read ->
+            assertEquals(listOf(200_000L, 100_000L), read.balances())
+            assertTrue(read.loans.all { it.borrowed == null && it.lastDay == null })
+            assertEquals(0, read.missing)
+        }
+    }
+
+    @Test
+    fun `a cell left out of tracks beside each other gives its value to none`() {
+        val read = readLoans(
+            pictured(
+                "דוח יתרות משכנתא",
+                "מסלול | קבועה לא צמודה | פריים",
+                "יתרה לסילוק | 400,000.00 | 200,000.00",
+                "ריבית | 5.5%",
+                "תשלום חודשי | 2,500.00 | 1,300.00"
+            )
+        )!!
+        assertEquals(listOf(400_000L, 200_000L), read.balances())
+        assertEquals(listOf(null, null), read.loans.map { it.yearlyRate })
+    }
+
+    @Test
+    fun `a track beside others whose balance can't be read is still there`() {
+        val read = readLoans(
+            pictured(
+                "דוח יתרות משכנתא",
+                "מסלול | קבועה לא צמודה | פריים",
+                "יתרה לסילוק | 4?0,000.00 | 200,000.00",
+                "ריבית | 4.25% | 5.5%",
+                "תשלום חודשי | 2,500.00 | 1,300.00"
+            )
+        )!!
+        assertEquals(listOf(null, 200_000L), read.balances())
+    }
+
+    @Test
+    fun `a schedule that goes on under its loan's number again is one`() {
+        val first = schedule(24, 1000)
+
+        fun rows(second: Array<String>) = arrayOf(
+            "לוחות סילוקין למשכנתא",
+            "מספר הלוואה: 11-222333",
+            titles,
+            *first.copyOfRange(0, 12),
+            "מספר הלוואה: 11-222333",
+            titles,
+            *first.copyOfRange(12, 24),
+            "מספר הלוואה: 11-222444",
+            titles,
+            *second
+        )
+        read(*rows(schedule(36, 500))) { read ->
+            assertEquals(listOf("2333", "2444"), read.loans.map { it.lastDigits })
+            assertEquals(listOf(24, 36), read.loans.map { it.schedule?.payments?.size })
+            assertTrue(read.loans.all { it.schedule?.check == ScheduleCheck.AddsUp })
+        }
+        // Payments that don't add up may be another loan's.
+        val off = schedule(36, 500).also { it[20] = it[20].replace("7500.00", "7400.00") }
+        val paper = table(*rows(off))
+        assertTrue("7400.00" in paper.texts.joinToString())
+        assertTrue(readLoans(paper)?.loans.orEmpty().all { it.schedule == null })
+    }
+
+    @Test
+    fun `a long list of payments is still a loan's, however many tracks it looks like`() {
+        val pages = List(25) { page ->
+            listOf("מסלול | תשלום חודשי | יתרה") +
+                List(40) { row -> "פריים | 1,000.00 | ${200_000 - (page * 40 + row) * 100}.00" }
+        }.flatten()
+        val paper = table("היסטוריית תשלומים להלוואה", *pages.toTypedArray())
+        assertEquals(1_000, paper.findLoans()!!.loans.size)
+        assertNull(readLoans(paper))
     }
 }

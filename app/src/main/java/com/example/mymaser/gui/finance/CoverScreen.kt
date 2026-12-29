@@ -43,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -67,8 +68,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -130,6 +133,9 @@ internal fun CoverScreen(state: StatementImport.Covering, isAiOn: Boolean?, acti
     // A cover counts once the finger lifts, so until then the page can't be turned or sent.
     var isDrawing by remember { mutableStateOf(false) }
     val page = state.pages[index]
+    // Past a page counts as having looked at it, so it has to be on screen first, unless it's left out.
+    var shown by remember { mutableStateOf<ScanPage?>(null) }
+    val canTurn = !isDrawing && (shown === page || index in state.skipped)
     val pagePart: @Composable (Modifier) -> Unit = { modifier ->
         CoveredPage(
             page = page,
@@ -138,6 +144,7 @@ internal fun CoverScreen(state: StatementImport.Covering, isAiOn: Boolean?, acti
             isLeftOut = index in state.skipped,
             onCover = { actions.onCover(index, it) },
             onDrawing = { isDrawing = it },
+            onShown = { shown = it },
             modifier = modifier
         )
     }
@@ -146,6 +153,7 @@ internal fun CoverScreen(state: StatementImport.Covering, isAiOn: Boolean?, acti
             state = state,
             isAiOn = isAiOn,
             isBusy = isDrawing,
+            canTurn = canTurn,
             actions = actions,
             onContinue = { isAsking = true },
             modifier = modifier
@@ -200,7 +208,7 @@ private fun pageName(state: StatementImport.Covering): String {
 @Composable
 private fun PageStrip(
     state: StatementImport.Covering,
-    isBusy: Boolean,
+    canTurn: Boolean,
     onShow: (page: Int) -> Unit
 ) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     state.numbers.forEachIndexed { page, number ->
@@ -221,7 +229,9 @@ private fun PageStrip(
         FilterChip(
             selected = page == state.at,
             onClick = { onShow(page) },
-            enabled = !isBusy,
+            // It's where the user is, not a choice of what's sent.
+            modifier = Modifier.semantics { role = Role.Tab },
+            enabled = canTurn,
             label = {
                 Text(number.toString(), Modifier.clearAndSetSemantics { contentDescription = name })
             },
@@ -277,6 +287,7 @@ private fun CoverControls(
     state: StatementImport.Covering,
     isAiOn: Boolean?,
     isBusy: Boolean,
+    canTurn: Boolean,
     actions: CoverActions,
     onContinue: () -> Unit,
     modifier: Modifier
@@ -285,6 +296,7 @@ private fun CoverControls(
         state = state,
         isOff = isAiOn == false,
         isBusy = isBusy,
+        canTurn = canTurn,
         actions = actions,
         modifier = Modifier
             .weight(1f, fill = false)
@@ -295,7 +307,7 @@ private fun CoverControls(
     PageTurner(
         state = state,
         isAiOn = isAiOn,
-        isBusy = isBusy,
+        canTurn = canTurn,
         actions = actions,
         onContinue = onContinue,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
@@ -307,6 +319,7 @@ private fun AboutPages(
     state: StatementImport.Covering,
     isOff: Boolean,
     isBusy: Boolean,
+    canTurn: Boolean,
     actions: CoverActions,
     modifier: Modifier
 ) = Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -322,7 +335,7 @@ private fun AboutPages(
         }
     }
     if (state.pages.size > 1) {
-        PageStrip(state, isBusy, actions.onShow)
+        PageStrip(state, canTurn, actions.onShow)
         LeaveOut(state, isBusy, actions)
     }
     if (state.isUnreadOnPhone) {
@@ -378,19 +391,19 @@ private fun AboutPages(
 private fun PageTurner(
     state: StatementImport.Covering,
     isAiOn: Boolean?,
-    isBusy: Boolean,
+    canTurn: Boolean,
     actions: CoverActions,
     onContinue: () -> Unit,
     modifier: Modifier
 ) = FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
     if (state.at > 0) {
-        OutlinedButton(onClick = { actions.onShow(state.at - 1) }, enabled = !isBusy) {
+        OutlinedButton(onClick = { actions.onShow(state.at - 1) }, enabled = canTurn) {
             Text(stringResource(R.string.finance_scan_previous))
         }
     }
     val next = state.nextToSee
     when {
-        next != null -> Button(onClick = { actions.onShow(next) }, enabled = !isBusy) {
+        next != null -> Button(onClick = { actions.onShow(next) }, enabled = canTurn) {
             Text(stringResource(R.string.finance_scan_next))
         }
 
@@ -400,7 +413,7 @@ private fun PageTurner(
 
         else -> Button(
             onClick = onContinue,
-            enabled = isAiOn == true && !isBusy && state.canBeSent
+            enabled = isAiOn == true && canTurn && state.canBeSent
         ) { Text(stringResource(R.string.finance_continue)) }
     }
 }
@@ -444,6 +457,7 @@ private fun CoveredPage(
     isLeftOut: Boolean,
     onCover: (PageCover) -> Unit,
     onDrawing: (Boolean) -> Unit,
+    onShown: (ScanPage) -> Unit,
     modifier: Modifier
 ) {
     // What was shown for the page before isn't this one's.
@@ -451,6 +465,8 @@ private fun CoveredPage(
         value = page to withContext(Dispatchers.Default) { page.toBitmap()?.asImageBitmap() }
     }
     val image = picture?.takeIf { it.first === page }?.second
+    val onShownNow by rememberUpdatedState(onShown)
+    LaunchedEffect(page, image) { if (image != null) onShownNow(page) }
     if (image == null) {
         Box(modifier, Alignment.Center) { CircularProgressIndicator() }
         return

@@ -136,10 +136,6 @@ private fun PayslipDeposits(plans: Plans, today: LocalDate) {
 @Composable
 private fun SavingOutlook.about(): List<String> = changes().map { changeText(it, holding.currency) }
 
-/** Only one of them when they're since the same day. */
-internal fun SavingOutlook.changes(): List<Change> =
-    listOfNotNull(sinceLast, sinceYear).distinct().filter { it.amount != 0L }
-
 @Composable
 internal fun changeText(change: Change, currency: String): String = stringResource(
     R.string.finance_changed_since,

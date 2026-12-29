@@ -48,6 +48,9 @@ data class Paper(
     /** Looked for by more than one, and finding it goes over all of the lines. */
     internal val schedule: FoundSchedule? by lazy { real.findSchedule() }
 
+    /** Asked for more than once too, to tell what paper it is and then to read it. */
+    internal val loans: ReadLoans? by lazy { real.loansWith(schedule) }
+
     val hasHebrew: Boolean by lazy { texts.any { text -> text.any { it in HEBREW } } }
 
     /** The same without the lines at [places]. */
@@ -64,35 +67,56 @@ data class Paper(
     }
 }
 
-/** A heading that says that what's under it is only an example. */
+/**
+ * A heading that says that what's under it is only an example. `לדוגמה` begins a sentence too, so
+ * it's one only by itself or before a colon or a dash.
+ */
 private val EXAMPLE = Regex(
-    "^(?:\\p{L}{0,2}דוגמ(?:ה|א|ת|אות|ות)|להמחשה|המחשה|להדגמה|הדגמה)(?!\\p{L})|" +
-        "^(?:for example|examples?(?: of| calculation|:|$)|(?:for )?illustration)\\b",
+    "^(?:דוגמ(?:ה|א|ת|אות|ות)|להמחשה|המחשה|להדגמה|הדגמה)(?!\\p{L})|" +
+        "^\\p{L}{1,2}דוגמ(?:ה|א|אות|ות) ?(?:[:–-]|$)|" +
+        "^(?:for example|examples?) ?(?:[:–-]|$)|^examples? (?:of|calculation)\\b|" +
+        "^(?:for )?illustration\\b",
     RegexOption.IGNORE_CASE
 )
 private const val MAX_HEADING_CHARS = 80
+private const val MAX_HEADING_WORDS = 6
 
-private fun PaperLine.isWords(): Boolean = none { cell -> cell.text.any(Char::isDigit) }
+/** What a sentence has and a heading doesn't; `1,000` isn't one. */
+private val IN_PROSE = Regex("[;?!]|[,.](?!\\d)")
+
+internal fun PaperLine.isWords(): Boolean = none { cell -> cell.text.any(Char::isDigit) }
+
+private fun PaperLine.isExampleTitle(): Boolean {
+    val text = singleOrNull()?.text?.takeIf { it.length <= MAX_HEADING_CHARS } ?: return false
+    if (!EXAMPLE.containsMatchIn(text)) return false
+    return ':' in text || (
+        !IN_PROSE.containsMatchIn(text) &&
+            text.split(' ').count { it.any(Char::isLetter) } <= MAX_HEADING_WORDS
+        )
+}
 
 /**
  * The lines under a heading that calls them an example, up to the next heading or titles after its
- * numbers, or to the end of its page. Its amounts look just like someone's own.
+ * numbers, or to the end of its page. Its amounts look just like someone's own. Nothing tells where
+ * a page of pictures ends, so there it's up to a label that the example has had already.
  */
 private fun Paper.exampleLines(): Set<Int> = buildSet {
     var at = 0
     while (at < lines.size) {
-        val heading = lines[at].singleOrNull()?.text
-        val isExample = heading != null && heading.length <= MAX_HEADING_CHARS &&
-            EXAMPLE.containsMatchIn(heading)
-        if (!isExample) {
+        if (!lines[at].isExampleTitle()) {
             at++
             continue
         }
         val page = pages?.get(at)
         add(at++)
         var hasNumbers = false
+        val labels = mutableSetOf<LoanField>()
         while (at < lines.size && pages?.get(at) == page) {
             if (hasNumbers && lines[at].isWords()) break
+            if (widths != null && pages == null) {
+                val label = lines[at].first().text.let(LOAN_LABELS::find)?.value
+                if (label != null && !labels.add(label)) break
+            }
             if (!lines[at].isWords()) hasNumbers = true
             add(at++)
         }
@@ -359,8 +383,8 @@ private val KNOWN_WORDS =
     study tax taxes term to total track variable year yearly years
     אחוזי בפיגור בפועל בסיסית גובה דוגמה דוגמא הבא הבאה החזרים הלוואות ההחזר החודשי הנוכחי המקורי
     הפירעון הפרעון הקרן הריבית התשלום חלק יתרות כולל לא לוח לפירעון לפרעון מדדית משוערכת
-    מוקדם מקורי מקורית משתנה מצב מרווח נוכחי נוכחית נספח נקובה סופית סכומים עדכון עוגן עמלות עמלת
-    פיגור פיגורים פירוט פירעון פרעון צמודה צמודים קבוע קרנות ריכוז שולם ששולמו שינוי שיעורי
+    מוקדם מקורי מקורית משתנה מצב מרווח נוכחי נוכחית נספח נקובה סופית סכומים עדכון עמלות עמלת
+    פיגור פיגורים פירוט פירעון פרעון צמודה צמודים קבוע קרנות ריכוז ששולמו שינוי שיעורי
     תאריכים תיאור תת arrears change current early fee interests margin next penalty
     sub summary
     """.trim().split(Regex("\\s+")).toSet()
@@ -369,7 +393,12 @@ private val KNOWN_WORDS =
 internal fun isOnlyTitle(text: String): Boolean =
     labelKey(text).split(" ").all { it in KNOWN_WORDS || it.none(Char::isLetter) }
 
-private val WORD = Regex("[\\p{L}\"״”'׳]+")
+/** With its vowels, or each letter of a pointed name would be a word. */
+private val WORD = Regex("[\\p{L}\\p{M}\"״”'׳]+")
+private val DIGIT = Regex("\\d")
+
+/** As in `P + 1%`. Any other letter may be of a name that's printed with one to a box. */
+private const val PRIME = "p"
 private const val DESCRIBED_LINES = 120
 
 /** Rows that are built the same say it once more, and so do the first of them. */
@@ -387,12 +416,12 @@ private fun masked(text: String): String = text.replace(WORD) { match ->
     val word = labelKey(match.value)
     // By itself it's the name of a bank.
     val isBank = word == "לאומי" && !text.take(match.range.first).trimEnd().endsWith("ביטוח")
-    if ((word in KNOWN_WORDS && !isBank) || word.length == 1) {
+    if ((word in KNOWN_WORDS && !isBank) || word == PRIME) {
         match.value
     } else {
         "x".repeat(match.value.length)
     }
-}.replace(Regex("\\d"), "9")
+}.replace(DIGIT, "9")
 
 private val VALUE = Regex("[-+]?[₪$€£%]? ?9[9,./:-]*[₪$€£%]?")
 
@@ -426,7 +455,9 @@ private fun Paper.describedLines(isShown: (PaperLine) -> Boolean): List<String> 
         if (skipped > 0) described += "($skipped …)"
         skipped = 0
     }
-    lines.forEachIndexed { at, line ->
+    for ([at, line] in lines.withIndex()) {
+        // Enough to tell that there are too many.
+        if (described.size > DESCRIBED_LINES) return described
         val on = pages?.get(at)
         if (on != page) {
             flush()

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,6 +34,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -172,7 +174,7 @@ private fun PageChoice(
     val picture by produceState<ImageBitmap?>(null, number) { value = draw(number) }
     val colors = MaterialTheme.colorScheme
     OutlinedCard(
-        modifier = Modifier.toggleable(
+        modifier = Modifier.clip(CardDefaults.outlinedShape).toggleable(
             isChosen,
             enabled = isEnabled,
             role = Role.Checkbox,

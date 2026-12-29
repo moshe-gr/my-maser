@@ -1,8 +1,11 @@
 package com.example.mymaser.finance.paper
 
 import com.example.mymaser.finance.statement.DateOrder
+import com.example.mymaser.finance.statement.datesIn
 import com.example.mymaser.finance.statement.mayBeTransaction
 import com.example.mymaser.finance.statement.parseMoney
+import com.example.mymaser.finance.statement.readDate
+import java.time.LocalDate
 import kotlin.math.abs
 
 /** The loans of a paper's tables, and what it says they come to. */
@@ -10,7 +13,11 @@ internal class Tracks(
     val loans: List<ReadLoan>,
     val total: Long?,
     /** One of them has another balance in another table, as of another day. */
-    val hasOtherBalances: Boolean = false
+    val hasOtherBalances: Boolean = false,
+    /** The day of the balances, when there are some of other days too. */
+    val day: LocalDate? = null,
+    /** How many more its tables tell of, without what's owed. */
+    val missing: Int = 0
 )
 
 /** What a loan has beside its name and balance, which words under the table don't. */
@@ -29,11 +36,6 @@ private val PARTS = listOf(
     LoanField.Fee,
     LoanField.Arrears
 )
-
-/** Amounts of a row are each rounded by themselves. */
-private const val ROUNDED = 3L
-
-private fun isNear(one: Long, other: Long) = abs(one - other) <= ROUNDED
 
 /** What a table's rows say of its loans. */
 private enum class TableKind {
@@ -62,13 +64,45 @@ private fun kindOf(columns: List<LoanField>): TableKind? {
     }
 }
 
-private class TrackTable(
-    val kind: TableKind,
+/** The rows of a table up to one of its totals, or after the last of them. */
+private class TablePart(
     val loans: List<ReadLoan>,
     val total: Long?,
-    /** The line after its last one. */
-    val end: Int
-)
+    /** What its rows of fees and the like come to, which a later total may have in it. */
+    val others: Long
+) {
+    val sum: Long get() = loans.sumOf { it.balance ?: 0L }
+}
+
+private class TrackTable(val kind: TableKind, val parts: List<TablePart>, val day: LocalDate?) {
+    val loans: List<ReadLoan> = parts.flatMap { it.loans }
+    val sum: Long get() = loans.sumOf { it.balance ?: 0L }
+
+    /** One that its rows don't come to, with others before it or after: some of them weren't read. */
+    private val larger: Long? = parts.indices.mapNotNull { at ->
+        val before = parts.take(at + 1)
+        val sums = listOf(parts[at].sum, before.sumOf { it.sum })
+        val others = before.sumOf { it.others }
+        parts[at].total?.takeIf { total ->
+            at > 0 && total > sums.max() && sums.none {
+                isNear(it, total) || isNear(it + others, total)
+            }
+        }
+    }.maxOrNull()
+
+    /** What it says that its own loans come to, if it says so of all of them. */
+    val total: Long? = run {
+        val totals = parts.map { it.total }
+        val withLoans = parts.filter { it.loans.isNotEmpty() }
+        when {
+            parts.size == 1 -> totals.single()
+            larger != null -> larger
+            totals.any { it != null && isNear(it, sum) } -> sum
+            withLoans.any { it.total == null } -> null
+            else -> withLoans.sumOf { it.total ?: 0L }
+        }
+    }
+}
 
 /** Whether there's a name and an amount, which may be a whole number or unread. */
 private fun PaperLine.hasNamedAmount(): Boolean = any { WORD_LETTERS.containsMatchIn(it.text) } &&
@@ -77,58 +111,94 @@ private fun PaperLine.hasNamedAmount(): Boolean = any { WORD_LETTERS.containsMat
 /** How far over a table its heading may be. */
 private const val HEADING_LINES = 4
 private val OWED = Regex("(?<!\\p{L})[בהול]{0,2}יתר(?:ה|ת|ות)(?!\\p{L})|\\b(?:balances?|owed)\\b")
-private val PAID = Regex("ששול|שולמ|תשלומים|\\bpaid\\b|\\bpayments\\b")
+private val PAID = Regex("ששול|שול[מם]|תשלומים|\\bpaid\\b|\\bpayments\\b")
+private val AS_OF = Regex("(?<!\\p{L})(?:ליום|לתאריך)(?!\\p{L})|\\bas of\\b")
 
-/** Whether the last heading over the line [at] says it's what's owed and not paid. */
-private fun Paper.isUnderBalances(at: Int): Boolean =
+private fun isOfPaid(text: String): Boolean =
+    PAID.containsMatchIn(text.lowercase()) && !OWED.containsMatchIn(text.lowercase())
+
+/** The lines right over the line [at] that aren't of a table, the nearest first. */
+private fun Paper.headingsOver(at: Int): List<String> =
     (at - 1 downTo maxOf(0, at - HEADING_LINES)).takeWhile { !isRow(it) }
         .map { texts[it].lowercase() }
-        .firstOrNull { OWED.containsMatchIn(it) || PAID.containsMatchIn(it) }
-        ?.let { OWED.containsMatchIn(it) && !PAID.containsMatchIn(it) } == true
+
+/** Whether the last heading over the line [at] says it's what's owed and not paid. */
+private fun Paper.isUnderBalances(at: Int): Boolean = headingsOver(at)
+    .firstOrNull { OWED.containsMatchIn(it) || PAID.containsMatchIn(it) }
+    ?.let { OWED.containsMatchIn(it) && !PAID.containsMatchIn(it) } == true
+
+private fun onlyDayIn(heading: String, order: DateOrder): LocalDate? =
+    datesIn(listOf(heading)).mapNotNull { readDate(it, order) }.distinct().singleOrNull()
 
 /**
- * What's owed by a row of [values]. Beside only the principal, an index may have added to it, and
- * the row's own total counts when it's just what its parts come to.
+ * What's owed by a row or a list of [values]. Beside only the principal, an index may have added to
+ * it or taken off it, and the total counts when it's just what its parts come to. Null when it
+ * can't be told. A part with the balance's own sign adds to it, as some papers print what's owed
+ * with a minus.
  */
-private fun owedBy(values: Map<LoanField, String>, isPrincipal: Boolean): Long? {
-    fun money(field: LoanField) = values[field]?.let(::parseMoney)?.minor?.let(::abs)
-    val balance = money(LoanField.Balance) ?: return null
+internal fun owedBy(values: Map<LoanField, String>, isPrincipal: Boolean): Long? {
+    val printed = values[LoanField.Balance]?.let(::parseMoney)?.minor ?: return null
+
+    fun money(field: LoanField) =
+        values[field]?.let(::parseMoney)?.minor?.let { if (printed < 0) -it else it }
+    val balance = abs(printed)
     val parts = PARTS.mapNotNull(::money)
     val total = money(LoanField.Total)
-    return when {
+    val owed = when {
         total != null && parts.isNotEmpty() && isNear(balance + parts.sum(), total) -> total
-        isPrincipal -> balance + (money(LoanField.LinkageAmount) ?: 0L)
-        else -> balance
+        !isPrincipal || LoanField.LinkageAmount !in values -> balance
+        else -> money(LoanField.LinkageAmount)?.let { balance + it }
     }
+    return owed?.takeIf { it >= 0 }
 }
 
-/**
- * The table under [header]: a loan or a track in each row, up to its total or to the next titles.
- * One whose balance can't be read is still a loan.
- */
-private fun Paper.trackTable(
-    header: PaperHeader<LoanField>,
-    kind: TableKind,
-    order: DateOrder
-): TrackTable {
-    var end = header.firstRow
-    while (end < lines.size && headerAt(end, LOAN_LABELS) { kindOf(it) != null } == null) {
-        if (lines[end++].isTotal()) break
-    }
-    val rows = (header.firstRow until end).associateWith { at ->
-        if (isInPlace(header, at)) header.row(lines[at]) else emptyMap()
-    }
-    // The interest may be how much it comes to, and then small amounts of it aren't rates.
-    val isAmount = LoanField.InterestLinkage in header.columns || rows.values.any { row ->
-        row[LoanField.Rate]?.let { parseMoney(it) != null && rateIn(it) == null } == true
-    }
-    val isPrincipal = header.titles.any { [title, field] ->
+/** What every debt is, whichever sign it's printed with. */
+private fun debtIn(text: String?): Long? = text?.let(::parseMoney)?.minor?.let(::abs)
+
+/** So much under the title of the interest is no percentage. */
+private const val LEAST_AMOUNT = 100_00L
+private const val PERCENT = '%'
+
+/** What a row under the titles tells of a loan. */
+private class TrackRow(val loan: ReadLoan, val columns: Set<LoanField>, val hasBalance: Boolean)
+
+/** Reads the rows under the titles of [header], a loan or a track in each. */
+private class TrackRows(
+    private val paper: Paper,
+    private val header: PaperHeader<LoanField>,
+    private val kind: TableKind,
+    private val order: DateOrder,
+    /** The line of the next titles, or after the last one. */
+    end: Int
+) {
+    private val isPrincipal = header.titles.any { [title, field] ->
         field == LoanField.Balance && isPrincipalOnly(title.text)
     }
-    val loans = mutableListOf<ReadLoan>()
-    var total: Long? = null
 
-    fun valuesOf(row: Map<LoanField, String>): Map<LoanField, String> = buildMap {
+    /** The interest may be how much it comes to, and then small amounts of it aren't rates. */
+    private val isAmount: Boolean
+
+    init {
+        val places = header.firstRow until end
+        val total = places.firstOrNull { paper.lines[it].isTotal() }
+        val rows = places.filter { total == null || it <= total }.map(::cellsAt)
+        isAmount = LoanField.InterestLinkage in header.columns || rows.any { row ->
+            val text = row[LoanField.Rate] ?: return@any false
+            debtIn(text)?.let { it >= LEAST_AMOUNT || ',' in text } == true ||
+                (
+                    kind == TableKind.Parts && PERCENT !in text && addsUp(row, true) &&
+                        !addsUp(row, false)
+                    )
+        }
+    }
+
+    private fun cellsAt(at: Int): Map<LoanField, String> =
+        if (paper.isInPlace(header, at)) header.row(paper.lines[at]) else emptyMap()
+
+    private fun valuesOf(
+        row: Map<LoanField, String>,
+        isAmount: Boolean = this.isAmount
+    ): Map<LoanField, String> = buildMap {
         row.forEach { [field, text] ->
             val now = when {
                 field == LoanField.Rate && isAmount -> LoanField.InterestAmount
@@ -138,127 +208,212 @@ private fun Paper.trackTable(
             if (isLoanValue(now, text)) put(now, text)
         }
     }
-    for ([at, row] in rows) {
-        val line = lines[at]
+
+    /** Whether the row's own total is what its parts come to. */
+    private fun addsUp(row: Map<LoanField, String>, isAmount: Boolean): Boolean {
+        val values = valuesOf(row, isAmount)
+        val total = debtIn(values[LoanField.Total]) ?: return false
+        return owedBy(values, isPrincipal = false)?.let { isNear(it, total) } == true
+    }
+
+    fun totalAt(at: Int): Long? {
+        val values = valuesOf(cellsAt(at))
+        return if (kind == TableKind.Parts) {
+            debtIn(values[LoanField.Total])
+        } else {
+            owedBy(values, isPrincipal)
+        }
+    }
+
+    /** The amount of a line that's named as something else than a loan, such as a fee. */
+    fun otherAt(at: Int): Long? {
+        val row = cellsAt(at)
+        val field = row.values.firstNotNullOfOrNull { LOAN_LABELS.find(it)?.value }
+        return if (field == null || field in NAMING) null else debtIn(row[LoanField.Balance])
+    }
+
+    fun rowAt(at: Int): TrackRow? {
+        if (!paper.isInPlace(header, at)) return shiftedAt(at)
+        val row = cellsAt(at)
         val values = valuesOf(row)
-        if (line.isTotal()) {
-            total = owedBy(values, isPrincipal)
-            continue
-        }
-        if (!isInPlace(header, at)) {
-            if (kind != TableKind.Balances) continue
-            // Only its name is surely what it is. In print, a Hebrew line begins at its right end.
-            val start = if (isPrinted && hasHebrew) line.last() else line.first()
-            val name = start.text.takeIf(WORD_LETTERS::containsMatchIn)?.let(::loanNameIn)
-            // It may have no more than a balance beside that.
-            val isLoan = isShifted(header, at) ||
-                (isOfOtherFrame(header, at) && line.hasNamedAmount())
-            if (isLoan) loans += ReadLoan(name)
-            continue
-        }
         // A number may be printed where the names are.
         val number = row[LoanField.Name]?.takeIf {
             LoanField.Name !in values && LoanField.Number !in values && digitsOf(it) != null
         }?.let { mapOf(LoanField.Number to it) }.orEmpty()
         val found = values + number
         val isNamed = NAMING.any { it in found }
+        val isUnread = row[LoanField.Balance]?.let(::isUnreadable) == true
         val isLoan = when (kind) {
             TableKind.Balances -> if (LoanField.Balance in values) {
                 values.size > 1
             } else {
-                isNamed && (
-                    row[LoanField.Balance]?.let(::isUnreadable) == true ||
-                        TRACK_DETAILS.any { it in found }
-                    )
+                isNamed && (isUnread || TRACK_DETAILS.any { it in found })
             }
 
-            // Nothing but its sum tells that these are its parts.
-            TableKind.Parts -> isNamed && owedBy(values, isPrincipal = false) ==
-                values[LoanField.Total]?.let(::parseMoney)?.minor
+            TableKind.Parts -> isNamed && LoanField.Balance in found
 
             TableKind.Details -> isNamed && MORE_DETAILS.any { it in found }
         }
-        if (!isLoan) continue
+        if (!isLoan) return null
         val loan = loanOf(found.map { [field, text] -> Labeled(field, 0, text, at) }, order)
-        loans += loan.copy(balance = owedBy(values, isPrincipal))
+        val balance = when {
+            // Nothing but its sum tells that these are its parts.
+            kind == TableKind.Parts ->
+                debtIn(values[LoanField.Total]).takeIf { addsUp(row, isAmount) }
+
+            else -> owedBy(values, isPrincipal)
+        }
+        return TrackRow(
+            loan.copy(balance = balance),
+            found.keys,
+            hasBalance = LoanField.Balance in found || isUnread
+        )
     }
-    return TrackTable(kind, loans, total, end)
+
+    /** Only its name is surely what it is. In print, a Hebrew line begins at its right end. */
+    private fun shiftedAt(at: Int): TrackRow? {
+        if (kind != TableKind.Balances) return null
+        val line = paper.lines[at]
+        val start = if (paper.isPrinted && paper.hasHebrew) line.last() else line.first()
+        val name = start.text.takeIf(WORD_LETTERS::containsMatchIn)?.let(::loanNameIn)
+        // It may have no more than a balance beside that.
+        val isLoan = paper.isShifted(header, at) ||
+            (paper.isOfOtherFrame(header, at) && line.hasNamedAmount())
+        if (!isLoan) return null
+        val columns = if (name == null) emptySet() else setOf(LoanField.Name)
+        return TrackRow(ReadLoan(name), columns, hasBalance = true)
+    }
 }
 
-/**
- * The loan's number that's printed between the lines [from] and [until], as over a table that is
- * of that loan alone.
- */
-private fun Paper.numberOver(from: Int, until: Int, numbers: List<Labeled<LoanField>>): String? =
-    numbers.lastOrNull { it.line in from until until }?.let { digitsOf(it.text) }
-
-/** What [this] doesn't say and [other] does, when nothing they both say differs but the balance. */
-private fun ReadLoan.with(other: ReadLoan) = copy(
-    name = name ?: other.name,
-    lastDigits = lastDigits ?: other.lastDigits,
-    balance = balance ?: other.balance,
-    yearlyRate = yearlyRate ?: other.yearlyRate,
-    payment = payment ?: other.payment,
-    isLinked = isLinked || other.isLinked,
-    borrowed = borrowed ?: other.borrowed,
-    paidBack = paidBack ?: other.paidBack,
-    total = total ?: other.total,
-    count = count ?: other.count,
-    firstDay = firstDay ?: other.firstDay,
-    lastDay = lastDay ?: other.lastDay,
-    nextRateDay = nextRateDay ?: other.nextRateDay
+/** What a track or a loan is called, and what else is under a table isn't. */
+private val TRACK_NAME = Regex(
+    "קבוע|פריים|משתנ|צמוד|מסלול|הלוו?אה|\\b(?:fixed|prime|variable|tracks?|loan)\\b",
+    RegexOption.IGNORE_CASE
 )
 
-private fun isSame(one: Any?, other: Any?) = one == null || other == null || one == other
+/** A row with at least so many columns that all of the others have too is one of them. */
+private const val MIN_COMMON_COLUMNS = 3
 
-/** Whether [other], out of another table, may be the same loan by its name and its number. */
-private fun ReadLoan.mayBe(other: ReadLoan): Boolean =
-    isSame(name?.let(::labelKey), other.name?.let(::labelKey)) &&
-        isSame(lastDigits, other.lastDigits) &&
-        ((name != null && other.name != null) || (lastDigits != null && other.lastDigits != null))
-
-/** Whether they surely are: tracks of two loans may have one name, but not one number too. */
-private fun ReadLoan.isSurely(other: ReadLoan): Boolean =
-    mayBe(other) && isSame(yearlyRate, other.yearlyRate) &&
-        (balance == other.balance || (lastDigits != null && lastDigits == other.lastDigits))
+/** Whether a row after a total is one more loan, by the columns that each row [before] has. */
+private fun TrackRow.isLike(before: List<TrackRow>): Boolean {
+    if (!hasBalance) return false
+    if (LoanField.Number in columns || loan.name?.let(TRACK_NAME::containsMatchIn) == true) {
+        return true
+    }
+    val common = before.map { it.columns }.reduceOrNull { all, one -> all intersect one }.orEmpty()
+    return common.size >= MIN_COMMON_COLUMNS && columns.containsAll(common)
+}
 
 /**
- * These with what [more] says of them, each of its loans told by its number or its name. Those that
- * aren't here yet are added when they [areLoans], and otherwise there's nothing to add them by.
+ * The tables under [header], up to the next titles: a loan or a track in each row, also after a
+ * total, as each loan or page may have its own. What's no track may come after one too, so there a
+ * row has to be like those before. A heading of another day begins another table under the same
+ * titles. [numbers] are what the paper calls the loans, each for the rows that come after it, from
+ * the line [from] on. The titles begin at the line [titlesAt].
  */
-private fun List<ReadLoan>.joined(more: List<ReadLoan>, areLoans: Boolean): List<ReadLoan> {
-    val loans = toMutableList()
-    more.forEach { loan ->
-        // Only those that were there before, as each row of one table is a loan of its own.
-        val known = indices.filter { at ->
-            if (areLoans) this[at].isSurely(loan) else this[at].mayBe(loan)
-        }
-        val alike = more.count { it.mayBe(loan) }
-        val one = known.singleOrNull()?.takeIf { alike == 1 }
-            ?: known.singleOrNull { this[it].balance != null && this[it].balance == loan.balance }
-        when {
-            one != null -> loans[one] = loans[one].with(loan)
-            areLoans -> loans += loan
-        }
+private fun Paper.tablesUnder(
+    header: PaperHeader<LoanField>,
+    kind: TableKind,
+    order: DateOrder,
+    titlesAt: Int,
+    from: Int,
+    numbers: List<Labeled<LoanField>>
+): Pair<List<TrackTable>, Int> {
+    val top = header.firstRow
+    val end = (top until lines.size)
+        .firstOrNull { at -> headerAt(at, LOAN_LABELS) { kindOf(it) != null } != null }
+        ?: lines.size
+    val reader = TrackRows(this, header, kind, order, end)
+    val isNumbered = LoanField.Number in header.columns
+
+    // As over a table that is of that loan alone.
+    fun numberFor(at: Int) = if (isNumbered) {
+        null
+    } else {
+        numbers.lastOrNull { it.line in from until at }?.let { digitsOf(it.text) }
     }
-    return loans
+    val tables = mutableListOf<TrackTable>()
+    val parts = mutableListOf<TablePart>()
+    val rows = mutableListOf<TrackRow>()
+    var loans = mutableListOf<ReadLoan>()
+    var others = 0L
+    var day = headingsOver(titlesAt).firstNotNullOfOrNull { onlyDayIn(it, order) }
+
+    fun endPart(total: Long?) {
+        parts += TablePart(loans, total, others)
+        loans = mutableListOf()
+        others = 0L
+    }
+
+    fun endTable() {
+        if (loans.isNotEmpty() || parts.isEmpty()) endPart(null)
+        tables += TrackTable(kind, parts.toList(), day)
+        parts.clear()
+    }
+    var at = top
+    while (at < end) {
+        val line = lines[at]
+        val isAfterTotal = parts.isNotEmpty() || tables.isNotEmpty()
+        // Titles that aren't understood, or what was paid.
+        val isTitles = line.size > 1 && line.isWords() && line.none { isUnreadable(it.text) }
+        if (isTitles && (isAfterTotal || line.isTotal())) break
+        if (isAfterTotal && (line.isTotal() || !isRow(at)) && isOfPaid(texts[at])) break
+        val heading = texts[at].lowercase().takeIf { isAfterTotal && !isRow(at) }
+            ?.takeIf { OWED.containsMatchIn(it) || AS_OF.containsMatchIn(it) }
+        val other = heading?.let { onlyDayIn(it, order) }?.takeIf { it != day }
+        if (other != null) {
+            endTable()
+            day = other
+        } else if (line.isTotal()) {
+            endPart(reader.totalAt(at))
+        } else {
+            val row = reader.rowAt(at)
+            val extra = if (isAfterTotal) reader.otherAt(at) else null
+            when {
+                extra != null -> others += extra
+
+                row != null && (!isAfterTotal || row.isLike(rows)) -> {
+                    rows += row
+                    loans += row.loan
+                        .copy(lastDigits = row.loan.lastDigits ?: numberFor(at))
+                }
+            }
+        }
+        at++
+    }
+    endTable()
+    return tables to at
 }
+
+/** Those of parts that never add up tell only which loans there are. */
+private fun TrackTable.withoutWrongParts(): TrackTable =
+    if (kind != TableKind.Parts || loans.any { it.balance != null }) {
+        this
+    } else {
+        val named = loans.map { ReadLoan(it.name, it.lastDigits) }
+        TrackTable(TableKind.Details, listOf(TablePart(named, null, 0L)), day)
+    }
 
 /** The amounts of the lines that say what all of it comes to, wherever they're printed. */
 private fun Paper.totalAmounts(): List<Long> = lines.filter { it.isTotal() }
-    .flatMap { line -> line.mapNotNull { parseMoney(amountIn(it.text))?.minor?.let(::abs) } }
+    .flatMap { line -> line.mapNotNull { debtIn(amountIn(it.text)) } }
 
 private val AFTER_COLON = Regex("^[^:]*: *")
 
 private fun amountIn(text: String): String =
     if (WORD_LETTERS.containsMatchIn(text)) text.replace(AFTER_COLON, "") else text
 
+/** Far more rows than there may be tracks, and too many to hold each against all others. */
+private const val MAX_JOINED = 300
+
 /**
  * The loans of all of the tables, as a mortgage's report may have one for each track, or one for
  * their balances and another for their terms. Null when there's none that says what's owed.
+ * [numbers] are those of loans that the paper has beside a label.
  */
-internal fun Paper.trackTables(order: DateOrder): Tracks? {
-    val numbers = labeled(LOAN_LABELS, ::isLoanValue).filter { it.field == LoanField.Number }
+internal fun Paper.trackTables(order: DateOrder, numbers: List<Labeled<LoanField>>): Tracks? {
+    // The whole mortgage's own doesn't tell one of its tracks from another.
+    val [ofAll, ofLoans] = numbers.partition { isOfWholeMortgage(it) }
     val tables = mutableListOf<TrackTable>()
     var from = 0
     var at = 0
@@ -269,52 +424,49 @@ internal fun Paper.trackTables(order: DateOrder): Tracks? {
             at++
             continue
         }
-        val table = trackTable(header, kind, order)
-        val number = if (LoanField.Number in header.columns) {
-            null
-        } else {
-            numberOver(from, at, numbers)
-        }
+        val [under, end] = tablesUnder(header, kind, order, at, from, ofLoans)
         if (kind != TableKind.Parts || isUnderBalances(at)) {
-            tables += TrackTable(
-                kind,
-                table.loans.map { it.copy(lastDigits = it.lastDigits ?: number) },
-                table.total,
-                table.end
-            )
+            tables += under.map { it.withoutWrongParts() }
         }
-        at = table.end
+        at = end
         from = header.firstRow
     }
     val [details, balances] = tables.filter { it.loans.isNotEmpty() }
         .partition { it.kind == TableKind.Details }
     if (balances.isEmpty()) return null
-    val loans = balances.drop(1).fold(balances.first().loans) { all, table ->
-        all.joined(table.loans, areLoans = true)
+    if (balances.sumOf { it.loans.size } > MAX_JOINED) {
+        return Tracks(balances.flatMap { it.loans }, total = null)
     }
-    val all = details.fold(loans) { known, table -> known.joined(table.loans, areLoans = false) }
-    val hasOthers = balances.drop(1).any { table ->
-        table.loans.any { loan ->
-            all.any {
-                it.isSurely(loan) && it.balance != null && loan.balance != null &&
-                    !isNear(it.balance, loan.balance)
-            }
-        }
-    }
-    return Tracks(all, totalOf(balances, all.sumOf { it.balance ?: 0L }), hasOthers)
+    val printed = balances.flatMap { table -> table.parts.mapNotNull { it.total } } +
+        totalAmounts()
+    val joined = joinedTracks(balances.map { OwedTable(it.loans, it.day) }, printed)
+    val loans = details.fold(joined.loans) { known, table -> known.withDetails(table.loans) }
+    val number = ofAll.mapNotNull { digitsOf(it.text) }.distinct().singleOrNull()
+    return Tracks(
+        loans.singleOrNull()?.let { listOf(it.copy(lastDigits = it.lastDigits ?: number)) }
+            ?: loans,
+        total = if (joined.hasOtherBalances) null else totalOf(balances, joined, printed),
+        hasOtherBalances = joined.hasOtherBalances,
+        day = joined.day,
+        missing = details.maxOfOrNull { loans.missingOf(it.loans) } ?: 0
+    )
 }
 
 /**
- * What the paper says that its loans come to, which is [sum] when they're all here. A total under
- * one table of several may be of that table alone, and then it says nothing of the others.
+ * What the paper says that its loans come to, which is their sum when they're all here. A total
+ * under one table of several may be of that table alone, and then it says nothing of the others.
  */
-private fun Paper.totalOf(tables: List<TrackTable>, sum: Long): Long? {
-    val totals = tables.mapNotNull { it.total }
-    if (tables.size == 1) return totals.singleOrNull()
-    (totals + totalAmounts()).firstOrNull { isNear(it, sum) }?.let { return sum }
-    if (totals.size == tables.size) return totals.sum()
-    return tables.firstNotNullOfOrNull { table ->
-        table.total?.takeIf { total -> !isNear(total, table.loans.sumOf { it.balance ?: 0L }) }
+private fun totalOf(tables: List<TrackTable>, joined: JoinedTracks, printed: List<Long>): Long? {
+    // One that's only printed again adds nothing.
+    val counted = tables.filterIndexed { at, _ -> joined.added[at] > 0 }
+    if (counted.size == 1) return counted.single().total
+    if (printed.any { isNear(it, joined.sum) }) return joined.sum
+    val isWhole = tables.indices.all { at ->
+        joined.added[at] == 0 || joined.added[at] == tables[at].loans.size
+    }
+    if (isWhole && counted.all { it.total != null }) return counted.sumOf { it.total ?: 0L }
+    return counted.firstNotNullOfOrNull { table ->
+        table.total?.takeIf { !isNear(it, table.sum) }
     }
 }
 
@@ -348,26 +500,48 @@ internal fun Paper.tracksBesideEachOther(order: DateOrder): Tracks? {
                 LOAN_LABELS.find(title.text) != null && rest.size <= names.size
             } == true
         }
-        // A value whose track can't be told would be another's.
-        val isAligned = !isPicture || widths.subList(at, at + rows.size).distinct().size == 1
-        if (rows.size <= MIN_SIDE_LINES || !isAligned) return@forEach
+        if (rows.size <= MIN_SIDE_LINES) return@forEach
         val found = names.map { mutableListOf<Labeled<LoanField>>() }
+        // How well the label of a balance that can't be read is known, for each track.
+        val unread = MutableList<Int?>(names.size) { null }
         rows.forEachIndexed { index, line ->
             val [title, rest] = labelAndRest(line) ?: return@forEachIndexed
             val field = LOAN_LABELS.find(title.text) ?: return@forEachIndexed
+
+            fun cannotRead(track: Int) {
+                if (field.value == LoanField.Balance) {
+                    unread[track] = minOf(field.index, unread[track] ?: field.index)
+                }
+            }
+            // With a cell left out, a value whose track can't be told would be another's.
+            if (isPicture && widths[at + index] != widths[at]) {
+                names.indices.forEach(::cannotRead)
+                return@forEachIndexed
+            }
             rest.forEach { cell ->
                 val track = names.indices.minBy { names[it].distanceTo(cell) }
                 if (names[track].distanceTo(cell) > MAX_SIDE_DISTANCE) return null
                 if (isLoanValue(field.value, cell.text)) {
                     found[track] += Labeled(field.value, field.index, cell.text, at + index)
+                } else if (isUnreadable(cell.text)) {
+                    cannotRead(track)
                 }
             }
         }
-        val loans = names.indices.map { track -> names[track] to loanOf(found[track], order) }
-        val [totals, tracks] = loans.partition { [name, _] -> name.isTotalTitle() }
-        if (tracks.size < MIN_SIDE_TRACKS || tracks.any { it.second.balance == null }) {
-            return@forEach
+        val loans = names.indices.map { track ->
+            val balance = found[track].filter { it.field == LoanField.Balance }
+                .minOfOrNull { it.rank }
+            // Another one that can be read may be less, as of the principal alone.
+            val isUnread = unread[track]?.let { balance == null || it < balance } == true
+            val loan = loanOf(found[track], order)
+            names[track] to if (isUnread) loan.copy(balance = null) else loan
         }
+        val [totals, tracks] = loans.partition { [name, _] -> name.isTotalTitle() }
+        val areLoans = tracks.size >= MIN_SIDE_TRACKS && names.indices.all { track ->
+            names[track].isTotalTitle() || unread[track] != null ||
+                found[track].any { it.field == LoanField.Balance }
+        }
+        if (!areLoans) return@forEach
         // In Hebrew the first track is the one on the right.
         val inOrder = if (isPrinted && hasHebrew) tracks.asReversed() else tracks
         return Tracks(inOrder.map { it.second }, totals.singleOrNull()?.second?.balance)

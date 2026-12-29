@@ -80,9 +80,10 @@ private fun readPdf(
     // A loan's report has pages of explanations, so it's still read, saying which page is missing.
     val cells = content?.takeUnless { it.isPartial && unread.isEmpty() }
         ?.let { cellsOf(it.glyphs) }.orEmpty()
-        .takeUnless { unread.isNotEmpty() && paperOf(it).findLoans() == null }.orEmpty()
+    val paper = paperOf(cells)
+    val isUsable = unread.isEmpty() || paper.findLoans() != null
     // With hardly any text, the pages are pictures.
-    if (cells.size < MIN_PDF_CELLS) {
+    if (cells.size < MIN_PDF_CELLS || !isUsable) {
         return StatementRead.Failed(
             if (opened is PdfOpen.NotLocked) {
                 StatementRead.Reason.Picture
@@ -93,7 +94,6 @@ private fun readPdf(
     }
     // Android can't draw one with a password.
     val pages = if (opened is PdfOpen.NotLocked) opened.pages else 0
-    val paper = paperOf(cells)
     return pdfTable(cells).copy(
         printed = paper,
         emptyPages = unread,
