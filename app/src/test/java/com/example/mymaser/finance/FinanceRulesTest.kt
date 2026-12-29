@@ -6,11 +6,15 @@ import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.FinanceSnapshot
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
+import com.example.mymaser.finance.domain.Category
+import com.example.mymaser.finance.domain.CategoryFlow
 import com.example.mymaser.finance.domain.PasswordProblem
+import com.example.mymaser.finance.domain.PeriodKind
 import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
-import com.example.mymaser.finance.domain.TxnDirection
 import com.example.mymaser.finance.domain.TxnFilter
+import com.example.mymaser.finance.domain.TxnOrder
+import com.example.mymaser.finance.domain.TxnPeriod
 import com.example.mymaser.finance.domain.accountFor
 import com.example.mymaser.finance.domain.checkBackupPassword
 import com.example.mymaser.finance.domain.filterTxns
@@ -24,6 +28,7 @@ import com.example.mymaser.inApp
 import java.io.File
 import java.lang.reflect.ParameterizedType
 import java.time.LocalDate
+import java.time.YearMonth
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -148,15 +153,82 @@ class FinanceRulesTest {
             txn(3, -4_000, "Shop").copy(note = "A Gift")
         ).map { SearchableTxn(SortedTxn(it, StatementKind.Bank, null)) }
 
-        fun ids(filter: TxnFilter) = filterTxns(txns, filter).flatMap { it.txns }.map { it.txn.id }
+        fun ids(filter: TxnFilter) =
+            filterTxns(txns, filter, DAY).flatMap { it.txns }.map { it.txn.id }
         assertEquals(listOf(1L), ids(TxnFilter(text = "electric  comp")))
         assertEquals(listOf(1L, 3L), ids(TxnFilter(text = "40")))
         assertEquals(listOf(1L), ids(TxnFilter(text = "40.5")))
         assertEquals(listOf(3L), ids(TxnFilter(text = "gift")))
         assertEquals(listOf(2L), ids(TxnFilter(text = "9,000.00")))
-        assertEquals(listOf(2L), ids(TxnFilter(direction = TxnDirection.In)))
-        assertTrue(ids(TxnFilter(accountId = 2)).isEmpty())
-        assertEquals(listOf(DAY.plusDays(1), DAY), filterTxns(txns, TxnFilter()).map { it.day })
+        assertEquals(listOf(2L), ids(TxnFilter(flows = setOf(CategoryFlow.In))))
+        assertTrue(ids(TxnFilter(accounts = setOf(2))).isEmpty())
+        assertEquals(
+            listOf(DAY.plusDays(1), DAY),
+            filterTxns(txns, TxnFilter(), DAY).map { it.day }
+        )
+    }
+
+    @Test
+    fun `filters narrow down together, each by any of what's chosen in it`() {
+        fun sorted(id: Long, amount: Long, category: Category?, day: LocalDate = DAY) =
+            SortedTxn(txn(id, amount, "Name", day), StatementKind.Bank, category)
+        val paid = sorted(1, -30_000, Category.CardPayment).copy(counted = 0)
+        val parts = sorted(2, -10_000, Category.HomeGoods).let {
+            it.copy(txn = it.txn.copy(installment = 2, installments = 3))
+        }
+        val txns = listOf(
+            sorted(3, 900_000, Category.Salary, DAY.plusDays(1)),
+            paid,
+            parts,
+            sorted(4, -50_000, null),
+            sorted(5, -20_000, Category.OtherTransfer, DAY.minusYears(1))
+        ).map(::SearchableTxn)
+
+        fun ids(filter: TxnFilter) =
+            filterTxns(txns, filter, DAY).flatMap { it.txns }.map { it.txn.id }
+        assertEquals(listOf(2L, 4L), ids(TxnFilter(flows = setOf(CategoryFlow.Out))))
+        // What another line stands for is in no total, whatever it's for.
+        assertEquals(listOf(1L), ids(TxnFilter(flows = setOf(CategoryFlow.Neither))))
+        assertEquals(
+            listOf(4L, 5L),
+            ids(TxnFilter(categories = setOf(null, Category.OtherTransfer)))
+        )
+        assertEquals(listOf(1L, 4L, 5L), ids(TxnFilter(atLeast = 20_000, atMost = 50_000)))
+        assertEquals(listOf(2L), ids(TxnFilter(isInstallments = true)))
+        assertEquals(
+            listOf(4L),
+            ids(TxnFilter(flows = setOf(CategoryFlow.Out), atLeast = 20_000, text = "name"))
+        )
+        assertEquals(listOf(3L, 4L, 1L, 5L, 2L), ids(TxnFilter(order = TxnOrder.Largest)))
+        assertEquals(listOf(5L, 4L, 2L, 1L, 3L), ids(TxnFilter(order = TxnOrder.Oldest)))
+        val none = TxnFilter(text = "no", order = TxnOrder.Largest)
+        assertTrue(filterTxns(txns, none, DAY).isEmpty())
+    }
+
+    @Test
+    fun `a period goes by the day it's asked on`() {
+        val today = LocalDate.of(2027, 1, 15)
+
+        fun holds(period: TxnPeriod, vararg days: String) =
+            days.map { period.holds(LocalDate.parse(it), today) }
+        val days = arrayOf("2025-12-31", "2026-12-31", "2027-01-01", "2027-01-31", "2027-02-01")
+
+        fun of(kind: PeriodKind) = holds(TxnPeriod(kind), *days)
+        assertEquals(listOf(true, true, true, true, true), of(PeriodKind.All))
+        assertEquals(listOf(false, false, true, true, false), of(PeriodKind.ThisMonth))
+        assertEquals(listOf(false, true, false, false, false), of(PeriodKind.LastMonth))
+        assertEquals(listOf(false, false, true, true, true), of(PeriodKind.ThisYear))
+        assertEquals(listOf(false, true, false, false, false), of(PeriodKind.LastYear))
+        assertEquals(
+            listOf(true, false, false, false, false),
+            holds(TxnPeriod(YearMonth.of(2025, 12)), *days)
+        )
+        val open = TxnPeriod(PeriodKind.Days, from = LocalDate.of(2027, 1, 1))
+        assertEquals(listOf(false, false, true, true, true), holds(open, *days))
+        assertEquals(
+            listOf(false, false, true, true, false),
+            holds(open.copy(until = LocalDate.of(2027, 1, 31)), *days)
+        )
     }
 
     @Test

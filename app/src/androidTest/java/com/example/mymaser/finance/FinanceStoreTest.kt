@@ -293,8 +293,12 @@ class FinanceStoreTest {
         assertEquals(expected.copy(category = "Home"), dao.rule("-invented grocer"))
         dao.chooseCategory(second, "Home", "-invented grocer")
         assertEquals(listOf("Bills", null, null), dao.txns().map { it.category })
-        dao.forgetCategory("-invented grocer")
+        // The same name written otherwise, which one rule goes for from now on.
+        dao.chooseCategory(second, "Home", "-invented grocer י", listOf("-invented grocer"))
         assertEquals(expected.copy(category = null), dao.rule("-invented grocer"))
+        assertEquals("Home", dao.rule("-invented grocer י")?.category)
+        dao.forgetCategory("-invented grocer י")
+        assertEquals(null, dao.rule("-invented grocer י")?.category)
         val decided = DecidedTxns(dao.txns().map { it.id }.toSet(), store.dataVersion)
         // Of data that was replaced since.
         assertFalse(dao.undecideMaser(decided) { decided.dataVersion + 1 })

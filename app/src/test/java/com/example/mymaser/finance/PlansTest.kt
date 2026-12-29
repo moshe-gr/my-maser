@@ -115,6 +115,33 @@ class PlansTest {
     }
 
     @Test
+    fun `a budget covers what was split off from its category, until that has its own`() {
+        val money = money(
+            spent(1, TODAY, 80_000, Category.Home),
+            spent(2, TODAY, 550_000, Category.Mortgage),
+            spent(3, TODAY, 10_000, Category.HomeGoods),
+            spent(4, TODAY, 7_000, Category.Car)
+        )
+
+        fun uses(vararg budgets: Budget) =
+            monthBudgets(budgets.toList(), money.month(YearMonth.of(2026, 12)), money::convert)
+                .uses.associateBy { it.category }
+        val home = Budget("Home", 600_000, "ILS")
+        val alone = uses(home).getValue(Category.Home)
+        assertEquals(640_000, alone.spent)
+        assertTrue(alone.isOver)
+        assertEquals(listOf(Category.Mortgage, Category.HomeGoods), alone.alsoCovers)
+        // Nothing is in two budgets, nor in one of the part for all of it.
+        val both = uses(home, Budget("Mortgage", 560_000, "ILS"))
+        assertEquals(
+            listOf(90_000L, 550_000L),
+            listOf(Category.Home, Category.Mortgage).map { both.getValue(it).spent }
+        )
+        assertEquals(listOf(Category.HomeGoods), both.getValue(Category.Home).alsoCovers)
+        assertEquals(emptyList<Category>(), both.getValue(Category.Mortgage).alsoCovers)
+    }
+
+    @Test
     fun `a budget in another currency is converted, or left out without a rate`() {
         val month = YearMonth.of(2026, 12)
         val budgets = listOf(Budget("Groceries", 10_000, "USD"))

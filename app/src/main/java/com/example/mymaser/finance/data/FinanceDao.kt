@@ -427,12 +427,19 @@ interface FinanceDao {
 
     /**
      * For all transactions of [ruleKey] when it's given. This one then goes by the rule as well, so
-     * it changes with the others when the user changes their mind.
+     * it changes with the others when the user changes their mind. [otherKeys] are the same name
+     * written otherwise, so what was taught about those gives way.
      */
     @Transaction
-    suspend fun chooseCategory(id: Long, category: String, ruleKey: String?) {
+    suspend fun chooseCategory(
+        id: Long,
+        category: String,
+        ruleKey: String?,
+        otherKeys: List<String> = emptyList()
+    ) {
         setCategory(id, category.takeIf { ruleKey == null })
         if (ruleKey == null) return
+        otherKeys.forEach { forgetCategory(it) }
         saveRules(listOf((rule(ruleKey) ?: ShopRule(ruleKey)).copy(category = category)))
     }
 

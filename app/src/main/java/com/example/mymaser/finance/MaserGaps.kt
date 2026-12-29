@@ -14,6 +14,7 @@ import com.example.mymaser.finance.domain.CategoryFlow
 import com.example.mymaser.finance.domain.DonationNames
 import com.example.mymaser.finance.domain.MINOR_PER_UNIT
 import com.example.mymaser.finance.domain.SortedTxn
+import com.example.mymaser.finance.domain.isMoneyIn
 import com.example.mymaser.finance.domain.ruleKey
 import com.example.mymaser.finance.domain.shopKey
 import com.example.mymaser.finance.domain.sortTxns
@@ -48,8 +49,16 @@ data class MaserGaps(
     val donations: Int get() = missing.size - incomes
 }
 
-/** Money that came in, rather than back or from another place of the user's own. */
-val SortedTxn.isIncome: Boolean get() = flow == CategoryFlow.In
+/** Came from someone and nothing tells what for, so it may be income or not. */
+private val SortedTxn.isUnexplained: Boolean
+    get() = category == Category.OtherTransfer && !isDecided
+
+/**
+ * Money that came in, rather than back or from another place of the user's own. The month doesn't
+ * count a transfer as income, but it's better to ask about one than to miss its maser.
+ */
+val SortedTxn.isIncome: Boolean
+    get() = flow == CategoryFlow.In || (isUnexplained && isMoneyIn(txn.amount, kind))
 
 private val SortedTxn.isDonation get() = category == Category.Donations && txn.amount < 0
 
@@ -274,7 +283,7 @@ fun toReview(
     return prepareReview(entries, history, aliases + taught, now).zip(txns) { entry, one ->
         entry.copy(
             sourceId = one.txn.id,
-            isUnsure = one.category == null,
+            isUnsure = one.category == null || one.isUnexplained,
             loggedAs = entry.loggedAs?.takeIf { it.id !in taken },
             // A document may list a receipt twice, but these are two that were paid.
             repeat = false

@@ -3,6 +3,7 @@ package com.example.mymaser.finance
 import com.example.mymaser.currency.ExchangeRate
 import com.example.mymaser.currency.RateTable
 import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
@@ -15,19 +16,27 @@ import com.example.mymaser.finance.domain.MonthPart
 import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.TxnFilter
+import com.example.mymaser.finance.domain.TxnOrder
 import com.example.mymaser.finance.domain.filterTxns
+import com.example.mymaser.finance.domain.hasUnsorted
 import com.example.mymaser.finance.domain.latestMonth
 import com.example.mymaser.finance.domain.mainCurrency
 import com.example.mymaser.finance.domain.monthOverview
 import com.example.mymaser.finance.domain.monthsOf
 import com.example.mymaser.finance.domain.ruleKey
+import com.example.mymaser.finance.domain.ruleKeys
 import com.example.mymaser.finance.domain.saysNoName
+import com.example.mymaser.finance.domain.searchable
 import com.example.mymaser.finance.domain.shopKey
 import com.example.mymaser.finance.domain.sortTxns
+import com.example.mymaser.finance.domain.unsorted
+import com.example.mymaser.finance.domain.withoutRate
 import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.StatementKind
+import java.lang.reflect.Proxy
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -38,6 +47,32 @@ private const val BANK = 1L
 private const val OTHER_BANK = 2L
 private const val CARD = 3L
 private const val OTHER_CARD = 4L
+private val NOTHING_ELSE = Proxy.newProxyInstance(
+    FinanceDao::class.java.classLoader,
+    arrayOf(FinanceDao::class.java)
+) { _, method, _ -> error("Not used: ${method.name}") } as FinanceDao
+
+/** Keeps only the rules; how they're taught is the real one's. */
+private class FakeRules(vararg taught: ShopRule) : FinanceDao by NOTHING_ELSE {
+    val rules = taught.associateBy { it.key }.toMutableMap()
+
+    override suspend fun setCategory(id: Long, category: String?) = Unit
+
+    override suspend fun rule(key: String): ShopRule? = rules[key]
+
+    override suspend fun saveRules(rules: List<ShopRule>) {
+        this.rules += rules.associateBy { it.key }
+    }
+
+    override suspend fun chooseCategory(
+        id: Long,
+        category: String,
+        ruleKey: String?,
+        otherKeys: List<String>
+    ) = super.chooseCategory(id, category, ruleKey, otherKeys)
+
+    override suspend fun forgetCategory(ruleKey: String) = super.forgetCategory(ruleKey)
+}
 
 /** All of it invented. */
 class SortedTxnsTest {
@@ -118,7 +153,7 @@ class SortedTxnsTest {
                 Category.Health,
                 null,
                 Category.Leisure,
-                Category.Home,
+                Category.Mortgage,
                 Category.Salary,
                 Category.Benefits,
                 Category.Taxes,
@@ -134,6 +169,107 @@ class SortedTxnsTest {
         assertNull(sort(txn(CARD, day(11, 1), -100, "מימון לדוגמה")).single().category)
         assertNull(sort(txn(CARD, day(11, 1), -100, "Foxglove")).single().category)
     }
+
+    private fun categoryOf(description: String, amount: Long = -100, account: Long = BANK) =
+        sort(txn(account, day(11, 1), amount, description)).single().category
+
+    @Test
+    fun `a letter before a word doesn't hide it, unless the word is short`() {
+        assertEquals(Category.Mortgage, categoryOf("לאומי למשכנתאות"))
+        assertEquals(Category.Groceries, categoryOf("קניה בשופרסל", account = CARD))
+        assertEquals(Category.Education, categoryOf("תשלום לבית ספר"))
+        // Both are there, and the longer one says more.
+        assertEquals(Category.Taxes, categoryOf("תשלום לביטוח לאומי"))
+        assertEquals(Category.Health, categoryOf("קניה בסופר פארם", account = CARD))
+        assertEquals(Category.Children, categoryOf("תשלום למעון"))
+        assertNull(categoryOf("שמים", account = CARD))
+        // A name, the general and the national, not a day care or a health fund.
+        listOf("שמעון כהן", "משה שמעון", "ההסתדרות הכללית", "הספרייה הלאומית").forEach {
+            assertNull(it, categoryOf(it))
+        }
+        assertEquals(Category.OtherTransfer, categoryOf("העברה שמעון כהן"))
+        // One of each, so either would be a guess.
+        assertNull(categoryOf("ממכבי לשופרסל"))
+    }
+
+    @Test
+    fun `a name the bank cut short is known by what's left of it`() {
+        assertEquals(Category.Mortgage, categoryOf("לאומי למשכנת-י"))
+        assertEquals(Category.Mortgage, categoryOf("בנק לדוגמה משכנת"))
+        assertEquals(Category.Health, categoryOf("תשלום קופת חול-י"))
+        assertEquals(Category.Salary, categoryOf("העברת משכור-י", amount = 100))
+        assertEquals(Category.Benefits, categoryOf("ביטוח לאומ-י", amount = 100))
+        assertEquals(Category.Donations, categoryOf("זכרון מנח-י", account = CARD))
+        // One whole word of a name is in many others too.
+        assertNull(categoryOf("הראל חברה לביטוח", amount = 100))
+        assertNull(categoryOf("חומוס זכרון", account = CARD))
+        assertNull(categoryOf("פיצוחי זכרון-י", account = CARD))
+        assertNull(categoryOf("רכישת תוכנית"))
+        assertEquals(Category.OtherTransfer, categoryOf("העברה לאיחוד"))
+        // Too little is left, or it may be more than one thing.
+        assertNull(categoryOf("לאומי למשכ-י"))
+        assertNull(categoryOf("חנות לדוגמה super", account = CARD))
+        // Not cut, only a bank's or another shop's whole name.
+        assertNull(categoryOf("סניף בנק לאומי", account = CARD))
+        assertNull(categoryOf("משכנת", account = CARD))
+        // A card's bill has to be named, as its purchases are taken off it.
+        assertNull(categoryOf("חנות לדוגמה ישראכר"))
+    }
+
+    @Test
+    fun `what's bought for the home, the car and others has a category of its own`() {
+        mapOf(
+            "איקאה נתניה" to Category.HomeGoods,
+            "רמי לוי תקשורת" to Category.Communication,
+            "רמי לוי" to Category.Groceries,
+            "פנגו" to Category.Car,
+            "מונית" to Category.Transport,
+            "מספרה לדוגמה" to Category.PersonalCare,
+            "פרחי לדוגמה" to Category.Gifts,
+            "צומת ספרים" to Category.Judaica,
+            "מחסני חשמל" to Category.Shopping,
+            "חשמל" to Category.Bills
+        ).forEach { [name, category] ->
+            assertEquals(name, category, categoryOf(name, account = CARD))
+        }
+    }
+
+    @Test
+    fun `a rule goes for a name with the bank's mark and without it`() {
+        val marked = txn(BANK, day(11, 1), -100, "קרן לדוגמה-י")
+        val bare = txn(BANK, day(11, 2), -100, "קרן לדוגמה")
+        listOf(marked, bare).forEach { taught ->
+            val rule = ShopRule(taught.ruleKey(StatementKind.Bank)!!, Category.Loans.name)
+            val sorted = sort(marked, bare, rules = listOf(rule))
+            assertEquals(List(2) { Category.Loans }, sorted.categories())
+            assertTrue(sorted.all { rule.key in it.txn.ruleKeys(it.kind) })
+        }
+        val both = listOf(marked to Category.Loans, bare to Category.Donations)
+            .map { [one, category] -> ShopRule(one.ruleKey(StatementKind.Bank)!!, category.name) }
+        assertEquals(
+            listOf(Category.Loans, Category.Donations),
+            sort(marked, bare, rules = both).categories()
+        )
+    }
+
+    @Test
+    fun `a rule taught for a name takes the place of one for the name written otherwise`() =
+        runBlocking {
+            val [marked, bare] = listOf("קרן לדוגמה-י", "קרן לדוגמה").map { name ->
+                txn(BANK, day(11, 1), -100, name)
+            }
+            val [markedKey, bareKey] = bare.ruleKeys(StatementKind.Bank).reversed()
+            val dao = FakeRules(ShopRule(markedKey, Category.Loans.name, "Name"))
+            dao.chooseCategory(bare.id, Category.Donations.name, bareKey, listOf(markedKey))
+            assertEquals(ShopRule(markedKey, null, "Name"), dao.rule(markedKey))
+            assertEquals(
+                List(2) { Category.Donations },
+                sort(marked, bare, rules = dao.rules.values.toList()).categories()
+            )
+            // A choice for one transaction leaves them all.
+            dao.chooseCategory(bare.id, Category.Home.name, null)
+            assertEquals(Category.Donations.name, dao.rule(bareKey)?.category)
+        }
 
     @Test
     fun `money in from a clinic or a school isn't what it is going out`() {
@@ -174,7 +310,7 @@ class SortedTxnsTest {
         )
         assertEquals(listOf(Category.Donations, null, null, null), sorted.categories())
         val school = txn(CARD, day(11, 1), -100, "תלמוד תורה אורות")
-        assertEquals(Category.Children, sort(school).single().category)
+        assertEquals(Category.Education, sort(school).single().category)
         assertEquals(
             Category.Donations,
             sort(school, names = listOf("תלמוד תורה אורות")).single().category
@@ -219,12 +355,18 @@ class SortedTxnsTest {
     fun `every category can be chosen but the one that's worked out`() {
         listOf(-1L to StatementKind.Bank, 1L to StatementKind.Bank, 1L to StatementKind.Card)
             .forEach { [amount, kind] ->
-                val offered = Category.choices(amount, kind).values.flatten()
+                val offered = Category.choices(amount, kind)
                 assertEquals(offered.distinct(), offered)
                 assertTrue(Category.CardPayment !in offered)
             }
         // Money back to a card is less spent, and never income.
-        assertTrue(CategoryFlow.In !in Category.choices(1, StatementKind.Card))
+        assertTrue(Category.choices(1, StatementKind.Card).none { it.flow == CategoryFlow.In })
+        // Only what comes in can be a loan, and all that's spent has a heading to be under.
+        assertTrue(Category.LoanReceived !in Category.choices(-1, StatementKind.Bank))
+        assertTrue(
+            Category.entries.filter { it.flow == CategoryFlow.Out && it.group == null } ==
+                listOf(Category.CardPayment)
+        )
     }
 
     // Transfers.
@@ -238,6 +380,8 @@ class SortedTxnsTest {
         assertEquals(listOf(Category.Transfer, Category.Transfer), sorted.categories())
         assertEquals(0, sorted.of(11).moneyIn)
         assertEquals(0, sorted.of(11).moneyOut)
+        assertEquals(0, sorted.of(11).totals.movedIn)
+        assertEquals(0, sorted.of(11).totals.movedOut)
     }
 
     @Test
@@ -252,7 +396,7 @@ class SortedTxnsTest {
             txn(BANK, day(11, 1), -90_000, "העברה"),
             txn(BANK, day(11, 1), 90_000, "העברה")
         )
-        assertEquals(List(6) { null }, sorted.categories())
+        assertEquals(List(4) { null } + List(2) { Category.OtherTransfer }, sorted.categories())
         val named = sort(
             txn(BANK, day(11, 1), -70_000, "לדוגמה ${MASK}2222"),
             txn(OTHER_BANK, day(11, 1), 70_000, "אחר")
@@ -267,12 +411,92 @@ class SortedTxnsTest {
             txn(OTHER_BANK, day(11, 1), 50_000, "העברה"),
             txn(OTHER_BANK, day(11, 2), 50_000, "העברה")
         )
-        assertEquals(listOf(Category.Transfer, Category.Transfer, null), sorted.categories())
+        assertEquals(
+            listOf(Category.Transfer, Category.Transfer, Category.OtherTransfer),
+            sorted.categories()
+        )
         val rent = sort(
             txn(BANK, day(11, 1), -50_000, "העברה").copy(category = Category.Home.name),
             txn(OTHER_BANK, day(11, 1), 50_000, "העברה")
         )
-        assertEquals(listOf(Category.Home, null), rent.categories())
+        assertEquals(listOf(Category.Home, Category.OtherTransfer), rent.categories())
+    }
+
+    @Test
+    fun `a transfer is neither income nor spending, whichever way it goes`() {
+        val overview = sort(
+            txn(BANK, day(11, 1), 290_000, "העברה דיגיטל"),
+            txn(BANK, day(11, 2), -80_000, "העברה דיגיטל"),
+            txn(BANK, day(11, 3), 30_000, "הפועלים-ביט"),
+            txn(CARD, day(11, 4), -10_000, "BIT"),
+            txn(BANK, day(11, 5), 900_000, "משכורת")
+        ).of(11)
+        assertEquals(900_000, overview.moneyIn)
+        assertEquals(0, overview.moneyOut)
+        assertEquals(320_000, overview.totals.movedIn)
+        assertEquals(90_000, overview.totals.movedOut)
+        assertEquals(1_130_000, overview.left)
+        assertTrue(overview.spending.isEmpty())
+    }
+
+    @Test
+    fun `a loan sent on leaves nothing but what's left of it`() {
+        val sorted = sort(
+            txn(BANK, day(11, 1), 38_900_000, "העמדת הלואה"),
+            txn(BANK, day(11, 2), -38_850_000, "העברה דיגיטל"),
+            txn(BANK, day(11, 10), -100_000, "פרעון הלוואה")
+        )
+        assertEquals(
+            listOf(Category.LoanReceived, Category.OtherTransfer, Category.Loans),
+            sorted.categories()
+        )
+        val overview = sorted.of(11)
+        assertEquals(0, overview.moneyIn)
+        assertEquals(100_000, overview.moneyOut)
+        assertEquals(50_000, overview.totals.moved)
+        assertEquals(-50_000, overview.left)
+    }
+
+    @Test
+    fun `what a transfer was for says more than that it's one`() {
+        val out = txn(BANK, day(11, 1), -80_000, "העברה דיגיטל")
+        val chosen = sort(out.copy(category = Category.Home.name)).of(11)
+        assertEquals(80_000, chosen.moneyOut)
+        assertEquals(0, chosen.totals.movedOut)
+        assertEquals(
+            listOf(Category.Home, Category.Salary, null),
+            sort(
+                txn(BANK, day(11, 1), -80_000, "העברה שכר דירה"),
+                txn(BANK, day(11, 1), 80_000, "העברת משכורת"),
+                txn(CARD, day(11, 1), -80_000, "ביט לדוגמה")
+            ).categories()
+        )
+    }
+
+    @Test
+    fun `one the bank calls the user's own isn't counted, though the other account isn't here`() {
+        val sorted = sort(
+            txn(BANK, day(11, 1), -50_000, "העברה עצמית"),
+            txn(BANK, day(11, 2), 20_000, "העברה עצמית")
+        )
+        assertTrue(sorted.none { it.isForMaser })
+        assertEquals(0, sorted.of(11).left)
+        assertEquals(0, sorted.of(11).totals.movedIn)
+    }
+
+    @Test
+    fun `the user may say a transfer is between their own accounts, and it isn't counted`() {
+        val out = txn(BANK, day(11, 1), -300_000, "הוראת קבע לדוגמה")
+        val into = txn(BANK, day(11, 2), 100_000, "העברה לדוגמה")
+        // As it was stored before transfers were counted.
+        val rules = listOf(ShopRule(out.ruleKey(StatementKind.Bank)!!, category = "Transfer"))
+        val sorted = sort(out, into.copy(category = "Transfer"), rules = rules)
+        assertEquals(0, sorted.of(11).left)
+        assertTrue(sorted.none { it.isForMaser })
+        listOf(out, into).forEach {
+            assertTrue(Category.Transfer in Category.choices(it.amount, StatementKind.Bank))
+        }
+        assertEquals(-200_000, sort(out, into).of(11).left)
     }
 
     @Test
@@ -286,7 +510,10 @@ class SortedTxnsTest {
         assertEquals(0, sorted.of(11).moneyIn)
         assertEquals(0, sorted.of(11).moneyOut)
         val bill = sort(*transfer, *purchases(CARD, day(11, 10), -20_000, -30_000))
-        assertEquals(listOf(Category.CardPayment, null), bill.take(2).map { it.category })
+        assertEquals(
+            listOf(Category.CardPayment, Category.OtherTransfer),
+            bill.take(2).map { it.category }
+        )
         assertEquals(0, bill.first().counted)
         // Nothing came in for it, so it's a card that isn't here.
         val alone = sort(txn(BANK, day(11, 10), -50_000, "העברה מקס")).single()
@@ -460,6 +687,28 @@ class SortedTxnsTest {
     }
 
     @Test
+    fun `what says only that money moved is a transfer also when both statements list it`() {
+        val sorted = sort(
+            txn(BANK, day(11, 5), -20_000, "BIT"),
+            txn(CARD, day(11, 5), -20_000, "BIT", day(11, 5))
+        )
+        assertEquals(List(2) { Category.OtherTransfer }, sorted.categories())
+        assertEquals(listOf(0L, -20_000L), sorted.map { it.counted })
+        val totals = sorted.of(11).totals
+        assertEquals(0L to 20_000L, totals.moneyOut to totals.movedOut)
+    }
+
+    @Test
+    fun `what the user says of one side goes for both, also when the bank calls it their own`() {
+        val sorted = sort(
+            txn(BANK, day(11, 5), -20_000, "העברה עצמית").copy(category = Category.Home.name),
+            txn(CARD, day(11, 5), -20_000, "העברה עצמית", day(11, 5))
+        )
+        assertEquals(List(2) { Category.Home }, sorted.categories())
+        assertEquals(20_000, sorted.of(11).moneyOut)
+    }
+
+    @Test
     fun `a refund both statements list counts once, as less spent`() {
         val sorted = sort(
             txn(BANK, day(11, 5), 10_000, "שופרסל"),
@@ -530,9 +779,10 @@ class SortedTxnsTest {
             txn(BANK, day(11, 11), 50_000, "העברה מאת מקס לוי"),
             txn(BANK, day(11, 12), 900_000, "ישראכרט משכורת")
         )
-        assertEquals(listOf(null, null, Category.Salary), paid.categories())
+        assertEquals(listOf(null, Category.OtherTransfer, Category.Salary), paid.categories())
         assertTrue(paid.all { it.isForMaser })
-        assertEquals(2_150_000, paid.of(11).moneyIn)
+        assertEquals(2_100_000, paid.of(11).moneyIn)
+        assertEquals(50_000, paid.of(11).totals.movedIn)
         assertEquals(0, paid.of(11).moneyOut)
         // What a refund explains of it is less spent, and only the rest came in.
         val partly = sort(
@@ -547,13 +797,13 @@ class SortedTxnsTest {
             txn(BANK, day(11, 10), 50_000, "העברה מאת מקס לוי"),
             *purchases(CARD, day(11, 10), -20_000, 50_000)
         )
-        assertEquals(50_000, someone.of(11).moneyIn)
+        assertEquals(50_000, someone.of(11).totals.movedIn)
         // Nor does it move money from the user's other account.
         val apart = sort(
             txn(BANK, day(11, 10), 50_000, "כאל"),
             txn(OTHER_BANK, day(11, 10), -50_000, "העברה לדוגמה")
         )
-        assertEquals(listOf(null, null), apart.categories())
+        assertEquals(listOf(null, Category.OtherTransfer), apart.categories())
     }
 
     @Test
@@ -579,6 +829,7 @@ class SortedTxnsTest {
             "ביט",
             "BIT",
             "PAYBOX",
+            "הפועלים-ביט",
             "זיכוי",
             "הוראת קבע",
             "העברה לדוגמה"
@@ -743,10 +994,10 @@ class SortedTxnsTest {
             txn(BANK, day(11, 5), -100_000, "פיקדון")
         ).of(11)
         assertEquals(900_000, overview.moneyIn)
-        assertEquals(270_000, overview.moneyOut)
-        assertEquals(630_000, overview.left)
+        assertEquals(70_000, overview.moneyOut)
+        assertEquals(830_000, overview.left)
         assertEquals(
-            listOf(CategoryTotal(null, 250_000, 2), CategoryTotal(Category.Groceries, 20_000, 2)),
+            listOf(CategoryTotal(null, 50_000, 1), CategoryTotal(Category.Groceries, 20_000, 2)),
             overview.spending
         )
     }
@@ -806,19 +1057,155 @@ class SortedTxnsTest {
     fun `a category's transactions add up to its total`() {
         val sorted = sort(
             txn(BANK, day(11, 1), 900_000, "לדוגמה"),
+            txn(BANK, day(11, 2), 8_000, "העברה"),
+            txn(BANK, day(11, 3), -20_000, "העברה"),
             txn(BANK, day(11, 10), -30_000, "ישראכרט"),
             txn(BANK, day(11, 10), -7_000, "מקס"),
             txn(CARD, day(11, 1), -500, "חנות"),
             txn(CARD, day(11, 1), 100, "חנות"),
-            *purchases(CARD, day(11, 10), -10_000, -20_000)
+            *purchases(CARD, day(11, 10), -10_000, -20_000),
+            // Bought long before, and charged in this month or only in the next.
+            txn(OTHER_CARD, day(2, 1), -600, "חנות", day(11, 20))
+                .copy(installment = 9, installments = 12),
+            txn(OTHER_CARD, day(11, 2), -700, "חנות", day(12, 20))
+                .copy(installment = 1, installments = 12)
         )
         val month = YearMonth.of(2026, 11)
         val searchable = sorted.map(::SearchableTxn)
-        sorted.of(11).spending.also { assertNotEquals(0, it.size) }.forEach { total ->
-            val part = TxnFilter(part = MonthPart(month, total.category))
-            val shown = filterTxns(searchable, part).flatMap { it.txns }
+        val overview = sorted.of(11)
+
+        fun shown(flow: CategoryFlow, vararg categories: Category?) =
+            filterTxns(searchable, MonthPart(month, flow, categories.toSet()).filter, day(12, 31))
+                .flatMap { it.txns }
+        overview.spending.also { assertNotEquals(0, it.size) }.forEach { total ->
+            val shown = shown(CategoryFlow.Out, total.category)
             assertEquals(total.total, -shown.sumOf { it.counted })
             assertEquals(total.txns, shown.size)
         }
+        assertEquals(overview.moneyIn, shown(CategoryFlow.In).sumOf { it.counted })
+        assertEquals(-overview.moneyOut, shown(CategoryFlow.Out).sumOf { it.counted })
+        assertEquals(
+            overview.totals.moved,
+            shown(CategoryFlow.Moved).sumOf { it.counted }.also { assertEquals(-12_000, it) }
+        )
+        // What the list says it comes to is what the month does.
+        val money = Money(sorted, accounts, emptyList(), "ILS", RateTable(emptyList()))
+        assertEquals(overview.totals, money.totals(sorted.filter { it.countedOn.monthValue == 11 }))
+    }
+
+    @Test
+    fun `what has no category is put together by name, but not what names no one`() {
+        val txns = arrayOf(
+            txn(BANK, day(12, 1), -186_000, "הוראת קבע"),
+            txn(BANK, day(11, 1), -186_000, "הוראת קבע"),
+            txn(CARD, day(11, 5), -3_000, "חנות לדוגמה 12"),
+            txn(CARD, day(11, 4), 500, "חנות לדוגמה 34"),
+            txn(BANK, day(11, 3), -200_000, "קרן לדוגמה-י"),
+            txn(BANK, day(10, 3), -100_000, "קרן לדוגמה"),
+            txn(BANK, day(10, 2), 40_000, "קרן לדוגמה"),
+            txn(CARD, day(10, 1), -9_000, "שופרסל"),
+            txn(BANK, day(10, 1), -9_000, "העברה")
+        )
+
+        fun unsorted(vararg rules: ShopRule) = Money(
+            sort(*txns, rules = rules.toList()),
+            accounts,
+            emptyList(),
+            "ILS",
+            RateTable(emptyList())
+        ).unsorted()
+        val unsorted = unsorted()
+        assertEquals(
+            listOf(-300_000L to true, -186_000L to false, -186_000L to false, 40_000L to true) +
+                (-2_500L to true),
+            unsorted.map { it.total to it.isNamed }
+        )
+        // Choosing for the name leaves none of it.
+        val rule = ShopRule(
+            unsorted.first().latest.let { it.txn.ruleKey(it.kind).orEmpty() },
+            category = Category.Loans.name
+        )
+        assertEquals(4, unsorted(rule).size)
+    }
+
+    @Test
+    fun `what a card company pays is listed alone, and what has no rate in its own currency`() {
+        val shop = "חנות לדוגמה"
+
+        fun moneyOf(vararg txns: Txn) =
+            Money(sort(*txns), accounts, emptyList(), "ILS", RateTable.EMPTY)
+        val dollars = listOf(-1_000L, -2_000L, -30_000L)
+            .map { txn(CARD, day(11, 5), it, shop).copy(currency = "USD") }
+        val company = txn(BANK, day(11, 1), 90_000, "כאל")
+        val mixed = moneyOf(company, dollars.first(), txn(CARD, day(11, 6), -500, shop))
+        assertTrue(mixed.hasUnsorted)
+        assertEquals(
+            listOf(Triple(90_000L, 90_000L, false), Triple(null, null, true)),
+            mixed.unsorted().map { Triple(it.total, it.ownTotal, it.isNamed) }
+        )
+        val foreign = moneyOf(*dollars.toTypedArray()).unsorted().single()
+        assertEquals(null to -33_000L, foreign.total to foreign.ownTotal)
+        val sorted = moneyOf(txn(CARD, day(11, 1), -100, "שופרסל"))
+        assertTrue(!sorted.hasUnsorted)
+        assertEquals(0, sorted.unsorted().size)
+    }
+
+    @Test
+    fun `amounts are compared in the main currency, and one without a rate is kept last`() {
+        val sorted = sort(
+            txn(CARD, day(11, 5), -60_000, "א"),
+            txn(CARD, day(11, 5), -50_000, "ב").copy(currency = "USD"),
+            txn(CARD, day(11, 5), -900_000, "ג").copy(currency = "GBP"),
+            txn(CARD, day(11, 5), -200_000, "ד")
+        )
+        val rates = RateTable(
+            listOf(
+                ExchangeRate(day(11, 1).toEpochDay(), "ILS", 3.7),
+                ExchangeRate(day(11, 1).toEpochDay(), "USD", 1.0)
+            )
+        )
+        val txns = Money(sorted, accounts, emptyList(), "ILS", rates).searchable()
+
+        fun shown(filter: TxnFilter) = filterTxns(txns, filter, day(12, 31))
+            .flatMap { it.txns }.joinToString("") { it.txn.description }
+        assertEquals("דבאג", shown(TxnFilter(order = TxnOrder.Largest)))
+        assertEquals("בגד", shown(TxnFilter(atLeast = 100_000)))
+        assertEquals("אג", shown(TxnFilter(atMost = 100_000)))
+    }
+
+    @Test
+    fun `the list tells of all it has without a rate, also of savings that no total counts`() {
+        val sorted = sort(
+            txn(BANK, day(11, 5), -60_000, "א"),
+            txn(BANK, day(11, 6), -50_000, "ב").copy(currency = "GBP"),
+            txn(BANK, day(11, 7), -900_000, "ג")
+                .copy(currency = "GBP", category = Category.Savings.name)
+        )
+        val money = Money(sorted, accounts, emptyList(), "ILS", RateTable.EMPTY)
+        assertEquals(1, money.totals(sorted).unconverted)
+        assertEquals(2, money.withoutRate(sorted))
+        assertEquals(
+            listOf(false, true, true, true),
+            listOf(
+                TxnFilter(),
+                TxnFilter(atLeast = 1),
+                TxnFilter(atMost = 1),
+                TxnFilter(order = TxnOrder.Largest)
+            ).map { it.comparesAmounts }
+        )
+    }
+
+    @Test
+    fun `a transfer is to the user's own account only when the bank says all of it`() {
+        val sorted = sort(
+            txn(BANK, day(11, 1), 50_000, "זיכוי העברה"),
+            txn(BANK, day(11, 2), 60_000, "זיכוי מהעברה"),
+            txn(BANK, day(11, 3), -70_000, "העברה ל"),
+            txn(BANK, day(11, 4), -80_000, "העברה עצמית")
+        )
+        assertEquals(
+            List(3) { Category.OtherTransfer } + Category.Transfer,
+            sorted.categories()
+        )
     }
 }

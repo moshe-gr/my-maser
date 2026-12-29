@@ -101,6 +101,7 @@ internal fun FinanceOverview(
     onOpenAccount: (Long) -> Unit,
     onOpenAll: () -> Unit,
     onOpenPart: (MonthPart) -> Unit,
+    onOpenUnsorted: () -> Unit,
     cards: OverviewCards,
     planLinks: PlanLinks,
     onRestore: () -> Unit,
@@ -124,7 +125,7 @@ internal fun FinanceOverview(
             return@ScreenColumn
         }
         ToReview(gaps ?: MaserGaps(), suggestBackup, cards)
-        money?.let { MonthSection(it, onOpenPart) }
+        money?.let { MonthSection(it, onOpenPart, onOpenUnsorted) }
         if (money != null && plans != null) Planning(money, plans, planLinks)
         if (accounts.isNotEmpty()) {
             SectionHeader(stringResource(R.string.finance_accounts)) {
@@ -444,7 +445,8 @@ private fun FinanceOverviewPreview() {
             gaps = MaserGaps(missing = listOf(sampleSorted, sampleSorted)),
             suggestBackup = true,
             isImporting = false,
-            {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}), {}, {}
+            {}, {}, {}, {}, {}, {}, {},
+            OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}), {}, {}
         )
     }
 }
@@ -455,7 +457,8 @@ private fun FinanceIntroductionPreview() {
     MaserPreview {
         FinanceOverview(
             emptyList(), null, Plans(), null, false, false,
-            {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}), {}, {}
+            {}, {}, {}, {}, {}, {}, {},
+            OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}), {}, {}
         )
     }
 }

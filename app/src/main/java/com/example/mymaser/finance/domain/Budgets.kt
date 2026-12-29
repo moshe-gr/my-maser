@@ -8,8 +8,29 @@ import java.time.YearMonth
 val BUDGET_CATEGORIES: List<Category> =
     Category.entries.filter { it.flow == CategoryFlow.Out && it != Category.CardPayment }
 
+/** What was part of a category before it had one of its own. */
+private val SPLIT_OFF: Map<Category, List<Category>> = mapOf(
+    Category.Home to listOf(Category.Mortgage, Category.HomeGoods),
+    Category.Bills to listOf(Category.Communication),
+    Category.Transport to listOf(Category.Car),
+    Category.Children to listOf(Category.Education),
+    Category.Shopping to listOf(Category.Judaica)
+)
+
+/**
+ * What else a budget for [category] is for: what was split off from it, unless that has one of its
+ * own in [budgets]. So a budget from before the split still covers all it was set for.
+ */
+fun alsoCovered(category: Category, budgets: List<Budget>): List<Category> =
+    SPLIT_OFF[category].orEmpty().filter { part -> budgets.none { it.category == part.name } }
+
 /** How much of a month's budget for [category] is used, in the currency of the totals. */
-data class BudgetUse(val category: Category, val limit: Long, val spent: Long) {
+data class BudgetUse(
+    val category: Category,
+    val limit: Long,
+    val spent: Long,
+    val alsoCovers: List<Category> = emptyList()
+) {
     val left: Long get() = limit - spent
     val isOver: Boolean get() = left < 0
     val fraction: Double get() = spent.toDouble() / limit
@@ -44,7 +65,11 @@ fun monthBudgets(
         val limit = convert(budget.amount, budget.currency, overview.month.atEndOfMonth())
         if (limit == null) unconverted += budget
         // One of a few cents may come to nothing in another currency.
-        limit?.let { BudgetUse(category, it.coerceAtLeast(1), spent[category] ?: 0) }
+        limit?.let {
+            val others = alsoCovered(category, budgets)
+            val total = (others + category).sumOf { each -> spent[each] ?: 0 }
+            BudgetUse(category, it.coerceAtLeast(1), total, others)
+        }
     }
     return MonthBudgets(
         uses.sortedByDescending { it.fraction },
