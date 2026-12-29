@@ -102,6 +102,7 @@ internal fun LoanReviewScreen(
                 holdings.loansIn(loan.currency),
                 state.table,
                 isOneOfMany = state.loans.size > 1,
+                isAtOdds = state.hasOtherBalances,
                 today
             ) { change -> actions.onChange(index, change) }
         }
@@ -202,16 +203,20 @@ private fun LoanFindings(state: StatementImport.LoanReview) {
         }
     }
     if (state.kind == LoanPaperKind.Schedule) {
-        state.loans.singleOrNull()?.let { ScheduleFindings(it, state.table) }
+        state.loans.singleOrNull()?.let {
+            ScheduleFindings(it, state.table, isAtOdds = state.hasOtherBalances)
+        }
     }
 }
 
 @Composable
-private fun ScheduleFindings(loan: LoanDraft, table: StatementTable) {
+private fun ScheduleFindings(loan: LoanDraft, table: StatementTable, isAtOdds: Boolean) {
     val schedule = loan.schedule ?: return
     when (val check = remember(table, schedule) { table.checkOf(schedule) }) {
-        ScheduleCheck.AddsUp ->
+        // Its payments may add up and still not be what's owed.
+        ScheduleCheck.AddsUp -> if (!isAtOdds) {
             Finding(Icons.Outlined.CheckCircle, stringResource(R.string.finance_schedule_adds_up))
+        }
 
         ScheduleCheck.None ->
             Finding(Icons.Outlined.Info, stringResource(R.string.finance_schedule_unchecked))
@@ -253,6 +258,7 @@ private fun LoanCard(
     holdings: List<Holding>,
     table: StatementTable,
     isOneOfMany: Boolean,
+    isAtOdds: Boolean,
     today: LocalDate,
     onChange: ((LoanDraft) -> LoanDraft) -> Unit
 ) = Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
@@ -268,7 +274,7 @@ private fun LoanCard(
         val target = holdings.firstOrNull { it.id == loan.target }
         LoanTarget(loan, target, holdings, onChange)
         if (isOneOfMany && paper == LoanPaperKind.Schedule) {
-            ScheduleFindings(loan, table)
+            ScheduleFindings(loan, table, isAtOdds)
         }
         when (paper) {
             LoanPaperKind.Balance -> BalanceDetails(loan, target == null, today, onChange)
