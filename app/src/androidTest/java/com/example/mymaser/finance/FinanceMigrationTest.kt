@@ -136,4 +136,48 @@ class FinanceMigrationTest {
             }
         }
     }
+
+    @Test
+    fun dataOfTheFirstVersionStaysThroughEveryUpgrade() = runBlocking {
+        helper.createDatabase(1).use { db ->
+            db.execSQL(
+                "INSERT INTO Account(id, kind, name, lastDigits, currency) " +
+                    "VALUES (1, 'Card', 'Card', '1234', 'ILS')"
+            )
+            db.execSQL(
+                "INSERT INTO Statement(id, accountId, firstDay, lastDay, closingBalance, " +
+                    "documentHash, importedOn) VALUES (1, 1, 20000, 20030, 500, 'hash', 20031)"
+            )
+            db.execSQL(
+                "INSERT INTO Txn(id, accountId, statementId, day, chargeDay, amount, currency, " +
+                    "description, details, reference, installment, installments, note) VALUES " +
+                    "(1, 1, 1, 20001, 20010, -1050, 'ILS', 'חנות', '', '55', 2, 3, 'A note')"
+            )
+            db.execSQL(
+                "INSERT INTO StatementLayout(`key`, kind, columns) VALUES ('key', 'Card', 'Day')"
+            )
+        }
+        helper.runMigrationsAndValidate(4).use { db ->
+            val values = db.prepare(
+                "SELECT Account.name, lastDigits, closingBalance, documentHash, day, chargeDay, " +
+                    "amount, description, reference, installment, installments, note, " +
+                    "category IS NULL, maserEntry IS NULL, isNotMaser FROM Txn " +
+                    "JOIN Account ON Account.id = Txn.accountId " +
+                    "JOIN Statement ON Statement.id = Txn.statementId"
+            ).use { row ->
+                assertTrue(row.step())
+                (0..14).map(row::getText)
+            }
+            assertEquals(
+                listOf(
+                    "Card", "1234", "500", "hash", "20001", "20010", "-1050", "חנות", "55", "2",
+                    "3", "A note", "1", "1", "0"
+                ),
+                values
+            )
+            listOf("Account", "Statement", "Txn", "StatementLayout").forEach {
+                assertEquals(1, db.count(it))
+            }
+        }
+    }
 }

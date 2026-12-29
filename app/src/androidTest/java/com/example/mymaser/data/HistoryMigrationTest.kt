@@ -138,6 +138,71 @@ class HistoryMigrationTest {
         assertEquals(List(typed.size) { rest }, rows.map { it.second })
     }
 
+    @Test
+    fun entriesOfTheFirstVersionStayThroughEveryUpgrade() = runBlocking {
+        helper.createDatabase(1).use { db ->
+            db.prepare(
+                "INSERT INTO History(id, timeStamp, name, amount, isDonation) " +
+                    "VALUES (7, 1000, 'משכורת', ?, 0), (8, 2000, 'Fund', 100, 1)"
+            ).use {
+                it.bindDouble(1, 19.99f.toDouble())
+                it.step()
+            }
+        }
+        val db = helper.runMigrationsAndValidate(11)
+        val rows = db.prepare(
+            "SELECT id, timeStamp, name, amount, isDonation, maserPercentage, currency, " +
+                "isTaxOnly, taxCredit, receipt, note, followUp, followUpOn IS NULL " +
+                "FROM History ORDER BY id"
+        ).use { row ->
+            buildList {
+                while (row.step()) add((0..12).map(row::getText))
+            }
+        }
+        val added = listOf("10.0", "ILS", "0", "0", "", "", "0", "1")
+        assertEquals(
+            listOf(
+                listOf("7", "1000", "משכורת", "19.99", "0") + added,
+                listOf("8", "2000", "Fund", "100.0", "1") + added
+            ),
+            rows
+        )
+    }
+
+    @Test
+    fun entriesWithAnAttachmentStayWhenAttachmentsAreDropped() = runBlocking {
+        helper.createDatabase(4).use { db ->
+            db.execSQL(
+                "INSERT INTO History" +
+                    "(timeStamp, name, amount, isDonation, attachmentUri, maserPercentage, " +
+                    "currency) VALUES (1, 'Fund', 100, 1, 'content://receipt', 20, 'USD'), " +
+                    "(2, 'Salary', 50, 0, NULL, 10, 'ILS')"
+            )
+            db.execSQL(
+                "INSERT INTO ExchangeRate(epochDay, currency, ratePerEur) VALUES (20000, 'USD', 1.1)"
+            )
+        }
+        val db = helper.runMigrationsAndValidate(11)
+        val rows = db.prepare(
+            "SELECT name, amount, maserPercentage, currency FROM History ORDER BY timeStamp"
+        ).use { row ->
+            buildList {
+                while (row.step()) add((0..3).map(row::getText))
+            }
+        }
+        assertEquals(
+            listOf(
+                listOf("Fund", "100.0", "20.0", "USD"),
+                listOf("Salary", "50.0", "10.0", "ILS")
+            ),
+            rows
+        )
+        db.prepare("SELECT ratePerEur FROM ExchangeRate").use { row ->
+            assertTrue(row.step())
+            assertEquals(1.1, row.getDouble(0), 0.0)
+        }
+    }
+
     private companion object {
         const val DB = "migration-test"
     }

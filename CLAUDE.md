@@ -15,3 +15,9 @@
   again so CodeRabbit reviews the new changes.
 - If the GitHub CLI's GraphQL commands are unavailable, post the comment with
   the REST API: `gh api repos/moshe-gr/my-maser/issues/<PR number>/comments -f body='@coderabbitai review'`.
+
+## Library documentation
+
+- Context7 may be used to look up how a library works, before relying on memory
+  for it. Ask it only general questions about the library: never send it code or
+  names from this app, and nothing private, such as entries, statements or keys.
