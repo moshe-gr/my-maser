@@ -445,7 +445,8 @@ private fun FinanceOverviewPreview() {
             gaps = MaserGaps(missing = listOf(sampleSorted, sampleSorted)),
             suggestBackup = true,
             isImporting = false,
-            {}, {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}), {}, {}
+            {}, {}, {}, {}, {}, {}, {},
+            OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}), {}, {}
         )
     }
 }
@@ -456,7 +457,8 @@ private fun FinanceIntroductionPreview() {
     MaserPreview {
         FinanceOverview(
             emptyList(), null, Plans(), null, false, false,
-            {}, {}, {}, {}, {}, {}, {}, OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}), {}, {}
+            {}, {}, {}, {}, {}, {}, {},
+            OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}), {}, {}
         )
     }
 }

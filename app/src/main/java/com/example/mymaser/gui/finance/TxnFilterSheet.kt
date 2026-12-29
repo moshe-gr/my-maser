@@ -287,11 +287,7 @@ private fun <T> Choices(
 }
 
 @Composable
-private fun PeriodPart(
-    period: TxnPeriod,
-    months: List<YearMonth>,
-    onChange: (TxnPeriod) -> Unit
-) {
+private fun PeriodPart(period: TxnPeriod, months: List<YearMonth>, onChange: (TxnPeriod) -> Unit) {
     SectionHeader(stringResource(R.string.finance_filter_period))
     Chips {
         PeriodKind.entries.forEach { kind ->
@@ -365,12 +361,7 @@ private fun AmountPart(filter: TxnFilter, currency: String, onChange: (TxnFilter
 }
 
 @Composable
-private fun LimitField(
-    limit: Long?,
-    label: String,
-    currency: String,
-    onChange: (Long?) -> Unit
-) {
+private fun LimitField(limit: Long?, label: String, currency: String, onChange: (Long?) -> Unit) {
     var typed by rememberSaveable { mutableStateOf("") }
     // What's typed stays as it is, unless the limit was changed from elsewhere.
     val shown = if (typedToMinor(typed) == limit) typed else limit?.let(::minorToTyped).orEmpty()
