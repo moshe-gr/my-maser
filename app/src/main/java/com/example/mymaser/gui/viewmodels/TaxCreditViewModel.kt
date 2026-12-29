@@ -13,10 +13,10 @@ import com.example.mymaser.history.projectedTaxCredit
 import com.example.mymaser.history.setTaxYearClaimed
 import com.example.mymaser.history.taxCreditYears
 import com.example.mymaser.records.RecordsSource
+import com.example.mymaser.records.entriesInZone
 import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
@@ -28,8 +28,9 @@ class TaxCreditViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Entries in shekels, the currency section 46 amounts are set in; unconvertible ones are left out. */
     private val shekelHistory = RecordsSource.getInstance(app).current.filterNotNull()
-        .map { it.shownIn(SupportedCurrency.ILS.code).countable(SupportedCurrency.ILS.code) }
-        .distinctUntilChanged()
+        .entriesInZone {
+            it.shownIn(SupportedCurrency.ILS.code).countable(SupportedCurrency.ILS.code)
+        }
         .shareIn(viewModelScope, WhileShown, replay = 1)
 
     /** This year's tax credit if the recurring entries still expected come in. */

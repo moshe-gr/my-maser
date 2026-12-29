@@ -32,6 +32,7 @@ import com.example.mymaser.records.Notices
 import com.example.mymaser.records.RecordChanges
 import com.example.mymaser.records.Records
 import com.example.mymaser.records.RecordsSource
+import com.example.mymaser.records.entriesInZone
 import com.example.mymaser.records.save
 import com.example.mymaser.reminders.ReminderScheduler
 import com.example.mymaser.reminders.reminderSettingsFlow
@@ -76,7 +77,7 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, WhileShown, null)
 
     /** This year's giving against the maser percentage, or null without income this year. */
-    val pace: StateFlow<YearPace?> = records.map { it.countable }.distinctUntilChanged()
+    val pace: StateFlow<YearPace?> = records.entriesInZone { it.countable }
         .map { yearPace(it, ZonedDateTime.now()) }
         .stateIn(viewModelScope, WhileShown, null)
 
