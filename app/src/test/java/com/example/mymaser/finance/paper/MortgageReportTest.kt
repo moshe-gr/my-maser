@@ -366,18 +366,50 @@ class MortgageReportTest {
     }
 
     @Test
-    fun `numbers between two kinds of balance don't begin another table`() {
-        read(
-            "דוח יתרות משכנתא",
-            "מסלול | קבועה | פריים",
-            "יתרת קרן | 390,000.00 | 195,000.00",
-            "מספר הלוואה | 11-221111 | 11-222222",
-            "יתרה לסילוק | 400,000.00 | 200,000.00",
-            "ריבית | 4.25% | 5.5%"
-        ) { read ->
-            assertEquals(listOf(400_000L, 200_000L), read.balances())
-            assertEquals(listOf("1111", "2222"), read.loans.map { it.lastDigits })
-            assertFalse(read.hasOtherBalances)
+    fun `other loans by their numbers alone are told by what they owe`() {
+        val byNumber = arrayOf(
+            "מספר הלוואה | 11-223333 | 11-224444",
+            "יתרת קרן | 100,000.00 | 80,000.00",
+            "שיעור ריבית | 5% | 2%"
+        )
+        listOf(twoBeside + byNumber, byNumber + twoBeside).forEach { tables ->
+            read("דוח יתרות משכנתא", *tables) { read ->
+                assertEquals(
+                    setOf(
+                        Triple(400_000L, 4_250, null),
+                        Triple(200_000L, 5_500, null),
+                        Triple(100_000L, 5_000, "3333"),
+                        Triple(80_000L, 2_000, "4444")
+                    ),
+                    read.balances().zip(read.loans) { balance, loan ->
+                        Triple(balance, loan.yearlyRate, loan.lastDigits)
+                    }.toSet()
+                )
+                assertEquals(4, read.loans.size)
+                assertFalse(read.hasOtherBalances)
+            }
+        }
+    }
+
+    @Test
+    fun `loans with their numbers and what they owe once more aren't others`() {
+        val names = "מסלול | קבועה | פריים"
+        val numbers = "מספר הלוואה | 11-221111 | 11-222222"
+        val principal = "יתרת קרן | 390,000.00 | 195,000.00"
+        val owed = "יתרה לסילוק | 400,000.00 | 200,000.00"
+        val rates = "ריבית | 4.25% | 5.5%"
+        listOf(
+            arrayOf(names, principal, numbers, owed, rates),
+            arrayOf(names, principal, rates, numbers, owed, rates),
+            arrayOf(numbers, owed, rates, names, principal, rates),
+            arrayOf(names, owed, rates, numbers, owed, rates)
+        ).forEach { table ->
+            read("דוח יתרות משכנתא", *table) { read ->
+                assertEquals(listOf(400_000L, 200_000L), read.balances())
+                assertEquals(listOf("1111", "2222"), read.loans.map { it.lastDigits })
+                assertEquals(listOf(4_250, 5_500), read.loans.map { it.yearlyRate })
+                assertFalse(read.hasOtherBalances)
+            }
         }
     }
 

@@ -515,6 +515,9 @@ private fun totalOf(tables: List<TrackTable>, joined: JoinedTracks, printed: Lis
 private const val MIN_SIDE_LINES = 2
 private const val MIN_SIDE_TRACKS = 2
 
+/** One part in so many of what's owed may be interest and what an index added. */
+private const val ADDED_WITHIN = 4
+
 /** In points, on a printed page: how far a value may be from the name of its track. */
 private const val MAX_SIDE_DISTANCE = 20f
 
@@ -549,19 +552,41 @@ private fun Paper.tablesOfTracksBesideEachOther(order: DateOrder): Map<Int, Pair
 private fun PaperLine.hasTitles(): Boolean =
     any { LOAN_LABELS.find(it.text) != null && !it.isTotalTitle() }
 
+/** The balances of a line, by whether they're of the principal alone. */
+private class SideBalances(val amounts: List<Long?>, val isPrincipal: Boolean) {
+    /** What's owed in all is somewhat more than the principal, and else it's just the same. */
+    fun isOfSameLoans(other: SideBalances) = amounts.size == other.amounts.size &&
+        amounts.zip(other.amounts).all { [one, two] ->
+            one != null && two != null &&
+                (isNear(one, two) || (isPrincipal != other.isPrincipal && isAbout(one, two)))
+        }
+
+    private fun isAbout(one: Long, two: Long) = abs(one - two) <= maxOf(one, two) / ADDED_WITHIN
+}
+
+private fun Paper.balancesOn(on: IntRange): List<SideBalances> = on.mapNotNull { at ->
+    val [title, rest] = labelAndRest(lines[at]) ?: return@mapNotNull null
+    if (LOAN_LABELS.find(title.text)?.value != LoanField.Balance) return@mapNotNull null
+    SideBalances(rest.map { debtIn(it.text) }, isPrincipalOnly(title.text))
+}
+
 /** How many lines from the line [at] on are a table with a track in each column, or null. */
 private fun Paper.rowsOfTracksBesideEachOther(at: Int): Int? {
     fun labelOn(line: Int) = lines.getOrNull(line)?.let(::labelAndRest)
         ?.let { [title, _] -> LOAN_LABELS.find(title.text) }
 
-    fun hasBalance(on: IntRange) = on.any { labelOn(it)?.value == LoanField.Balance }
+    fun fieldsOn(on: IntRange) = on.mapNotNull { labelOn(it)?.value }.toSet()
 
-    // Another word for a name is still a name, but a table may have two kinds of balance.
-    fun labelsOn(on: IntRange) = on.mapNotNull(::labelOn)
-        .map { if (it.value in NAMING) it.value else it.index }
+    fun hasBalance(on: IntRange) = LoanField.Balance in fieldsOn(on)
 
+    fun oweSame(before: IntRange, after: IntRange) = balancesOn(before).any { one ->
+        balancesOn(after).any { one.isOfSameLoans(it) }
+    }
+
+    // Names again, by whichever label, are other loans. Numbers after names may be the same ones'.
     fun isAnotherTable(before: IntRange, after: IntRange) = hasBalance(before) &&
-        hasBalance(after) && labelsOn(before).any { it in labelsOn(after) }
+        hasBalance(after) &&
+        (NAMING.any { it in fieldsOn(before) && it in fieldsOn(after) } || !oweSame(before, after))
 
     val naming = labelOn(at)?.takeIf { it.value in NAMING } ?: return null
     val [_, names] = labelAndRest(lines[at]) ?: return null
