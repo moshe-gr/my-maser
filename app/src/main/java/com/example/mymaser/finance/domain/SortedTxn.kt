@@ -60,8 +60,8 @@ fun sortTxns(
     val donations = mutableMapOf<String, Boolean>()
     val drafts = txns.mapNotNull { txn ->
         val kind = kinds[txn.accountId] ?: return@mapNotNull null
-        val key = txn.ruleKey(kind)
         val name = shopKey(txn.description)
+        val key = txn.ruleKey(kind, name)
         val lastDay = lastDays[txn.statementId]
         Draft(
             txn = txn,
@@ -69,7 +69,7 @@ fun sortTxns(
             chargedOn = txn.chargeDay ?: lastDay,
             countedOn = txn.countedOn(lastDay),
             chosen = Category.fromName(txn.category),
-            rule = txn.ruleKeys(kind).firstNotNullOfOrNull(taught::get),
+            rule = key?.let(::ruleKeys)?.firstNotNullOfOrNull(taught::get),
             words = key?.let {
                 byWords.getOrPut(key to kind) { categoryByWords(name, txn.amount, kind) }
             },
