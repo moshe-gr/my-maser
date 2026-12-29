@@ -642,7 +642,12 @@ private fun Paper.titledSchedule(): FoundSchedule? {
     fun read(of: List<SchedulePart>) =
         scheduleOf(paymentsOf(of).map(rowOf::getValue), columns, order, lostIn(of))
 
-    val several = severalOf(own, ::read)
+    // Each has the same columns, and in those of a loan that isn't linked there's nothing.
+    fun isLinked(of: List<SchedulePart>) = paymentsOf(of).any { at ->
+        rowOf[at]?.get(ScheduleColumn.Linkage)?.let(::parseMoney)?.minor?.let { it != 0L } == true
+    }
+
+    val several = severalOf(own, ::read, ::isLinked)
     return FoundSchedule(
         read = if (several.isEmpty()) read(own) else null,
         order = bySteps,
@@ -666,7 +671,8 @@ private fun Paper.titledSchedule(): FoundSchedule? {
  */
 private fun severalOf(
     parts: List<SchedulePart>,
-    read: (List<SchedulePart>) -> PrintedSchedule?
+    read: (List<SchedulePart>) -> PrintedSchedule?,
+    isLinked: (List<SchedulePart>) -> Boolean
 ): List<LabeledSchedule> {
     val groups = mutableListOf<MutableList<SchedulePart>>()
     parts.forEach { part ->
@@ -683,7 +689,13 @@ private fun severalOf(
     return groups.map { group ->
         val schedule = read(group)?.takeIf { it.check !is ScheduleCheck.Off } ?: return emptyList()
         val first = group.first()
-        LabeledSchedule(schedule, first.name, first.lastDigits, first.heading)
+        LabeledSchedule(
+            schedule,
+            first.name,
+            first.lastDigits,
+            first.heading,
+            isLinked = isLinked(group) || isLinked(first.name ?: first.heading)
+        )
     }
 }
 
@@ -1142,16 +1154,20 @@ internal fun Paper.loansWith(payments: FoundSchedule?): ReadLoans? {
     // The rows of a schedule that can't be read are payments all the same, and not loans.
     val beside = without(payments?.lines.orEmpty())
     val numbers = if (beside === this) found else beside.labeled(LOAN_LABELS, ::isLoanValue)
-    val tracks = (
-        beside.tracksBesideEachOther(order)
-            ?: beside.trackTables(order, numbers.filter { it.field == LoanField.Number })
-        )
+    val tracks = beside.trackTables(order, numbers.filter { it.field == LoanField.Number })
         // A schedule says all there is of its own loan, so beside it only balances count.
         ?.takeIf { payments == null || it.loans.any { loan -> loan.balance != null } }
     val scheduled = several.ifEmpty {
         listOfNotNull(
             schedule?.let { read ->
-                LabeledSchedule(read, payments.name, payments.lastDigits, payments.heading)
+                LabeledSchedule(
+                    read,
+                    payments.name,
+                    payments.lastDigits,
+                    payments.heading,
+                    // What the paper says of others isn't of this one.
+                    isLinked = isLinked(payments.name ?: payments.heading)
+                )
             }
         )
     }
@@ -1160,7 +1176,7 @@ internal fun Paper.loansWith(payments: FoundSchedule?): ReadLoans? {
         tracks != null -> ofTracks.takeIf { loans -> loans.any { it.isEnough } }.orEmpty()
 
         several.isNotEmpty() -> several.map { one ->
-            ReadLoan(one.name, one.lastDigits, schedule = one.read)
+            ReadLoan(one.name, one.lastDigits, isLinked = one.isLinked, schedule = one.read)
         }
 
         // Over the table are the loan's own details, and each row of it has amounts of its own.

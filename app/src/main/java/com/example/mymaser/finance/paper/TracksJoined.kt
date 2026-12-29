@@ -144,7 +144,9 @@ private fun joined(tables: List<OwedTable>, byName: Boolean): JoinedTracks {
 private fun List<Track>.placeOf(track: Track, all: List<Track>): Int? {
     val places = indices.filter { this[it].isSurely(track) }
     return places.singleOrNull()?.takeIf { all.count { it.mayBe(track) } == 1 }
-        ?: places.singleOrNull { this[it].hasBalanceOf(track) }
+        ?: places.singleOrNull { this[it].hasBalanceOf(track) }?.takeIf { at ->
+            all.count { this[at].isSurely(it) && this[at].hasBalanceOf(it) } == 1
+        }
 }
 
 /** These with what [details] says of them, each of its loans told by its number or its name. */

@@ -191,7 +191,7 @@ internal fun LoanYears(years: List<LoanYear>, currency: String) {
     }
 }
 
-/** What paying more each month may save. Nothing of it is kept. */
+/** What paying more each time may save. Nothing of it is kept. */
 @Composable
 internal fun PayingMore(loan: LoanOutlook) {
     var typed by rememberSaveable { mutableStateOf("") }
@@ -200,7 +200,18 @@ internal fun PayingMore(loan: LoanOutlook) {
     val currency = loan.holding.currency
     Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MoneyField(typed, { typed = it }, stringResource(R.string.finance_loan_more), currency)
+            MoneyField(
+                typed,
+                { typed = it },
+                stringResource(
+                    if (loan.isMonthly) {
+                        R.string.finance_loan_more
+                    } else {
+                        R.string.finance_loan_more_payment
+                    }
+                ),
+                currency
+            )
             if (faster != null) {
                 AheadRow(
                     stringResource(R.string.finance_loan_ends),

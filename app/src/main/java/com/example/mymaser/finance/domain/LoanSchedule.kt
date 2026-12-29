@@ -16,6 +16,8 @@ private const val AGREES_WITHIN = 100
 /** Rounding may leave this part of a payment owed after the last one, and not more. */
 private const val LEFT_BY_ROUNDING = 100
 
+private const val LONGEST_MONTH = 31
+
 /** Whether so much is owed after the last [payment] that's printed that more of them have to come. */
 fun isStillOwed(balance: Long, payment: Long): Boolean = balance > payment / LEFT_BY_ROUNDING
 
@@ -45,6 +47,26 @@ data class LoanSchedule(val plan: LoanPlan, val payments: List<LoanPayment>) {
             ChronoUnit.MONTHS.between(YearMonth.from(one.day), YearMonth.from(next.day)).toInt()
         }.filter { it > 0 }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 1
     }
+
+    /**
+     * Each two with others missing from between them: they're too far apart, or more came off the
+     * loan than was paid.
+     */
+    private val gaps: List<Pair<LoanPayment, LoanPayment>> by lazy {
+        val longest = (monthsApart + 0.5) * LONGEST_MONTH
+        payments.zipWithNext().filter { [one, next] ->
+            val rounding = next.payment / LEFT_BY_ROUNDING
+            ChronoUnit.DAYS.between(one.day, next.day) > longest ||
+                one.balance - next.balance > next.payment - next.interest + rounding
+        }
+    }
+
+    /** Whether some of the payments after [day] are missing, not counting those after the last. */
+    fun hasGapAfter(day: LocalDate): Boolean = gaps.any { [_, next] -> next.day > day }
+
+    /** Whether some of those of the year of [today] up to it may be missing. */
+    fun hasGapInYear(today: LocalDate): Boolean =
+        gaps.any { [one, next] -> one.day <= today && next.day.year >= today.year }
 
     /** The next payment after [day], or else the last one, without fees and the like. */
     fun loanPaymentAfter(day: LocalDate): Long? {

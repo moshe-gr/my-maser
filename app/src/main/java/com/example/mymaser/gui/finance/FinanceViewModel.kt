@@ -276,7 +276,7 @@ class FinanceViewModel internal constructor(
     fun takeShare(intent: Intent, otherwise: () -> Unit) {
         viewModelScope.launch {
             if (intent.isSpreadsheetShare(app)) {
-                importer.add(sharedStatements(app, intent))
+                add(sharedStatements(app, intent))
             } else {
                 otherwise()
             }
@@ -284,18 +284,24 @@ class FinanceViewModel internal constructor(
     }
 
     fun importUris(uris: List<Uri>) {
-        viewModelScope.launch { importer.add(pickedStatements(app, uris)) }
+        viewModelScope.launch { add(pickedStatements(app, uris)) }
     }
 
     /** Takes what the document scanner made, at once, so it's deleted without waiting its turn. */
     fun importScan(uri: Uri) {
         viewModelScope.launch {
             val scan = readScan(app, uri)
-            importer.add(listOf { scan })
+            add(listOf { scan })
         }
     }
 
-    fun importFiles(files: List<StatementFile>) = importer.add(files.map { { it } })
+    fun importFiles(files: List<StatementFile>) = add(files.map { { it } })
+
+    /** What's new is what the user wants to see, and no longer the loans saved before it. */
+    private fun add(files: List<suspend () -> StatementFile?>) {
+        if (files.isNotEmpty()) _openLoans.value = false
+        importer.add(files)
+    }
 
     private val _openLoans = MutableStateFlow(false)
 

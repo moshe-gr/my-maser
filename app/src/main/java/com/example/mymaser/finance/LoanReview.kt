@@ -25,6 +25,7 @@ import com.example.mymaser.finance.paper.ReadLoans
 import com.example.mymaser.finance.paper.ScheduleCheck
 import com.example.mymaser.finance.statement.StatementTable
 import java.time.LocalDate
+import kotlin.math.abs
 
 /** What a paper means by a total: only what was borrowed, or the interest with it. */
 enum class LoanTotal { Borrowed, PaidBack }
@@ -157,13 +158,13 @@ data class LoanDraft(
     }
 
     /**
-     * Its interest, and the payment to go on with once it's past the plan or off it. Nothing when
-     * it isn't paid each month, as terms are.
+     * Its interest, and the payment to go on with once it's past the plan or off it. Terms are of a
+     * month, so of a payment for several it's the part of one.
      */
     private fun termsOf(plan: LoanSchedule, today: LocalDate): LoanTerms? {
         val yearly = typedToRate(rate) ?: return null
-        if (plan.monthsApart != 1) return null
-        return plan.loanPaymentAfter(today)?.takeIf { it > 0 }?.let { LoanTerms(0, it, yearly) }
+        return plan.loanPaymentAfter(today)?.let { it / plan.monthsApart }?.takeIf { it > 0 }
+            ?.let { LoanTerms(0, it, yearly) }
     }
 
     private fun details(lent: Long?, lastDay: LocalDate?): LoanDetails? =
@@ -208,6 +209,38 @@ internal fun List<LoanDraft>.matchedWith(holdings: List<Holding>): List<LoanDraf
         draft.copy(target = one?.id?.takeIf { isSure })
     }
 }
+
+/** One part in so many may be the interest since the last payment. */
+private const val AGREES_WITHIN = 100
+
+/**
+ * Whether its schedule has it owing something else than the paper says, about [day]. A payment of
+ * about then may be in the balance or not.
+ */
+private fun ReadLoan.isAtOdds(day: LocalDate): Boolean {
+    val owed = balance ?: return false
+    val payments = schedule?.payments ?: return false
+    val left = listOf(schedule.opening) + payments.map { it.balance }
+    val near = if (payments.any { it.day == null }) {
+        left
+    } else {
+        val paid = payments.count { it.day != null && it.day <= day }
+        left.subList(maxOf(paid - 1, 0), minOf(paid + 2, left.size))
+    }
+    return near.none { abs(it - owed) <= maxOf(it, owed) / AGREES_WITHIN }
+}
+
+/**
+ * These, said to have other balances where a schedule doesn't go by what's owed beside it: it's the
+ * schedule that's saved, so the paper's total would say nothing of it. Of [today] unless the paper
+ * says its day.
+ */
+internal fun ReadLoans.comparedOn(today: LocalDate): ReadLoans =
+    if (loans.any { it.isAtOdds(day ?: today) }) {
+        copy(total = null, hasOtherBalances = true)
+    } else {
+        this
+    }
 
 /** [currency] is for a paper that prints none. */
 internal fun ReadLoans.toDrafts(

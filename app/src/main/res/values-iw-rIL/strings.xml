@@ -967,6 +967,7 @@
     <string name="finance_loan_year_left">נשאר %1$s</string>
     <string name="finance_loan_more_title">ומה אם תשלם יותר?</string>
     <string name="finance_loan_more">כמה יותר בכל חודש</string>
+    <string name="finance_loan_more_payment">כמה יותר בכל תשלום</string>
     <string name="finance_loan_more_sooner">קיצור התקופה</string>
     <string name="finance_loan_more_saved">חיסכון בריבית, בערך</string>
     <string name="finance_loan_more_note">הערכה גסה, כאילו הריבית של היום לא תשתנה. ייתכן שהבנק יגבה עמלת פירעון מוקדם, והיא לא מנוכה כאן. שום דבר מזה לא נשמר.</string>
@@ -1016,6 +1017,7 @@
     <string name="finance_schedule_today">נשאר לשלם היום</string>
     <string name="finance_schedule_next">התשלום הבא, %1$s</string>
     <string name="finance_schedule_stops">לוח הסילוקין נעצר כשעוד נשאר חוב של %1$s, ולכן חסרים בו התשלומים האחרונים.</string>
+    <string name="finance_schedule_gap">חסרים בלוח הסילוקין חלק מהתשלומים שבאמצע.</string>
     <string name="finance_schedule_last">תשלום אחרון</string>
     <string name="finance_schedule_interest">ריבית שנשארה לשלם</string>
     <string name="finance_schedule_followed">היתרה יורדת מעצמה, לפי לוח הסילוקין.</string>

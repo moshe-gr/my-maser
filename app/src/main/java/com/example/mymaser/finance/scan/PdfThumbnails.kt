@@ -9,7 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,19 +23,29 @@ private const val THUMBNAIL_SIDE = 700
  */
 internal class PdfThumbnails(private val pdf: ByteArray) {
     private val turn = Mutex()
-    private val opened = MutableStateFlow<PdfRenderer?>(null)
+    private val opened = MutableStateFlow<Opened>(Opened.NotYet)
+
+    private sealed interface Opened {
+        data object NotYet : Opened
+
+        data object Never : Opened
+
+        class Pages(val renderer: PdfRenderer) : Opened
+    }
 
     /** Keeps the PDF open until it's cancelled, or returns when it can't be opened. */
     suspend fun keepOpen() = withContext(Dispatchers.Default) {
         try {
             inMemoryFile(pdf) { file ->
                 PdfRenderer(file).use { renderer ->
-                    opened.value = renderer
+                    opened.value = Opened.Pages(renderer)
                     try {
                         awaitCancellation()
                     } finally {
                         // Not while a page of it is being drawn.
-                        withContext(NonCancellable) { turn.withLock { opened.value = null } }
+                        withContext(NonCancellable) {
+                            turn.withLock { opened.value = Opened.NotYet }
+                        }
                     }
                 }
             }
@@ -49,13 +58,16 @@ internal class PdfThumbnails(private val pdf: ByteArray) {
         } catch (_: RuntimeException) {
             // Damaged files make it throw several of these.
         }
+        opened.value = Opened.Never
     }
 
     /** The page with this [number], from 1 on, once it's open; null when it can't be drawn. */
     suspend fun draw(number: Int): Bitmap? {
-        opened.filterNotNull().first()
+        opened.first { it != Opened.NotYet }
         return withContext(Dispatchers.Default) {
-            turn.withLock { opened.value?.let { drawn(it, number) } }
+            turn.withLock {
+                (opened.value as? Opened.Pages)?.let { drawn(it.renderer, number) }
+            }
         }
     }
 

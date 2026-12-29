@@ -941,6 +941,7 @@
     <string name="finance_loan_year_left">%1$s left</string>
     <string name="finance_loan_more_title">What if you pay more?</string>
     <string name="finance_loan_more">How much more each month</string>
+    <string name="finance_loan_more_payment">How much more with each payment</string>
     <string name="finance_loan_more_sooner">Sooner by</string>
     <string name="finance_loan_more_saved">Interest saved, about</string>
     <string name="finance_loan_more_note">A rough estimate, as if today\'s interest never changes. A bank may charge a fee for paying early, and that isn\'t taken off. Nothing here is saved.</string>
@@ -989,6 +990,7 @@
     <string name="finance_schedule_today">Owed today</string>
     <string name="finance_schedule_next">Next payment, %1$s</string>
     <string name="finance_schedule_stops">The schedule stops with %1$s still owed, so its last payments are missing.</string>
+    <string name="finance_schedule_gap">Some of the payments in between are missing from the schedule.</string>
     <string name="finance_schedule_last">Last payment</string>
     <string name="finance_schedule_interest">Interest still to pay</string>
     <string name="finance_schedule_followed">It goes down by itself, by the payment schedule.</string>

@@ -309,7 +309,8 @@ private fun TrackRow.isLike(before: List<TrackRow>): Boolean {
  * total, as each loan or page may have its own. What's no track may come after one too, so there a
  * row has to be like those before. A heading of another day begins another table under the same
  * titles. [numbers] are what the paper calls the loans, each for the rows that come after it, from
- * the line [from] on. The titles begin at the line [titlesAt].
+ * the line [from] on. The titles begin at the line [titlesAt], and a table of another kind at one
+ * of [others].
  */
 private fun Paper.tablesUnder(
     header: PaperHeader<LoanField>,
@@ -317,11 +318,14 @@ private fun Paper.tablesUnder(
     order: DateOrder,
     titlesAt: Int,
     from: Int,
-    numbers: List<Labeled<LoanField>>
+    numbers: List<Labeled<LoanField>>,
+    others: Set<Int>
 ): Pair<List<TrackTable>, Int> {
     val top = header.firstRow
     val end = (top until lines.size)
-        .firstOrNull { at -> headerAt(at, LOAN_LABELS) { kindOf(it) != null } != null }
+        .firstOrNull { at ->
+            at in others || headerAt(at, LOAN_LABELS) { kindOf(it) != null } != null
+        }
         ?: lines.size
     val reader = TrackRows(this, header, kind, order, end)
     val isNumbered = LoanField.Number in header.columns
@@ -336,13 +340,13 @@ private fun Paper.tablesUnder(
     val parts = mutableListOf<TablePart>()
     val rows = mutableListOf<TrackRow>()
     var loans = mutableListOf<ReadLoan>()
-    var others = 0L
+    var fees = 0L
     var day = headingsOver(titlesAt).firstNotNullOfOrNull { onlyDayIn(it, order) }
 
     fun endPart(total: Long?) {
-        parts += TablePart(loans, total, others)
+        parts += TablePart(loans, total, fees)
         loans = mutableListOf()
-        others = 0L
+        fees = 0L
     }
 
     fun endTable() {
@@ -370,7 +374,7 @@ private fun Paper.tablesUnder(
             val row = reader.rowAt(at)
             val extra = if (isAfterTotal) reader.otherAt(at) else null
             when {
-                extra != null -> others += extra
+                extra != null -> fees += extra
 
                 row != null && (!isAfterTotal || row.isLike(rows)) -> {
                     rows += row
@@ -408,23 +412,30 @@ private const val MAX_JOINED = 300
 
 /**
  * The loans of all of the tables, as a mortgage's report may have one for each track, or one for
- * their balances and another for their terms. Null when there's none that says what's owed.
- * [numbers] are those of loans that the paper has beside a label.
+ * their balances and another for their terms, with a track in each row or in each column. Null when
+ * there's none that says what's owed. [numbers] are those of loans that the paper has beside a label.
  */
 internal fun Paper.trackTables(order: DateOrder, numbers: List<Labeled<LoanField>>): Tracks? {
     // The whole mortgage's own doesn't tell one of its tracks from another.
     val [ofAll, ofLoans] = numbers.partition { isOfWholeMortgage(it) }
     val tables = mutableListOf<TrackTable>()
+    val beside = tablesOfTracksBesideEachOther(order)
     var from = 0
     var at = 0
     while (at < lines.size) {
+        beside[at]?.let { [table, end] ->
+            tables += table
+            at = end
+            from = end
+        }
+        if (at >= lines.size) break
         val header = headerAt(at, LOAN_LABELS) { kindOf(it) != null }
         val kind = header?.let { kindOf(it.columns) }
         if (header == null || kind == null) {
             at++
             continue
         }
-        val [under, end] = tablesUnder(header, kind, order, at, from, ofLoans)
+        val [under, end] = tablesUnder(header, kind, order, at, from, ofLoans, beside.keys)
         if (kind != TableKind.Parts || isUnderBalances(at)) {
             tables += under.map { it.withoutWrongParts() }
         }
@@ -485,68 +496,86 @@ private fun Paper.labelAndRest(line: PaperLine): Pair<PaperCell, PaperLine>? {
 }
 
 /**
- * A table with a track in each column, and the labels in the first one. In every other way of
- * reading it only the first track would have a balance.
+ * The tables with a track in each column and the labels in the first one, by the line where each of
+ * them begins, and the line after it. In every other way of reading them only the first track would
+ * have a balance.
  */
-internal fun Paper.tracksBesideEachOther(order: DateOrder): Tracks? {
-    val isPicture = widths != null
-    lines.indices.forEach { at ->
-        val [label, names] = labelAndRest(lines[at]) ?: return@forEach
-        if (LOAN_LABELS.find(label.text)?.value !in NAMING) return@forEach
-        if (names.size < MIN_SIDE_TRACKS) return@forEach
-        if (names.any { LOAN_LABELS.find(it.text) != null && !it.isTotalTitle() }) return@forEach
-        val rows = lines.drop(at).takeWhile { line ->
-            labelAndRest(line)?.let { [title, rest] ->
-                LOAN_LABELS.find(title.text) != null && rest.size <= names.size
-            } == true
-        }
-        if (rows.size <= MIN_SIDE_LINES) return@forEach
-        val found = names.map { mutableListOf<Labeled<LoanField>>() }
-        // How well the label of a balance that can't be read is known, for each track.
-        val unread = MutableList<Int?>(names.size) { null }
-        rows.forEachIndexed { index, line ->
-            val [title, rest] = labelAndRest(line) ?: return@forEachIndexed
-            val field = LOAN_LABELS.find(title.text) ?: return@forEachIndexed
-
-            fun cannotRead(track: Int) {
-                if (field.value == LoanField.Balance) {
-                    unread[track] = minOf(field.index, unread[track] ?: field.index)
-                }
+private fun Paper.tablesOfTracksBesideEachOther(order: DateOrder): Map<Int, Pair<TrackTable, Int>> =
+    buildMap {
+        var at = 0
+        while (at < lines.size) {
+            val rows = rowsOfTracksBesideEachOther(at)
+            if (rows == null) {
+                at++
+                continue
             }
-            // With a cell left out, a value whose track can't be told would be another's.
-            if (isPicture && widths[at + index] != widths[at]) {
-                names.indices.forEach(::cannotRead)
-                return@forEachIndexed
-            }
-            rest.forEach { cell ->
-                val track = names.indices.minBy { names[it].distanceTo(cell) }
-                if (names[track].distanceTo(cell) > MAX_SIDE_DISTANCE) return null
-                if (isLoanValue(field.value, cell.text)) {
-                    found[track] += Labeled(field.value, field.index, cell.text, at + index)
-                } else if (isUnreadable(cell.text)) {
-                    cannotRead(track)
-                }
-            }
+            val table = tracksBesideEachOther(at, rows, order)
+            if (table != null) put(at, table to at + rows)
+            at += if (table != null) rows else 1
         }
-        val loans = names.indices.map { track ->
-            val balance = found[track].filter { it.field == LoanField.Balance }
-                .minOfOrNull { it.rank }
-            // Another one that can be read may be less, as of the principal alone.
-            val isUnread = unread[track]?.let { balance == null || it < balance } == true
-            val loan = loanOf(found[track], order)
-            names[track] to if (isUnread) loan.copy(balance = null) else loan
-        }
-        val [totals, tracks] = loans.partition { [name, _] -> name.isTotalTitle() }
-        val areLoans = tracks.size >= MIN_SIDE_TRACKS && names.indices.all { track ->
-            names[track].isTotalTitle() || unread[track] != null ||
-                found[track].any { it.field == LoanField.Balance }
-        }
-        if (!areLoans) return@forEach
-        // In Hebrew the first track is the one on the right.
-        val inOrder = if (isPrinted && hasHebrew) tracks.asReversed() else tracks
-        return Tracks(inOrder.map { it.second }, totals.singleOrNull()?.second?.balance)
     }
-    return null
+
+/** How many lines from the line [at] on are a table with a track in each column, or null. */
+private fun Paper.rowsOfTracksBesideEachOther(at: Int): Int? {
+    val [label, names] = labelAndRest(lines[at]) ?: return null
+    if (LOAN_LABELS.find(label.text)?.value !in NAMING) return null
+    if (names.size < MIN_SIDE_TRACKS) return null
+    if (names.any { LOAN_LABELS.find(it.text) != null && !it.isTotalTitle() }) return null
+    return lines.drop(at).takeWhile { line ->
+        labelAndRest(line)?.let { [title, rest] ->
+            LOAN_LABELS.find(title.text) != null && rest.size <= names.size
+        } == true
+    }.size.takeIf { it > MIN_SIDE_LINES }
+}
+
+private fun Paper.tracksBesideEachOther(at: Int, rows: Int, order: DateOrder): TrackTable? {
+    val isPicture = widths != null
+    val [_, names] = labelAndRest(lines[at]) ?: return null
+    val found = names.map { mutableListOf<Labeled<LoanField>>() }
+    // How well the label of a balance that can't be read is known, for each track.
+    val unread = MutableList<Int?>(names.size) { null }
+    for (index in at until at + rows) {
+        val [title, rest] = labelAndRest(lines[index]) ?: continue
+        val field = LOAN_LABELS.find(title.text) ?: continue
+
+        fun cannotRead(track: Int) {
+            if (field.value == LoanField.Balance) {
+                unread[track] = minOf(field.index, unread[track] ?: field.index)
+            }
+        }
+        // With a cell left out, a value whose track can't be told would be another's.
+        if (isPicture && widths[index] != widths[at]) {
+            names.indices.forEach(::cannotRead)
+            continue
+        }
+        rest.forEach { cell ->
+            val track = names.indices.minBy { names[it].distanceTo(cell) }
+            if (names[track].distanceTo(cell) > MAX_SIDE_DISTANCE) return null
+            if (isLoanValue(field.value, cell.text)) {
+                found[track] += Labeled(field.value, field.index, cell.text, index)
+            } else if (isUnreadable(cell.text)) {
+                cannotRead(track)
+            }
+        }
+    }
+    val loans = names.indices.map { track ->
+        val balance = found[track].filter { it.field == LoanField.Balance }.minOfOrNull { it.rank }
+        // Another one that can be read may be less, as of the principal alone.
+        val isUnread = unread[track]?.let { balance == null || it < balance } == true
+        val loan = loanOf(found[track], order)
+        names[track] to if (isUnread) loan.copy(balance = null) else loan
+    }
+    val [totals, tracks] = loans.partition { [name, _] -> name.isTotalTitle() }
+    val areLoans = tracks.size >= MIN_SIDE_TRACKS && names.indices.all { track ->
+        names[track].isTotalTitle() || unread[track] != null ||
+            found[track].any { it.field == LoanField.Balance }
+    }
+    if (!areLoans) return null
+    // In Hebrew the first track is the one on the right.
+    val inOrder = if (isPrinted && hasHebrew) tracks.asReversed() else tracks
+    val part = TablePart(inOrder.map { it.second }, totals.singleOrNull()?.second?.balance, 0L)
+    val day = headingsOver(at).firstNotNullOfOrNull { onlyDayIn(it, order) }
+    return TrackTable(TableKind.Balances, listOf(part), day)
 }
 
 private fun PaperCell.isTotalTitle(): Boolean = listOf(this).isTotal()
@@ -556,7 +585,8 @@ internal class LabeledSchedule(
     val read: PrintedSchedule,
     val name: String? = null,
     val lastDigits: String? = null,
-    val heading: String = ""
+    val heading: String = "",
+    val isLinked: Boolean = false
 )
 
 /** A shorter name may be a part of any heading. */
@@ -600,7 +630,10 @@ internal fun List<ReadLoan>.withSchedules(
         if (own == null) {
             loan
         } else {
-            loan.copy(schedule = schedules[own].read)
+            loan.copy(
+                isLinked = loan.isLinked || schedules[own].isLinked,
+                schedule = schedules[own].read
+            )
         }
     }
     return loans to (loans.count { it.schedule != null } < schedules.size)

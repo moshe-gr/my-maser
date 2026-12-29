@@ -564,7 +564,7 @@ private fun PlanResult(loan: LoanDraft, paper: LoanPaperKind, today: LocalDate) 
         style
     )
     // Only of the payments that are here, it would be too little.
-    if (!schedule.isCutShort) {
+    if (!schedule.isCutShort && !schedule.hasGapAfter(today)) {
         LabelValueRow(
             stringResource(R.string.finance_schedule_interest),
             formatMinor(schedule.interestAfter(today), loan.currency),

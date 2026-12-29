@@ -104,6 +104,15 @@ class FinanceViewModelTest {
             model.loansOpened()
             assertFalse(model.openLoans.value)
 
+            // A file that's added before the page opened is what's wanted now.
+            model.importSaved(loans)
+            model.importFiles(emptyList())
+            assertTrue(model.openLoans.value)
+            model.importFiles(listOf(statement("Another Shop")))
+            assertFalse(model.openLoans.value)
+            model.awaitReview()
+            model.importer.skip()
+
             // Another file waits, so its page stays.
             model.importFiles(listOf(statement("Invented Grocer")))
             model.importSaved(loans)

@@ -327,6 +327,43 @@ class LoanOutlookTest {
     }
 
     @Test
+    fun `monthly terms don't go on from payments once a quarter`() {
+        val rows = equalPayments(10_000_000, 24, 18_000, TODAY).orEmpty().take(4)
+            .map { longArrayOf(it.payment, it.interest, it.balance) }
+        val quarterly = printed(10_000_000, *rows.toTypedArray(), step = 3)
+        val terms = LoanTerms(1, 200_000, 6_000)
+        val loan = followed(quarterly, terms = terms)
+        assertEquals(4, loan.ahead.size)
+        assertFalse(loan.isWhole || loan.isMonthly || loan.neverEnds)
+        assertNull(loan.interestLeft)
+        assertNull(loan.payingMore(50_000))
+        assertEquals(166_414.0, loan.monthly!!.toDouble(), 1.0)
+        // Once they've passed nothing is known of what's next.
+        assertNull(followed(quarterly, LocalDate.of(2028, 1, 1), terms).next)
+    }
+
+    @Test
+    fun `a schedule that lacks payments in between isn't all there is to pay`() {
+        val all = insured.payments
+        val lacking = LoanSchedule(insured.plan, listOf(all[0], all[2]))
+        val loan = followed(lacking)
+        assertTrue(loan.hasGap)
+        assertFalse(loan.isWhole)
+        assertNull(loan.interestLeft)
+        assertNull(loan.payingMore(100_000))
+        // Its end is still known.
+        assertEquals(all[2].day, loan.lastDay)
+        // Among more payments the days tell it, also when little was paid off.
+        val whole = schedule(1, isCalculated = false)
+        assertFalse(followed(whole).hasGap)
+        val gap = LoanSchedule(whole.plan, whole.payments.filterIndexed { at, _ -> at != 14 })
+        assertTrue(followed(gap).hasGap)
+        assertNull(followed(gap, LocalDate.of(2027, 6, 15)).interestThisYear)
+        // One that was before today changes nothing of what's ahead.
+        assertFalse(followed(gap, LocalDate.of(2027, 6, 15)).hasGap)
+    }
+
+    @Test
     fun `a loan said to be linked beside its schedule is an estimate too`() {
         val plan = schedule(1, isCalculated = false)
         assertFalse(followed(plan).isEstimate)

@@ -211,7 +211,7 @@ class LoanReviewTest {
     }
 
     @Test
-    fun `payments once a quarter aren't saved as what's paid each month`() {
+    fun `of payments once a quarter a month's part is saved`() {
         val table = rows(
             "לוח סילוקין",
             "תאריך | תשלום | קרן | ריבית | יתרה",
@@ -220,7 +220,39 @@ class LoanReviewTest {
             "10/06/2027 | 1,010.00 | 1,000.00 | 10.00 | 0.00"
         )
         val draft = drafts(table).single().copy(name = "Loan", rate = "4")
-        assertNull(draft.toUpdate(LoanPaperKind.Schedule, emptyList(), TODAY)!!.terms)
+        val terms = draft.toUpdate(LoanPaperKind.Schedule, emptyList(), TODAY)!!.terms
+        assertEquals(LoanTerms(0, 34_000, 4_000), terms)
+    }
+
+    @Test
+    fun `a balance that isn't the schedule's is said, and doesn't add up`() {
+        fun read(owed: String, day: String? = "15/12/2026") = readLoans(
+            rows(
+                "דוח יתרות משכנתא",
+                *listOfNotNull(day?.let { "יתרות ליום $it" }).toTypedArray(),
+                "מסלול | יתרה לסילוק | ריבית",
+                "קבועה לא צמודה | $owed | 4.25%",
+                "פריים | 20,000.00 | 5.5%",
+                "סה\"כ | 30,000.00 |",
+                "לוח סילוקין - קבועה לא צמודה",
+                "תאריך | תשלום | קרן | ריבית | יתרה",
+                "10/12/2026 | 1,030.00 | 1,000.00 | 30.00 | 10,000.00",
+                "10/01/2027 | 1,020.00 | 1,000.00 | 20.00 | 9,000.00",
+                "10/02/2027 | 1,010.00 | 1,000.00 | 10.00 | 8,000.00"
+            ).paper
+        )!!.also { assertEquals(3, it.loans.first().schedule?.payments?.size) }
+            .comparedOn(TODAY)
+        // The payment of this month may be in it or not.
+        listOf("10,000.00", "11,000.00", "10,020.00").forEach { owed ->
+            listOf(read(owed), read(owed, day = null)).forEach {
+                assertEquals(3_000_000L to false, it.total to it.hasOtherBalances)
+            }
+        }
+        listOf("8,000.00", "12,000.00").forEach { owed ->
+            listOf(read(owed), read(owed, day = null)).forEach {
+                assertEquals(null to true, it.total to it.hasOtherBalances)
+            }
+        }
     }
 
     @Test

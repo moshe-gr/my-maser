@@ -153,7 +153,8 @@ internal fun HoldingScreen(
             details,
             today,
             // A schedule that goes on to the end knows better.
-            hasTerms = holding.kind.hasTerms && (!isFollowed || loan.stopsWith != null),
+            hasTerms = holding.kind.hasTerms &&
+                (!isFollowed || (loan.stopsWith != null && loan.isMonthly)),
             // One that's linked by its schedule stays so with it.
             hasLinked = schedule?.plan?.isLinked != true,
             onChange = { name, changed, about ->
@@ -217,6 +218,7 @@ private fun LoanPart(loan: LoanOutlook) {
             )
         )
     }
+    if (loan.hasGap) Note(stringResource(R.string.finance_schedule_gap))
     if (loan.ahead.isEmpty()) return
     SectionHeader(stringResource(R.string.finance_loan_years))
     LoanYears(remember(loan) { loan.years() }, loan.holding.currency)

@@ -261,14 +261,15 @@ class StatementImporter internal constructor(
         // By the time it's read, the file on screen may be the next one.
         val reading = queue.reading
         return withContext(Dispatchers.Default) {
-            val read = readLoans(source.table.paper)
+            val today = LocalDate.now()
+            val read = readLoans(source.table.paper)?.comparedOn(today)
             Log.i(TAG, "Read ${read?.loans?.size ?: 0} loans")
             reading?.change { it.at(ReadingStep.Compare) }
             StatementImport.LoanReview(
                 table = source.table,
                 documentHash = source.documentHash,
                 kind = read?.kind ?: LoanPaperKind.Balance,
-                loans = read?.toDrafts(currency, holdings, LocalDate.now())
+                loans = read?.toDrafts(currency, holdings, today)
                     ?: listOf(LoanDraft(currency = currency)),
                 total = read?.total,
                 missing = read?.missing ?: 0,

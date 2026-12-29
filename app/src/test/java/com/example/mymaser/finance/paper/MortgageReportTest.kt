@@ -256,6 +256,68 @@ class MortgageReportTest {
     }
 
     @Test
+    fun `balances beside each other are held against those in rows`() {
+        fun beside(fixed: String, prime: String, day: String) = arrayOf(
+            "יתרות ליום $day",
+            "מסלול | קבועה לא צמודה | פריים",
+            "יתרה לסילוק | $fixed | $prime",
+            "ריבית | 4.25% | 5.5%",
+            "תשלום חודשי | 2,500.00 | 1,300.00"
+        )
+        val now = arrayOf("יתרות ליום 31/12/2026", *summary.drop(2).toTypedArray())
+        val before = beside("420,000.00", "210,000.00", "31/12/2025")
+        listOf(arrayOf(*now, *before), arrayOf(*before, *now)).forEach { rows ->
+            read("דוח יתרות משכנתא", *rows) { read ->
+                assertEquals(listOf(400_000L, 200_000L), read.balances())
+                assertEquals(LocalDate.of(2026, 12, 31), read.day)
+                assertTrue(read.hasOtherBalances)
+                assertNull(read.total)
+            }
+        }
+        // The same ones printed both ways are no others.
+        val same = beside("400,000.00", "200,000.00", "31/12/2026")
+        read("דוח יתרות משכנתא", *now, *same) { read ->
+            assertEquals(listOf(400_000L, 200_000L), read.balances())
+            assertEquals(60_000_000L to false, read.total to read.hasOtherBalances)
+        }
+    }
+
+    @Test
+    fun `two loans of one name and balance aren't both taken for one before them`() {
+        val titles = "מסלול | יתרה לסילוק | ריבית"
+        read(
+            "דוח יתרות משכנתא",
+            titles,
+            "פריים | 200,000.00 |",
+            "קבועה | 400,000.00 | 4.25%",
+            "יתרות ליום 31/12/2026",
+            titles,
+            "פריים | 200,000.00 | 4%",
+            "פריים | 200,000.00 | 5%"
+        ) { read ->
+            assertTrue(read.loans.size >= 3)
+            assertTrue(read.loans.map { it.yearlyRate }.containsAll(listOf(4_000, 5_000)))
+            assertTrue(read.hasOtherBalances)
+        }
+    }
+
+    @Test
+    fun `of several schedules only those that are linked are said to be`() {
+        read(
+            "לוחות סילוקין למשכנתא",
+            "שם המסלול: קבועה צמודה",
+            titles,
+            *schedule(24, 1000),
+            "שם המסלול: קבועה לא צמודה",
+            titles,
+            *schedule(36, 500)
+        ) { read ->
+            assertEquals(listOf(24, 36), read.loans.map { it.schedule?.payments?.size })
+            assertEquals(listOf(true, false), read.loans.map { it.isLinked })
+        }
+    }
+
+    @Test
     fun `what an index added is owed too`() {
         read(
             "דוח יתרות משכנתא",

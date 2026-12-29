@@ -247,7 +247,10 @@ class ScanPagesTest {
         assertNull(thumbnails.draw(MAX_SCAN_PAGES + 3))
         open.cancelAndJoin()
         // One that can't be opened leaves the pages without pictures.
-        PdfThumbnails("%PDF-1.4 damaged".toByteArray()).keepOpen()
+        val damaged = PdfThumbnails("%PDF-1.4 damaged".toByteArray())
+        val asked = async { damaged.draw(1) }
+        damaged.keepOpen()
+        assertNull(asked.await())
     }
 
     @Test

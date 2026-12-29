@@ -35,8 +35,10 @@ data class LoanOutlook(
     private val before: Long,
     /** The payments after today; empty when they aren't known. */
     val ahead: List<LoanPayment>,
-    /** Whether [ahead] is all there is to pay, and not only what a part of a schedule has. */
-    val isWhole: Boolean,
+    /** Whether [ahead] goes on until nothing is owed. */
+    private val isToEnd: Boolean,
+    /** Some of [ahead] are missing from the schedule. */
+    val hasGap: Boolean,
     /** From one payment to the next. */
     private val monthsApart: Int,
     /** The day of the next payment is one that a schedule has. */
@@ -57,6 +59,9 @@ data class LoanOutlook(
     /** What the paper says is the last day, when the payments ahead aren't known. */
     private val printedLastDay: LocalDate?
 ) {
+    /** Whether [ahead] is all there is to pay, and not only what a part of a schedule has. */
+    val isWhole: Boolean get() = isToEnd && !hasGap
+    val isMonthly: Boolean get() = monthsApart == 1
     val next: LoanPayment? get() = ahead.firstOrNull()
 
     /** What each payment ahead takes off the loan. */
@@ -68,7 +73,7 @@ data class LoanOutlook(
 
     /** Null when they aren't all known. */
     val interestLeft: Long? = ahead.takeIf { isWhole }?.sumOf { it.interest }
-    val lastDay: LocalDate? get() = ahead.lastOrNull()?.day?.takeIf { isWhole } ?: printedLastDay
+    val lastDay: LocalDate? get() = ahead.lastOrNull()?.day?.takeIf { isToEnd } ?: printedLastDay
 
     /** Of what was borrowed. Null when that isn't known, or an index has it owing more. */
     val paidOff: Long? get() = borrowed?.minus(owed)?.takeIf { it >= 0 && borrowed > 0 }
@@ -149,7 +154,9 @@ fun loanOutlook(
     // They go on from where a schedule stops too.
     val [from, day] = followed?.payments?.lastOrNull()?.let { it.balance to it.day }
         ?: (owed to latest.day)
-    val byTerms = terms.takeIf { followed == null || isCutShort }
+    // Terms are of a month, so they don't go on from payments that aren't.
+    val goesByTerms = followed == null || (isCutShort && followed.monthsApart == 1)
+    val byTerms = terms.takeIf { goesByTerms }
         ?.let { paymentsAhead(from, day, it) }
     val printed = followed?.payments.orEmpty()
     val [passed, ahead] = (printed + byTerms.orEmpty()).partition { it.day <= today }
@@ -163,7 +170,8 @@ fun loanOutlook(
         yearlyRate = terms?.yearlyRate,
         before = passed.lastOrNull()?.balance ?: followed?.plan?.opening ?: owed,
         ahead = ahead,
-        isWhole = ahead.isNotEmpty() && (!isCutShort || byTerms != null),
+        isToEnd = ahead.isNotEmpty() && (!isCutShort || byTerms != null),
+        hasGap = followed?.hasGapAfter(today) == true,
         monthsApart = followed?.monthsApart ?: 1,
         isNextDated = printed.any { it.day > today },
         interestThisYear = followed?.interestInYear(today),
@@ -173,18 +181,18 @@ fun loanOutlook(
         isEstimate = followed == null || followed.plan.isCalculated || isLinked || byTerms != null,
         borrowed = details?.borrowed ?: lent,
         nextRateDay = details?.nextRateDay?.takeIf { it > today },
-        neverEnds = (followed == null || isCutShort) && terms != null && byTerms == null,
+        neverEnds = goesByTerms && terms != null && byTerms == null,
         printedLastDay = details?.lastDay?.takeIf { it > today }
     )
 }
 
 /**
- * Null for one that begins in the middle of the year, as it may leave out what was paid before, or
- * that stops before [today] while something is still owed.
+ * Null for one that begins in the middle of the year, as it may leave out what was paid before, that
+ * lacks payments of it, or that stops before [today] while something is still owed.
  */
 private fun LoanSchedule.interestInYear(today: LocalDate): Long? {
     val isWhole = (plan.isCalculated || payments.any { it.day.year < today.year }) &&
-        (!isCutShort || payments.any { it.day >= today })
+        (!isCutShort || payments.any { it.day >= today }) && !hasGapInYear(today)
     return if (isWhole) {
         payments.filter { it.day.year == today.year && it.day <= today }.sumOf { it.interest }
     } else {
