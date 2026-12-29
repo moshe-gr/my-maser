@@ -23,8 +23,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -260,15 +265,53 @@ private fun LoanCard(
             LoanPaperKind.Schedule -> ScheduleDetails(loan, target == null, today, onChange)
             LoanPaperKind.Terms -> TermsDetails(loan, target == null, today, onChange)
         }
-        if (paper != LoanPaperKind.Balance) {
-            SwitchRow(
-                title = stringResource(R.string.finance_loan_linked),
-                checked = loan.isLinked,
-                onCheckedChange = { isLinked -> onChange { it.copy(isLinked = isLinked) } }
-            )
-            PlanResult(loan, paper, today)
-        }
+        SwitchRow(
+            title = stringResource(R.string.finance_loan_linked),
+            checked = loan.isLinked,
+            onCheckedChange = { isLinked -> onChange { it.copy(isLinked = isLinked) } }
+        )
+        MoreDetails(loan, paper, today, onChange)
+        if (paper != LoanPaperKind.Balance) PlanResult(loan, paper, today)
     }
+}
+
+/** What isn't needed to save it: open when the paper says any of it, so it's checked too. */
+@Composable
+private fun ColumnScope.MoreDetails(
+    loan: LoanDraft,
+    paper: LoanPaperKind,
+    today: LocalDate,
+    onChange: ((LoanDraft) -> LoanDraft) -> Unit
+) {
+    // The terms have what was borrowed as their total.
+    val hasBorrowed = paper != LoanPaperKind.Terms
+    var isOpen by rememberSaveable {
+        mutableStateOf(
+            loan.nextRateDay != null || loan.lastDay != null ||
+                (hasBorrowed && loan.borrowed.isNotBlank())
+        )
+    }
+    if (!isOpen) {
+        TextButton(onClick = { isOpen = true }) {
+            Text(stringResource(R.string.finance_loan_more_details))
+        }
+        return
+    }
+    DetailsFields(
+        loan.borrowed,
+        { borrowed -> onChange { it.copy(borrowed = borrowed) } },
+        loan.lastDay,
+        if (paper == LoanPaperKind.Balance) {
+            { day -> onChange { it.copy(lastDay = day) } }
+        } else {
+            null
+        },
+        loan.nextRateDay,
+        { day -> onChange { it.copy(nextRateDay = day) } },
+        loan.currency,
+        today,
+        hasBorrowed
+    )
 }
 
 /** Whether it's one that's here already, as adding it again would count it twice. */
@@ -376,6 +419,7 @@ private fun ScheduleDetails(
     if (loan.needsFirstDay) {
         FirstDay(loan, today, onChange, R.string.finance_loan_first_day_numbered)
     }
+    RateField(loan.rate, { rate -> onChange { it.copy(rate = rate) } })
 }
 
 @Composable

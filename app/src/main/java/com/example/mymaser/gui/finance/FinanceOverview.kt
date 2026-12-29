@@ -16,7 +16,9 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.RequestQuote
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.outlined.VolunteerActivism
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -46,11 +48,18 @@ import com.example.mymaser.currency.formatSignedCurrency
 import com.example.mymaser.finance.MaserGaps
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.domain.AccountSummary
+import com.example.mymaser.finance.domain.LoanOutlook
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthPart
 import com.example.mymaser.finance.domain.Plans
+import com.example.mymaser.finance.domain.SAVED_KINDS
+import com.example.mymaser.finance.domain.SavingOutlook
+import com.example.mymaser.finance.domain.loanOutlooks
 import com.example.mymaser.finance.domain.monthBudgets
 import com.example.mymaser.finance.domain.netWorthNow
+import com.example.mymaser.finance.domain.nextPayments
+import com.example.mymaser.finance.domain.savingOutlooks
+import com.example.mymaser.finance.domain.totalOf
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.minorToAmount
 import com.example.mymaser.gui.components.ActionCard
@@ -83,7 +92,9 @@ internal class PlanLinks(
     val onOpenBudgets: () -> Unit,
     val onOpenGoals: () -> Unit,
     val onOpenNetWorth: () -> Unit,
-    val onOpenPay: () -> Unit
+    val onOpenPay: () -> Unit,
+    val onOpenLoans: () -> Unit,
+    val onOpenSavings: () -> Unit
 )
 
 /** A month's money, and the accounts as their last statements left them. Null isn't read yet. */
@@ -125,6 +136,7 @@ internal fun FinanceOverview(
             return@ScreenColumn
         }
         ToReview(gaps ?: MaserGaps(), suggestBackup, cards)
+        if (money != null && plans != null) LoansAndSavings(money, plans, planLinks)
         money?.let { MonthSection(it, onOpenPart, onOpenUnsorted) }
         if (money != null && plans != null) Planning(money, plans, planLinks)
         if (accounts.isNotEmpty()) {
@@ -196,6 +208,93 @@ private fun BackupCard(onBackUp: () -> Unit) {
     }
 }
 
+/** Those there are, near the top, as they're what's looked for the most beside the month. */
+@Composable
+private fun LoansAndSavings(money: Money, plans: Plans, links: PlanLinks) {
+    val today = rememberToday()
+    val loans = remember(plans, today) { loanOutlooks(plans, today) }
+    val savings = remember(plans, today) { savingOutlooks(plans.worth, today) }
+    val rows = listOfNotNull<@Composable (index: Int, count: Int) -> Unit>(
+        if (loans.isEmpty()) {
+            null
+        } else {
+            { index, count ->
+                PlanItem(
+                    index,
+                    Icons.Outlined.RequestQuote,
+                    stringResource(R.string.finance_loans),
+                    loansText(loans, money, today),
+                    links.onOpenLoans,
+                    count
+                )
+            }
+        },
+        if (savings.isEmpty()) {
+            null
+        } else {
+            { index, count ->
+                PlanItem(
+                    index,
+                    Icons.Outlined.Savings,
+                    stringResource(R.string.finance_savings),
+                    savingsText(savings, money, today),
+                    links.onOpenSavings,
+                    count
+                )
+            }
+        }
+    )
+    if (rows.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        rows.forEachIndexed { index, row -> row(index, rows.size) }
+    }
+}
+
+/** What's owed, and what's paid next when that's known. */
+@Composable
+private fun loansText(loans: List<LoanOutlook>, money: Money, today: LocalDate): String {
+    val total = remember(loans, money, today) { totalOf(loans, today, money::convert) }
+    val next = remember(loans) { nextPayments(loans) }
+    val day = next.firstOrNull()?.next?.day
+    // Without a rate for one of them it would be too little.
+    val payment = next.map { money.convert(it.next?.payment ?: 0, it.holding.currency, today) }
+        .takeIf { null !in it }?.sumOf { it ?: 0 }
+    return listOfNotNull(
+        stringResource(R.string.finance_loans_owed_short, formatMinor(total.owed, money.currency)),
+        withoutRateText(total.unconverted),
+        if (day == null || payment == null) {
+            null
+        } else {
+            stringResource(
+                R.string.finance_loan_next_short,
+                day.shortLabel(),
+                formatMinor(payment, money.currency)
+            )
+        }
+    ).joinToString(" · ")
+}
+
+/** What there is, and how recent that is. */
+@Composable
+private fun savingsText(savings: List<SavingOutlook>, money: Money, today: LocalDate): String {
+    val total = remember(savings, money, today) {
+        netWorthNow(savings.map { it.worth }, today, money::convert)
+    }
+    return listOfNotNull(
+        formatMinor(total.total, money.currency),
+        withoutRateText(total.unconverted),
+        if (savings.any { it.isOld }) {
+            stringResource(R.string.finance_savings_old)
+        } else {
+            // The oldest, as not all of it is of a later day.
+            stringResource(
+                R.string.finance_as_of,
+                savings.minOf { it.worth.latest.day }.shortLabel()
+            )
+        }
+    ).joinToString(" · ")
+}
+
 @Composable
 private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
     val today = rememberToday()
@@ -207,6 +306,10 @@ private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
     val worth = remember(money, plans.worth, today) {
         netWorthNow(plans.worth, today, money::convert)
     }
+    // Those there are have rows of their own near the top.
+    val hasLoans = plans.worth.any { it.holding?.kind?.isOwed == true }
+    val hasSavings = plans.worth.any { it.holding?.kind in SAVED_KINDS }
+    val count = PLAN_ITEMS + listOf(hasLoans, hasSavings).count { !it }
     SectionHeader(stringResource(R.string.finance_planning))
     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         PlanItem(
@@ -222,7 +325,8 @@ private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
                     budgetsText(used)
                 )
             },
-            onClick = links.onOpenBudgets
+            onClick = links.onOpenBudgets,
+            count = count
         )
         val goals = plans.goals.size
         PlanItem(
@@ -234,7 +338,8 @@ private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
             } else {
                 pluralStringResource(R.plurals.finance_goals_count, goals, goals)
             },
-            onClick = links.onOpenGoals
+            onClick = links.onOpenGoals,
+            count = count
         )
         PlanItem(
             index = 2,
@@ -248,7 +353,8 @@ private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
                     withoutRateText(worth.unconverted)
                 ).joinToString(" · ")
             },
-            onClick = links.onOpenNetWorth
+            onClick = links.onOpenNetWorth,
+            count = count
         )
         val payslips = plans.payslips.size
         PlanItem(
@@ -260,8 +366,29 @@ private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
             } else {
                 pluralStringResource(R.plurals.finance_pay_count, payslips, payslips)
             },
-            onClick = links.onOpenPay
+            onClick = links.onOpenPay,
+            count = count
         )
+        if (!hasLoans) {
+            PlanItem(
+                index = PLAN_ITEMS,
+                icon = Icons.Outlined.RequestQuote,
+                title = stringResource(R.string.finance_loans),
+                text = stringResource(R.string.finance_loans_hint),
+                onClick = links.onOpenLoans,
+                count = count
+            )
+        }
+        if (!hasSavings) {
+            PlanItem(
+                index = count - 1,
+                icon = Icons.Outlined.Savings,
+                title = stringResource(R.string.finance_savings),
+                text = stringResource(R.string.finance_savings_hint),
+                onClick = links.onOpenSavings,
+                count = count
+            )
+        }
     }
 }
 
@@ -270,6 +397,7 @@ private fun Planning(money: Money, plans: Plans, links: PlanLinks) {
 internal fun withoutRateText(count: Int): String? = count.takeIf { it > 0 }
     ?.let { pluralStringResource(R.plurals.finance_without_rate, it, it) }
 
+/** Those that are always there. */
 private const val PLAN_ITEMS = 4
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -279,22 +407,28 @@ private fun PlanItem(
     icon: ImageVector,
     title: String,
     text: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    count: Int
 ) = SegmentedListItem(
     onClick = onClick,
-    shapes = ListItemDefaults.segmentedShapes(index, PLAN_ITEMS),
+    shapes = ListItemDefaults.segmentedShapes(index, count),
     colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
     leadingContent = { Icon(icon, contentDescription = null) },
     supportingContent = { Text(text) }
 ) { Text(title, style = MaterialTheme.typography.titleMedium) }
 
 @Composable
-private fun ImportStatementButton(onImport: (List<Uri>) -> Unit, onScan: (Uri) -> Unit) {
+internal fun ImportStatementButton(
+    onImport: (List<Uri>) -> Unit,
+    onScan: (Uri) -> Unit,
+    label: String = stringResource(R.string.finance_import),
+    hint: String = stringResource(R.string.finance_import_hint)
+) {
     var isOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box {
             Button(onClick = { isOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.finance_import))
+                Text(label)
             }
             DocumentMenu(
                 expanded = isOpen,
@@ -306,7 +440,7 @@ private fun ImportStatementButton(onImport: (List<Uri>) -> Unit, onScan: (Uri) -
                 chooseLabel = R.string.finance_choose_file
             )
         }
-        Note(stringResource(R.string.finance_import_hint))
+        Note(hint)
     }
 }
 
@@ -446,7 +580,7 @@ private fun FinanceOverviewPreview() {
             suggestBackup = true,
             isImporting = false,
             {}, {}, {}, {}, {}, {}, {},
-            OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}), {}, {}
+            OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}, {}, {}), {}, {}
         )
     }
 }
@@ -458,7 +592,7 @@ private fun FinanceIntroductionPreview() {
         FinanceOverview(
             emptyList(), null, Plans(), null, false, false,
             {}, {}, {}, {}, {}, {}, {},
-            OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}), {}, {}
+            OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}, {}, {}), {}, {}
         )
     }
 }

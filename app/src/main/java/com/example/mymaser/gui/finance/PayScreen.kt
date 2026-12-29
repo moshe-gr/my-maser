@@ -118,7 +118,7 @@ private fun AmountRow(label: Int, amount: Long?, currency: String) {
 }
 
 @Composable
-private fun DepositsCard(kind: DepositKind, deposited: Deposited, currency: String) =
+internal fun DepositsCard(kind: DepositKind, deposited: Deposited, currency: String) =
     Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             LabelValueRow(
@@ -264,7 +264,7 @@ internal fun PayslipScreen(
     }
 }
 
-private val samplePayslips: List<PayslipWithDeposits> = listOfNotNull(
+internal val samplePayslips: List<PayslipWithDeposits> = listOfNotNull(
     sampleDraft.toPayslip(),
     sampleDraft.copy(month = YearMonth.of(2026, 10), healthTax = "").toPayslip(),
     sampleDraft.copy(month = YearMonth.of(2025, 12)).toPayslip()

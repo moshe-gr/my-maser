@@ -168,7 +168,7 @@ internal fun NetWorthScreen(
 /** An account in overdraft is owed now, whatever it was. */
 private val Worth.isOwed: Boolean get() = holding?.kind?.isOwed ?: (latest.amount < 0)
 
-private fun signed(amount: Double, currency: String) = if (amount < 0) {
+internal fun signed(amount: Double, currency: String) = if (amount < 0) {
     formatSignedCurrency(-amount, true, currency)
 } else {
     formatCurrency(amount, currencyCode = currency)
@@ -193,7 +193,7 @@ private fun WorthNotes(money: Money, worth: List<Worth>, now: NetWorth) {
 }
 
 @Composable
-private fun unconvertedText(worth: NetWorth): String? = worth.unconverted.takeIf { it > 0 }
+internal fun unconvertedText(worth: NetWorth): String? = worth.unconverted.takeIf { it > 0 }
     ?.let { pluralStringResource(R.plurals.finance_worth_unconverted, it, it) }
 
 @Composable
@@ -218,7 +218,15 @@ private fun WorthList(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun WorthItem(part: Worth, today: LocalDate, index: Int, count: Int, onClick: () -> Unit) {
+internal fun WorthItem(
+    part: Worth,
+    today: LocalDate,
+    index: Int,
+    count: Int,
+    about: List<String> =
+        listOfNotNull(part.holding?.let { stringResource(it.kind.labelRes()) }),
+    onClick: () -> Unit
+) {
     val holding = part.holding
     val amount: @Composable () -> Unit = {
         Text(
@@ -240,7 +248,7 @@ private fun WorthItem(part: Worth, today: LocalDate, index: Int, count: Int, onC
         trailingContent = if (isStacked) null else amount,
         supportingContent = {
             Column {
-                holding?.let { Text(stringResource(it.kind.labelRes())) }
+                about.forEach { Text(it) }
                 Text(stringResource(R.string.finance_as_of, part.latest.day.shortLabel()))
                 if (holding != null && isOldBalance(part.latest.day, today)) {
                     Text(

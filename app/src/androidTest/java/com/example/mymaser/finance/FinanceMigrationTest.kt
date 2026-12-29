@@ -138,6 +138,40 @@ class FinanceMigrationTest {
     }
 
     @Test
+    fun schedulesStayWhenLoanDetailsAreAdded() = runBlocking {
+        helper.createDatabase(4).use { db ->
+            db.execSQL(
+                "INSERT INTO Holding(id, kind, name, currency) VALUES (1, 'Loan', 'Car', 'ILS')"
+            )
+            db.execSQL("INSERT INTO BalancePoint(holdingId, day, amount) VALUES (1, 20000, 900)")
+            db.execSQL(
+                "INSERT INTO LoanPlan(holdingId, opening, isCalculated, isLinked) " +
+                    "VALUES (1, 1000, 0, 1)"
+            )
+            db.execSQL(
+                "INSERT INTO LoanPayment(holdingId, day, payment, interest, balance) " +
+                    "VALUES (1, 20000, 110, 10, 900)"
+            )
+        }
+        helper.runMigrationsAndValidate(5).use { db ->
+            db.prepare(
+                "SELECT name, opening, isLinked, balance FROM Holding " +
+                    "JOIN LoanPlan ON LoanPlan.holdingId = id " +
+                    "JOIN LoanPayment ON LoanPayment.holdingId = id"
+            ).use { row ->
+                assertTrue(row.step())
+                assertEquals("Car", row.getText(0))
+                assertEquals(1_000, row.getLong(1))
+                assertEquals(1, row.getLong(2))
+                assertEquals(900, row.getLong(3))
+                assertFalse(row.step())
+            }
+            assertEquals(1, db.count("BalancePoint"))
+            assertEquals(0, db.count("LoanDetails"))
+        }
+    }
+
+    @Test
     fun dataOfTheFirstVersionStaysThroughEveryUpgrade() = runBlocking {
         helper.createDatabase(1).use { db ->
             db.execSQL(
@@ -157,7 +191,7 @@ class FinanceMigrationTest {
                 "INSERT INTO StatementLayout(`key`, kind, columns) VALUES ('key', 'Card', 'Day')"
             )
         }
-        helper.runMigrationsAndValidate(4).use { db ->
+        helper.runMigrationsAndValidate(5).use { db ->
             val values = db.prepare(
                 "SELECT Account.name, lastDigits, closingBalance, documentHash, day, chargeDay, " +
                     "amount, description, reference, installment, installments, note, " +

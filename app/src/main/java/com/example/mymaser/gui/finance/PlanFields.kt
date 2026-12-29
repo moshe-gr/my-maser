@@ -7,7 +7,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -128,10 +132,17 @@ internal fun DayRow(
     from: LocalDate,
     until: LocalDate,
     start: LocalDate = from,
+    /** For one that may stay empty. */
+    onClear: (() -> Unit)? = null,
     onPick: (LocalDate) -> Unit
 ) {
     var isPicking by rememberSaveable { mutableStateOf(false) }
     ControlRow(title = title, subtitle = day?.shortLabel()) {
+        if (day != null && onClear != null) {
+            IconButton(onClick = onClear) {
+                Icon(Icons.Outlined.Close, stringResource(R.string.finance_day_clear, title))
+            }
+        }
         TextButton(onClick = { isPicking = true }) {
             Text(
                 stringResource(if (day == null) R.string.finance_choose else R.string.finance_edit)

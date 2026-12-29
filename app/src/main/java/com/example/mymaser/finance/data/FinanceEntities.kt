@@ -194,6 +194,40 @@ data class LoanTerms(
     val yearlyRate: Int
 )
 
+/** What a loan's papers say of it beside how it's paid back. What they don't say is null. */
+@Entity(
+    foreignKeys = [
+        ForeignKey(
+            entity = Holding::class,
+            parentColumns = ["id"],
+            childColumns = ["holdingId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class LoanDetails(
+    @PrimaryKey val holdingId: Long,
+    /** What was lent at first. */
+    val borrowed: Long? = null,
+    val lastDay: LocalDate? = null,
+    /** When its interest is next set again. */
+    val nextRateDay: LocalDate? = null,
+    /** Goes by an index or the prime rate. */
+    val isLinked: Boolean = false
+) {
+    val isEmpty: Boolean
+        get() = borrowed == null && lastDay == null && nextRateDay == null && !isLinked
+
+    /** With what [older] says that this doesn't. */
+    fun over(older: LoanDetails?): LoanDetails = copy(
+        borrowed = borrowed ?: older?.borrowed,
+        lastDay = lastDay ?: older?.lastDay,
+        nextRateDay = nextRateDay ?: older?.nextRateDay,
+        // Many papers don't say it, and what was linked once stays so.
+        isLinked = isLinked || older?.isLinked == true
+    )
+}
+
 /** Tells that a loan's balance goes down by its [LoanPayment]s. */
 @Entity(
     foreignKeys = [

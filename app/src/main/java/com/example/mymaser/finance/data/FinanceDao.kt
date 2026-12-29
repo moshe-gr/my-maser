@@ -25,7 +25,8 @@ data class FinanceSnapshot(
     val loanPlans: List<LoanPlan> = emptyList(),
     val loanPayments: List<LoanPayment> = emptyList(),
     val payslips: List<Payslip> = emptyList(),
-    val payDeposits: List<PayDeposit> = emptyList()
+    val payDeposits: List<PayDeposit> = emptyList(),
+    val loanDetails: List<LoanDetails> = emptyList()
 ) {
     /** Whether it has anything but accounts and what's in them. */
     val hasPlans
@@ -52,7 +53,8 @@ data class LoanState(
     val balances: List<BalancePoint>,
     val terms: LoanTerms?,
     val plan: LoanPlan?,
-    val payments: List<LoanPayment>
+    val payments: List<LoanPayment>,
+    val details: LoanDetails?
 )
 
 /** What a paper says of a loan, which is new while [holding] has no id. */
@@ -63,7 +65,9 @@ data class LoanUpdate(
     val terms: LoanTerms? = null,
     /** Null leaves the one it had, with its payments. */
     val plan: LoanPlan? = null,
-    val payments: List<LoanPayment> = emptyList()
+    val payments: List<LoanPayment> = emptyList(),
+    /** Null leaves those it had, and so does what they don't say. */
+    val details: LoanDetails? = null
 )
 
 /** [before] is how the loans that were there already were. */
@@ -123,6 +127,9 @@ interface FinanceDao {
     @Query("SELECT * FROM LoanPayment ORDER BY holdingId, day")
     fun observeLoanPayments(): Flow<List<LoanPayment>>
 
+    @Query("SELECT * FROM LoanDetails")
+    fun observeLoanDetails(): Flow<List<LoanDetails>>
+
     @Query("SELECT * FROM Payslip ORDER BY month DESC, id DESC")
     fun observePayslips(): Flow<List<Payslip>>
 
@@ -134,6 +141,9 @@ interface FinanceDao {
 
     @Query("SELECT * FROM LoanPayment ORDER BY holdingId, day")
     suspend fun loanPayments(): List<LoanPayment>
+
+    @Query("SELECT * FROM LoanDetails ORDER BY holdingId")
+    suspend fun loanDetails(): List<LoanDetails>
 
     @Query("SELECT * FROM Payslip ORDER BY id")
     suspend fun payslips(): List<Payslip>
@@ -251,6 +261,12 @@ interface FinanceDao {
     @Query("DELETE FROM LoanTerms WHERE holdingId = :holdingId")
     suspend fun deleteLoanTerms(holdingId: Long)
 
+    @Upsert
+    suspend fun saveLoanDetails(details: List<LoanDetails>)
+
+    @Query("DELETE FROM LoanDetails WHERE holdingId = :holdingId")
+    suspend fun deleteLoanDetails(holdingId: Long)
+
     /** Its balances and terms go with it. */
     @Query("DELETE FROM Holding WHERE id = :id")
     suspend fun deleteHolding(id: Long)
@@ -278,6 +294,9 @@ interface FinanceDao {
     @Query("SELECT * FROM LoanPayment WHERE holdingId = :id")
     suspend fun loanPaymentsOf(id: Long): List<LoanPayment>
 
+    @Query("SELECT * FROM LoanDetails WHERE holdingId = :id")
+    suspend fun loanDetailsOf(id: Long): LoanDetails?
+
     @Update
     suspend fun updateHolding(holding: Holding)
 
@@ -297,7 +316,14 @@ interface FinanceDao {
     /** Null when it was deleted. */
     @Transaction
     suspend fun loanState(id: Long): LoanState? = holding(id)?.let {
-        LoanState(it, balancesOf(id), loanTermsOf(id), loanPlanOf(id), loanPaymentsOf(id))
+        LoanState(
+            it,
+            balancesOf(id),
+            loanTermsOf(id),
+            loanPlanOf(id),
+            loanPaymentsOf(id),
+            loanDetailsOf(id)
+        )
     }
 
     /**
@@ -329,6 +355,9 @@ interface FinanceDao {
                 insertLoanPlans(listOf(plan.copy(holdingId = id)))
                 insertLoanPayments(loan.payments.map { it.copy(holdingId = id) })
             }
+            loan.details?.let {
+                saveLoanDetails(listOf(it.copy(holdingId = id).over(loanDetailsOf(id))))
+            }
         }
         return SavedLoans(newIds, before, dataVersion())
     }
@@ -348,6 +377,8 @@ interface FinanceDao {
             deleteLoanPlan(id)
             insertLoanPlans(listOfNotNull(state.plan))
             insertLoanPayments(state.payments)
+            deleteLoanDetails(id)
+            saveLoanDetails(listOfNotNull(state.details))
         }
         return true
     }
@@ -405,11 +436,12 @@ interface FinanceDao {
         return true
     }
 
-    /** Without [terms], those it had are forgotten. */
+    /** Without [terms] or [details], those it had are forgotten. */
     @Transaction
-    suspend fun changeHolding(id: Long, name: String, terms: LoanTerms?) {
+    suspend fun changeHolding(id: Long, name: String, terms: LoanTerms?, details: LoanDetails?) {
         renameHolding(id, name)
         if (terms == null) deleteLoanTerms(id) else saveLoanTerms(listOf(terms))
+        if (details == null) deleteLoanDetails(id) else saveLoanDetails(listOf(details))
     }
 
     /** Asks [isCurrent] in the same transaction, so nothing can replace the data in between. */
@@ -596,7 +628,8 @@ interface FinanceDao {
         loanPlans = loanPlans(),
         loanPayments = loanPayments(),
         payslips = payslips(),
-        payDeposits = payDeposits()
+        payDeposits = payDeposits(),
+        loanDetails = loanDetails()
     )
 
     /** Puts [snapshot] in place of everything here, or changes nothing if it doesn't fit. */
@@ -621,6 +654,7 @@ interface FinanceDao {
         saveLoanTerms(snapshot.loanTerms)
         insertLoanPlans(snapshot.loanPlans)
         insertLoanPayments(snapshot.loanPayments)
+        saveLoanDetails(snapshot.loanDetails)
         insertPayslips(snapshot.payslips)
         insertPayDeposits(snapshot.payDeposits)
     }

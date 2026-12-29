@@ -2,6 +2,7 @@ package com.example.mymaser.finance.domain
 
 import com.example.mymaser.finance.data.Budget
 import com.example.mymaser.finance.data.Goal
+import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.statement.MINOR_DIGITS
@@ -16,7 +17,8 @@ data class Plans(
     val worth: List<Worth> = emptyList(),
     val loanTerms: List<LoanTerms> = emptyList(),
     val schedules: List<LoanSchedule> = emptyList(),
-    val payslips: List<PayslipWithDeposits> = emptyList()
+    val payslips: List<PayslipWithDeposits> = emptyList(),
+    val loanDetails: List<LoanDetails> = emptyList()
 ) {
     /** Whether there's anything beside the accounts. */
     val hasAny: Boolean

@@ -3,6 +3,7 @@ package com.example.mymaser.finance
 import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.paper.LoanPaperKind
 import com.example.mymaser.finance.paper.PaperKind
@@ -129,6 +130,42 @@ class LoanReviewTest {
             listOf(LocalDate.of(2027, 1, 31), LocalDate.of(2027, 2, 28)),
             payments.map { it.day }
         )
+    }
+
+    @Test
+    fun `what else the paper says is saved with it`() {
+        val changes = TODAY.plusYears(1)
+        val draft = LoanDraft(
+            name = "Loan",
+            currency = "ILS",
+            balance = "5000",
+            day = TODAY,
+            borrowed = "8000",
+            lastDay = TODAY.plusYears(2),
+            nextRateDay = changes,
+            isLinked = true
+        )
+        val details = LoanDetails(0, 800_000, TODAY.plusYears(2), changes, isLinked = true)
+        assertEquals(
+            details,
+            draft.toUpdate(LoanPaperKind.Balance, emptyList(), TODAY)!!.details
+        )
+        assertNull(
+            draft.copy(borrowed = "8,0.0.0")
+                .toUpdate(LoanPaperKind.Balance, emptyList(), TODAY)
+        )
+        val bare = LoanDraft(name = "Loan", currency = "ILS", balance = "5000", day = TODAY)
+        assertNull(bare.toUpdate(LoanPaperKind.Balance, emptyList(), TODAY)!!.details)
+        // Of terms it's the total, and the last day is that of the last payment.
+        val terms = draft.copy(
+            total = "1200",
+            totalIs = LoanTotal.Borrowed,
+            count = "12",
+            rate = "0",
+            firstDay = TODAY.plusDays(5)
+        ).toUpdate(LoanPaperKind.Terms, emptyList(), TODAY)!!
+        assertEquals(LoanDetails(0, 120_000, null, changes, isLinked = true), terms.details)
+        assertEquals(LoanTerms(0, 10_000, 0), terms.terms)
     }
 
     @Test

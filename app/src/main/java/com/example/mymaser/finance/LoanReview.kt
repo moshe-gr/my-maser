@@ -3,8 +3,10 @@ package com.example.mymaser.finance
 import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanPayment
 import com.example.mymaser.finance.data.LoanPlan
+import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.data.LoanUpdate
 import com.example.mymaser.finance.domain.LoanSchedule
 import com.example.mymaser.finance.domain.TermsInput
@@ -46,6 +48,10 @@ data class LoanDraft(
     val count: String = "",
     /** Of payment number 1, whichever the paper begins with. */
     val firstDay: LocalDate? = null,
+    /** What was lent at first, when the paper isn't of the terms, which have it as the [total]. */
+    val borrowed: String = "",
+    val lastDay: LocalDate? = null,
+    val nextRateDay: LocalDate? = null,
     val schedule: PrintedSchedule? = null
 ) {
     /** A schedule that numbers its payments and doesn't date them. */
@@ -112,20 +118,39 @@ data class LoanDraft(
                 currency = currency,
                 lastDigits = lastDigits
             )
+        val lent = typedToMinor(borrowed)
+        if (lent == null && borrowed.isNotBlank()) return null
         if (goesBy(paper) == LoanPaperKind.Balance) {
             val point = BalancePoint(0, day ?: return null, typedToMinor(balance) ?: return null)
             // One without the other tells nothing of when it ends, but the balance is still good.
-            return LoanUpdate(holding, point, TermsInput(payment, rate).terms)
+            return LoanUpdate(
+                holding,
+                point,
+                TermsInput(payment, rate).terms,
+                details = details(lent, lastDay)
+            )
         }
         val plan = plan(paper) ?: return null
         // From today on it goes by this paper, whatever was known before.
         return LoanUpdate(
             holding,
             BalancePoint(0, today, plan.balanceOn(today)),
+            terms = termsOf(plan, today),
             plan = plan.plan,
-            payments = plan.payments
+            payments = plan.payments,
+            // Its last day is the last payment's.
+            details = details(if (plan.plan.isCalculated) plan.plan.opening else lent, null)
         )
     }
+
+    /** Its interest, and the payment to go on with should it once leave the plan. */
+    private fun termsOf(plan: LoanSchedule, today: LocalDate): LoanTerms? = typedToRate(rate)?.let {
+        LoanTerms(0, (plan.nextAfter(today) ?: plan.payments.last()).payment, it)
+    }
+
+    private fun details(lent: Long?, lastDay: LocalDate?): LoanDetails? =
+        LoanDetails(0, lent?.takeIf { it > 0 }, lastDay, nextRateDay, isLinked)
+            .takeUnless { it.isEmpty }
 }
 
 /** Those a loan's paper may be of. */
@@ -183,6 +208,9 @@ private fun ReadLoan.toDraft(paper: ReadLoans, currency: String, today: LocalDat
         },
         count = count?.toString().orEmpty(),
         firstDay = firstDay,
+        borrowed = borrowed?.let(::minorToTyped).orEmpty(),
+        lastDay = lastDay,
+        nextRateDay = nextRateDay,
         schedule = schedule
     )
 }
