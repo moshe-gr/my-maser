@@ -206,13 +206,6 @@ class StatementImporter internal constructor(
         return pages.ofUnknownPdf(shown, kind, source, dataVersion)
     }
 
-    /** With a form of their kind to fill in, when nothing was read off these pages of a PDF. */
-    private suspend fun StatementImport.Covering.orForm(): StatementImport.Covering {
-        val from = source ?: return this
-        if (before != null || kind == PaperKind.Statement) return this
-        return copy(before = readAs(kind, from))
-    }
-
     /** A letter has no table, and may still say what a loan comes to. */
     private suspend fun readLabels(
         source: PaperSource,
@@ -376,12 +369,20 @@ class StatementImporter internal constructor(
     /** Its pages are drawn first, and what the phone read stays when they can't be. */
     private fun useGemini(pdf: ShownPdf) {
         val shown = state.value
-        if (shown.source?.documentHash != pdf.documentHash) return
+        val source = shown.source?.takeIf { it.documentHash == pdf.documentHash } ?: return
         if (shown is StatementImport.Review && shown.isComparing) return
         val dataVersion = store.dataVersion
         queue.run {
-            drawn(pdf.file, pdf.documentHash)?.copy(isPdf = true)
-                ?.insteadOf(shown, dataVersion, pdf.kind)?.orForm() ?: shown.withoutPages()
+            val asked = drawn(pdf.file, pdf.documentHash)?.copy(isPdf = true)
+                ?.insteadOf(shown, dataVersion, pdf.kind)
+            when (asked?.kind) {
+                null -> shown.withoutPages()
+
+                shown.paperKind -> asked
+
+                // As when they're offered at once, there's a form of its kind to fill in.
+                else -> asked.copy(source = source, before = readAs(asked.kind, source))
+            }
         }
     }
 
