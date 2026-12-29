@@ -793,6 +793,8 @@ class StatementParserTest {
         assertEquals(null to "9999", read("$other | זה\"ב"))
         assertEquals("Leumi", ibanOwnerIn(listOf("IBAN $IBAN", "Balance"))!!.bank)
         assertEquals("לאומי", ibanOwnerIn(listOf("IBAN $IBAN", "יתרה"))!!.bank)
+        // The same one twice is still one.
+        assertEquals("Leumi", ibanOwnerIn(listOf("IBAN $IBAN", IBAN.lowercase()))!!.bank)
         // Another digit, or two accounts, tell nothing.
         assertEquals(null to null, read("IL62 0108 0000 0009 9999 998 | זה\"ב"))
         assertEquals(null to null, read("$IBAN | זה\"ב", "IL89 0108 0000 0009 9999 998"))
@@ -1329,6 +1331,24 @@ class StatementParserTest {
             assertEquals(SumCheck.AddsUp, read.sums)
             assertEquals(listOf("", "", "הוראת קבע"), read.rows.map { it.details })
         }
+    }
+
+    @Test
+    fun theMonthOverATableIsNoNumberOfAPage() {
+        val title = "תאריך | בית עסק | סכום חיוב"
+        val read = parse(
+            table(
+                "11/2026",
+                title,
+                "01/11/2026 | מלון | 10.00",
+                "סה\"כ | | 10.00",
+                "12/2026",
+                title,
+                "01/12/2026 | מכולת | 20.00",
+                "סה\"כ | | 20.00"
+            )
+        )
+        assertEquals(SumCheck.AddsUp, read.sums)
     }
 
     @Test

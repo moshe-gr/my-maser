@@ -320,12 +320,23 @@ internal val StatementImport.isEdited: Boolean
 
 /**
  * What to show once the phone read these pages as [read], or as nothing: that, or these pages again
- * when it isn't worth showing, for Gemini to read or for the user to say what they are.
+ * when it isn't worth showing, for Gemini to read or for the user to say what they are. What there is
+ * of a PDF all the same, such as a form of the kind the user chose, is there to go back to, as of the
+ * data at [dataVersion].
  */
-internal fun StatementImport.Covering.orRead(read: StatementImport?): StatementImport =
-    read?.takeIf { it.isUnderstood }
-        // After a problem with Gemini, it would say that nothing was sent.
-        ?: copy(isUnreadOnPhone = problem == null)
+internal fun StatementImport.Covering.orRead(
+    read: StatementImport?,
+    dataVersion: Int = this.dataVersion
+): StatementImport {
+    if (read?.isUnderstood == true) return read
+    // After a problem with Gemini, it would say that nothing was sent.
+    val asked = copy(isUnreadOnPhone = problem == null)
+    if (!isPdf) return asked
+    return asked.copy(
+        before = read.takeUnless { it is StatementImport.Failed },
+        dataVersion = dataVersion
+    )
+}
 
 /**
  * These pages of a PDF for Gemini to read, as the phone read it into [source] and doesn't
@@ -368,18 +379,21 @@ internal fun StatementImport.Covering.afterProblem(problem: AiError) =
 
 /**
  * These pages for Gemini to read instead of [shown], which the phone read off them when the data
- * was at [dataVersion]. Null when [shown] is of another document, or can't be left now.
+ * was at [dataVersion]. They're most likely a paper of [likely], which goes before how [shown] had
+ * to be shown when it wasn't understood. Null when [shown] is of another document, or can't be left now.
  */
 internal fun StatementImport.Covering.insteadOf(
     shown: StatementImport,
-    dataVersion: Int
+    dataVersion: Int,
+    likely: PaperKind = shown.paperKind
 ): StatementImport.Covering? {
     val source = shown.source?.takeIf { it.documentHash == documentHash } ?: return null
     if (shown is StatementImport.Review && shown.isComparing) return null
     // There's nothing to go back to when it couldn't be read, but it may be another kind.
     val isFailed = shown is StatementImport.Failed
+    val isUnread = isFailed || (shown is StatementImport.Columns && !shown.isEdited)
     return copy(
-        kind = shown.paperKind,
+        kind = if (isUnread) likely else shown.paperKind,
         problem = null,
         isUnreadOnPhone = isFailed,
         source = source.takeIf { isFailed },

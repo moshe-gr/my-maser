@@ -38,7 +38,13 @@ internal suspend fun readPages(
     pages: List<ScanPage>,
     onPage: suspend (Int) -> Unit = {}
 ): StatementTable? = glyphsIn(assets, pages, onPage)?.let {
-    withContext(Dispatchers.Default) { pictureTable(it, pages.size) }
+    withContext(Dispatchers.Default) {
+        unlessFailed(::logUnread) { pictureTable(it, pages.size) }
+    }
+}
+
+private fun logUnread(problem: Throwable) {
+    Log.w(TAG, "The phone can't read the pages", problem)
 }
 
 /** What's printed on [pages], read on the phone alone; null when they can't be read. */
@@ -53,7 +59,7 @@ internal suspend fun glyphsIn(
         pages = pages,
         toGray = { it.toBitmap()?.toGray() },
         onPage = onPage,
-        onFailure = { Log.w(TAG, "The phone can't read the pages", it) }
+        onFailure = ::logUnread
     )
 }
 
@@ -68,19 +74,19 @@ internal suspend fun <M, P> glyphsIn(
     onPage: suspend (Int) -> Unit = {},
     onFailure: (Throwable) -> Unit = {}
 ): List<PdfGlyph>? where M : TextModels, M : AutoCloseable = withContext(Dispatchers.Default) {
-    unlessFailed(onFailure) { open().use { it.glyphsOnAll(pages, toGray, onPage) } }
+    unlessFailed(onFailure) { open().use { it.glyphsOnEach(pages, toGray, onPage)?.flatten() } }
 }
 
 /**
- * What's printed on each of [files], with the models opened once for all of them; null for one that
- * can't be read. [pagesOf] gives a file's pages when it's its turn, as all of them at once would
+ * What's printed on each page of each of [files], with the models opened once for all of them; null
+ * for one that can't be read. [pagesOf] gives a file's pages when it's its turn, as all of them at once would
  * take a lot of memory.
  */
 internal suspend fun glyphsOfEach(
     assets: AssetManager,
     files: List<ByteArray>,
     pagesOf: (ByteArray) -> List<ScanPage>?
-): List<List<PdfGlyph>?> = reading.withLock {
+): List<List<List<PdfGlyph>>?> = reading.withLock {
     glyphsOfEach(
         open = { OnnxTextModels.open(assets.bytes(FINDER), assets.bytes(READER)) },
         files = files,
@@ -97,26 +103,26 @@ internal suspend fun <M, F, P> glyphsOfEach(
     pagesOf: (F) -> List<P>?,
     toGray: (P) -> GrayImage?,
     onFailure: (Throwable) -> Unit = {}
-): List<List<PdfGlyph>?> where M : TextModels, M : AutoCloseable =
+): List<List<List<PdfGlyph>>?> where M : TextModels, M : AutoCloseable =
     withContext(Dispatchers.Default) {
         var pagesLeft = MAX_SCAN_PAGES
 
-        suspend fun read(models: TextModels, file: F): List<PdfGlyph>? {
+        suspend fun read(models: TextModels, file: F): List<List<PdfGlyph>>? {
             if (pagesLeft == 0) return null
             val pages = pagesOf(file)?.takeIf { it.size <= pagesLeft } ?: return null
             pagesLeft -= pages.size
-            return models.glyphsOnAll(pages, toGray)
+            return models.glyphsOnEach(pages, toGray)
         }
         unlessFailed(onFailure) {
             open().use { models -> files.map { unlessFailed(onFailure) { read(models, it) } } }
         } ?: files.map { null }
     }
 
-private suspend fun <P> TextModels.glyphsOnAll(
+private suspend fun <P> TextModels.glyphsOnEach(
     pages: List<P>,
     toGray: (P) -> GrayImage?,
     onPage: suspend (Int) -> Unit = {}
-): List<PdfGlyph>? = pages.flatMapIndexed { index, page ->
+): List<List<PdfGlyph>>? = pages.mapIndexed { index, page ->
     currentCoroutineContext().ensureActive()
     onPage(index)
     glyphsOn(toGray(page) ?: return null, index)

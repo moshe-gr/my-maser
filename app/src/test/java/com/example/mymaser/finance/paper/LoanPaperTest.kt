@@ -134,6 +134,18 @@ class LoanPaperTest {
     }
 
     @Test
+    fun `an account whose numbers happen to agree isn't a loan`() {
+        // Only paid out of, once a month, with a column of numbers that go with it.
+        val rows = (1..4).map { month ->
+            "10/%02d/2026 | Shop | 2,000.00 | 1,000.00 | %,d.00".format(month, (4 - month) * 1_000)
+        }
+
+        fun kind(titles: String) = paperKindOf(statement(table(titles, *rows.toTypedArray())))
+        assertEquals(PaperKind.Statement, kind("Date | Description | Reference | Debit | Balance"))
+        assertEquals(PaperKind.Loan, kind("One | Two | Three | Four | Five"))
+    }
+
+    @Test
     fun `numbers that don't agree, or aren't once a month, are no payments of a loan`() {
         val rows = payments(listOf(0, 1, 2, 3))
         assertNull(
@@ -384,12 +396,15 @@ class LoanPaperTest {
                 "Amount | 500.00"
             ),
             // Whatever else the fund says of its loans.
-            printed("גמ\"ח הלוואות - סילוק נוח", "קבלה על תרומה", "סכום התרומה | 500.00")
+            printed("גמ\"ח הלוואות - סילוק נוח", "קבלה על תרומה", "סכום התרומה | 500.00"),
+            printed("גמ\"ח הלוואות ללא ריבית - סילוק נוח", "קבלה מס' 1234", "סכום | 500.00"),
+            printed("Free Loan Society - easy payoff", "Receipt no. 1234", "Amount | 500.00")
         ).forEach { assertFalse("${it.texts}", looksLikeLoan(it, isPart = false)) }
         listOf(
             printed("הלוואה ללא ריבית", "מועד הפירעון יימסר בנפרד", "סך | 500.00"),
             printed("Interest-free loan", "Payoff by agreement", "Amount | 500.00"),
-            printed("העמדת הלוואה", "הריבית תימסר בנפרד", "אין במסמך זה קבלה על תרומה")
+            printed("העמדת הלוואה", "הריבית תימסר בנפרד", "אין במסמך זה קבלה על תרומה"),
+            printed("העמדת הלוואה", "הריבית תימסר בנפרד", "קבלה תישלח לאחר כל תשלום")
         ).forEach { assertTrue("${it.texts}", looksLikeLoan(it, isPart = false)) }
     }
 
@@ -471,6 +486,34 @@ class LoanPaperTest {
         assertNull(read("24")!!.loans.single().count)
         // Two loans in one letter aren't one of either sum.
         assertNull(read("12", given = "9,000.00"))
+    }
+
+    @Test
+    fun `only payments once a month are taken from a letter's terms`() {
+        fun terms(often: String, last: String) = readLoans(
+            printed(
+                "העמדת הלוואה",
+                "העמדנו לך הלוואה בסך 12,000.00",
+                "שיעור ריבית | 6.00%",
+                "תנאי הפרעון | מספר תשלומים | תדירות | מועד תשלום ראשון | מועד תשלום אחרון",
+                "פרעון ריבית | 12 | $often | 15/03/2026 | $last",
+                "פרעון קרן | 12 | $often | 15/03/2026 | $last"
+            )
+        )!!.loans.single().let { it.count to it.firstDay }
+
+        val monthly = 12 to LocalDate.of(2026, 3, 15)
+        assertEquals(monthly, terms("חודשי", "15/02/2027"))
+        assertEquals(monthly, terms("חודשי", "?"))
+        // Put off to the first day the bank is open.
+        assertEquals(monthly, terms("חודשי", "01/03/2027"))
+        // The days alone tell it.
+        assertEquals(monthly, terms("?", "15/02/2027"))
+        listOf(
+            terms("רבעוני", "15/12/2028"),
+            terms("רבעוני", "?"),
+            terms("דו חודשי", "?"),
+            terms("?", "15/12/2028")
+        ).forEach { assertEquals(null to null, it) }
     }
 
     @Test

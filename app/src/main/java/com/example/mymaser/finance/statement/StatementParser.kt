@@ -86,8 +86,10 @@ private val POSTED = Regex(
 /** Beside the name of a section that goes on over the page. */
 private val CONTINUED = Regex("(?<!\\p{L})המשך(?!\\p{L})|\\bcontinued\\b", RegexOption.IGNORE_CASE)
 private val PAGE_NUMBER = Regex("(?:עמוד|דף|page) ?\\d.*", RegexOption.IGNORE_CASE)
+
+/** `2/3`, and not `11/2026`, which names the month of what's under it. */
 private val PAGE_OF_PAGES =
-    Regex("(?:(?:עמוד|דף|page) ?)?\\d+ ?(?:מתוך|of|/) ?\\d+", RegexOption.IGNORE_CASE)
+    Regex("(?:(?:עמוד|דף|page) ?)?\\d{1,3} ?(?:מתוך|of|/) ?\\d{1,3}", RegexOption.IGNORE_CASE)
 private val NUMBERS = Regex("\\d[\\d/.: -]*")
 
 /** Titles without the number of the page, which may be printed on their line. */

@@ -117,7 +117,8 @@ class StatementImporter internal constructor(
     /** The PDF on screen, whose pages are drawn only if Gemini is to read them. */
     private var shownPdf: ShownPdf? = null
 
-    private class ShownPdf(val file: StatementFile, val documentHash: String)
+    /** [kind] is what it most likely is, or what the user said it is. */
+    private class ShownPdf(val file: StatementFile, val documentHash: String, val kind: PaperKind)
 
     private val review get() = state.value as? StatementImport.Review
 
@@ -196,11 +197,13 @@ class StatementImporter internal constructor(
         dataVersion: Int
     ): StatementImport {
         if (!source.table.canBeCovered) return this
-        shownPdf = ShownPdf(file, source.documentHash)
         val kind = withContext(Dispatchers.Default) { likelyKindOf(source.table) }
+        shownPdf = ShownPdf(file, source.documentHash, kind)
         if (isUnderstoodAs(kind) || !isAiOn()) return this
         val pages = drawn(file, source.documentHash) ?: return withoutPages()
-        return pages.ofUnknownPdf(this, kind, source, dataVersion)
+        // Of a letter that nothing was read from, there's still a form of its kind to fill in.
+        val shown = if (paperKind == kind) this else readAs(kind, source)
+        return pages.ofUnknownPdf(shown, kind, source, dataVersion)
     }
 
     /** A letter has no table, and may still say what a loan comes to. */
@@ -228,6 +231,7 @@ class StatementImporter internal constructor(
     /** The user says that it's something else than what it was taken for. */
     fun readAs(kind: PaperKind) {
         val source = state.value.source ?: return
+        shownPdf = shownPdf?.let { ShownPdf(it.file, it.documentHash, kind) }
         queue.run { readAs(kind, source) }
     }
 
@@ -342,10 +346,11 @@ class StatementImporter internal constructor(
 
     /** What the phone read off [pages] as their kind, or the pages again when that isn't it. */
     private suspend fun readOnPhoneAs(pages: StatementImport.Covering): StatementImport {
+        val dataVersion = store.dataVersion
         val read = pages.source?.let { readAs(pages.kind, it) }
         // More may have been covered meanwhile.
         val now = state.value as? StatementImport.Covering ?: pages
-        val shown = now.orRead(read)
+        val shown = now.orRead(read, dataVersion)
         if (shown !is StatementImport.Covering) readOnPhone = now
         return shown
     }
@@ -368,8 +373,8 @@ class StatementImporter internal constructor(
         if (shown is StatementImport.Review && shown.isComparing) return
         val dataVersion = store.dataVersion
         queue.run {
-            drawn(pdf.file, pdf.documentHash)?.copy(isPdf = true)?.insteadOf(shown, dataVersion)
-                ?: shown.withoutPages()
+            drawn(pdf.file, pdf.documentHash)?.copy(isPdf = true)
+                ?.insteadOf(shown, dataVersion, pdf.kind) ?: shown.withoutPages()
         }
     }
 

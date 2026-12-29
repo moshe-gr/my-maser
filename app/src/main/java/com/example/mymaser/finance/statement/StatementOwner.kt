@@ -208,7 +208,8 @@ private val BANKS: Map<String, Pair<String, String>> = mapOf(
  */
 internal fun ibanOwnerIn(lines: List<String>): IbanOwner? {
     val iban = lines.flatMap { ISRAELI_IBAN.findAll(it) }.map { it.value }.filter(::isIban)
-        .map { it.filter(Char::isLetterOrDigit) }.distinct().singleOrNull() ?: return null
+        .map { it.filter(Char::isLetterOrDigit).uppercase() }.distinct().singleOrNull()
+        ?: return null
     val isHebrew = lines.any { line -> line.any { it in 'א'..'ת' } }
     val bank = BANKS[iban.substring(BANK_CODE)]?.let { [hebrew, english] ->
         if (isHebrew) hebrew else english

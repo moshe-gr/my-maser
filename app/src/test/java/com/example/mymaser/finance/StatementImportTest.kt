@@ -162,6 +162,12 @@ class StatementImportTest {
         // That would say that nothing was sent.
         val sent = pages.afterProblem(AiError.Network)
         assertEquals(sent, sent.orRead(null))
+        // Of a PDF, there's the form of the kind that the user chose to fill in, and no other's.
+        val pdf = pages.copy(isPdf = true, before = review(listOf(row("Shop"))))
+        val filling = pdf.orRead(form, dataVersion = 3) as StatementImport.Covering
+        assertEquals(form to 3, filling.before to filling.dataVersion)
+        val failed = StatementImport.Failed(StatementRead.Reason.Unknown)
+        assertNull((filling.orRead(failed) as StatementImport.Covering).before)
     }
 
     @Test
@@ -181,6 +187,13 @@ class StatementImportTest {
         val failed = StatementImport.Failed(StatementRead.Reason.Unknown, source = source)
         val unread = pages.insteadOf(failed, 3)!!
         assertEquals(null to source, unread.before to unread.source)
+        // A list of columns isn't what a loan's letter is, unless the user said so.
+        val chosen = columns.choosing(emptyMap(), StatementKind.Bank)
+        assertEquals(
+            listOf(PaperKind.Loan, PaperKind.Loan, PaperKind.Statement, PaperKind.Statement),
+            listOf(failed, columns, chosen, shown)
+                .map { pages.insteadOf(it, 3, likely = PaperKind.Loan)!!.kind }
+        )
     }
 
     @Test

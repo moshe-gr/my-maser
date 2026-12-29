@@ -20,6 +20,7 @@ import com.example.mymaser.finance.statement.withoutLongNumbers
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
 /** Which of a loan's papers it is. */
@@ -866,11 +867,18 @@ private val DONATION_TITLE = Regex(
     RegexOption.IGNORE_CASE
 )
 
+/** `קבלה מס' 1234`, which is nothing but the title of a receipt. */
+private val RECEIPT_TITLE = Regex(
+    "(?:קבלה|receipt)(?:(?: (?:מס['׳]?|מספר|no\\.?|number))? ?[:#]? ?\\d+)?",
+    RegexOption.IGNORE_CASE
+)
+
 /** Whether it's surely about a loan, though not all it says of it may be understood. */
-internal fun Paper.isLoanPaper(): Boolean =
-    !isNamedOtherwise() && lines.none { line -> line.any { it.isTitle(DONATION_TITLE) } } &&
-        isAboutLoan() &&
-        texts.any { LOAN_TERMS.containsMatchIn(it.replace(INTEREST_FREE, "")) }
+internal fun Paper.isLoanPaper(): Boolean = !isNamedOtherwise() && lines.none { line ->
+    line.any { it.isTitle(DONATION_TITLE) } ||
+        (line.size <= 2 && line.any { RECEIPT_TITLE.matches(it.text.trim()) })
+} && isAboutLoan() &&
+    texts.any { LOAN_TERMS.containsMatchIn(it.replace(INTEREST_FREE, "")) }
 
 /** The order of the days that labels name; when nothing tells, only Hebrew has the day first. */
 private fun Paper.dayOrder(ofSchedule: DateOrder?): DateOrder = dateOrder(
@@ -886,6 +894,9 @@ fun readLoans(paper: Paper): ReadLoans? = paper.findLoans()?.takeIf { it.loans.s
 
 /** Whether it has a loan's payments, also when they can't be read. */
 internal fun Paper.hasSchedule(): Boolean = schedule != null
+
+/** The same by its titles, and not by its numbers alone. */
+internal fun Paper.hasTitledSchedule(): Boolean = titledSchedule() != null
 
 /** As many as there are, which may be more than can be loans. */
 internal fun Paper.findLoans(): ReadLoans? {
@@ -952,6 +963,26 @@ private val TERMS_LABELS = Labels(
     TermsColumn.First to labels("סכום תשלום ראשון")
 )
 private const val TERMS_LINES = 6
+
+/** How often equal payments are made, when it's once a month. */
+private val MONTHLY =
+    Regex("(?:(?:כל|מדי|פעם ב) ?)?חודש(?:י|ית)?|monthly|every month", RegexOption.IGNORE_CASE)
+
+/**
+ * Whether [row] of the terms is of [count] payments once a month, as no others can be worked out.
+ * The last of them may be a few days off, and so in the next month.
+ */
+private fun Paper.isMonthly(row: Map<TermsColumn, String>, count: Int): Boolean {
+    val order = dayOrder(ofSchedule = null)
+    val [first, last] = listOf(TermsColumn.FirstDay, TermsColumn.LastDay).map { column ->
+        row[column]?.let { readDate(it, order) }?.let(YearMonth::from)
+    }
+    val often = row[TermsColumn.Often]?.trim().orEmpty()
+    val isSaid = MONTHLY.matches(often)
+    if (first == null || last == null) return isSaid || often.isEmpty()
+    val off = abs(ChronoUnit.MONTHS.between(first, last) - (count - 1))
+    return off == 0L || (off == 1L && isSaid)
+}
 
 /** `בסך 12,000.00`, on the line that says a loan was given or on the one after it. */
 private val GIVEN = Regex("העמדנו|הועמד|העמדת|ניתנה|קיבלת")
@@ -1027,7 +1058,10 @@ private fun Paper.termsInLetter(labeled: List<LabeledLoan>): List<LabeledLoan> {
         val [count, day] = listOf(TermsColumn.Count, TermsColumn.FirstDay).map { column ->
             rows.map { it[column] }.distinct().singleOrNull()
         }
-        if (count != null && day != null) {
+        val isMonthly = rows.all { row ->
+            row[TermsColumn.Count]?.let(::countIn)?.let { isMonthly(row, it) } == true
+        }
+        if (count != null && day != null && isMonthly) {
             add(LoanField.Count, count, header.firstRow)
             add(LoanField.FirstDay, day, header.firstRow)
         }

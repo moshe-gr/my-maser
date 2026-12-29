@@ -1,6 +1,7 @@
 package com.example.mymaser.finance.statement
 
 import android.content.res.AssetManager
+import com.example.mymaser.document.PdfGlyph
 import com.example.mymaser.document.cellsOf
 import com.example.mymaser.finance.scan.ScannedPages
 import com.example.mymaser.finance.scan.glyphsOfEach
@@ -19,8 +20,18 @@ internal suspend fun looksLikeStatement(
 ): List<Boolean?> = withContext(Dispatchers.Default) {
     glyphsOfEach(assets, files) { file ->
         (scanPages(listOf(file), areShrunk = true) { ensureActive() } as? ScannedPages.Pages)?.pages
-    }.map { glyphs ->
+    }.map { pages ->
         ensureActive()
-        glyphs?.let { looksLikeStatement(cellsOf(it), isPictured = true) }
+        pages?.let(::isStatementOn)
     }
+}
+
+/**
+ * Whether [pages], as they were read off a picture, are a statement. Null when there's nothing to
+ * tell it by on one of them: it may be blank, or too dark or blurred to read.
+ */
+internal fun isStatementOn(pages: List<List<PdfGlyph>>): Boolean? = when {
+    looksLikeStatement(cellsOf(pages.flatten()), isPictured = true) -> true
+    pages.any { it.isEmpty() } -> null
+    else -> false
 }

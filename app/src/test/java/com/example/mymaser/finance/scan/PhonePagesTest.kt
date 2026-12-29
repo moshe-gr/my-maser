@@ -1,10 +1,12 @@
 package com.example.mymaser.finance.scan
 
+import com.example.mymaser.ai.reading.Page
 import com.example.mymaser.document.PdfGlyph
 import com.example.mymaser.document.ocr.GrayImage
 import com.example.mymaser.document.ocr.LineScores
 import com.example.mymaser.document.ocr.TextMap
 import com.example.mymaser.document.ocr.TextModels
+import com.example.mymaser.finance.statement.isStatementOn
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -98,6 +100,28 @@ class PhonePagesTest {
                 )
             }
         )
+    }
+
+    @Test
+    fun `a file with a page that nothing was read on isn't said to be no statement`() {
+        fun print(vararg lines: String) = Page().apply {
+            lines.forEachIndexed { row, line ->
+                line.split("|").forEachIndexed { column, text ->
+                    left(0, 50f + 30 * row, 50f + 200 * column, text.trim())
+                }
+            }
+        }.glyphs
+        val receipt = print("Donation receipt", "Amount | 180.00")
+        val statement = print(
+            "Date | Description | Debit | Balance",
+            "01/12/2026 | Shop | 40.00 | 960.00",
+            "02/12/2026 | Shop | 60.00 | 900.00",
+            "03/12/2026 | Shop | 50.00 | 850.00"
+        )
+        assertEquals(false, isStatementOn(listOf(receipt)))
+        assertEquals(null, isStatementOn(listOf(emptyList())))
+        assertEquals(null, isStatementOn(listOf(receipt, emptyList())))
+        assertEquals(true, isStatementOn(listOf(statement, emptyList())))
     }
 
     @Test
