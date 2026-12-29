@@ -1,6 +1,7 @@
 package com.example.mymaser.finance.paper
 
 import com.example.mymaser.document.PdfCell
+import com.example.mymaser.document.UNREADABLE_CELL
 import com.example.mymaser.document.cellOf
 import com.example.mymaser.document.words
 import com.example.mymaser.finance.data.HoldingKind
@@ -979,7 +980,12 @@ private fun Paper.isMonthly(row: Map<TermsColumn, String>, count: Int): Boolean 
     }
     val often = row[TermsColumn.Often]?.trim().orEmpty()
     val isSaid = MONTHLY.matches(often)
-    if (first == null || last == null) return isSaid || often.isEmpty()
+    // Another time than a month goes before what the days look like.
+    if (!isSaid && often.any(Char::isLetterOrDigit) && UNREADABLE_CELL !in often) return false
+    if (first == null || last == null) {
+        // A letter may say neither, as once a month is what's usual, but not have one unreadable.
+        return isSaid || (often.isEmpty() && row[TermsColumn.LastDay].isNullOrBlank())
+    }
     val off = abs(ChronoUnit.MONTHS.between(first, last) - (count - 1))
     return off == 0L || (off == 1L && isSaid)
 }

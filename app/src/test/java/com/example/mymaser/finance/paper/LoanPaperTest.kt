@@ -508,11 +508,16 @@ class LoanPaperTest {
         assertEquals(monthly, terms("חודשי", "01/03/2027"))
         // The days alone tell it.
         assertEquals(monthly, terms("?", "15/02/2027"))
+        // Neither is said, as it's what's usual.
+        assertEquals(monthly, terms("", ""))
         listOf(
             terms("רבעוני", "15/12/2028"),
             terms("רבעוני", "?"),
             terms("דו חודשי", "?"),
-            terms("?", "15/12/2028")
+            terms("?", "15/12/2028"),
+            terms("רבעוני", "15/02/2027"),
+            terms("", "?"),
+            terms("?", "")
         ).forEach { assertEquals(null to null, it) }
     }
 
