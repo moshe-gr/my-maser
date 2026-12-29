@@ -538,6 +538,11 @@
         <item quantity="two">נוספו %d רשומות</item>
         <item quantity="other">נוספו %d רשומות</item>
     </plurals>
+    <plurals name="undo_kept">
+        <item quantity="one">רשומה אחת נשארה, כי ערכת אותה</item>
+        <item quantity="two">%d רשומות נשארו, כי ערכת אותן</item>
+        <item quantity="other">%d רשומות נשארו, כי ערכת אותן</item>
+    </plurals>
     <!-- Finances -->
     <string name="finance_tab">כספים</string>
     <string name="finance_unlock_title">פתיחת כספים</string>

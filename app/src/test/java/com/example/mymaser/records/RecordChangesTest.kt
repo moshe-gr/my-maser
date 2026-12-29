@@ -60,6 +60,27 @@ class RecordChangesTest {
         }
 
     @Test
+    fun `an undo keeps what was edited since, and its email isn't offered again`() = runBlocking {
+        val saved =
+            changes.addEntries(listOf(donation("A", 5.0), donation("B", 6.0)), listOf("mail"))
+        val edited = saved.first().copy(amount = 7.0)
+        fake.stored.value += edited.id to edited
+
+        assertEquals(listOf(edited), changes.undoSave(saved, listOf("mail")))
+        assertEquals(listOf(edited), fake.entries)
+        assertEquals(setOf("mail"), fake.settledEmails.value)
+    }
+
+    @Test
+    fun `an email whose entry was deleted since is offered again on undo`() = runBlocking {
+        val saved = changes.addEntries(listOf(donation("A", 5.0)), listOf("mail"))
+        changes.deleteEntry(saved.single())
+
+        assertEquals(emptyList<History>(), changes.undoSave(saved, listOf("mail")))
+        assertEquals(emptySet<String>(), fake.settledEmails.value)
+    }
+
+    @Test
     fun `no entry is saved when its email can't be settled`() {
         fake.failsOnEmails = true
         assertThrows(IOException::class.java) {

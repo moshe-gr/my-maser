@@ -73,6 +73,7 @@ import com.example.mymaser.records.Notice
 import com.example.mymaser.records.Notices
 import com.example.mymaser.records.RecordChanges
 import com.example.mymaser.records.RecordsSource
+import com.example.mymaser.records.sayKept
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -372,7 +373,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         changes.start {
             val saved = linker.add(entries, reviewed, all)
             notices.post(Notice.EntriesSaved(entries.size)) {
-                start { linker.undo(saved, reviewed) }
+                start { notices.sayKept(linker.undo(saved, reviewed)) }
             }
         }
     }

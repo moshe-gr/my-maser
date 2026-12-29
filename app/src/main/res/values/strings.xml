@@ -513,6 +513,10 @@
         <item quantity="one">Added %d entry</item>
         <item quantity="other">Added %d entries</item>
     </plurals>
+    <plurals name="undo_kept">
+        <item quantity="one">Kept %d entry, as you edited it</item>
+        <item quantity="other">Kept %d entries, as you edited them</item>
+    </plurals>
     <!-- Finances -->
     <string name="finance_tab">Finances</string>
     <string name="finance_unlock_title">Unlock Finances</string>

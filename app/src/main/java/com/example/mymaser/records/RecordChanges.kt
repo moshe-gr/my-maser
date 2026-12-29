@@ -63,12 +63,22 @@ class RecordChanges internal constructor(
         return added.withIds(ids)
     }
 
-    /** Undoes [addEntries]: removes the [saved] entries and offers their [emailIds] for review again. */
-    suspend fun undoSave(saved: List<History>, emailIds: List<String> = emptyList()) =
-        together.run {
-            records.deleteAll(saved)
-            if (emailIds.isNotEmpty()) emails.markPending(emailIds)
-        }
+    /**
+     * Undoes [addEntries]: removes the [saved] entries, except those the user edited since, which it
+     * returns. The [emailIds] are offered for review again only if none was kept, as it would be
+     * added twice.
+     */
+    suspend fun undoSave(
+        saved: List<History>,
+        emailIds: List<String> = emptyList()
+    ): List<History> = together.run {
+        val stored = records.getAll().associateBy { it.id }
+        val [unchanged, others] = saved.partition { stored[it.id] == it }
+        records.deleteAll(unchanged)
+        val kept = others.mapNotNull { stored[it.id] }
+        if (emailIds.isNotEmpty() && kept.isEmpty()) emails.markPending(emailIds)
+        kept
+    }
 
     /** Saves the changes the user chose from a chat answer, all of them or none. */
     suspend fun applyChanges(chosen: ChosenChanges): AppliedChanges {

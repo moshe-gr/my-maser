@@ -301,9 +301,13 @@ class FinanceStoreTest {
         assertEquals(null, dao.rule("-invented grocer י")?.category)
         val decided = DecidedTxns(dao.txns().map { it.id }.toSet(), store.dataVersion)
         // Of data that was replaced since.
-        assertFalse(dao.undecideMaser(decided) { decided.dataVersion + 1 })
+        assertFalse(dao.undecideMaser(decided, emptySet()) { decided.dataVersion + 1 })
         assertTrue(dao.txns().any { it.maserEntry != null })
-        assertTrue(dao.undecideMaser(decided, store::dataVersion))
+        // One whose entry was kept stays linked to it, unlike what isn't for maser.
+        assertTrue(dao.undecideMaser(decided, setOf(8), store::dataVersion))
+        assertEquals(listOf(null, 8, null), dao.txns().map { it.maserEntry })
+        assertTrue(dao.txns().none { it.isNotMaser })
+        assertTrue(dao.undecideMaser(decided, emptySet(), store::dataVersion))
         assertTrue(dao.txns().all { it.maserEntry == null && !it.isNotMaser })
         val names = mapOf("-invented grocer" to "Late name")
         val added = mapOf(first to 9)
