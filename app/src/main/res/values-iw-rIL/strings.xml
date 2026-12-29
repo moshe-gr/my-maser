@@ -598,6 +598,31 @@
     <string name="finance_search_hint">חיפוש טקסט או סכום</string>
     <string name="finance_money_in">נכנס</string>
     <string name="finance_money_out">יצא</string>
+    <string name="finance_filters">סינון</string>
+    <string name="finance_filter_remove">הסר סינון</string>
+    <string name="finance_filter_period">מתי</string>
+    <string name="finance_filter_last_month">החודש שעבר</string>
+    <string name="finance_filter_days">בחירת ימים…</string>
+    <string name="finance_filter_day_from">מיום</string>
+    <string name="finance_filter_day_until">עד יום</string>
+    <string name="finance_filter_from">מ־%1$s</string>
+    <string name="finance_filter_until">עד %1$s</string>
+    <string name="finance_filter_type">נספר בתור</string>
+    <string name="finance_filter_amount">סכום</string>
+    <string name="finance_filter_at_least">לפחות</string>
+    <string name="finance_filter_at_most">לכל היותר</string>
+    <string name="finance_filter_installments">רק עסקאות בתשלומים</string>
+    <string name="finance_order">מיון</string>
+    <string name="finance_order_newest">מהחדש לישן</string>
+    <string name="finance_order_oldest">מהישן לחדש</string>
+    <string name="finance_order_largest">מהגדול לקטן</string>
+    <string name="finance_unsorted_open">השלמת קטגוריות חסרות</string>
+    <string name="finance_unsorted_title">קטגוריות חסרות</string>
+    <string name="finance_unsorted_names">לפי שם</string>
+    <string name="finance_unsorted_names_note">הקטגוריה שתבחר תחול על כל התנועות בשם הזה, עכשיו ובעתיד.</string>
+    <string name="finance_unsorted_each">אחת אחת</string>
+    <string name="finance_unsorted_each_note">בתנועות האלה לא כתוב למי שולם, ולכן כל אחת יכולה להיות על משהו אחר.</string>
+    <string name="finance_unsorted_none">לכל התנועות יש קטגוריה.</string>
     <string name="finance_no_transactions">אין תנועות להצגה</string>
     <string name="finance_rename">שנה שם</string>
     <string name="finance_account_name">שם החשבון</string>
@@ -699,6 +724,9 @@
     <string name="finance_unsaved_give_up">לא לשמור</string>
     <string name="finance_changed_meanwhile">הנתונים השתנו בינתיים. בדוק אותם שוב ושמור.</string>
     <string name="import_unsure">לא ברור מה זה. סמן אם זה שייך לכאן.</string>
+    <string name="finance_moved">העברות והלוואות</string>
+    <string name="finance_moved_both">נכנס %1$s · יצא %2$s</string>
+    <string name="finance_moved_note">לא הכנסה ולא הוצאה, אבל חלק ממה שנשאר.</string>
     <string name="finance_left">נשאר</string>
     <string name="finance_spending">על מה הוצאת</string>
     <string name="finance_show_top">הצג פחות</string>
@@ -715,9 +743,9 @@
     <string name="finance_category_eating_out">אוכל בחוץ</string>
     <string name="finance_category_home">דיור ובית</string>
     <string name="finance_category_bills">חשבונות הבית</string>
-    <string name="finance_category_transport">תחבורה ורכב</string>
+    <string name="finance_category_transport">תחבורה</string>
     <string name="finance_category_health">בריאות</string>
-    <string name="finance_category_children">ילדים ולימודים</string>
+    <string name="finance_category_children">ילדים</string>
     <string name="finance_category_clothing">ביגוד והנעלה</string>
     <string name="finance_category_shopping">קניות</string>
     <string name="finance_category_leisure">פנאי ונסיעות</string>
@@ -727,12 +755,30 @@
     <string name="finance_category_fees">עמלות וריבית</string>
     <string name="finance_category_cash">מזומן</string>
     <string name="finance_category_other_spending">הוצאות אחרות</string>
+    <string name="finance_category_mortgage">משכנתה</string>
+    <string name="finance_category_home_goods">תיקונים וריהוט לבית</string>
+    <string name="finance_category_communication">טלפון ואינטרנט</string>
+    <string name="finance_category_car">רכב</string>
+    <string name="finance_category_personal_care">טיפוח</string>
+    <string name="finance_category_education">לימודים</string>
+    <string name="finance_category_gifts">מתנות ואירועים</string>
+    <string name="finance_category_judaica">יודאיקה וספרים</string>
+    <string name="finance_group_home">בית</string>
+    <string name="finance_group_everyday">יום יום</string>
+    <string name="finance_group_family">משפחה ופנאי</string>
+    <string name="finance_group_money">כספים ואחר</string>
     <string name="finance_category_salary">משכורת</string>
     <string name="finance_category_benefits">קצבאות</string>
     <string name="finance_category_other_income">הכנסה אחרת</string>
     <string name="finance_category_savings">חיסכון</string>
     <string name="finance_category_transfer">העברה</string>
+    <string name="finance_category_own_transfer">בין החשבונות שלי</string>
     <string name="finance_category_card">כרטיס אשראי, בלי פירוט</string>
+    <string name="finance_category_loan_received">הלוואה שהתקבלה</string>
+    <string name="finance_counted_transfer">שום דבר כאן לא אומר למה נועדה ההעברה, ולכן היא נספרת בהעברות והלוואות ולא כהכנסה או כהוצאה. אם ידוע לך, אפשר לבחור קטגוריה.</string>
+    <string name="finance_counted_loan">הלוואה צריך להחזיר, ולכן היא נספרת בהעברות והלוואות ולא כהכנסה.</string>
+    <string name="finance_counted_savings">החיסכון עדיין שלך, ולכן זה לא נספר.</string>
+    <string name="finance_counted_own">הכסף עבר בין החשבונות שלך, ולכן הוא לא נספר.</string>
     <string name="finance_card_broken_down">זה הסיכום של רכישות בכרטיס שכבר נמצאות כאן, ולכן הוא לא נספר שוב.</string>
     <string name="finance_card_not_here">זה הסיכום של כרטיס שדף החשבון שלו לא נמצא כאן. ייבא אותו כדי לראות על מה הוצאת.</string>
     <string name="finance_card_partly">רכישות בכרטיס שנמצאות כאן הן חלק מהסכום הזה. השאר, %1$s, נספר כמו שהוא.</string>
@@ -761,6 +807,7 @@
     <string name="finance_budget_limit">לכל היותר בחודש</string>
     <string name="finance_budget_left">נשארו %1$s</string>
     <string name="finance_budget_over">חריגה של %1$s</string>
+    <string name="finance_budget_covers">כולל גם: %1$s</string>
     <string name="finance_spent_of">הוצאת %1$s מתוך %2$s</string>
     <string name="finance_usual">לאחרונה בערך %1$s בחודש</string>
     <string name="finance_goals">יעדי חיסכון</string>
@@ -965,6 +1012,11 @@
         <item quantity="two">%d חשבונות</item>
         <item quantity="other">%d חשבונות</item>
     </plurals>
+    <plurals name="finance_filter_show">
+        <item quantity="one">הצג תנועה אחת</item>
+        <item quantity="two">הצג %d תנועות</item>
+        <item quantity="other">הצג %d תנועות</item>
+    </plurals>
     <plurals name="finance_txns_count">
         <item quantity="one">תנועה אחת</item>
         <item quantity="two">%d תנועות</item>
@@ -1029,6 +1081,11 @@
         <item quantity="one">תנועה אחת במטבע אחר לא נספרה, כי אין לה שער חליפין.</item>
         <item quantity="two">%d תנועות במטבעות אחרים לא נספרו, כי אין להן שער חליפין.</item>
         <item quantity="other">%d תנועות במטבעות אחרים לא נספרו, כי אין להן שער חליפין.</item>
+    </plurals>
+    <plurals name="finance_uncompared">
+        <item quantity="one">תנועה אחת במטבע אחר לא נספרה ולא הושוותה לפי סכום, כי אין לה שער חליפין.</item>
+        <item quantity="two">%d תנועות במטבעות אחרים לא נספרו ולא הושוו לפי סכום, כי אין להן שער חליפין.</item>
+        <item quantity="other">%d תנועות במטבעות אחרים לא נספרו ולא הושוו לפי סכום, כי אין להן שער חליפין.</item>
     </plurals>
     <plurals name="finance_gap_incomes">
         <item quantity="one">הכנסה אחת</item>

@@ -69,7 +69,7 @@ fun sortTxns(
             chargedOn = txn.chargeDay ?: lastDay,
             countedOn = txn.countedOn(lastDay),
             chosen = Category.fromName(txn.category),
-            rule = key?.let(taught::get),
+            rule = txn.ruleKeys(kind).firstNotNullOfOrNull(taught::get),
             words = key?.let {
                 byWords.getOrPut(key to kind) { categoryByWords(name, txn.amount, kind) }
             },
@@ -98,9 +98,11 @@ fun sortTxns(
                 // Of money in, what no refunds come to may be income.
                 payment != null && (payment == 0L || draft.txn.amount < 0) -> Category.CardPayment
 
-                draft.kind == StatementKind.Card && twin != null -> draft.categoryWith(twin)
-
-                else -> draft.category
+                // Not sooner, as what says only that may still be a card's bill or cash.
+                else -> draft.categoryWith(twin.takeIf { draft.kind == StatementKind.Card })
+                    ?: Category.OtherTransfer.takeIf {
+                        saysOnlyMoved(shopKey(draft.txn.description))
+                    }
             },
             countedOn = draft.countedOn,
             counted = when {
@@ -142,9 +144,9 @@ private class Draft(
     val namesCard = category == Category.CardPayment ||
         (category == null && isMoneyIn(txn.amount, kind) && namesCard(shopKey(txn.description)))
 
-    /** What it's for when [twin] is the same one in another statement. */
-    fun categoryWith(twin: Draft): Category? =
-        chosen ?: twin.chosen ?: rule ?: twin.rule ?: category
+    /** What it's for when [twin], if there's one, is the same one in another statement. */
+    fun categoryWith(twin: Draft?): Category? =
+        chosen ?: twin?.chosen ?: rule ?: twin?.rule ?: category
 
     /** Whether it names an account or card by the last [digits] of it, as all there is or masked. */
     fun mentions(digits: String?): Boolean {

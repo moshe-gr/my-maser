@@ -11,6 +11,12 @@ import com.example.mymaser.ai.review.ReviewEntry
 import com.example.mymaser.document.LayoutLesson
 import com.example.mymaser.document.LearnedAmount
 import com.example.mymaser.document.LearnedLayout
+import com.example.mymaser.finance.domain.Category
+import com.example.mymaser.finance.domain.CategoryFlow
+import com.example.mymaser.finance.domain.PeriodKind
+import com.example.mymaser.finance.domain.TxnFilter
+import com.example.mymaser.finance.domain.TxnOrder
+import com.example.mymaser.finance.domain.TxnPeriod
 import com.example.mymaser.gui.components.ReviewRow
 import com.example.mymaser.gui.components.reviewRows
 import com.example.mymaser.gui.components.reviewRowsSaver
@@ -20,11 +26,14 @@ import com.example.mymaser.gui.components.selectionSaver
 import com.example.mymaser.gui.components.toSaved
 import com.example.mymaser.gui.finance.PayslipEdit
 import com.example.mymaser.gui.finance.PayslipEditSaver
+import com.example.mymaser.gui.finance.TxnFilterSaver
 import com.example.mymaser.gui.finance.sampleDraft
 import com.example.mymaser.history.History
 import java.io.ByteArrayOutputStream
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
+import java.time.LocalDate
+import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -63,6 +72,30 @@ class ReviewSaversTest {
         // The payslip that has its id in a backup that was restored meanwhile.
         val other = saved.copy(employer = "Another", deposits = emptyList())
         assertEquals(other, kept.over(other))
+    }
+
+    @Test
+    fun `a filter of transactions comes back as it was`() {
+        val filters = listOf(
+            TxnFilter(),
+            // Only what has no category, which isn't the same as any.
+            TxnFilter(categories = setOf(null)),
+            TxnFilter(period = TxnPeriod(YearMonth.of(2026, 11))),
+            TxnFilter(
+                text = "a, b",
+                period = TxnPeriod(PeriodKind.Days, from = LocalDate.of(2026, 11, 1)),
+                flows = setOf(CategoryFlow.Out, CategoryFlow.Moved),
+                categories = setOf(Category.Home, null, Category.Car),
+                accounts = setOf(1, 23),
+                atLeast = 10_000,
+                atMost = 50_050,
+                isInstallments = true,
+                order = TxnOrder.Largest
+            )
+        )
+        filters.forEach {
+            assertEquals(it, TxnFilterSaver.restore(TxnFilterSaver.saved(it)))
+        }
     }
 
     @Test

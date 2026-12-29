@@ -574,6 +574,32 @@
     <string name="finance_search_hint">Search text or amount</string>
     <string name="finance_money_in">Money in</string>
     <string name="finance_money_out">Money out</string>
+    <string name="finance_filters">Filters</string>
+    <string name="finance_filter_remove">Remove filter</string>
+    <string name="finance_filter_period">When</string>
+    <string name="finance_filter_last_month">Last month</string>
+    <string name="finance_filter_days">Choose days…</string>
+    <string name="finance_filter_day_from">From day</string>
+    <string name="finance_filter_day_until">Until day</string>
+    <string name="finance_filter_between" translatable="false">%1$s – %2$s</string>
+    <string name="finance_filter_from">From %1$s</string>
+    <string name="finance_filter_until">Up to %1$s</string>
+    <string name="finance_filter_type">Counted as</string>
+    <string name="finance_filter_amount">Amount</string>
+    <string name="finance_filter_at_least">At least</string>
+    <string name="finance_filter_at_most">At most</string>
+    <string name="finance_filter_installments">Only installments</string>
+    <string name="finance_order">Sort by</string>
+    <string name="finance_order_newest">Newest first</string>
+    <string name="finance_order_oldest">Oldest first</string>
+    <string name="finance_order_largest">Largest first</string>
+    <string name="finance_unsorted_open">Choose missing categories</string>
+    <string name="finance_unsorted_title">Missing categories</string>
+    <string name="finance_unsorted_names">By name</string>
+    <string name="finance_unsorted_names_note">A category you choose goes for all of the name, now and later.</string>
+    <string name="finance_unsorted_each">One by one</string>
+    <string name="finance_unsorted_each_note">These don\'t say who was paid, so each may be for something else.</string>
+    <string name="finance_unsorted_none">Everything has a category.</string>
     <string name="finance_no_transactions">No transactions to show</string>
     <string name="finance_rename">Rename</string>
     <string name="finance_account_name">Account name</string>
@@ -675,13 +701,15 @@
     <string name="finance_unsaved_give_up">Don\'t save</string>
     <string name="finance_changed_meanwhile">The data changed meanwhile. Check it again and save.</string>
     <string name="import_unsure">It isn\'t clear what this is. Tick it if it belongs here.</string>
+    <string name="finance_moved">Transfers and loans</string>
+    <string name="finance_moved_both">In %1$s · Out %2$s</string>
+    <string name="finance_moved_note">Not income or spending, but part of what\'s left.</string>
     <string name="finance_left">Left</string>
     <string name="finance_spending">Spent on</string>
     <string name="finance_show_top">Show fewer</string>
     <string name="finance_previous_month">Previous month</string>
     <string name="finance_next_month">Next month</string>
     <string name="finance_month_incomplete">There may be more to this month. The statements here don\'t cover all of it for: %1$s</string>
-    <string name="finance_part_title" translatable="false">%1$s, %2$s</string>
     <string name="finance_not_counted">Not counted</string>
     <string name="finance_category">Category</string>
     <string name="finance_category_always">Always for this name</string>
@@ -692,9 +720,9 @@
     <string name="finance_category_eating_out">Eating out</string>
     <string name="finance_category_home">Rent and home</string>
     <string name="finance_category_bills">Bills</string>
-    <string name="finance_category_transport">Transport and car</string>
+    <string name="finance_category_transport">Transport</string>
     <string name="finance_category_health">Health</string>
-    <string name="finance_category_children">Children and school</string>
+    <string name="finance_category_children">Children</string>
     <string name="finance_category_clothing">Clothing</string>
     <string name="finance_category_shopping">Shopping</string>
     <string name="finance_category_leisure">Leisure and travel</string>
@@ -704,12 +732,30 @@
     <string name="finance_category_fees">Fees and interest</string>
     <string name="finance_category_cash">Cash</string>
     <string name="finance_category_other_spending">Other spending</string>
+    <string name="finance_category_mortgage">Mortgage</string>
+    <string name="finance_category_home_goods">Home repairs and furniture</string>
+    <string name="finance_category_communication">Phone and internet</string>
+    <string name="finance_category_car">Car</string>
+    <string name="finance_category_personal_care">Personal care</string>
+    <string name="finance_category_education">School and studies</string>
+    <string name="finance_category_gifts">Gifts and events</string>
+    <string name="finance_category_judaica">Judaica and books</string>
+    <string name="finance_group_home">Home</string>
+    <string name="finance_group_everyday">Everyday</string>
+    <string name="finance_group_family">Family and leisure</string>
+    <string name="finance_group_money">Money and other</string>
     <string name="finance_category_salary">Salary</string>
     <string name="finance_category_benefits">Benefits</string>
     <string name="finance_category_other_income">Other income</string>
     <string name="finance_category_savings">Savings</string>
     <string name="finance_category_transfer">Transfer</string>
+    <string name="finance_category_own_transfer">Between my accounts</string>
     <string name="finance_category_card">Card, not broken down</string>
+    <string name="finance_category_loan_received">Loan received</string>
+    <string name="finance_counted_transfer">Nothing here tells what this transfer was for, so it counts under Transfers and loans, not as income or spending. If you know, choose a category.</string>
+    <string name="finance_counted_loan">A loan has to be paid back, so it counts under Transfers and loans and not as income.</string>
+    <string name="finance_counted_savings">Savings are still yours, so this isn\'t counted.</string>
+    <string name="finance_counted_own">This moved between your own accounts, so it isn\'t counted.</string>
     <string name="finance_card_broken_down">This settles card purchases that are here, so it isn\'t counted again.</string>
     <string name="finance_card_not_here">This settles a card whose statement isn\'t here. Import it to see what it was spent on.</string>
     <string name="finance_card_partly">Card purchases that are here make up part of this. The other %1$s is counted as it is.</string>
@@ -739,6 +785,7 @@
     <string name="finance_budget_limit">At most in a month</string>
     <string name="finance_budget_left">%1$s left</string>
     <string name="finance_budget_over">%1$s over</string>
+    <string name="finance_budget_covers">Also covers: %1$s</string>
     <string name="finance_spent_of">Spent %1$s of %2$s</string>
     <string name="finance_usual">Lately about %1$s a month</string>
     <string name="finance_goals">Savings goals</string>
@@ -934,6 +981,10 @@
         <item quantity="one">%d account</item>
         <item quantity="other">%d accounts</item>
     </plurals>
+    <plurals name="finance_filter_show">
+        <item quantity="one">Show %d transaction</item>
+        <item quantity="other">Show %d transactions</item>
+    </plurals>
     <plurals name="finance_txns_count">
         <item quantity="one">%d transaction</item>
         <item quantity="other">%d transactions</item>
@@ -985,6 +1036,10 @@
     <plurals name="finance_unconverted">
         <item quantity="one">%d transaction in another currency isn\'t counted, as there\'s no exchange rate for it.</item>
         <item quantity="other">%d transactions in other currencies aren\'t counted, as there\'s no exchange rate for them.</item>
+    </plurals>
+    <plurals name="finance_uncompared">
+        <item quantity="one">%d transaction in another currency isn\'t counted or compared by amount, as there\'s no exchange rate for it.</item>
+        <item quantity="other">%d transactions in other currencies aren\'t counted or compared by amount, as there\'s no exchange rate for them.</item>
     </plurals>
     <plurals name="finance_gap_incomes">
         <item quantity="one">%d income</item>
