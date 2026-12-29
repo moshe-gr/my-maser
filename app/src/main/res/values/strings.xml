@@ -477,8 +477,33 @@
     <string name="import_from_document">Read from document</string>
     <string name="import_scan">Scan document</string>
     <string name="import_choose_file">Choose photo or PDF</string>
-    <string name="import_reading">Reading the document…</string>
-    <string name="import_checking">Your phone is checking the pictures before anything is sent. This can take a minute…</string>
+    <string name="reading_note">Reading your note</string>
+    <string name="reading_text">Reading your text</string>
+    <string name="reading_place">%1$s · %2$s</string>
+    <string name="reading_file">File %1$d of %2$d</string>
+    <string name="reading_step_check">Checking the pictures on your phone</string>
+    <string name="reading_step_check_part">Checking the pictures on your phone (%1$d of %2$d)</string>
+    <string name="reading_step_check_done">Checked the pictures</string>
+    <string name="reading_step_pages">Reading the pages on your phone</string>
+    <string name="reading_step_page">Reading page %1$d of %2$d on your phone</string>
+    <string name="reading_step_pages_done">Read the pages on your phone</string>
+    <string name="reading_step_draw">Getting the pages ready to cover</string>
+    <string name="reading_step_prepare">Preparing the covered pages</string>
+    <string name="reading_step_prepare_done">Prepared the covered pages</string>
+    <string name="reading_step_gemini">Reading with Gemini</string>
+    <string name="reading_step_gemini_done">Gemini finished reading</string>
+    <string name="reading_step_answer">Checking the answer</string>
+    <string name="reading_step_answer_done">Checked the answer</string>
+    <string name="reading_step_find">Finding the details</string>
+    <string name="reading_step_find_done">Found the details</string>
+    <string name="reading_step_compare">Comparing with what\'s saved</string>
+    <string name="reading_next">Up next</string>
+    <string name="reading_slow">Still working. Long pages take longer.</string>
+    <string name="reading_slow_gemini">Still working. Gemini can take a few minutes.</string>
+    <string name="reading_nothing_sent">Nothing has left your phone</string>
+    <string name="reading_sent_pages">The covered pages were sent to Google Gemini</string>
+    <string name="reading_sent_text">The text was sent to Google Gemini</string>
+    <string name="reading_stop">Stop</string>
     <string name="import_review_title">Found in the document</string>
     <string name="import_read_on_phone">Read on your phone, not by Gemini.</string>
     <string name="import_partly_on_phone">Some of this was read on your phone, not by Gemini.</string>
@@ -497,6 +522,22 @@
     <string name="import_document_name">In the document: %1$s</string>
     <string name="import_already_logged">Already logged on %1$s as %2$s</string>
     <string name="import_repeat">Same as an entry above</string>
+    <plurals name="reading_title">
+        <item quantity="one">Reading your document</item>
+        <item quantity="other">Reading your %d documents</item>
+    </plurals>
+    <plurals name="reading_step_open">
+        <item quantity="one">Opening the file</item>
+        <item quantity="other">Opening the files</item>
+    </plurals>
+    <plurals name="reading_step_open_done">
+        <item quantity="one">Opened the file</item>
+        <item quantity="other">Opened the files</item>
+    </plurals>
+    <plurals name="reading_sent_documents">
+        <item quantity="one">The document was sent to Google Gemini</item>
+        <item quantity="other">Documents were sent to Google Gemini</item>
+    </plurals>
     <plurals name="import_locked">
         <item quantity="one">%d locked PDF couldn\'t be opened. Add its password in Settings.</item>
         <item quantity="other">%d locked PDFs couldn\'t be opened. Add their password in Settings.</item>
@@ -619,7 +660,6 @@
     <string name="finance_balance_after">Balance after</string>
     <string name="finance_reference">Reference</string>
     <string name="finance_note">Note</string>
-    <string name="finance_reading">Reading the document on your phone…</string>
     <string name="finance_discard_title">Stop importing this document?</string>
     <string name="finance_discard_text">Nothing from it was saved yet.</string>
     <string name="finance_discard">Stop</string>
@@ -643,13 +683,11 @@
     <string name="finance_scan_send_text">If you agree, the pages are sent with everything you didn\'t cover, and Gemini copies the table out of them. Google may use what\'s sent to improve its services, and people there may see it.\n\nCheck once more that all that\'s private is covered.</string>
     <string name="finance_scan_send_edited">What you corrected and filled in will be replaced by what Gemini reads.</string>
     <string name="finance_scan_send_confirm">Send</string>
-    <string name="finance_scan_phone_reading">Your phone is reading the picture by itself. This can take a minute…</string>
     <string name="finance_scan_phone_failed">Your phone couldn\'t read this by itself, and nothing was sent. A straight, sharp photo in good light may work. Or have Google Gemini read it: first cover what\'s private.</string>
     <string name="finance_scan_file_failed">Your phone couldn\'t understand this file by itself, and nothing was sent from here. Google Gemini can read it: first cover what\'s private.</string>
     <string name="finance_scan_back_to_phone">Back to what your phone read</string>
     <string name="finance_scan_fill_in">Fill in the details yourself</string>
     <string name="finance_gemini_instead_text">Your phone read this by itself. If much of it is wrong, Google Gemini may do better. You cover what\'s private first, and nothing is sent before you agree.</string>
-    <string name="finance_scan_reading">Gemini is reading the covered pages. This can take a few minutes…</string>
     <string name="finance_scan_failed">Gemini couldn\'t read it. Try a sharper picture or fewer pages.</string>
     <string name="finance_scan_pdf_failed">Gemini couldn\'t read it. Try again, or download the document as Excel or CSV.</string>
     <string name="finance_from_pictures">This was copied from pictures, so a digit may be misread or a line left out. Compare it with the paper before saving.</string>

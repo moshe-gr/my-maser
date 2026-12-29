@@ -77,9 +77,6 @@ sealed interface StatementImport {
             copy(covers = covers.mapIndexed { i, on -> if (i == page) change(on) else on })
     }
 
-    /** The phone is reading the pages by itself, and is at the [page]th of [pages]. */
-    data class ReadingOnPhone(val page: Int = 1, val pages: Int = 1) : StatementImport
-
     /** Gemini has the covered pages, and hasn't answered yet. */
     data object ReadingPictures : StatementImport
 

@@ -2,6 +2,7 @@ package com.example.mymaser.finance.statement
 
 import android.content.res.AssetManager
 import com.example.mymaser.document.PdfGlyph
+import com.example.mymaser.document.ReadShare
 import com.example.mymaser.document.cellsOf
 import com.example.mymaser.finance.scan.ScannedPages
 import com.example.mymaser.finance.scan.glyphsOfEach
@@ -12,13 +13,15 @@ import kotlinx.coroutines.withContext
 
 /**
  * The same for each of [files], pictures or PDFs without text, by what the phone reads off it. Null
- * for one that it can't read, or has no time for: nobody knows what's on it.
+ * for one that it can't read, or has no time for: nobody knows what's on it. [onRead] is told how
+ * far it is.
  */
 internal suspend fun looksLikeStatement(
     assets: AssetManager,
-    files: List<ByteArray>
+    files: List<ByteArray>,
+    onRead: (ReadShare) -> Unit = {}
 ): List<Boolean?> = withContext(Dispatchers.Default) {
-    glyphsOfEach(assets, files) { file ->
+    glyphsOfEach(assets, files, onRead) { file ->
         (scanPages(listOf(file), areShrunk = true) { ensureActive() } as? ScannedPages.Pages)?.pages
     }.map { pages ->
         ensureActive()

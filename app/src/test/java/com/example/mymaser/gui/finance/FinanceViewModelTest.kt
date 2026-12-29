@@ -3,6 +3,8 @@ package com.example.mymaser.gui.finance
 import com.example.mymaser.FakeApp
 import com.example.mymaser.currency.RateTable
 import com.example.mymaser.data.HistoryRepository
+import com.example.mymaser.document.ReadingStep
+import com.example.mymaser.document.SentToGemini
 import com.example.mymaser.finance.ChangeKeeper
 import com.example.mymaser.finance.FakeFinance
 import com.example.mymaser.finance.NO_FINANCES
@@ -70,6 +72,10 @@ class FinanceViewModelTest {
             model.awaitReview().parsed.rows.map { it.description }
         )
         assertEquals(NO_FINANCES, finance.stored)
+        val progress = model.importer.progress.value!!
+        assertEquals("statement.csv", progress.name)
+        assertEquals(ReadingStep.Compare, progress.current)
+        assertEquals(SentToGemini.Nothing, progress.sent)
 
         model.importer.save("Bank", model::importSaved)
         val posted = awaitNotice()

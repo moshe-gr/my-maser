@@ -1,5 +1,8 @@
 package com.example.mymaser.finance
 
+import com.example.mymaser.document.ReadingBoard
+import com.example.mymaser.document.ReadingProgress
+import com.example.mymaser.document.ReadingStep
 import com.example.mymaser.finance.statement.StatementRead
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +22,8 @@ import kotlinx.coroutines.sync.withPermit
  * files take together. A scan may take more, and is already read when it comes, as it's deleted then.
  */
 internal const val MAX_FILES_HELD = 4
+
+private val FILE_STEPS = listOf(ReadingStep.Open, ReadingStep.FindDetails, ReadingStep.Compare)
 
 /**
  * Files to import, one at a time and in the order they were given. What's on screen stays there
@@ -42,13 +47,27 @@ internal class StatementQueue(
     private var current: Job? = null
     private var job: Job? = null
 
+    private val board = ReadingBoard()
+
+    /** How far the file on screen is, beside [state], which only says that it's being read. */
+    val progress: StateFlow<ReadingProgress?> = board.progress
+
+    /** For telling how far the file is whose turn it is; nobody hears it after that. */
+    var reading: ReadingBoard.Reading? = null
+        private set
+    private var place = 0
+
     /** What's going on, which may hold a file or its pages, so it's let go of once it's done. */
     private var work: (suspend () -> StatementImport)? = null
 
     /** The first few are loaded at once, as another app's access to them may not last. */
     fun add(loads: List<suspend () -> StatementFile?>) {
         waiting += loads.map(::load)
-        if (_state.value == StatementImport.Idle) next()
+        if (_state.value == StatementImport.Idle) {
+            next()
+        } else {
+            reading?.change { it.copy(files = place + waiting.size) }
+        }
     }
 
     private fun load(load: suspend () -> StatementFile?): Waiting {
@@ -71,23 +90,37 @@ internal class StatementQueue(
         current = turn?.holding
         if (turn == null) {
             work = null
+            place = 0
+            reading = null
+            board.stop()
             _state.value = StatementImport.Idle
             return
         }
+        place++
+        reading = board.start(
+            ReadingProgress(FILE_STEPS, file = place, files = place + waiting.size)
+        )
         run {
-            val shown = turn.file.await()?.let { read(it) }
-                ?: StatementImport.Failed(StatementRead.Reason.Unknown)
+            val shown = turn.file.await()?.let { file ->
+                reading?.change { it.copy(name = file.name) }
+                read(file)
+            } ?: StatementImport.Failed(StatementRead.Reason.Unknown)
             turn.holding.cancel()
             shown
         }
     }
 
-    /** Shows [meanwhile] until [work] says what's next, in place of any work still going on. */
+    /**
+     * Shows [meanwhile] until [work] says what's next, in place of any work still going on. Its
+     * [steps] are shown when they're other than those that were.
+     */
     fun run(
         meanwhile: StatementImport = StatementImport.Reading,
+        steps: List<ReadingStep>? = null,
         work: suspend () -> StatementImport
     ) {
         job?.cancel()
+        if (steps != null) reading?.change { it.startingOver(steps) }
         this.work = work
         _state.value = meanwhile
         job = scope.launch {
@@ -105,9 +138,11 @@ internal class StatementQueue(
     fun <T> runOnce(
         meanwhile: StatementImport,
         ask: suspend () -> T,
+        steps: List<ReadingStep>? = null,
         then: suspend (T) -> StatementImport
     ) {
         job?.cancel()
+        if (steps != null) reading?.change { it.startingOver(steps) }
         work = null
         _state.value = meanwhile
         job = scope.launch {

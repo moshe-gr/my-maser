@@ -286,7 +286,11 @@ class FinanceRulesTest {
         assertTrue(
             Regex(
                 "readCovered\\(asked, ::isAiOn, ScanPage::covered\\) \\{ pictures ->\\s+" +
-                    "Log\\.i\\(.*\\)\\s+pictureReader\\.read\\(pictures, asked\\.kind\\.content, " +
+                    "Log\\.i\\(.*\\)\\s+" +
+                    // The user is told, in the same breath.
+                    "queue\\.reading\\?\\.change \\{ it\\.sending\\(SentToGemini" +
+                    "\\.CoveredPages\\) \\}\\s+" +
+                    "pictureReader\\.read\\(pictures, asked\\.kind\\.content, " +
                     "::isAiOn\\)\\s+\\}"
             ).containsMatchIn(importer)
         )

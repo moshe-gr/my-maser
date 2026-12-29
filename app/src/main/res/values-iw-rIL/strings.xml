@@ -499,8 +499,33 @@
     <string name="import_from_document">קריאה ממסמך</string>
     <string name="import_scan">סריקת מסמך</string>
     <string name="import_choose_file">בחירת תמונה או PDF</string>
-    <string name="import_reading">קורא את המסמך…</string>
-    <string name="import_checking">הטלפון בודק את התמונות לפני שמשהו נשלח. זה יכול לקחת דקה…</string>
+    <string name="reading_note">קורא את ההערה שלך</string>
+    <string name="reading_text">קורא את הטקסט שלך</string>
+    <string name="reading_place">%1$s · %2$s</string>
+    <string name="reading_file">קובץ %1$d מתוך %2$d</string>
+    <string name="reading_step_check">בודק את התמונות בטלפון</string>
+    <string name="reading_step_check_part">בודק את התמונות בטלפון (%1$d מתוך %2$d)</string>
+    <string name="reading_step_check_done">התמונות נבדקו</string>
+    <string name="reading_step_pages">קורא את העמודים בטלפון</string>
+    <string name="reading_step_page">קורא בטלפון את עמוד %1$d מתוך %2$d</string>
+    <string name="reading_step_pages_done">העמודים נקראו בטלפון</string>
+    <string name="reading_step_draw">מכין את העמודים לכיסוי</string>
+    <string name="reading_step_prepare">מכין את העמודים המכוסים</string>
+    <string name="reading_step_prepare_done">העמודים המכוסים מוכנים</string>
+    <string name="reading_step_gemini">קורא עם Gemini</string>
+    <string name="reading_step_gemini_done">‏Gemini סיים לקרוא</string>
+    <string name="reading_step_answer">בודק את התשובה</string>
+    <string name="reading_step_answer_done">התשובה נבדקה</string>
+    <string name="reading_step_find">מוצא את הפרטים</string>
+    <string name="reading_step_find_done">הפרטים נמצאו</string>
+    <string name="reading_step_compare">משווה למה ששמור</string>
+    <string name="reading_next">בהמשך</string>
+    <string name="reading_slow">עדיין עובד. עמודים ארוכים לוקחים יותר זמן.</string>
+    <string name="reading_slow_gemini">עדיין עובד. ל־Gemini זה יכול לקחת כמה דקות.</string>
+    <string name="reading_nothing_sent">שום דבר לא יצא מהטלפון</string>
+    <string name="reading_sent_pages">העמודים המכוסים נשלחו ל־Google Gemini</string>
+    <string name="reading_sent_text">הטקסט נשלח ל־Google Gemini</string>
+    <string name="reading_stop">עצור</string>
     <string name="import_review_title">נמצא במסמך</string>
     <string name="import_read_on_phone">נקרא בטלפון, לא על ידי Gemini.</string>
     <string name="import_partly_on_phone">חלק מזה נקרא בטלפון, לא על ידי Gemini.</string>
@@ -519,6 +544,26 @@
     <string name="import_document_name">במסמך: %1$s</string>
     <string name="import_already_logged">כבר נרשם ב־%1$s בשם %2$s</string>
     <string name="import_repeat">זהה לרשומה שלמעלה</string>
+    <plurals name="reading_title">
+        <item quantity="one">קורא את המסמך שלך</item>
+        <item quantity="two">קורא את %d המסמכים שלך</item>
+        <item quantity="other">קורא את %d המסמכים שלך</item>
+    </plurals>
+    <plurals name="reading_step_open">
+        <item quantity="one">פותח את הקובץ</item>
+        <item quantity="two">פותח את הקבצים</item>
+        <item quantity="other">פותח את הקבצים</item>
+    </plurals>
+    <plurals name="reading_step_open_done">
+        <item quantity="one">הקובץ נפתח</item>
+        <item quantity="two">הקבצים נפתחו</item>
+        <item quantity="other">הקבצים נפתחו</item>
+    </plurals>
+    <plurals name="reading_sent_documents">
+        <item quantity="one">המסמך נשלח ל־Google Gemini</item>
+        <item quantity="two">מסמכים נשלחו ל־Google Gemini</item>
+        <item quantity="other">מסמכים נשלחו ל־Google Gemini</item>
+    </plurals>
     <plurals name="import_locked">
         <item quantity="one">קובץ PDF נעול אחד לא נפתח. הוסף את הסיסמה שלו בהגדרות.</item>
         <item quantity="two">%d קובצי PDF נעולים לא נפתחו. הוסף את הסיסמה שלהם בהגדרות.</item>
@@ -643,7 +688,6 @@
     <string name="finance_balance_after">יתרה אחרי התנועה</string>
     <string name="finance_reference">אסמכתא</string>
     <string name="finance_note">הערה</string>
-    <string name="finance_reading">קורא את המסמך בטלפון…</string>
     <string name="finance_discard_title">להפסיק את ייבוא המסמך?</string>
     <string name="finance_discard_text">שום דבר ממנו עדיין לא נשמר.</string>
     <string name="finance_discard">הפסק</string>
@@ -667,13 +711,11 @@
     <string name="finance_scan_send_text">אם תאשר, העמודים יישלחו עם כל מה שלא כיסית, ו־Gemini יעתיק מהם את הטבלה. Google עשויה להשתמש במה שנשלח לשיפור שירותיה, וייתכן שאנשים שם יראו אותו.\n\nבדוק שוב שכל מה שפרטי מכוסה.</string>
     <string name="finance_scan_send_edited">מה שתיקנת והשלמת יוחלף במה ש־Gemini יקרא.</string>
     <string name="finance_scan_send_confirm">שלח</string>
-    <string name="finance_scan_phone_reading">הטלפון קורא את התמונה בעצמו. זה יכול לקחת דקה…</string>
     <string name="finance_scan_phone_failed">הטלפון לא הצליח לקרוא את זה בעצמו, ושום דבר לא נשלח. אולי תמונה ישרה וחדה באור טוב תעזור. אפשר גם לתת ל־Google Gemini לקרוא: קודם כסה את מה שפרטי.</string>
     <string name="finance_scan_file_failed">הטלפון לא הצליח להבין את הקובץ הזה בעצמו, ושום דבר לא נשלח מכאן. Google Gemini יכול לקרוא אותו: קודם תכסה את מה שפרטי.</string>
     <string name="finance_scan_back_to_phone">חזרה למה שהטלפון קרא</string>
     <string name="finance_scan_fill_in">מלא את הפרטים בעצמך</string>
     <string name="finance_gemini_instead_text">הטלפון קרא את זה בעצמו. אם הרבה ממנו שגוי, אולי Google Gemini יצליח יותר. קודם תכסה את מה שפרטי, ושום דבר לא נשלח לפני שתאשר.</string>
-    <string name="finance_scan_reading">‏Gemini קורא את העמודים המכוסים. זה יכול לקחת כמה דקות…</string>
     <string name="finance_scan_failed">‏Gemini לא הצליח לקרוא את זה. נסה תמונה חדה יותר או פחות עמודים.</string>
     <string name="finance_scan_pdf_failed">‏Gemini לא הצליח לקרוא את זה. נסה שוב, או הורד את המסמך כקובץ Excel או CSV.</string>
     <string name="finance_from_pictures">זה הועתק מתמונות, וייתכן שיש טעות בספרה או ששורה חסרה. השווה למסמך לפני השמירה.</string>

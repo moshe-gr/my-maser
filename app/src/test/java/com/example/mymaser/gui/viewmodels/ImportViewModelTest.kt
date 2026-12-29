@@ -12,6 +12,9 @@ import com.example.mymaser.ai.reading.entriesToJson
 import com.example.mymaser.data.HistoryRepository
 import com.example.mymaser.data.PendingImport
 import com.example.mymaser.document.MIME_PDF
+import com.example.mymaser.document.ReadShare
+import com.example.mymaser.document.ReadingStep
+import com.example.mymaser.document.SentToGemini
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.onOneThread
 import com.example.mymaser.records.FakeRecords
@@ -74,12 +77,12 @@ private class FakeOpener : DocumentOpener {
         sendWhole: Set<AiInput.File>,
         checkPictures: Boolean,
         cleared: Set<AiInput.File>,
-        onPictures: () -> Unit
+        onPictures: (ReadShare) -> Unit
     ): Unlocked {
         assertTrue(checkPictures)
         openings += Opening(inputs, allowed, sendWhole, cleared)
         checking?.let {
-            onPictures()
+            onPictures(ReadShare(0, 2, 0.5f))
             it.await()
         }
         val given = inputs.toSet()
@@ -299,12 +302,68 @@ class ImportViewModelTest {
     fun `checking pictures is told apart, and can be stopped`() = test { model ->
         opener.checking = CompletableDeferred()
         model.readFiles(first)
-        model.await<ImportState.Checking>()
+        val checking = model.progress.first { it?.percent != null }!!
+        assertEquals(ReadingStep.CheckPictures, checking.current)
+        assertEquals(25, checking.percent)
+        assertEquals(SentToGemini.Nothing, checking.sent)
         model.dismiss()
+        assertNull(model.progress.value)
         opener.checking?.complete(Unit)
         repeat(10) { yield() }
         assertEquals(ImportState.Idle, model.state.value)
         assertTrue(client.sent.isEmpty())
+    }
+
+    private suspend fun ImportViewModel.awaitStep(step: ReadingStep) =
+        progress.first { it?.current == step }!!
+
+    @Test
+    fun `it says that something left the phone from when it does`() = test { model ->
+        val answer = CompletableDeferred<AiResult<String>>()
+        opener.statements = setOf(first)
+        model.read { ReadDocuments(listOf(first), skipped = 0, name = "receipt.pdf") }
+        model.await<ImportState.Statement>()
+        assertEquals(SentToGemini.Nothing, model.progress.value?.sent)
+
+        client.replies += answer
+        model.readStatementsAnyway()
+        assertEquals(SentToGemini.Nothing, model.progress.value?.sent)
+        val sent = model.awaitStep(ReadingStep.Gemini)
+        assertEquals(SentToGemini.Documents, sent.sent)
+        assertEquals("receipt.pdf", sent.name)
+        assertEquals(
+            listOf(ReadingStep.Open, ReadingStep.Gemini, ReadingStep.Compare),
+            sent.steps
+        )
+        answer.complete(AiResult.Error(AiError.Network))
+        model.await<ImportState.Failed>()
+
+        // It was sent once, so that's still so while it's read again.
+        client.will(reply("Shul"))
+        model.retry()
+        assertEquals(SentToGemini.Documents, model.progress.value?.sent)
+        model.awaitReview()
+
+        client.will(reply("Shul"))
+        model.readFiles(second)
+        assertEquals(SentToGemini.Nothing, model.progress.value?.sent)
+        model.awaitReview()
+    }
+
+    @Test
+    fun `a note is no document, and has nothing to open`() = test { model ->
+        client.replies += CompletableDeferred<AiResult<String>>()
+        model.quickAdd("something for the shul, I think it was like last time")
+        val progress = model.progress.first { it?.sent == SentToGemini.Text }!!
+        assertTrue(progress.isNote)
+        assertEquals(listOf(ReadingStep.Gemini, ReadingStep.Compare), progress.steps)
+    }
+
+    @Test
+    fun `with AI off nothing is said to be sent`() = test(isAiOn = false) { model ->
+        model.readFiles(first)
+        model.await<ImportState.Failed>()
+        assertEquals(SentToGemini.Nothing, model.progress.value?.sent)
     }
 
     @Test

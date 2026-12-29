@@ -45,6 +45,10 @@ import com.example.mymaser.data.HistoryRepository
 import com.example.mymaser.data.PendingImport
 import com.example.mymaser.data.PendingImportDao
 import com.example.mymaser.document.LayoutLesson
+import com.example.mymaser.document.ReadingBoard
+import com.example.mymaser.document.ReadingProgress
+import com.example.mymaser.document.ReadingStep
+import com.example.mymaser.document.SentToGemini
 import com.example.mymaser.document.after
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.NewEntry
@@ -77,10 +81,8 @@ import kotlinx.coroutines.withContext
 sealed interface ImportState {
     data object Idle : ImportState
 
+    /** How far it is, is in [ImportViewModel.progress]. */
     data object Reading : ImportState
-
-    /** The phone is reading pictures by itself, before any of them is sent. */
-    data object Checking : ImportState
 
     /**
      * [emailIds] are the emails these entries came from, marked done once the user saves. With
@@ -161,6 +163,9 @@ internal data class ReadOptions(
     fun withGemini(shown: ImportState.Review?) = copy(readHere = false, before = shown)
 }
 
+private val DOCUMENT_STEPS = listOf(ReadingStep.Open, ReadingStep.Compare)
+private val TEXT_STEPS = listOf(ReadingStep.Gemini, ReadingStep.Compare)
+
 /** Reads shared, scanned or picked documents into entries for the review sheet. */
 class ImportViewModel internal constructor(
     private val app: Application,
@@ -169,7 +174,7 @@ class ImportViewModel internal constructor(
     private val source: RecordsSource,
     private val changes: RecordChanges,
     private val notices: Notices,
-    client: AiClient,
+    private val client: AiClient,
     private val documents: DocumentOpener,
     scope: CoroutineScope
 ) : ViewModel(scope) {
@@ -177,10 +182,23 @@ class ImportViewModel internal constructor(
     /** Emails the daily Gmail check found entries in, not yet reviewed. */
     val pendingEmails: StateFlow<List<PendingImport>> = pendingImports.observePending()
         .stateIn(viewModelScope, WhileShown, emptyList())
-    private val importer = DocumentImporter(client) { app.aiEnabledFlow().first() }
+    private val importer = DocumentImporter(
+        object : AiClient {
+            override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
+                sending()
+                return client.extract(inputs)
+            }
+        }
+    ) { app.aiEnabledFlow().first() }
 
     private val _state = MutableStateFlow<ImportState>(ImportState.Idle)
     val state: StateFlow<ImportState> = _state.asStateFlow()
+
+    private val board = ReadingBoard()
+
+    /** How far the reading is, while the [state] is that something is being read. */
+    val progress: StateFlow<ReadingProgress?> = board.progress
+    private var reading: ReadingBoard.Reading? = null
 
     private val _prefills = MutableSharedFlow<Prefill>(extraBufferCapacity = 1)
 
@@ -413,7 +431,16 @@ class ImportViewModel internal constructor(
 
     fun dismiss() {
         clear()
+        board.stop()
         _state.value = ImportState.Idle
+    }
+
+    /** From here on something of it isn't only on the phone any more. */
+    private fun sending() {
+        reading?.change {
+            val isText = it.isNote || it.documents == 0
+            it.sending(if (isText) SentToGemini.Text else SentToGemini.Documents)
+        }
     }
 
     /** Stops what's running, and lets go of the documents kept to read again. */
@@ -438,11 +465,21 @@ class ImportViewModel internal constructor(
         load: suspend () -> ReadDocuments
     ) {
         val offered = if (isAgain) payslips else emptyList()
+        // Read again, the same documents may have been sent already.
+        val sent = board.progress.value?.sent?.takeIf { isAgain } ?: SentToGemini.Nothing
         clear()
         offerPayslips(offered, options.keepPayslips)
+        val steps = if (note == null) DOCUMENT_STEPS else TEXT_STEPS
+        val reading = board.start(ReadingProgress(steps, isNote = note != null, sent = sent))
+        this.reading = reading
         _state.value = ImportState.Reading
         job = viewModelScope.launch {
             val loaded = load()
+            val files = loaded.inputs.count { it is AiInput.File }
+            reading.change {
+                val shown = it.copy(name = loaded.name, documents = files)
+                if (files == 0) shown.startingOver(TEXT_STEPS) else shown
+            }
             val opened = documents.openRedacted(
                 loaded.inputs,
                 options.readHere,
@@ -450,9 +487,14 @@ class ImportViewModel internal constructor(
                 options.sendWhole,
                 checkPictures = true,
                 cleared = options.cleared,
-                onPictures = { _state.value = ImportState.Checking }
+                // What's only a picture is for Gemini to read, unless it's held back.
+                onPictures = { share ->
+                    reading.change {
+                        it.adding(ReadingStep.CheckPictures, ReadingStep.Gemini)
+                            .reading(ReadingStep.CheckPictures, share)
+                    }
+                }
             )
-            _state.value = ImportState.Reading
             val read = Read(loaded, options.clearing(opened.cleared))
             val asked = Held(read, opened.statements, opened.unchecked)
             if (opened.statements.isNotEmpty()) {
@@ -473,6 +515,7 @@ class ImportViewModel internal constructor(
             val locked = lockedBefore + opened.locked
             val payslips = payslipsBefore + opened.payslips
             offerPayslips(payslips, options.keepPayslips)
+            if (documents.inputs.isEmpty()) reading.change { it.at(ReadingStep.Compare) }
             val basis = app.maserBasisFlow().first()
             val currency = app.displayCurrencyFlow().first()
             val onPhone = documents.entries
@@ -501,6 +544,7 @@ class ImportViewModel internal constructor(
                 fallbackCurrency = currency,
                 page = documents.page
             )
+            reading.change { it.at(ReadingStep.Compare) }
             val found = (result as? AiResult.Success)?.value?.let { onPhone + it }.orEmpty()
             val single = found.singleOrNull()
             if (note != null && single != null) {

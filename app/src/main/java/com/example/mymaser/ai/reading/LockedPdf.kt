@@ -9,6 +9,7 @@ import com.example.mymaser.document.PdfBoxUnlocker
 import com.example.mymaser.document.PdfCell
 import com.example.mymaser.document.PdfOpen
 import com.example.mymaser.document.PdfUnlocker
+import com.example.mymaser.document.ReadShare
 import com.example.mymaser.document.cellsOf
 import com.example.mymaser.finance.statement.looksLikeStatement
 import com.example.mymaser.preferences.maserBasisFlow
@@ -281,7 +282,7 @@ interface DocumentOpener {
      * For imports and the Gmail check, which only need amounts, names and dates: message text and
      * every PDF that has text are redacted as well. With [readHere] off, documents the phone could
      * read are sent too. With [checkPictures] the phone reads those first, but for the [cleared]
-     * ones, which takes a while, so [onPictures] tells when it begins.
+     * ones, which takes a while, so [onPictures] is told how far it is.
      */
     suspend fun openRedacted(
         inputs: List<AiInput>,
@@ -290,7 +291,7 @@ interface DocumentOpener {
         sendWhole: Set<AiInput.File> = emptySet(),
         checkPictures: Boolean = false,
         cleared: Set<AiInput.File> = emptySet(),
-        onPictures: () -> Unit = {}
+        onPictures: (ReadShare) -> Unit = {}
     ): Unlocked
 }
 
@@ -333,7 +334,7 @@ class LockedPdfOpener(private val context: Context) : DocumentOpener {
         sendWhole: Set<AiInput.File>,
         checkPictures: Boolean,
         cleared: Set<AiInput.File>,
-        onPictures: () -> Unit
+        onPictures: (ReadShare) -> Unit
     ): Unlocked {
         val passwords = context.pdfPasswords()
         val basis = context.maserBasisFlow().first()
@@ -352,8 +353,8 @@ class LockedPdfOpener(private val context: Context) : DocumentOpener {
         }
         if (!checkPictures) return unlocked
         return unlocked.checkingPictures(settled = allowed + sendWhole + cleared) { pictures ->
-            onPictures()
-            looksLikeStatement(context.assets, pictures.map { it.bytes })
+            onPictures(ReadShare(0, pictures.size))
+            looksLikeStatement(context.assets, pictures.map { it.bytes }, onPictures)
         }
     }
 }

@@ -17,9 +17,11 @@ internal fun ImportReview(
     onOpenSettings: () -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val progress by viewModel.progress.collectAsStateWithLifecycle()
     val payslips by viewModel.payslipOffer.collectAsStateWithLifecycle()
     ImportReviewSheet(
         state = state,
+        progress = progress,
         onCheck = viewModel::check,
         // Finances opens once the review is closed.
         onConfirm = { onOpenInFinances(viewModel.saveReview(it)) },

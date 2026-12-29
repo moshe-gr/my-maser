@@ -1,5 +1,6 @@
 package com.example.mymaser.finance
 
+import com.example.mymaser.document.ReadingStep
 import com.example.mymaser.finance.statement.StatementRead
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CompletableDeferred
@@ -9,6 +10,7 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -113,6 +115,41 @@ class StatementQueueTest {
         queue.next()
         sent.complete("a")
         assertEquals(StatementImport.Idle, queue.state.value)
+    }
+
+    private val progress get() = queue.progress.value!!
+
+    @Test
+    fun `it's told which file it is, and of how many`() {
+        val first = CompletableDeferred<StatementFile?>()
+        queue.add(listOf(slow(first), ready("b")))
+        assertEquals(listOf(null, 1, 2), with(progress) { listOf(name, file, files) })
+        queue.add(listOf(ready("c")))
+        first.complete(file("a"))
+        assertEquals(listOf("a", 1, 3), with(progress) { listOf(name, file, files) })
+        val reading = queue.reading!!
+        queue.next()
+        assertEquals(listOf("b", 2, 3), with(progress) { listOf(name, file, files) })
+        // What the file that was left still tells is of nothing on screen.
+        reading.change { it.at(ReadingStep.Compare) }
+        assertEquals(ReadingStep.Open, progress.current)
+        queue.clear()
+        assertNull(queue.progress.value)
+        queue.add(listOf(ready("d")))
+        assertEquals(listOf("d", 1, 1), with(progress) { listOf(name, file, files) })
+    }
+
+    @Test
+    fun `starting over doesn't take the steps back, but other work has its own`() {
+        queue.add(listOf(ready("a")))
+        val stuck = CompletableDeferred<StatementImport>()
+        queue.run { stuck.await() }
+        queue.reading?.change { it.at(ReadingStep.FindDetails) }
+        assertTrue(queue.startOver())
+        assertEquals(ReadingStep.FindDetails, progress.current)
+        queue.run(steps = listOf(ReadingStep.DrawPages)) { stuck.await() }
+        assertEquals(listOf(ReadingStep.DrawPages), progress.steps)
+        assertEquals("a", progress.name)
     }
 
     @Test

@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -49,6 +48,7 @@ import com.example.mymaser.core.sanitizeAmountInput
 import com.example.mymaser.currency.SupportedCurrency
 import com.example.mymaser.currency.formatCurrency
 import com.example.mymaser.document.LayoutLesson
+import com.example.mymaser.document.ReadingProgress
 import com.example.mymaser.gui.label
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
@@ -156,6 +156,7 @@ internal fun reviewRows(entries: List<ReviewEntry>, corrected: List<List<Any>>):
 @Composable
 fun ImportReviewSheet(
     state: ImportState,
+    progress: ReadingProgress?,
     onCheck: (NewEntry) -> EntryWarning?,
     onConfirm: (List<NewEntry>) -> Unit,
     onRetry: () -> Unit,
@@ -186,9 +187,7 @@ fun ImportReviewSheet(
             when (state) {
                 ImportState.Idle -> Unit
 
-                ImportState.Reading -> Reading(stringResource(R.string.import_reading))
-
-                ImportState.Checking -> Reading(stringResource(R.string.import_checking))
+                ImportState.Reading -> progress?.let { ReadingSteps(it, onStop = onDismiss) }
 
                 is ImportState.Empty -> Message(
                     text = stringResource(R.string.import_nothing_found).takeIf {
@@ -286,17 +285,6 @@ private fun UncheckedFound(count: Int, onSend: () -> Unit, onSkip: () -> Unit) {
     }
     TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.pdf_unchecked_skip))
-    }
-}
-
-@Composable
-private fun Reading(text: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        CircularProgressIndicator(modifier = Modifier.size(24.dp))
-        Text(text, style = MaterialTheme.typography.bodyLarge)
     }
 }
 

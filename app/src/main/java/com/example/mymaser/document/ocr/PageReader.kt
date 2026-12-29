@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtSession
 import com.example.mymaser.document.PdfGlyph
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -34,23 +35,36 @@ private const val THREADS = 4
 
 /**
  * Everything printed on [page], the [index]-th, as if it was in a PDF. It stops at the next line
- * when it isn't needed any more.
+ * when it isn't needed any more. [onRead] is told the share of its lines that were read so far,
+ * from several threads.
  */
-internal suspend fun TextModels.glyphsOn(page: GrayImage, index: Int): List<PdfGlyph> {
+internal suspend fun TextModels.glyphsOn(
+    page: GrayImage,
+    index: Int,
+    onRead: (Float) -> Unit = {}
+): List<PdfGlyph> {
     val upright = upright(page)
     val rest = upright.pieces.filterNot { it in upright.read }
-    val read = upright.read + rest.zip(readEach(upright.image, rest))
+    val done = AtomicInteger(upright.read.size)
+
+    fun tell(lines: Int) = onRead(lines.toFloat() / upright.pieces.size)
+    if (rest.isNotEmpty()) tell(done.get())
+    val read = upright.read +
+        rest.zip(readEach(upright.image, rest) { tell(done.incrementAndGet()) })
     return glyphsOf(index, upright.pieces.map { read.getValue(it).asPlaced })
 }
 
 /** A piece of text as the reader reads it: how [sureness] goes on the whole, and what to take. */
 private class ReadLine(val sureness: Double, val asPlaced: ReadPiece)
 
-private suspend fun TextModels.readEach(page: GrayImage, pieces: List<TextPiece>): List<ReadLine> =
-    coroutineScope {
-        val lines = Dispatchers.Default.limitedParallelism(THREADS)
-        pieces.map { piece -> async(lines) { read(page, piece) } }.awaitAll()
-    }
+private suspend fun TextModels.readEach(
+    page: GrayImage,
+    pieces: List<TextPiece>,
+    onRead: () -> Unit = {}
+): List<ReadLine> = coroutineScope {
+    val lines = Dispatchers.Default.limitedParallelism(THREADS)
+    pieces.map { piece -> async(lines) { read(page, piece).also { onRead() } } }.awaitAll()
+}
 
 private fun TextModels.read(page: GrayImage, piece: TextPiece): ReadLine {
     val cut = page.cut(piece)
