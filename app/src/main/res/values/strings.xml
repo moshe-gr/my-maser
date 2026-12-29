@@ -671,12 +671,29 @@
     <string name="finance_failed_old_excel">This is an old Excel file, or one with a password. Open it on a computer and save it as .xlsx without a password, or download it as a PDF.</string>
     <string name="finance_failed_picture">This photo or scan couldn\'t be opened. It wasn\'t sent anywhere. Try another photo, or download the document as Excel, CSV or PDF.</string>
     <string name="finance_failed_locked_picture">This PDF has a password, and its pages are pictures or couldn\'t be read as text. Such a file can\'t be opened here. It wasn\'t sent anywhere. Save a copy of it without a password, or download the statement from your bank as Excel, CSV or PDF.</string>
-    <string name="finance_failed_too_many_pages">That\'s too many pages: the most that can be read from pictures at a time is %1$d. Nothing was sent. Import a part of them each time.</string>
+    <string name="finance_failed_too_many_pages">That\'s too many photos: the most that can be read at a time is %1$d. Nothing was sent. Import a part of them each time.</string>
     <string name="finance_failed_too_large">This file is too large. Try a shorter period.</string>
     <string name="finance_failed_unknown">Nothing to import was found in it, or the file couldn\'t be opened.</string>
     <string name="finance_choose_file">Choose files</string>
+    <string name="finance_choose_title">Choose the pages</string>
+    <string name="finance_choose_text">This file has too many pages to read from pictures at once (%1$d). Choose at most %2$d.</string>
+    <string name="finance_choose_for_phone">Your phone reads them by itself, and nothing is sent.</string>
+    <string name="finance_choose_for_gemini">They\'re for Google Gemini to read. Next you cover what\'s private on them, and nothing is sent before you agree.</string>
+    <string name="finance_choose_missing">What\'s on the other pages won\'t be read. Of a bank or card statement, choose every page that lists transactions. Of a loan, the page that sums up what\'s owed is usually enough.</string>
+    <string name="finance_choose_suggested">The pages that seem to sum up what\'s owed are chosen already. Check that they\'re the right ones.</string>
+    <string name="finance_choose_unread">Your phone couldn\'t understand this file by itself, and nothing was sent from here.</string>
+    <string name="finance_choose_unreadable">One of these pages couldn\'t be opened. Nothing was sent. Try other pages.</string>
+    <string name="finance_choose_count">Chosen: %1$d of at most %2$d</string>
+    <string name="finance_choose_page">Page %1$d</string>
+    <string name="finance_choose_again">Choose other pages</string>
+    <string name="finance_scan_leave_out">Leave this page out</string>
+    <string name="finance_scan_bring_back">Don\'t leave it out</string>
+    <string name="finance_scan_leave_out_others">Leave out all the others</string>
+    <string name="finance_scan_left_out">Won\'t be sent</string>
+    <string name="finance_scan_not_seen">Not looked at yet</string>
+    <string name="finance_scan_none_left">You left out all of the pages. Bring at least one back.</string>
     <string name="finance_scan_title">Cover what\'s private</string>
-    <string name="finance_scan_text">Drag a finger over names, addresses and ID, account and card numbers. Zoom in and move the page with two fingers. Leave the dates, descriptions, amounts and column titles, which are needed to read it.</string>
+    <string name="finance_scan_text">Drag a finger over names, addresses and ID, account and card numbers. Zoom in and move the page with two fingers. A page that isn\'t needed can be left out. Leave the dates, descriptions, amounts and column titles, which are needed to read it.</string>
     <string name="finance_scan_order">The pages must be in the document\'s own order. If they aren\'t, go back and scan them in order.</string>
     <string name="finance_scan_asked">Nothing is sent without asking you first.</string>
     <string name="finance_scan_page">Page %1$d of %2$d</string>
@@ -1001,6 +1018,14 @@
     <plurals name="finance_pages_apart">
         <item quantity="one">On page %1$s it isn\'t clear which column is which, so its lines weren\'t read. Try pictures taken straight from above, with the whole page in each.</item>
         <item quantity="other">On pages %1$s it isn\'t clear which column is which, so their lines weren\'t read. Try pictures taken straight from above, with the whole page in each.</item>
+    </plurals>
+    <plurals name="finance_scan_some_sent">
+        <item quantity="one">Only %1$d of the %2$d pages is sent.</item>
+        <item quantity="other">Only %1$d of the %2$d pages are sent.</item>
+    </plurals>
+    <plurals name="finance_left_out">
+        <item quantity="one">You left out %d page, so what it says is missing here.</item>
+        <item quantity="other">You left out %d pages, so what they say is missing here.</item>
     </plurals>
     <plurals name="finance_scan_covers">
         <item quantity="one">%d area covered</item>

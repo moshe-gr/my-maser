@@ -12,7 +12,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
- * The table in the pages the user agreed to send. [send] gets only what [cover] made of them, and
+ * The table in the pages the user agreed to send, without those they left out, of which not even a
+ * picture is made. [send] gets only what [cover] made of them, and
  * nothing at all when AI is off or one of the pages can't be made: the rest wouldn't add up.
  */
 internal suspend fun readCovered(
@@ -23,10 +24,12 @@ internal suspend fun readCovered(
 ): AiResult<StatementTable> {
     // It may have been turned off since.
     if (!isAiOn()) return AiResult.Error(AiError.Disabled)
+    val pages = asked.toSend
+    if (pages.isEmpty()) return AiResult.Error(AiError.Failed)
     val pictures = withContext(Dispatchers.Default) {
-        asked.pages.zip(asked.covers) { page, covers ->
+        pages.map { [page, covers] ->
             ensureActive()
-            cover(page, covers, MAX_FILE_BYTES / asked.pages.size)
+            cover(page, covers, MAX_FILE_BYTES / pages.size)
         }
     }
     if (null in pictures) return AiResult.Error(AiError.Failed)
@@ -39,7 +42,8 @@ internal suspend fun readCovered(
         is AiResult.Success -> StatementTable(
             reply.value,
             isFromPictures = true,
-            mayOverlap = asked.pages.size > 1
+            mayOverlap = pages.size > 1,
+            leftOut = asked.leftOut
         )
             .takeIf { it.hasCells }?.let { AiResult.Success(it) }
             ?: AiResult.Error(AiError.Failed)

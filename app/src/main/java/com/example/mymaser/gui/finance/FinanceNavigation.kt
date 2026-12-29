@@ -143,10 +143,19 @@ internal fun NavGraphBuilder.financeGraph(
                 progress = progress,
                 isAiOn = isAiOn,
                 onSkip = importer::skip,
+                choose = ChooseActions(
+                    onChoose = importer::choosePage,
+                    onDone = importer::useChosen,
+                    onBack = importer::backToPhone
+                ),
                 cover = CoverActions(
                     onChooseKind = importer::choosePageKind,
                     onCover = importer::cover,
                     onUncover = importer::uncover,
+                    onShow = importer::showPage,
+                    onLeaveOut = importer::leaveOut,
+                    onLeaveOutOthers = importer::leaveOutOthers,
+                    onChooseAgain = importer::chooseAgain,
                     onSend = importer::sendPages,
                     onOpenSettings = onOpenSettings,
                     onBackToPhone = importer::backToPhone

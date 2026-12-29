@@ -881,6 +881,39 @@ internal fun Paper.isLoanPaper(): Boolean = !isNamedOtherwise() && lines.none { 
 } && isAboutLoan() &&
     texts.any { LOAN_TERMS.containsMatchIn(it.replace(INTEREST_FREE, "")) }
 
+/** What a page that sums up a loan says of it, at least so many of them. */
+private val TELLING_FIELDS = setOf(
+    LoanField.Balance,
+    LoanField.Rate,
+    LoanField.Payment,
+    LoanField.Borrowed,
+    LoanField.PaidBack,
+    LoanField.Count
+)
+private const val MIN_TELLING_FIELDS = 2
+
+/**
+ * The pages of a PDF's [cells] that most likely sum up what's owed, the likeliest first. A page of
+ * a schedule says it of a single payment, and one of explanations names amounts and has none.
+ */
+internal fun loanPages(cells: List<PdfCell>): List<Int> = cells.groupBy { it.page }
+    .mapNotNull { [page, on] ->
+        val paper = paperOf(on)
+        val fields = paper.tellingFields()
+        (page to fields).takeIf { fields >= MIN_TELLING_FIELDS && !paper.hasSchedule() }
+    }.sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { it.first })
+    .map { it.first }
+
+private fun Paper.tellingFields(): Int {
+    val texts = lines.flatten().map { it.text }
+    if (texts.none { text -> parseMoney(text)?.minor?.let { it != 0L } == true }) return 0
+    return texts.mapNotNull { text ->
+        val found = LOAN_LABELS.find(text)
+            ?: text.takeIf { it.any(Char::isDigit) }?.let { LOAN_LABELS.startOf(it)?.first }
+        found?.value
+    }.filter { it in TELLING_FIELDS }.distinct().size
+}
+
 /** The order of the days that labels name; when nothing tells, only Hebrew has the day first. */
 private fun Paper.dayOrder(ofSchedule: DateOrder?): DateOrder = dateOrder(
     datesIn(texts),

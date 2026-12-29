@@ -22,6 +22,10 @@ data class StatementTable(
     val emptyPages: List<Int> = emptyList(),
     /** The same for those whose columns can't be told to be where the titles' are. */
     val pagesApart: List<Int> = emptyList(),
+    /** How many of the document's pages the user left out, so what's on them isn't here. */
+    val leftOut: Int = 0,
+    /** Of a PDF with too many pages to cover, those that most likely say what's owed. */
+    val loanPages: List<Int> = emptyList(),
     /** The same as it's printed, when that's known. */
     private val printed: Paper? = null
 ) {
@@ -33,6 +37,13 @@ data class StatementTable(
     /** Whether anything in it is beside something else; without that it's only text. */
     val hasCells: Boolean get() = rows.any { row -> row.count { it.isNotBlank() } > 1 }
 }
+
+/** The same when its pages are only those with these [numbers] in a document of [inAll]. */
+internal fun StatementTable.ofPages(numbers: List<Int>, inAll: Int) = copy(
+    emptyPages = emptyPages.map { numbers[it - 1] },
+    pagesApart = pagesApart.map { numbers[it - 1] },
+    leftOut = inAll - numbers.size
+)
 
 /** What reading a file gave. */
 sealed interface StatementRead {
@@ -54,7 +65,7 @@ sealed interface StatementRead {
         /** A scan in a PDF with a password, which Android can't draw. */
         LockedPicture,
 
-        /** More pages in pictures than can be read together. */
+        /** More photos than can be read together. */
         TooManyPages,
         TooLarge,
 

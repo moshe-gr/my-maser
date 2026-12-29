@@ -5,7 +5,10 @@ import com.example.mymaser.document.PdfOpen
 import com.example.mymaser.document.PdfUnlocker
 import com.example.mymaser.document.UNREADABLE_CELL
 import com.example.mymaser.document.cellsOf
+import com.example.mymaser.finance.paper.isLoanPaper
+import com.example.mymaser.finance.paper.loanPages
 import com.example.mymaser.finance.paper.paperOf
+import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
 
 /**
  * Reads a statement into rows, on the phone alone. What it is goes by its first bytes, as banks name
@@ -85,7 +88,16 @@ private fun readPdf(
     }
     // Android can't draw one with a password.
     val pages = if (opened is PdfOpen.NotLocked) opened.pages else 0
-    return pdfTable(cells).copy(printed = paperOf(cells), pdfPages = pages).orUnknown()
+    val paper = paperOf(cells)
+    return pdfTable(cells).copy(
+        printed = paper,
+        pdfPages = pages,
+        loanPages = if (pages > MAX_SCAN_PAGES && paper.isLoanPaper()) {
+            loanPages(cells)
+        } else {
+            emptyList()
+        }
+    ).orUnknown()
 }
 
 /** The table that the phone read off [pages] pictures, or null when they hold hardly any text. */

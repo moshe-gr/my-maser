@@ -167,6 +167,55 @@ class StatementFilesTest {
     }
 
     @Test
+    fun ofALongLoanReportThePagesThatSumItUpAreKnown() {
+        val page = Page().apply {
+            right(1, 60f, 560f, "דוח יתרות משכנתא")
+            right(1, 80f, 560f, "בדוח זה מוסברים מונחים כמו ריבית, יתרה לסילוק ותשלום חודשי")
+            // Only the names of what's explained, with no amount.
+            right(2, 60f, 560f, "יתרה לסילוק")
+            right(2, 80f, 560f, "ריבית")
+            right(2, 100f, 560f, "תשלום חודשי")
+            right(3, 60f, 560f, "מסלול")
+            right(3, 60f, 420f, "יתרה לסילוק")
+            right(3, 60f, 280f, "ריבית")
+            right(3, 60f, 160f, "תשלום חודשי")
+            listOf("קבועה" to "400,000.00", "פריים" to "200,000.00").forEachIndexed { at, row ->
+                val y = 80f + at * 20
+                right(3, y, 560f, row.first)
+                right(3, y, 420f, row.second)
+                right(3, y, 280f, "4.25%")
+                right(3, y, 160f, "2,500.00")
+            }
+            // A schedule names them as well, for each payment.
+            listOf("תאריך", "תשלום", "קרן", "ריבית", "יתרה").forEachIndexed { at, title ->
+                right(4, 60f, 560f - at * 100, title)
+            }
+            listOf(
+                listOf("10/01/2026", "1,010.00", "1,000.00", "10.00", "2,000.00"),
+                listOf("10/02/2026", "1,006.67", "1,000.00", "6.67", "1,000.00"),
+                listOf("10/03/2026", "1,003.33", "1,000.00", "3.33", "0.00")
+            ).forEachIndexed { at, row ->
+                row.forEachIndexed { cell, text ->
+                    right(4, 80f + at * 20, 560f - cell * 100, text)
+                }
+            }
+        }
+
+        fun loanPages(pages: Int): List<Int> {
+            val unlocker = object : PdfUnlocker {
+                override fun open(bytes: ByteArray, passwords: List<String>) =
+                    PdfOpen.NotLocked(pages = pages)
+
+                override fun read(bytes: ByteArray) = PdfOpen.Text("text", page.glyphs)
+            }
+            return (read("%PDF-1.4".toByteArray(), unlocker) as StatementRead.Table).table.loanPages
+        }
+        assertEquals(listOf(3), loanPages(11))
+        // All of these can be covered, so none has to be chosen.
+        assertEquals(emptyList<Int>(), loanPages(10))
+    }
+
+    @Test
     fun allPagesOfAPdfThatCanBeDrawnCountAlsoThoseWithoutText() {
         val page = Page().apply {
             listOf(80f, 95f, 110f, 125f).forEach { y ->

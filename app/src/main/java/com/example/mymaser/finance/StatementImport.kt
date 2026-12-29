@@ -66,8 +66,39 @@ sealed interface StatementImport {
         /** What was shown of the phone's own reading, to go back to rather than send anything. */
         val before: StatementImport? = null,
         /** The data [before] was compared with, as in any other the same ids are others'. */
-        val dataVersion: Int = 0
+        val dataVersion: Int = 0,
+        /** The place of the page on screen among [pages]. */
+        val at: Int = 0,
+        /** Places of the pages the user looked at, as none is sent before that. */
+        val seen: Set<Int> = setOf(at),
+        /** Places of the pages the user leaves out, which are never sent. */
+        val skipped: Set<Int> = emptySet(),
+        /** Where each of [pages] is in the document, from 1 on. */
+        val numbers: List<Int> = pages.indices.map { it + 1 },
+        /** How many pages the document has, those that weren't chosen too. */
+        val pagesInAll: Int = pages.size,
+        /** The PDF that [pages] are chosen from, to choose others; null when they're all of it. */
+        val pdf: ByteArray? = null
     ) : StatementImport {
+        /** The pages that may be sent, each with what's covered on it. */
+        val toSend: List<Pair<ScanPage, List<PageCover>>>
+            get() = pages.zip(covers).filterIndexed { page, _ -> page !in skipped }
+
+        /** How many of the document's pages Gemini doesn't get. */
+        val leftOut: Int get() = pagesInAll - toSend.size
+
+        /**
+         * The next page to look at before any may be sent: one after this page if there is one, or
+         * else before it. Null once the user saw all but those they leave out.
+         */
+        val nextToSee: Int?
+            get() {
+                val left = pages.indices.filter { it !in skipped && it !in seen }
+                return left.firstOrNull { it > at } ?: left.firstOrNull()
+            }
+
+        val canBeSent: Boolean get() = toSend.isNotEmpty() && nextToSee == null
+
         fun covering(page: Int, cover: PageCover) = changing(page) { it + cover }
 
         /** Without the last thing covered on that page. */
@@ -75,6 +106,62 @@ sealed interface StatementImport {
 
         private fun changing(page: Int, change: (List<PageCover>) -> List<PageCover>) =
             copy(covers = covers.mapIndexed { i, on -> if (i == page) change(on) else on })
+
+        fun showing(page: Int) =
+            if (page in pages.indices) copy(at = page, seen = seen + page) else this
+
+        /** What's covered on it stays, for when it's brought back. */
+        fun skipping(page: Int, isSkipped: Boolean) =
+            copy(skipped = if (isSkipped) skipped + page else skipped - page)
+
+        fun keepingOnly(page: Int) = copy(skipped = pages.indices.toSet() - page)
+
+        /**
+         * With these [pages] of the document instead, whose places in it are [numbers]. What was
+         * covered on one that's here already stays covered.
+         */
+        fun having(pages: List<ScanPage>, numbers: List<Int>) = copy(
+            pages = pages,
+            covers = numbers.map { covers.getOrNull(this.numbers.indexOf(it)).orEmpty() },
+            // What the phone read off pictures was on the pages there were before.
+            source = source.takeIf { isPdf },
+            at = 0,
+            seen = setOf(0),
+            skipped = emptySet(),
+            numbers = numbers
+        )
+    }
+
+    /** A PDF with more pages than can be covered, or read from pictures, for the user to choose some. */
+    data class Choosing(
+        val pdf: ByteArray,
+        /** What the chosen pages are for, with those chosen before if there were any. */
+        val asked: Covering,
+        /** By their place in the document, from 1 on. */
+        val chosen: Set<Int> = emptySet(),
+        /** The phone chose them, as they seem to say what's owed. */
+        val isSuggested: Boolean = false,
+        /** One of those chosen couldn't be opened. */
+        val isUnreadable: Boolean = false
+    ) : StatementImport {
+        /** The phone reads a scan first, unless the user turned to Gemini already. */
+        val isForPhone: Boolean
+            get() = !asked.isPdf && asked.before == null && asked.problem == null
+
+        /** There are pages chosen before, or what the phone read, to go back to. */
+        val canGoBack: Boolean get() = asked.pages.isNotEmpty() || asked.before != null
+
+        val canChooseMore: Boolean get() = chosen.size < MAX_SCAN_PAGES
+
+        /** One more than may be isn't added. */
+        fun choosing(number: Int, isChosen: Boolean): Choosing {
+            if (isChosen && !canChooseMore) return this
+            return copy(
+                chosen = if (isChosen) chosen + number else chosen - number,
+                isSuggested = false,
+                isUnreadable = false
+            )
+        }
     }
 
     /** Gemini has the covered pages, and hasn't answered yet. */
@@ -250,7 +337,7 @@ data class PaperSource(val table: StatementTable, val documentHash: String)
 
 /** Whether Gemini may be asked to read the pages it's from, once they're covered. */
 internal val StatementTable.canBeCovered: Boolean
-    get() = isReadOnPhone || pdfPages in 1..MAX_SCAN_PAGES
+    get() = isReadOnPhone || pdfPages > 0
 
 /** The same when the pages turned out not to be there to cover, so they aren't offered again. */
 internal fun StatementImport.withoutPages(): StatementImport {
@@ -371,6 +458,22 @@ internal val StatementImport.isForm: Boolean
         else -> false
     }
 
+/**
+ * These pages, or when there are too many to cover, the question of which. For a loan, those that
+ * most [likely] say what's owed are chosen already.
+ */
+internal fun StatementImport.Covering.orChoosing(likely: List<Int> = emptyList()): StatementImport {
+    if (pdf == null || pages.isNotEmpty()) return this
+    val chosen = likely.take(MAX_SCAN_PAGES).toSet().takeIf { kind == PaperKind.Loan }.orEmpty()
+    return StatementImport.Choosing(pdf, this, chosen, isSuggested = chosen.isNotEmpty())
+}
+
+/** To choose other pages than these, or null when they're all there are. */
+internal fun StatementImport.Covering.choosingAgain(): StatementImport.Choosing? = pdf?.let {
+    val kept = numbers.filterIndexed { page, _ -> page !in skipped }
+    StatementImport.Choosing(it, asked = this, chosen = kept.toSet())
+}
+
 internal fun StatementImport.Covering.afterProblem(problem: AiError) =
     copy(problem = problem, isUnreadOnPhone = false)
 
@@ -405,6 +508,7 @@ internal val StatementImport.paperKind: PaperKind
         is StatementImport.LoanReview -> PaperKind.Loan
         is StatementImport.PayslipReview -> PaperKind.Payslip
         is StatementImport.Covering -> kind
+        is StatementImport.Choosing -> asked.kind
         else -> PaperKind.Statement
     }
 
