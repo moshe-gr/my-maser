@@ -698,6 +698,16 @@ class SortedTxnsTest {
     }
 
     @Test
+    fun `what the user says of one side goes for both, also when the bank calls it their own`() {
+        val sorted = sort(
+            txn(BANK, day(11, 5), -20_000, "העברה עצמית").copy(category = Category.Home.name),
+            txn(CARD, day(11, 5), -20_000, "העברה עצמית", day(11, 5))
+        )
+        assertEquals(List(2) { Category.Home }, sorted.categories())
+        assertEquals(20_000, sorted.of(11).moneyOut)
+    }
+
+    @Test
     fun `a refund both statements list counts once, as less spent`() {
         val sorted = sort(
             txn(BANK, day(11, 5), 10_000, "שופרסל"),
