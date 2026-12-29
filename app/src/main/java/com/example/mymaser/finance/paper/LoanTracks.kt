@@ -451,7 +451,10 @@ internal fun Paper.trackTables(order: DateOrder, numbers: List<Labeled<LoanField
     val printed = balances.flatMap { table -> table.parts.mapNotNull { it.total } } +
         totalAmounts()
     val joined = joinedTracks(balances.map { OwedTable(it.loans, it.day) }, printed)
-    val loans = details.fold(joined.loans) { known, table -> known.withDetails(table.loans) }
+    val more = details.map { OwedTable(it.loans, it.day) }
+    val day = joined.day ?: balances.mapNotNull { it.day }.distinct().singleOrNull()
+    val all = more.fold(OwedTable(joined.loans, day)) { known, table -> known.withDetails(table) }
+    val loans = all.loans
     val number = ofAll.mapNotNull { digitsOf(it.text) }.distinct().singleOrNull()
     return Tracks(
         loans.singleOrNull()?.let { listOf(it.copy(lastDigits = it.lastDigits ?: number)) }
@@ -459,7 +462,7 @@ internal fun Paper.trackTables(order: DateOrder, numbers: List<Labeled<LoanField
         total = if (joined.hasOtherBalances) null else totalOf(balances, joined, printed),
         hasOtherBalances = joined.hasOtherBalances,
         day = joined.day,
-        missing = details.maxOfOrNull { loans.missingOf(it.loans) } ?: 0
+        missing = more.maxOfOrNull(all::missingOf) ?: 0
     )
 }
 

@@ -319,6 +319,65 @@ class MortgageReportTest {
     }
 
     @Test
+    fun `two numbered loans aren't both taken for one that has no number`() {
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרה לסילוק | ריבית",
+            "קבועה | 100,000.00 | 4%",
+            "יתרות ליום 31/12/2026",
+            "מספר הלוואה | מסלול | יתרה לסילוק | ריבית",
+            "11-221111 | קבועה | 100,000.00 | 4%",
+            "11-222222 | קבועה | 100,000.00 | 4%"
+        ) { read ->
+            assertTrue(read.loans.map { it.lastDigits }.containsAll(listOf("1111", "2222")))
+            assertTrue(read.hasOtherBalances)
+            assertNull(read.total)
+        }
+    }
+
+    @Test
+    fun `details at another rate are another track's`() {
+        fun report(rate: String) = arrayOf(
+            "דוח יתרות משכנתא",
+            "מסלול | יתרה לסילוק | ריבית",
+            "קבועה | 100,000.00 | 4%",
+            "פריים | 200,000.00 | 5.5%",
+            "פרטים",
+            "מסלול | סכום מקורי | מועד תשלום אחרון | ריבית",
+            "קבועה | 150,000.00 | 10/11/2045 | $rate",
+            "פריים | 250,000.00 | 10/11/2040 | 5.5%"
+        )
+        read(*report("4%")) { read ->
+            assertEquals(listOf(15_000_000L, 25_000_000L), read.loans.map { it.borrowed })
+            assertEquals(0, read.missing)
+        }
+        read(*report("5%")) { read ->
+            assertEquals(listOf(null, 25_000_000L), read.loans.map { it.borrowed })
+            assertNull(read.loans.first().lastDay)
+            assertEquals(1, read.missing)
+        }
+    }
+
+    @Test
+    fun `no total makes balances of two days into two loans`() {
+        fun owed(day: String, amount: String) = arrayOf(
+            "יתרות ליום $day",
+            "מסלול | יתרה לסילוק | ריבית",
+            "קבועה | $amount | 4%"
+        )
+        read(
+            "דוח משכנתא",
+            *owed("31/12/2026", "200,000.00"),
+            *owed("31/12/2025", "400,000.00"),
+            "סה\"כ | 600,000.00"
+        ) { read ->
+            assertEquals(listOf(200_000L), read.balances())
+            assertTrue(read.hasOtherBalances)
+            assertNull(read.total)
+        }
+    }
+
+    @Test
     fun `of several schedules only those that are linked are said to be`() {
         read(
             "לוחות סילוקין למשכנתא",

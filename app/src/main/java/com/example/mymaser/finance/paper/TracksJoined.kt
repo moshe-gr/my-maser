@@ -35,6 +35,8 @@ private class Track(val loan: ReadLoan, val day: LocalDate? = null) {
     fun mayHaveRateOf(other: Track) =
         isSame(loan.yearlyRate, other.loan.yearlyRate) || isOfOtherDay(other)
 
+    fun mayHaveDetailsOf(other: Track) = mayBe(other) && mayHaveRateOf(other)
+
     fun isOfOtherDay(other: Track) = day != null && other.day != null && day != other.day
 
     /**
@@ -89,11 +91,12 @@ private fun ReadLoan.with(other: ReadLoan) = copy(
  * The loans of all [tables], each of them once. A table whose every track is in one before it by
  * name tells of the same ones, on another day or in another way. That's said, as two loans may have
  * tracks of the same names too; only when one of the [printed] totals is of all of them, they're
- * surely two.
+ * surely two. Nothing is a total of what was owed on several days.
  */
 internal fun joinedTracks(tables: List<OwedTable>, printed: List<Long>): JoinedTracks {
     val joined = joined(tables, byName = true)
-    if (!joined.hasOtherBalances) return joined
+    val isOfOneDay = tables.mapNotNull { it.day }.distinct().size <= 1
+    if (!joined.hasOtherBalances || !isOfOneDay) return joined
     val apart = joined(tables, byName = false)
     val isAll = apart.loans.all { it.balance != null } && printed.any { isNear(it, apart.sum) }
     return if (isAll) apart else joined
@@ -117,7 +120,9 @@ private fun joined(tables: List<OwedTable>, byName: Boolean): JoinedTracks {
         // Only those that were there before, as each row of one table is a loan of its own.
         val known = all.toList()
         val tracks = table.loans.map { Track(it, table.day) }
-        val places = tracks.map { track -> known.placeOf(track, tracks) }
+        val found = tracks.map { track -> known.placeOf(track, tracks) }
+        // Two of one table can't both be the same one.
+        val places = found.map { at -> at?.takeIf { found.count { it == at } == 1 } }
         val taken = places.filterNotNull().toSet()
         val left = tracks.filterIndexed { at, _ -> places[at] == null }
         val options = left.map { track ->
@@ -144,38 +149,39 @@ private fun joined(tables: List<OwedTable>, byName: Boolean): JoinedTracks {
 private fun List<Track>.placeOf(track: Track, all: List<Track>): Int? {
     val places = indices.filter { this[it].isSurely(track) }
     return places.singleOrNull()?.takeIf { all.count { it.mayBe(track) } == 1 }
-        ?: places.singleOrNull { this[it].hasBalanceOf(track) }?.takeIf { at ->
-            all.count { this[at].isSurely(it) && this[at].hasBalanceOf(it) } == 1
-        }
+        ?: places.singleOrNull { this[it].hasBalanceOf(track) }
 }
 
-/** These with what [details] says of them, each of its loans told by its number or its name. */
-internal fun List<ReadLoan>.withDetails(details: List<ReadLoan>): List<ReadLoan> {
-    val all = map { Track(it) }.toMutableList()
-    val tracks = details.map { Track(it) }
-    tracks.forEach { track ->
+/**
+ * The loans of this one with what [details] says of them, each of them told by its number or its
+ * name, and by its rate where both say it.
+ */
+internal fun OwedTable.withDetails(details: OwedTable): OwedTable {
+    val all = loans.map { Track(it, day) }
+    val tracks = details.loans.map { Track(it, details.day) }
+    val found = all.map { one ->
         // Two of one name can't be told apart.
-        all.indices.singleOrNull { all[it].mayBe(track) }
-            ?.takeIf { tracks.count { it.mayBe(track) } == 1 }
-            ?.let { all[it] = all[it].with(track) }
+        val own = tracks.singleOrNull { one.mayHaveDetailsOf(it) }
+            ?.takeIf { track -> all.count { it.mayHaveDetailsOf(track) } == 1 }
+        if (own == null) one.loan else one.loan.with(own.loan)
     }
-    return all.map { it.loan }
+    return OwedTable(found, day)
 }
 
 /** How many loans [details] tells of that are none of these, as far as it can be told. */
-internal fun List<ReadLoan>.missingOf(details: List<ReadLoan>): Int {
-    val all = map { Track(it) }
-    val tracks = details.map { Track(it) }.distinctBy { it.key to it.loan.lastDigits }
-    val [others, known] = tracks.partition { track -> all.none { it.mayBe(track) } }
-    val numbered = others.count { track ->
-        track.loan.lastDigits != null && all.all { it.loan.lastDigits != null }
-    }
+internal fun OwedTable.missingOf(details: OwedTable): Int {
+    val all = loans.map { Track(it, day) }
+    val tracks = details.loans.map { Track(it, details.day) }
+        .distinctBy { Triple(it.key, it.loan.lastDigits, it.loan.yearlyRate) }
+    val others = tracks.filter { track -> all.none { it.mayHaveDetailsOf(track) } }
+    val isNumbered = all.all { it.loan.lastDigits != null }
     // The same track may be called otherwise in each table, unless others are called the same.
-    val isByName = known.isNotEmpty() && all.all { it.key != null }
-    val named = if (isByName) {
-        others.count { it.loan.lastDigits == null && it.key != null }
-    } else {
-        0
+    val isByName = all.all { it.key != null } &&
+        tracks.any { track -> all.any { it.mayBe(track) } }
+    val missing = others.count { track ->
+        // One of the same name and another rate is another one.
+        all.any { it.mayBe(track) } ||
+            if (track.loan.lastDigits != null) isNumbered else isByName && track.key != null
     }
-    return maxOf(numbered + named, tracks.size - size, 0)
+    return maxOf(missing, tracks.size - loans.size, 0)
 }

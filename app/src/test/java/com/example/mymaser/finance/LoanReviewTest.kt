@@ -427,6 +427,10 @@ class LoanReviewTest {
         assertEquals(36_000_000L, shown.offBy)
         assertEquals(0L, shown.changing(0) { it.copy(balance = "400000") }.offBy)
         assertEquals(40_000_000L, shown.changing(0) { it.copy(balance = "") }.offBy)
+        // What adds up doesn't make up for a loan that wasn't read.
+        val lacking = shown.copy(missing = 1)
+        assertNull(lacking.changing(0) { it.copy(balance = "400000") }.offBy)
+        assertEquals(36_000_000L, lacking.offBy)
         assertNull(shown.copy(total = null).offBy)
         assertNull(shown.copy(kind = LoanPaperKind.Terms).offBy)
     }

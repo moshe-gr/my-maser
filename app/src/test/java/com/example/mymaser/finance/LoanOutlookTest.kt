@@ -364,6 +364,21 @@ class LoanOutlookTest {
     }
 
     @Test
+    fun `interest of this year is known when only another year lacks a payment`() {
+        val today = LocalDate.of(2027, 1, 15)
+        val whole = schedule(1, isCalculated = false)
+
+        fun interest(missing: Int, on: LocalDate = today) = followed(
+            LoanSchedule(whole.plan, whole.payments.filterIndexed { at, _ -> at != missing }),
+            on
+        ).interestThisYear
+        // That of December, and then that of January.
+        assertEquals(whole.payments[12].interest, interest(missing = 11))
+        assertNull(interest(missing = 12, on = LocalDate.of(2027, 2, 15)))
+        assertNull(interest(missing = 12))
+    }
+
+    @Test
     fun `a payment of interest alone is missed too, however few there are`() {
         val rows = printed(
             300_000,

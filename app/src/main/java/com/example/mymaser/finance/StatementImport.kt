@@ -270,11 +270,12 @@ sealed interface StatementImport {
     ) : StatementImport {
         /**
          * How far the balances are now from the paper's own [total], the ones left out as well.
-         * Null when there's nothing to compare.
+         * Null when there's nothing to compare, or when they come to it though some are [missing].
          */
         val offBy: Long?
             get() = total?.takeIf { kind != LoanPaperKind.Terms }
                 ?.let { all -> abs(all - loans.sumOf { typedToMinor(it.balance) ?: 0L }) }
+                ?.takeIf { it != 0L || missing == 0 }
 
         fun choosing(kind: LoanPaperKind) =
             if (kind == this.kind) this else copy(kind = kind, isEdited = true)
