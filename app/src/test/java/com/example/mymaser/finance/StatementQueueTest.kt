@@ -1,6 +1,7 @@
 package com.example.mymaser.finance
 
 import com.example.mymaser.document.ReadingStep
+import com.example.mymaser.document.SentToGemini
 import com.example.mymaser.finance.statement.StatementRead
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CompletableDeferred
@@ -137,6 +138,19 @@ class StatementQueueTest {
         assertNull(queue.progress.value)
         queue.add(listOf(ready("d")))
         assertEquals(listOf("d", 1, 1), with(progress) { listOf(name, file, files) })
+    }
+
+    @Test
+    fun `what was sent before it came here is told of that file alone`() {
+        queue.add(
+            listOf(
+                { StatementFile(ByteArray(0), name = null, sent = SentToGemini.Documents) },
+                ready("b")
+            )
+        )
+        assertEquals(SentToGemini.Documents, progress.sent)
+        queue.next()
+        assertEquals(SentToGemini.Nothing, progress.sent)
     }
 
     @Test

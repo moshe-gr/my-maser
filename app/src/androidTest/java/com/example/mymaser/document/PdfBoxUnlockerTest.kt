@@ -1,6 +1,7 @@
 package com.example.mymaser.document
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mymaser.ai.quickadd.NoteDay
@@ -18,6 +19,7 @@ import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.font.PDFont
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -93,6 +95,60 @@ class PdfBoxUnlockerTest {
         }
         // Pages with nothing on them could be read all the same.
         assertNull(unlocker.read(pages(2)))
+    }
+
+    /** A scanned page may hide between others, and a blank one is no scan. */
+    @Test
+    fun pagesThatArePicturesAreToldApart() {
+        val text: PDPageContentStream.() -> Unit = {
+            beginText()
+            setFont(PDType1Font.HELVETICA, 12f)
+            newLineAtOffset(72f, 700f)
+            showText("Received 45.00")
+            endText()
+        }
+        val line: PDPageContentStream.() -> Unit = {
+            moveTo(72f, 600f)
+            lineTo(300f, 600f)
+            stroke()
+        }
+
+        fun pictured(vararg pages: PDPageContentStream.(PDDocument) -> Unit): List<String>? {
+            val bytes = PDDocument().use { document ->
+                pages.forEach { draw ->
+                    val page = PDPage()
+                    document.addPage(page)
+                    PDPageContentStream(document, page).use { it.draw(document) }
+                }
+                ByteArrayOutputStream().also { document.save(it) }.toByteArray()
+            }
+            return unlocker.read(bytes)?.pictured?.map { it.trim() }
+        }
+
+        val picture: PDPageContentStream.(PDDocument) -> Unit = { document ->
+            val bitmap = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)
+            drawImage(LosslessFactory.createFromImage(document, bitmap), 72f, 300f)
+        }
+        assertEquals(listOf(""), pictured({ text() }, picture))
+        assertEquals(
+            listOf("Received 45.00"),
+            pictured({ document ->
+                text()
+                picture(document)
+            })
+        )
+        // Letters may be drawn as lines, so those alone count too, but not under text.
+        assertEquals(listOf(""), pictured({ text() }, { line() }))
+        assertEquals(
+            emptyList<String>(),
+            pictured(
+                {
+                    text()
+                    line()
+                },
+                {}
+            )
+        )
     }
 
     @Test

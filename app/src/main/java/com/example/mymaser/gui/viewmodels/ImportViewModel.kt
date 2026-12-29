@@ -116,6 +116,9 @@ sealed interface ImportState {
     data class Unchecked(val count: Int) : ImportState
 }
 
+/** A document to go on with in Finances, and whether Gemini was already given it here. */
+data class ForFinances(val file: AiInput.File, val wasSent: Boolean = false)
+
 /**
  * [count] of the documents under review are payslips, whose other details can be kept in Finances.
  * It opens them once the review is closed, if the user [isWanted].
@@ -241,6 +244,14 @@ class ImportViewModel internal constructor(
 
     private var held: Held? = null
 
+    /** What Gemini was given of the documents on screen. */
+    private var sentFiles: Set<AiInput.File> = emptySet()
+
+    /** What's added to those once the next request goes out. */
+    private var filesToSend: Set<AiInput.File> = emptySet()
+
+    private fun List<AiInput.File>.forFinances() = map { ForFinances(it, it in sentFiles) }
+
     /** The payslips among what was read, kept while their review is open. */
     private var payslips: List<AiInput.File> = emptyList()
     private val _payslipOffer = MutableStateFlow<PayslipOffer?>(null)
@@ -253,9 +264,9 @@ class ImportViewModel internal constructor(
     }
 
     /** Those the user wants in Finances. */
-    private fun takePayslips(): List<AiInput.File> {
-        val isWanted = _payslipOffer.value?.isWanted == true
-        return if (isWanted) payslips.also { offerPayslips(emptyList()) } else emptyList()
+    private fun takePayslips(): List<ForFinances> {
+        if (!arePayslipsWanted) return emptyList()
+        return payslips.forFinances().also { offerPayslips(emptyList()) }
     }
 
     private fun offerPayslips(found: List<AiInput.File>, isWanted: Boolean = false) {
@@ -341,10 +352,11 @@ class ImportViewModel internal constructor(
     private val arePayslipsWanted get() = _payslipOffer.value?.isWanted == true
 
     /** Hands over the statements for Finances, and goes on with the other documents, if any. */
-    fun takeStatements(): List<AiInput.File> {
+    fun takeStatements(): List<ForFinances> {
         val asked = held ?: return emptyList()
+        val taken = asked.statements.forFinances()
         goOn(asked.read.without(asked.statements), asked.unchecked - asked.statements.toSet())
-        return asked.statements
+        return taken
     }
 
     /** The user says they're no statements, or wants them read anyway. */
@@ -367,8 +379,13 @@ class ImportViewModel internal constructor(
         goOn(asked.read.without(asked.unchecked))
     }
 
-    private fun Read.without(files: List<AiInput.File>) =
-        Read(documents.copy(inputs = documents.inputs.leavingOut(files)), options)
+    private fun Read.without(files: List<AiInput.File>): Read {
+        val left = documents.inputs.leavingOut(files)
+        return Read(
+            documents.copy(inputs = left, files = left.count { it is AiInput.File }),
+            options
+        )
+    }
 
     /** Reads what's left to read, once the user was asked about those still [unchecked]. */
     private fun goOn(read: Read, unchecked: List<AiInput.File> = emptyList()) {
@@ -378,7 +395,8 @@ class ImportViewModel internal constructor(
 
             unchecked.isNotEmpty() -> askUnchecked(Held(read, emptyList(), unchecked))
 
-            else -> start(options = read.options) { read.documents }
+            // Read again with Gemini, some of it may have been sent before the question.
+            else -> start(options = read.options, isAgain = true) { read.documents }
         }
     }
 
@@ -397,8 +415,12 @@ class ImportViewModel internal constructor(
         if (emails.isEmpty()) return
         clear()
         job = viewModelScope.launch {
+            val read = emails.flatMap { email ->
+                entriesFromJson(email.entriesJson).map { it to email.messageId }
+            }
             _state.value = ImportState.Review(
-                entries = prepare(emails.flatMap { entriesFromJson(it.entriesJson) }),
+                entries = prepare(read.map { it.first })
+                    .zip(read) { entry, [_, emailId] -> entry.copy(emailId = emailId) },
                 skipped = 0,
                 emailIds = emails.map { it.messageId }
             )
@@ -418,7 +440,7 @@ class ImportViewModel internal constructor(
      * for that source from now on, and so is how the document was laid out. Returns the payslips the
      * user wants in Finances. Does nothing once the review is closed, as after a double tap.
      */
-    fun saveReview(entries: List<NewEntry>): List<AiInput.File> {
+    fun saveReview(entries: List<NewEntry>): List<ForFinances> {
         val review = _state.value as? ImportState.Review ?: return emptyList()
         changes.save(entries, notices, Notice.EntriesSaved(entries.size), review.emailIds)
         runChange { app.rememberNameAliases(aliasesFrom(entries, app.nameAliasesFlow().first())) }
@@ -427,7 +449,7 @@ class ImportViewModel internal constructor(
     }
 
     /** Closes the review, and returns the payslips the user wants in Finances. */
-    fun closeReview(): List<AiInput.File> = takePayslips().also { dismiss() }
+    fun closeReview(): List<ForFinances> = takePayslips().also { dismiss() }
 
     fun dismiss() {
         clear()
@@ -437,6 +459,7 @@ class ImportViewModel internal constructor(
 
     /** From here on something of it isn't only on the phone any more. */
     private fun sending() {
+        sentFiles += filesToSend
         reading?.change {
             val isText = it.isNote || it.documents == 0
             it.sending(if (isText) SentToGemini.Text else SentToGemini.Documents)
@@ -449,12 +472,15 @@ class ImportViewModel internal constructor(
         pendingRetry = null
         readOnPhone = null
         held = null
+        sentFiles = emptySet()
+        filesToSend = emptySet()
         offerPayslips(emptyList())
     }
 
     /**
      * A single entry read from a quick-add [note] opens in the form instead of the review. With
-     * [isAgain] it's of the documents on screen, whose payslips may be asked for before it's done.
+     * [isAgain] it's of the documents on screen, whose payslips may be asked for before it's done,
+     * and which may have been sent already.
      */
     private fun start(
         note: String? = null,
@@ -465,9 +491,10 @@ class ImportViewModel internal constructor(
         load: suspend () -> ReadDocuments
     ) {
         val offered = if (isAgain) payslips else emptyList()
-        // Read again, the same documents may have been sent already.
+        val sentBefore = if (isAgain) sentFiles else emptySet()
         val sent = board.progress.value?.sent?.takeIf { isAgain } ?: SentToGemini.Nothing
         clear()
+        sentFiles = sentBefore
         offerPayslips(offered, options.keepPayslips)
         val steps = if (note == null) DOCUMENT_STEPS else TEXT_STEPS
         val reading = board.start(ReadingProgress(steps, isNote = note != null, sent = sent))
@@ -475,10 +502,9 @@ class ImportViewModel internal constructor(
         _state.value = ImportState.Reading
         job = viewModelScope.launch {
             val loaded = load()
-            val files = loaded.inputs.count { it is AiInput.File }
             reading.change {
-                val shown = it.copy(name = loaded.name, documents = files)
-                if (files == 0) shown.startingOver(TEXT_STEPS) else shown
+                val shown = it.copy(name = loaded.name, documents = loaded.files)
+                if (loaded.files == 0) shown.startingOver(TEXT_STEPS) else shown
             }
             val opened = documents.openRedacted(
                 loaded.inputs,
@@ -510,7 +536,9 @@ class ImportViewModel internal constructor(
                 opened.inputs,
                 loaded.skipped + opened.unreadable,
                 loaded.entries + opened.entries,
-                opened.page ?: loaded.page
+                opened.page ?: loaded.page,
+                loaded.name,
+                loaded.files
             )
             val locked = lockedBefore + opened.locked
             val payslips = payslipsBefore + opened.payslips
@@ -538,6 +566,8 @@ class ImportViewModel internal constructor(
                 _state.value = ImportState.Empty(documents.skipped, locked)
                 return@launch
             }
+            filesToSend =
+                loaded.inputs.filterIsInstance<AiInput.File>().toSet() - opened.onPhone
             val result = importer.read(
                 inputs = documents.inputs,
                 basis = basis,

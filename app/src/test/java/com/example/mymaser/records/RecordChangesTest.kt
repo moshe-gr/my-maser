@@ -17,8 +17,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-private fun donation(name: String, amount: Double) =
-    NewEntry(name, amount, "ILS", isDonation = true, timeStamp = 1_000)
+private fun donation(name: String, amount: Double, emailId: String? = null) =
+    NewEntry(name, amount, "ILS", isDonation = true, timeStamp = 1_000, emailId = emailId)
 
 class RecordChangesTest {
     private val fake = FakeRecords()
@@ -61,14 +61,29 @@ class RecordChangesTest {
 
     @Test
     fun `an undo keeps what was edited since, and its email isn't offered again`() = runBlocking {
-        val saved =
-            changes.addEntries(listOf(donation("A", 5.0), donation("B", 6.0)), listOf("mail"))
+        val entries = listOf(donation("A", 5.0, "mail"), donation("B", 6.0, "mail"))
+        val saved = changes.addEntries(entries, listOf("mail"))
         val edited = saved.first().copy(amount = 7.0)
         fake.stored.value += edited.id to edited
 
-        assertEquals(listOf(edited), changes.undoSave(saved, listOf("mail")))
+        assertEquals(listOf(edited), changes.undoSave(saved, listOf("mail"), entries))
         assertEquals(listOf(edited), fake.entries)
         assertEquals(setOf("mail"), fake.settledEmails.value)
+    }
+
+    @Test
+    fun `an undo offers again each email that nothing was kept from`() = runBlocking {
+        // Nothing from the third was chosen.
+        val emails = listOf("first", "second", "third")
+        val entries = listOf(donation("A", 5.0, "first"), donation("B", 6.0, "second"))
+        val saved = changes.addEntries(entries, emails)
+        assertEquals(emails.toSet(), fake.settledEmails.value)
+        val edited = saved.first().copy(amount = 7.0)
+        fake.stored.value += edited.id to edited
+
+        assertEquals(listOf(edited), changes.undoSave(saved, emails, entries))
+        assertEquals(listOf(edited), fake.entries)
+        assertEquals(setOf("first"), fake.settledEmails.value)
     }
 
     @Test

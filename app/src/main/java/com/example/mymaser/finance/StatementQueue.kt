@@ -102,7 +102,7 @@ internal class StatementQueue(
         )
         run {
             val shown = turn.file.await()?.let { file ->
-                reading?.change { it.copy(name = file.name) }
+                reading?.change { it.copy(name = file.name, sent = file.sent) }
                 read(file)
             } ?: StatementImport.Failed(StatementRead.Reason.Unknown)
             turn.holding.cancel()

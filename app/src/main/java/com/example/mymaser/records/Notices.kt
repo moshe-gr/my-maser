@@ -121,7 +121,7 @@ internal fun RecordChanges.save(
     emailIds: List<String> = emptyList()
 ) = start {
     val saved = addEntries(entries, emailIds)
-    notices.post(notice) { start { notices.sayKept(undoSave(saved, emailIds)) } }
+    notices.post(notice) { start { notices.sayKept(undoSave(saved, emailIds, entries)) } }
 }
 
 /** Says that an undo left the [kept] entries, if any. */

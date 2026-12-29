@@ -140,6 +140,18 @@ class LockedPdfTest {
     }
 
     @Test
+    fun `what's beside a picture on its page is known, also when it's nothing`() {
+        val pages = listOf(
+            PdfPage("Shul 100\n", emptyList()),
+            PdfPage("Gemach 5\n", emptyList(), isPictured = true),
+            PdfPage("\n", emptyList(), isPictured = true),
+            PdfPage("\n", emptyList()),
+            PdfPage(null, emptyList(), isPictured = true)
+        )
+        assertEquals(listOf("Gemach 5\n", "\n"), joinPages(pages, pages)!!.pictured)
+    }
+
+    @Test
     fun `locked PDFs become redacted text, unopened ones are counted, others pass through`() {
         val open = AiInput.File(byteArrayOf(1), MIME_PDF)
         val secret = AiInput.File(byteArrayOf(2), MIME_PDF)
@@ -369,6 +381,39 @@ class LockedPdfTest {
         assertEquals(listOf(photo, scan), statements.statements)
         assertEquals(listOf<AiInput>(letter), statements.inputs)
         assertEquals(listOf(photo, scan), open(null).unchecked)
+    }
+
+    @Test
+    fun `for the chat a scanned page among others with text is read as a picture`() {
+        val pdf = AiInput.File(byteArrayOf(1), MIME_PDF)
+
+        fun read(pictured: List<String>, redactAll: Boolean = false): List<AiInput.File> {
+            val unlocker = object : PdfUnlocker {
+                override fun open(bytes: ByteArray, passwords: List<String>) = PdfOpen.NotLocked()
+
+                override fun read(bytes: ByteArray) =
+                    PdfOpen.Text("Received: 45.00", pictured = pictured)
+            }
+            val read = mutableListOf<AiInput.File>()
+            val opened = unlockPdfs(listOf(pdf), unlocker, emptyList(), redactAll = redactAll)
+            val checked = runBlocking {
+                opened.checkingPictures(emptySet()) { files ->
+                    read += files
+                    files.map { null }
+                }
+            }
+            assertEquals(read, checked.unchecked)
+            return read
+        }
+
+        assertEquals(listOf(pdf), read(listOf("\n")))
+        // A scanner's stamp, or a page number, says nothing of the picture.
+        assertEquals(listOf(pdf), read(listOf("Received: 45.00", "Scanned by an app, page 2")))
+        // One with a logo has text of its own, and so has one with no pictures at all.
+        assertEquals(emptyList<AiInput.File>(), read(listOf("Received: 45.00")))
+        assertEquals(emptyList<AiInput.File>(), read(emptyList()))
+        // An import sends only the text that was read.
+        assertEquals(emptyList<AiInput.File>(), read(listOf("\n"), redactAll = true))
     }
 
     @Test

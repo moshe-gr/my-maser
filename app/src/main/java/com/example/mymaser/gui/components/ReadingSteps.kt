@@ -127,7 +127,7 @@ internal fun ReadingLine(
             if (progress.files > 1) {
                 Note(stringResource(R.string.reading_file, progress.file, progress.files))
             }
-            SlowNote(progress.current)
+            SlowNote(progress)
         }
         TextButton(onClick = onStop) { Text(stringResource(R.string.reading_stop)) }
     }
@@ -156,7 +156,11 @@ private fun ReadingProgress.place(): String? {
 private fun Step(step: ReadingStep, progress: ReadingProgress) {
     val colors = MaterialTheme.colorScheme
     val isCurrent = step == progress.current
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(
+        // Heard as one, so it's clear which step is up next.
+        modifier = Modifier.semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Box(Modifier.padding(top = 2.dp).size(20.dp), contentAlignment = Alignment.Center) {
             when {
                 isCurrent -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -180,7 +184,7 @@ private fun Step(step: ReadingStep, progress: ReadingProgress) {
             )
             if (isCurrent) {
                 StepBar(progress)
-                SlowNote(step)
+                SlowNote(progress)
             }
         }
     }
@@ -211,9 +215,11 @@ private val LONG_STEPS =
     setOf(ReadingStep.CheckPictures, ReadingStep.ReadPages, ReadingStep.Gemini)
 
 @Composable
-private fun SlowNote(step: ReadingStep) {
-    var isSlow by remember(step) { mutableStateOf(false) }
-    LaunchedEffect(step) {
+private fun SlowNote(progress: ReadingProgress) {
+    val step = progress.current
+    // The next file starts its own time, also in the same step.
+    var isSlow by remember(step, progress.file) { mutableStateOf(false) }
+    LaunchedEffect(step, progress.file) {
         delay(SLOW_AFTER_MILLIS)
         isSlow = true
     }

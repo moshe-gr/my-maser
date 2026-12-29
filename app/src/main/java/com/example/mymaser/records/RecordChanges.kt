@@ -65,18 +65,22 @@ class RecordChanges internal constructor(
 
     /**
      * Undoes [addEntries]: removes the [saved] entries, except those the user edited since, which it
-     * returns. The [emailIds] are offered for review again only if none was kept, as it would be
-     * added twice.
+     * returns. The [emailIds] are offered for review again, but for those that a kept entry was read
+     * from, as it would be added twice. [entries] are what was saved, in the same order.
      */
     suspend fun undoSave(
         saved: List<History>,
-        emailIds: List<String> = emptyList()
+        emailIds: List<String> = emptyList(),
+        entries: List<NewEntry> = emptyList()
     ): List<History> = together.run {
         val stored = records.getAll().associateBy { it.id }
         val [unchanged, others] = saved.partition { stored[it.id] == it }
         records.deleteAll(unchanged)
         val kept = others.mapNotNull { stored[it.id] }
-        if (emailIds.isNotEmpty() && kept.isEmpty()) emails.markPending(emailIds)
+        val settled = saved.zip(entries).filter { [one, _] -> kept.any { it.id == one.id } }
+            .mapNotNull { [_, entry] -> entry.emailId }.toSet()
+        val again = emailIds - settled
+        if (again.isNotEmpty()) emails.markPending(again)
         kept
     }
 

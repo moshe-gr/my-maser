@@ -156,14 +156,18 @@ class HistoryMigrationTest {
                 "FROM History ORDER BY id"
         ).use { row ->
             buildList {
-                while (row.step()) add((0..12).map(row::getText))
+                while (row.step()) {
+                    // As text, the numbers would come out rounded.
+                    val numbers = listOf(row.getDouble(3), row.getDouble(5))
+                    add(numbers to ((0..2) + 4 + (6..12)).map(row::getText))
+                }
             }
         }
-        val added = listOf("10.0", "ILS", "0", "0", "", "", "0", "1")
+        val added = listOf("ILS", "0", "0", "", "", "0", "1")
         assertEquals(
             listOf(
-                listOf("7", "1000", "משכורת", "19.99", "0") + added,
-                listOf("8", "2000", "Fund", "100.0", "1") + added
+                listOf(19.99, 10.0) to listOf("7", "1000", "משכורת", "0") + added,
+                listOf(100.0, 10.0) to listOf("8", "2000", "Fund", "1") + added
             ),
             rows
         )
@@ -187,13 +191,15 @@ class HistoryMigrationTest {
             "SELECT name, amount, maserPercentage, currency FROM History ORDER BY timeStamp"
         ).use { row ->
             buildList {
-                while (row.step()) add((0..3).map(row::getText))
+                while (row.step()) {
+                    add(listOf(row.getText(0), row.getDouble(1), row.getDouble(2), row.getText(3)))
+                }
             }
         }
         assertEquals(
             listOf(
-                listOf("Fund", "100.0", "20.0", "USD"),
-                listOf("Salary", "50.0", "10.0", "ILS")
+                listOf<Any>("Fund", 100.0, 20.0, "USD"),
+                listOf<Any>("Salary", 50.0, 10.0, "ILS")
             ),
             rows
         )

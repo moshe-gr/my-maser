@@ -43,7 +43,9 @@ data class ReviewEntry(
     /** Nothing says it really is income or a donation, so it starts out unchosen. */
     val isUnsure: Boolean = false,
     /** What it's made from, for whoever opened the review to know which ones were saved. */
-    val sourceId: Long? = null
+    val sourceId: Long? = null,
+    /** The email it was read from, if any. */
+    val emailId: String? = null
 )
 
 /** One of the user's names, with whether its donations count for the tax credit. */

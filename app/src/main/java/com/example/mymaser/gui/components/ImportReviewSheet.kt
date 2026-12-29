@@ -96,7 +96,8 @@ internal data class ReviewRow(
             lesson = entry.layout?.let {
                 LayoutLesson(it, wasRight = isAsRead(amount), wasOnPhone = entry.onPhone)
             },
-            sourceId = item.sourceId
+            sourceId = item.sourceId,
+            emailId = item.emailId
         )
     }
 

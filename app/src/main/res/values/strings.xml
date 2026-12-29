@@ -479,7 +479,7 @@
     <string name="import_choose_file">Choose photo or PDF</string>
     <string name="reading_note">Reading your note</string>
     <string name="reading_text">Reading your text</string>
-    <string name="reading_place">%1$s · %2$s</string>
+    <string name="reading_place" translatable="false">%1$s · %2$s</string>
     <string name="reading_file">File %1$d of %2$d</string>
     <string name="reading_step_check">Checking the pictures on your phone</string>
     <string name="reading_step_check_part">Checking the pictures on your phone (%1$d of %2$d)</string>
@@ -500,7 +500,7 @@
     <string name="reading_next">Up next</string>
     <string name="reading_slow">Still working. Long pages take longer.</string>
     <string name="reading_slow_gemini">Still working. Gemini can take a few minutes.</string>
-    <string name="reading_nothing_sent">Nothing has left your phone</string>
+    <string name="reading_nothing_sent">Only your phone has read this so far</string>
     <string name="reading_sent_pages">The covered pages were sent to Google Gemini</string>
     <string name="reading_sent_text">The text was sent to Google Gemini</string>
     <string name="reading_line_open">Opening %1$s…</string>

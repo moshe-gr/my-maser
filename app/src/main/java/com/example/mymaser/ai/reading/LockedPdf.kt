@@ -28,7 +28,8 @@ import kotlinx.coroutines.withContext
  * PDFs that may be as well, but can't be sent whatever the user says, as Gemini can't open them.
  * [payslips] are among those that were read, on the phone or to be sent. [cleared] are the pictures
  * the phone read all of, and that aren't statements. [withText] are the PDFs whose own text was
- * enough to tell that by, so they needn't be read as pictures.
+ * enough to tell that by, on every page, so they needn't be read as pictures. [onPhone] are the
+ * PDFs that [entries] were read from, which aren't sent.
  */
 data class Unlocked(
     val inputs: List<AiInput>,
@@ -41,7 +42,8 @@ data class Unlocked(
     val partlyRead: Int = 0,
     val payslips: List<AiInput.File> = emptyList(),
     val cleared: Set<AiInput.File> = emptySet(),
-    val withText: Set<AiInput.File> = emptySet()
+    val withText: Set<AiInput.File> = emptySet(),
+    val onPhone: Set<AiInput.File> = emptySet()
 )
 
 /** For imports and the Gmail check, whose payslips and receipts are short. */
@@ -146,15 +148,17 @@ fun unlockPdfs(
         unchecked = unchecked.toList(),
         partlyRead = partlyRead.size,
         payslips = pdfs.filterValues { it.cells?.let(::looksLikePayslip) == true }.keys.toList(),
-        withText = pdfs.filterValues { it.text != null }.keys
+        withText = pdfs.filterValues { it.isAllText }.keys,
+        onPhone = known.keys
     )
 }
 
 /**
- * Pictures, and PDFs that are nothing else, have no text to tell statements by, so the phone reads
- * them all for [areStatements], which gives null for one it couldn't check all of. That's also when
- * something else is held back, so that the user is asked about each file, and allows no other with
- * it. Those they were asked about, or that were checked, are [settled] and not read again.
+ * Pictures, and PDFs with a page that is nothing else, lack text to tell statements by, so the
+ * phone reads them all for [areStatements], which gives null for one it couldn't check all of.
+ * That's also when something else is held back, so that the user is asked about each file, and
+ * allows no other with it. Those they were asked about, or that were checked, are [settled] and
+ * not read again.
  */
 internal suspend fun Unlocked.checkingPictures(
     settled: Set<AiInput.File>,
@@ -215,6 +219,10 @@ private class OpenedPdf(
 
     /** What its pages say, or null when they're pictures, or can't be read. */
     val text: String? by lazy { content?.text?.takeUnless(::isOnlyStamp) }
+
+    /** Whether no page is a scan, which has nothing beside its picture, or only a stamp. */
+    val isAllText: Boolean
+        get() = text != null && content?.pictured.orEmpty().none(::isOnlyStamp)
 
     /**
      * Whether it may hold a statement the phone couldn't see. The part that could be read isn't
@@ -300,9 +308,20 @@ interface DocumentOpener {
 }
 
 /** Opens PDFs with the passwords saved in Settings, off the main thread. */
-class LockedPdfOpener(private val context: Context) : DocumentOpener {
+class LockedPdfOpener internal constructor(
+    private val context: Context,
+    newUnlocker: () -> PdfUnlocker,
+    /** For each picture whether it shows a statement, or null when the phone can't tell. */
+    private val areStatements: suspend (List<ByteArray>, (ReadShare) -> Unit) -> List<Boolean?>
+) : DocumentOpener {
 
-    private val unlocker by lazy { PdfBoxUnlocker(context) }
+    constructor(context: Context) : this(
+        context,
+        { PdfBoxUnlocker(context) },
+        { files, onRead -> looksLikeStatement(context.assets, files, onRead) }
+    )
+
+    private val unlocker by lazy(newUnlocker)
 
     /**
      * For the chat, which gets files as they are. Keeps at most [maxChars] of a locked PDF's text.
@@ -334,7 +353,7 @@ class LockedPdfOpener(private val context: Context) : DocumentOpener {
         onPictures: (ReadShare) -> Unit
     ) = checkingPictures(settled) { pictures ->
         onPictures(ReadShare(0, pictures.size))
-        looksLikeStatement(context.assets, pictures.map { it.bytes }, onPictures)
+        areStatements(pictures.map { it.bytes }, onPictures)
     }
 
     override suspend fun openRedacted(

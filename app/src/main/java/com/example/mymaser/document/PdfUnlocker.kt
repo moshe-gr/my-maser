@@ -2,6 +2,10 @@ package com.example.mymaser.document
 
 import android.content.Context
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.contentstream.operator.Operator
+import com.tom_roush.pdfbox.contentstream.operator.OperatorName
+import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -31,13 +35,14 @@ sealed interface PdfOpen {
     /**
      * [glyphs] say where the text is printed, to read known documents by. With [isPartial], a page or
      * more couldn't be read, and what they say isn't here. With [isCut] there are more pages than
-     * are read.
+     * are read. [pictured] is what each page that shows a picture says beside it, if anything.
      */
     data class Text(
         val text: String,
         val glyphs: List<PdfGlyph> = emptyList(),
         val isPartial: Boolean = false,
-        val isCut: Boolean = false
+        val isCut: Boolean = false,
+        val pictured: List<String> = emptyList()
     ) : PdfOpen
 }
 
@@ -132,8 +137,15 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
     }
 }
 
-/** What one page of a PDF says; [text] is null when most of it couldn't be read. */
-internal class PdfPage(val text: String?, val glyphs: List<PdfGlyph>) {
+/**
+ * What one page of a PDF says; [text] is null when most of it couldn't be read. With [isPictured]
+ * it shows a picture too, or anything at all if it has no text.
+ */
+internal class PdfPage(
+    val text: String?,
+    val glyphs: List<PdfGlyph>,
+    val isPictured: Boolean = false
+) {
     val isReadable get() = text != null && !isGarbled(text)
 }
 
@@ -154,8 +166,30 @@ internal fun joinPages(
     val isPartial = readable.size < best.size
     if (text.isBlank() && !isPartial) return null
     val note = if (isCut && text.isNotBlank()) PDF_TEXT_CUT else ""
-    return PdfOpen.Text(text + note, readable.flatMap { it.glyphs }, isPartial, isCut)
+    val pictured = readable.filter { it.isPictured }.map { it.text.orEmpty() }
+    return PdfOpen.Text(text + note, readable.flatMap { it.glyphs }, isPartial, isCut, pictured)
 }
+
+/** What fills or draws lines. Letters may be drawn like that too, and then they aren't text. */
+private val PAINTING = setOf(
+    OperatorName.FILL_NON_ZERO,
+    OperatorName.LEGACY_FILL_NON_ZERO,
+    OperatorName.FILL_EVEN_ODD,
+    OperatorName.FILL_NON_ZERO_AND_STROKE,
+    OperatorName.FILL_EVEN_ODD_AND_STROKE,
+    OperatorName.CLOSE_FILL_NON_ZERO_AND_STROKE,
+    OperatorName.CLOSE_FILL_EVEN_ODD_AND_STROKE,
+    OperatorName.STROKE_PATH,
+    OperatorName.CLOSE_AND_STROKE,
+    OperatorName.SHADING_FILL
+)
+
+/** Whether something, such as a picture, was laid on the page without being a part of it. */
+private val PDPage.hasNotes: Boolean
+    get() {
+        val notes = cosObject.getDictionaryObject(COSName.ANNOTS) as? COSArray
+        return notes != null && notes.size() > 0
+    }
 
 /** Reads page by page, so one that can't be read is noticed and the others are still read. */
 private class PageStripper : PDFTextStripper() {
@@ -164,6 +198,8 @@ private class PageStripper : PDFTextStripper() {
 
     /** How many characters the page prints, also those whose font doesn't say what they are. */
     private var printed = 0
+    private var hasPicture = false
+    private var isPainted = false
     private val writer = StringWriter()
 
     init {
@@ -173,13 +209,17 @@ private class PageStripper : PDFTextStripper() {
 
     fun read(document: PDDocument): List<PdfPage> {
         writeText(document, writer)
-        return pages
+        // One with nothing of its own is passed over, and may still have a picture laid on it.
+        val isCovered = document.pages.any { !it.hasContents() && it.hasNotes }
+        return if (isCovered) pages + PdfPage("", emptyList(), isPictured = true) else pages
     }
 
     override fun processPage(page: PDPage) {
         if (currentPageNo > endPage) return
         glyphs = mutableListOf()
         printed = 0
+        hasPicture = false
+        isPainted = page.hasNotes
         writer.buffer.setLength(0)
         val isRead = try {
             super.processPage(page)
@@ -190,7 +230,23 @@ private class PageStripper : PDFTextStripper() {
         } catch (_: RuntimeException) {
             false
         }
-        pages += PdfPage(if (isRead) writer.toString() else null, glyphs)
+        val text = if (isRead) writer.toString() else null
+        pages += PdfPage(text, glyphs, hasPicture || (isPainted && text.isNullOrBlank()))
+    }
+
+    /** Pictures and lines are told of here too, though only text is read. */
+    override fun processOperator(operator: Operator, operands: List<COSBase>) {
+        when (operator.name) {
+            OperatorName.BEGIN_INLINE_IMAGE -> hasPicture = true
+
+            OperatorName.DRAW_OBJECT -> {
+                val name = operands.firstOrNull() as? COSName
+                if (name != null && resources?.isImageXObject(name) == true) hasPicture = true
+            }
+
+            in PAINTING -> isPainted = true
+        }
+        super.processOperator(operator, operands)
     }
 
     override fun showGlyph(

@@ -49,7 +49,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -232,11 +231,8 @@ fun ChatScreen(
             }
         }
         Attachments(draft, onRemoveAttachment)
-        // Of the one before it, a file coming next would keep the time that passed.
-        attachProgress?.let { shown ->
-            key(shown.file) {
-                ReadingLine(shown, onStopAttaching, Modifier.padding(horizontal = 16.dp))
-            }
+        attachProgress?.let {
+            ReadingLine(it, onStopAttaching, Modifier.padding(horizontal = 16.dp))
         }
         when {
             draft.reading -> Unit

@@ -20,14 +20,15 @@ import kotlinx.coroutines.withContext
 /**
  * What could be read from a share or a picker, and how many items were left out. [entries] were
  * already read from documents on the phone, and [page] is as in [Unlocked]. [name] is that of the
- * file when it's the only one.
+ * file when it's the only one. [files] is how many there are, also once some became text.
  */
 data class ReadDocuments(
     val inputs: List<AiInput>,
     val skipped: Int,
     val entries: List<DocumentEntry> = emptyList(),
     val page: List<PdfCell>? = null,
-    val name: String? = null
+    val name: String? = null,
+    val files: Int = inputs.count { it is AiInput.File }
 )
 
 /** The text and files another app shared, read off the main thread. */

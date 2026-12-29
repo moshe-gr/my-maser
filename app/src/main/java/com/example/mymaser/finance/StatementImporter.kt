@@ -260,10 +260,12 @@ class StatementImporter internal constructor(
         // Before asking for the loans, so that it's never newer than they are.
         val dataVersion = store.dataVersion
         val holdings = store.ask { it.holdings() }
+        // By the time it's read, the file on screen may be the next one.
+        val reading = queue.reading
         return withContext(Dispatchers.Default) {
             val read = readLoans(source.table.paper)
             Log.i(TAG, "Read ${read?.loans?.size ?: 0} loans")
-            at(ReadingStep.Compare)
+            reading?.change { it.at(ReadingStep.Compare) }
             StatementImport.LoanReview(
                 table = source.table,
                 documentHash = source.documentHash,

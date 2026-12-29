@@ -165,6 +165,9 @@ class PhonePagesTest {
         assertTrue(models.isClosed && failures.isEmpty())
     }
 
+    /** Lines are read side by side, so the last to be told isn't always the furthest. */
+    private fun List<ReadShare>.highest() = mapNotNull { it.ofAll }.max()
+
     @Test
     fun `each line that was read is told, up to all of them`() {
         val told = Collections.synchronizedList(mutableListOf<ReadShare>())
@@ -180,7 +183,7 @@ class PhonePagesTest {
             // The longest lines are read first, to tell which way up the page is.
             assertEquals((6..10).map { it / 10f }, shares.drop(1).map { it!! }.sorted())
         }
-        assertEquals(1f, told.last().ofAll)
+        assertEquals(1f, told.highest())
     }
 
     @Test
@@ -201,7 +204,7 @@ class PhonePagesTest {
         read(1, 0, 2)
         assertEquals(setOf(3), told.map { it.parts }.toSet())
         assertEquals(listOf(0, 1, 2), told.map { it.part }.distinct())
-        assertEquals(1f, told.last().ofAll)
+        assertEquals(1f, told.highest())
         // Of a single one, how far it is with its pages.
         read(2)
         assertEquals(setOf(2), told.map { it.parts }.toSet())

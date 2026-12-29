@@ -21,9 +21,9 @@ private val DAY = LocalDate.of(2026, 12, 1)
 
 class TodayTest {
 
-    /** A clock that says [start] now, and goes on from there. */
+    /** A clock that says [start] when it's first read, and goes on from there. */
     private fun clockFrom(start: ZonedDateTime): () -> Instant {
-        val shift = Duration.between(Instant.now(), start.toInstant())
+        val shift by lazy { Duration.between(Instant.now(), start.toInstant()) }
         return { Instant.now() + shift }
     }
 

@@ -250,18 +250,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** Reads picked or scanned files on the phone; they're sent only with the next question. */
     fun attach(uris: List<Uri>) {
         if (uris.isEmpty() || busy) return
-        _draft.update { it.copy(reading = true, skipped = 0, locked = 0) }
+        _draft.update { it.copy(skipped = 0, locked = 0) }
+        attachEach(uris) { uri, reading ->
+            val read = readFiles(app, listOf(uri), limit = bytesLeft())
+            reading.change { it.copy(name = read.name) }
+            val isPdf = read.inputs.any { it is AiInput.File && it.mimeType == MIME_PDF }
+            val file = ChatFile(read.name, isPdf)
+            _draft.update { it.copy(skipped = it.skipped + read.skipped) }
+            add(file, read.inputs, reading)
+        }
+    }
+
+    /** Runs [attach] for [all], one after the other, and shows how far it is. */
+    private fun <T> attachEach(all: List<T>, attach: suspend (T, ReadingBoard.Reading) -> Unit) {
+        _draft.update { it.copy(reading = true) }
         attaching = viewModelScope.launch {
-            uris.forEachIndexed { index, uri ->
+            all.forEachIndexed { index, one ->
                 val reading = board.start(
-                    ReadingProgress(ATTACHING_STEPS, file = index + 1, files = uris.size)
+                    ReadingProgress(ATTACHING_STEPS, file = index + 1, files = all.size)
                 )
-                val read = readFiles(app, listOf(uri), limit = bytesLeft())
-                reading.change { it.copy(name = read.name) }
-                val isPdf = read.inputs.any { it is AiInput.File && it.mimeType == MIME_PDF }
-                val file = ChatFile(read.name, isPdf)
-                _draft.update { it.copy(skipped = it.skipped + read.skipped) }
-                add(file, read.inputs, reading = reading)
+                attach(one, reading)
             }
             attached()
         }
@@ -289,8 +297,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun add(
         file: ChatFile,
         inputs: List<AiInput>,
-        isAllowed: Boolean = false,
-        reading: ReadingBoard.Reading? = null
+        reading: ReadingBoard.Reading,
+        isAllowed: Boolean = false
     ) {
         val attached = _draft.value.attachments.map { it.input }
         val left = bytesLeft()
@@ -304,7 +312,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 emptySet()
             },
             onPictures = { share ->
-                reading?.change { it.reading(ReadingStep.CheckPictures, share) }
+                reading.change { it.reading(ReadingStep.CheckPictures, share) }
             }
         )
         _draft.update { it.adding(file, opened, left) }
@@ -328,10 +336,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun attachAllowed(allowed: List<ChatAttachment>) {
         if (allowed.isEmpty()) return
-        _draft.update { it.copy(reading = true) }
-        attaching = viewModelScope.launch {
-            allowed.forEach { add(it.file, listOf(it.input), isAllowed = true) }
-            attached()
+        attachEach(allowed) { one, reading ->
+            reading.change { it.copy(name = one.file.name) }
+            add(one.file, listOf(one.input), reading, isAllowed = true)
         }
     }
 

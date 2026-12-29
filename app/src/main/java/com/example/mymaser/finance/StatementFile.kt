@@ -7,6 +7,7 @@ import android.net.Uri
 import com.example.mymaser.ai.gemini.MAX_FILE_BYTES
 import com.example.mymaser.core.fromOtherApp
 import com.example.mymaser.core.readAtMost
+import com.example.mymaser.document.SentToGemini
 import com.example.mymaser.document.deleteOldScans
 import com.example.mymaser.document.displayName
 import com.example.mymaser.document.isDocumentShare
@@ -28,9 +29,15 @@ class StatementFile(
      * How many photos were chosen together, which are already made smaller; 0 for any other file.
      * [parts] has only the first when they're too many to be read.
      */
-    val photos: Int = 0
+    val photos: Int = 0,
+    /** What the import it was handed over from sent of it. */
+    val sent: SentToGemini = SentToGemini.Nothing
 ) {
-    constructor(bytes: ByteArray, name: String?) : this(listOf(bytes), name)
+    constructor(
+        bytes: ByteArray,
+        name: String?,
+        sent: SentToGemini = SentToGemini.Nothing
+    ) : this(listOf(bytes), name, sent = sent)
 
     val bytes: ByteArray get() = parts.first()
 }

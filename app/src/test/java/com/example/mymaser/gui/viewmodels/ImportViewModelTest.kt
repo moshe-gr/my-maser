@@ -5,6 +5,7 @@ import com.example.mymaser.ai.gemini.AiError
 import com.example.mymaser.ai.gemini.AiInput
 import com.example.mymaser.ai.gemini.AiResult
 import com.example.mymaser.ai.reading.AiClient
+import com.example.mymaser.ai.reading.DocumentEntry
 import com.example.mymaser.ai.reading.DocumentOpener
 import com.example.mymaser.ai.reading.ReadDocuments
 import com.example.mymaser.ai.reading.Unlocked
@@ -15,16 +16,20 @@ import com.example.mymaser.document.MIME_PDF
 import com.example.mymaser.document.ReadShare
 import com.example.mymaser.document.ReadingStep
 import com.example.mymaser.document.SentToGemini
+import com.example.mymaser.gui.components.ReviewRow
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.onOneThread
 import com.example.mymaser.records.FakeRecords
 import com.example.mymaser.records.Notice
 import com.example.mymaser.records.Notices
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,10 +42,25 @@ private fun reply(vararg names: String) = AiResult.Success(
     }
 )
 
+/** Counts how often the work waiting for something was stopped, rather than only ignored. */
+private class Stops {
+    private val count = MutableStateFlow(0)
+
+    suspend fun <T> watch(wait: suspend () -> T): T = try {
+        wait()
+    } catch (e: CancellationException) {
+        count.value++
+        throw e
+    }
+
+    suspend fun awaitOne() = assertEquals(1, count.first { it > 0 })
+}
+
 /** Answers with [replies] in turn, each once it's completed. */
 private class FakeClient : AiClient {
     val sent = mutableListOf<List<AiInput>>()
     val replies = ArrayDeque<CompletableDeferred<AiResult<String>>>()
+    val stops = Stops()
 
     fun will(reply: AiResult<String>) {
         replies += CompletableDeferred(reply)
@@ -48,7 +68,8 @@ private class FakeClient : AiClient {
 
     override suspend fun extract(inputs: List<AiInput>): AiResult<String> {
         sent += inputs
-        return replies.removeFirst().await()
+        val reply = replies.removeFirst()
+        return stops.watch { reply.await() }
     }
 }
 
@@ -66,8 +87,14 @@ private class FakeOpener : DocumentOpener {
     var unchecked = emptySet<AiInput.File>()
     var locked = emptySet<AiInput.File>()
 
+    /** PDFs that go as their text, and those among them the phone can read by itself. */
+    var withText = emptySet<AiInput.File>()
+    var known = emptySet<AiInput.File>()
+    var payslips = emptySet<AiInput.File>()
+
     /** While there is one, checking pictures takes until it's completed. */
     var checking: CompletableDeferred<Unit>? = null
+    val stops = Stops()
     val openings = mutableListOf<Opening>()
 
     override suspend fun openRedacted(
@@ -83,17 +110,24 @@ private class FakeOpener : DocumentOpener {
         openings += Opening(inputs, allowed, sendWhole, cleared)
         checking?.let {
             onPictures(ReadShare(0, 2, 0.5f))
-            it.await()
+            stops.watch { it.await() }
         }
         val given = inputs.toSet()
         val held = given intersect (statements - allowed)
         val unread = given intersect (unchecked - sendWhole)
+        val onPhone =
+            if (readHere) known.filter { it in given && it !in held }.toSet() else emptySet()
         return Unlocked(
-            inputs = inputs - held - unread - locked,
+            inputs = (inputs - held - unread - locked - onPhone).map {
+                if (it in withText) AiInput.Text("Its text", isReady = true) else it
+            },
             locked = (given intersect locked).size,
             unreadable = 0,
+            entries = onPhone.map { DocumentEntry(isDonation = true, "Known", amount = 50.0) },
             statements = held.filterIsInstance<AiInput.File>(),
-            unchecked = unread.filterIsInstance<AiInput.File>()
+            unchecked = unread.filterIsInstance<AiInput.File>(),
+            payslips = payslips.filter { it in given && it !in held },
+            onPhone = onPhone
         )
     }
 }
@@ -193,7 +227,7 @@ class ImportViewModelTest {
         model.readFiles(first, second)
         model.await<ImportState.Statement>()
         client.will(reply("Shul"))
-        assertEquals(listOf(first), model.takeStatements())
+        assertEquals(listOf(ForFinances(first)), model.takeStatements())
         model.awaitReview()
         assertEquals(listOf(listOf(second)), client.sent)
 
@@ -201,7 +235,7 @@ class ImportViewModelTest {
         model.dismiss()
         model.readFiles(first)
         model.await<ImportState.Statement>()
-        assertEquals(listOf(first), model.takeStatements())
+        assertEquals(listOf(ForFinances(first)), model.takeStatements())
         assertEquals(ImportState.Idle, model.state.value)
         assertEquals(1, client.sent.size)
     }
@@ -279,6 +313,7 @@ class ImportViewModelTest {
         while (client.sent.isEmpty()) yield()
         model.dismiss()
         assertEquals(ImportState.Idle, model.state.value)
+        client.stops.awaitOne()
         late.complete(reply("Shul"))
         repeat(10) { yield() }
         assertEquals(ImportState.Idle, model.state.value)
@@ -292,6 +327,7 @@ class ImportViewModelTest {
         model.readFiles(first)
         while (client.sent.isEmpty()) yield()
         model.readFiles(second)
+        client.stops.awaitOne()
         assertEquals(listOf("School"), model.awaitReview())
         late.complete(reply("Shul"))
         repeat(10) { yield() }
@@ -308,6 +344,7 @@ class ImportViewModelTest {
         assertEquals(SentToGemini.Nothing, checking.sent)
         model.dismiss()
         assertNull(model.progress.value)
+        opener.stops.awaitOne()
         opener.checking?.complete(Unit)
         repeat(10) { yield() }
         assertEquals(ImportState.Idle, model.state.value)
@@ -351,6 +388,90 @@ class ImportViewModelTest {
     }
 
     @Test
+    fun `a PDF that went as text is still that document when it's read again`() = test { model ->
+        opener.withText = setOf(first)
+        client.will(AiResult.Error(AiError.Network))
+        model.read { ReadDocuments(listOf(first), skipped = 0, name = "receipt.pdf") }
+        model.await<ImportState.Failed>()
+
+        client.replies += CompletableDeferred<AiResult<String>>()
+        model.retry()
+        while (client.sent.size < 2) yield()
+        val again = model.progress.value!!
+        assertEquals(listOf("receipt.pdf", 1), listOf(again.name, again.documents))
+        assertEquals(SentToGemini.Documents, again.sent)
+    }
+
+    @Test
+    fun `text alone is sent as text`() = test { model ->
+        client.replies += CompletableDeferred<AiResult<String>>()
+        model.read { ReadDocuments(listOf(AiInput.Text("I gave 180")), skipped = 0) }
+        val progress = model.awaitSent()
+        assertEquals(SentToGemini.Text, progress.sent)
+        assertEquals(listOf(ReadingStep.Gemini, ReadingStep.Compare), progress.steps)
+        assertEquals(0, progress.documents)
+        assertFalse(progress.isNote)
+    }
+
+    private suspend fun ImportViewModel.awaitSent() =
+        progress.first { it != null && it.sent != SentToGemini.Nothing }!!
+
+    @Test
+    fun `what the phone reads is sent only once the user asks for Gemini`() = test { model ->
+        opener.known = setOf(first)
+        model.readFiles(first)
+        assertEquals(listOf("Known"), model.awaitReview())
+        assertTrue(client.sent.isEmpty())
+        val onPhone = model.progress.value!!
+        assertEquals(SentToGemini.Nothing, onPhone.sent)
+        assertEquals(ReadingStep.Compare, onPhone.current)
+
+        client.replies += CompletableDeferred<AiResult<String>>()
+        model.readWithGemini()
+        assertEquals(SentToGemini.Documents, model.awaitSent().sent)
+        assertEquals(listOf(listOf(first)), client.sent)
+    }
+
+    @Test
+    fun `what was sent before a question is still told after it`() = test { model ->
+        opener.known = setOf(first)
+        client.will(reply("Shul"))
+        model.readFiles(first, second)
+        model.awaitReview()
+
+        opener.statements = setOf(second)
+        model.readWithGemini()
+        model.await<ImportState.Statement>()
+        client.will(reply("Shul"))
+        assertEquals(listOf(ForFinances(second, wasSent = true)), model.takeStatements())
+        assertEquals(ImportState.Reading, model.state.value)
+        assertEquals(SentToGemini.Documents, model.progress.value?.sent)
+        model.awaitReview()
+    }
+
+    @Test
+    fun `Finances is told which payslips were sent`() = test { model ->
+        opener.payslips = setOf(first, second)
+        opener.known = setOf(first)
+        opener.withText = setOf(second)
+        client.will(reply("Acme"))
+        model.readFiles(first, second)
+        model.awaitReview()
+        model.keepPayslips(true)
+        assertEquals(
+            listOf(ForFinances(first), ForFinances(second, wasSent = true)),
+            model.closeReview()
+        )
+
+        // Those of another import have nothing to do with it.
+        opener.known = setOf(second)
+        model.readFiles(second)
+        model.awaitReview()
+        model.keepPayslips(true)
+        assertEquals(listOf(ForFinances(second)), model.closeReview())
+    }
+
+    @Test
     fun `a note is no document, and has nothing to open`() = test { model ->
         client.replies += CompletableDeferred<AiResult<String>>()
         model.quickAdd("something for the shul, I think it was like last time")
@@ -388,6 +509,30 @@ class ImportViewModelTest {
         model.saveReview(listOf(entry("Shul")))
         notices.current.first { it != null }
         assertEquals(setOf("mail"), records.settledEmails.value)
+    }
+
+    @Test
+    fun `undoing a review of several emails loses none of them`() = test { model ->
+        client.will(reply("Shul", "School"))
+        model.readFiles(first)
+        val found = model.await<ImportState.Review>().entries.map { it.entry }
+        model.dismiss()
+        records.pendingEmails.value = found.map {
+            PendingImport(it.name, "", entriesToJson(listOf(it)), 0, PendingImport.PENDING)
+        }
+        model.pendingEmails.first { it.size == 2 }
+        model.reviewEmails()
+        val rows = model.await<ImportState.Review>().entries.map(::ReviewRow)
+        // Whatever the user corrects or leaves out, the others still belong to their own email.
+        model.saveReview(rows.mapNotNull { it.copy(name = "Corrected").toNewEntry(nowMillis = 0) })
+        val posted = notices.current.first { it != null }!!
+        assertEquals(setOf("Shul", "School"), records.settledEmails.value)
+        val edited = records.entries.first().copy(amount = 200.0)
+        records.stored.value += edited.id to edited
+
+        notices.undo(posted)
+        records.settledEmails.first { it == setOf("Shul") }
+        assertEquals(listOf(edited), records.entries)
     }
 
     @Test
