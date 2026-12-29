@@ -556,6 +556,13 @@ private fun Paper.rowsOfTracksBesideEachOther(at: Int): Int? {
 
     fun hasBalance(on: IntRange) = on.any { labelOn(it)?.value == LoanField.Balance }
 
+    // Another word for a name is still a name, but a table may have two kinds of balance.
+    fun labelsOn(on: IntRange) = on.mapNotNull(::labelOn)
+        .map { if (it.value in NAMING) it.value else it.index }
+
+    fun isAnotherTable(before: IntRange, after: IntRange) = hasBalance(before) &&
+        hasBalance(after) && labelsOn(before).any { it in labelsOn(after) }
+
     val naming = labelOn(at)?.takeIf { it.value in NAMING } ?: return null
     val [_, names] = labelAndRest(lines[at]) ?: return null
     if (names.size < MIN_SIDE_TRACKS || names.hasTitles()) return null
@@ -565,9 +572,12 @@ private fun Paper.rowsOfTracksBesideEachOther(at: Int): Int? {
         } == true
     }.size
     // Named again it's another table, unless it only says more of the same ones on the next page.
-    val again = (at + 1 until last).filter { labelOn(it) == naming }
+    val named = (at + 1 until last).filter { labelOn(it)?.value in NAMING }
+    // Their names and their numbers are together over it.
+    val again = named.filter { it - 1 != at && it - 1 !in named }
     var end = again.zip(again.drop(1) + last).firstOrNull { [from, to] ->
-        texts[from] != texts[at] || (hasBalance(at until from) && hasBalance(from until to))
+        (from until to).any { labelOn(it) == naming && texts[it] != texts[at] } ||
+            isAnotherTable(at until from, from until to)
     }?.first ?: last
     // The one number over another table is of the loans in that.
     val isBeforeAnother = labelOn(end)?.value in NAMING

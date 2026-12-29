@@ -337,6 +337,51 @@ class MortgageReportTest {
     }
 
     @Test
+    fun `another table of tracks beside each other may name them by another label`() {
+        val rest = arrayOf("יתרה לסילוק | 100,000.00 | 80,000.00", "ריבית | 5% | 2%")
+        val names = "משתנה | זכאות"
+        val numbers = "מספר הלוואה | 11-223333 | 11-224444"
+        val all = listOf(400_000L, 200_000L, 100_000L, 80_000L)
+        listOf(
+            arrayOf(*twoBeside, "שם מסלול | $names", *rest) to listOf(null, null, null, null),
+            arrayOf(*twoBeside, numbers, "שם מסלול | $names", *rest) to
+                listOf(null, null, "3333", "4444"),
+            arrayOf(*twoBeside, numbers, *rest) to listOf(null, null, "3333", "4444"),
+            arrayOf("מספר הלוואה | 11-221111 | 11-222222", *twoBeside, "מסלול | $names", *rest) to
+                listOf("1111", "2222", null, null),
+            arrayOf(
+                *twoBeside,
+                "שם מסלול | $names",
+                "יתרת הלוואה | 100,000.00 | 80,000.00",
+                "ריבית | 5% | 2%"
+            ) to listOf(null, null, null, null)
+        ).forEach { [tables, digits] ->
+            read("דוח יתרות משכנתא", *tables) { read ->
+                assertEquals(all, read.balances())
+                assertEquals(listOf(4_250, 5_500, 5_000, 2_000), read.loans.map { it.yearlyRate })
+                assertEquals(digits, read.loans.map { it.lastDigits })
+                assertFalse(read.hasOtherBalances)
+            }
+        }
+    }
+
+    @Test
+    fun `numbers between two kinds of balance don't begin another table`() {
+        read(
+            "דוח יתרות משכנתא",
+            "מסלול | קבועה | פריים",
+            "יתרת קרן | 390,000.00 | 195,000.00",
+            "מספר הלוואה | 11-221111 | 11-222222",
+            "יתרה לסילוק | 400,000.00 | 200,000.00",
+            "ריבית | 4.25% | 5.5%"
+        ) { read ->
+            assertEquals(listOf(400_000L, 200_000L), read.balances())
+            assertEquals(listOf("1111", "2222"), read.loans.map { it.lastDigits })
+            assertFalse(read.hasOtherBalances)
+        }
+    }
+
+    @Test
     fun `tracks beside each other go on under their names on the next page`() {
         val more = arrayOf("מסלול | קבועה | פריים", "תשלום חודשי | 2,500.00 | 1,300.00")
         read("דוח יתרות משכנתא", *twoBeside, *more) { read ->
