@@ -3,8 +3,11 @@ package com.example.mymaser.gui.viewmodels
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.mymaser.ai.gemini.AiError
 import com.example.mymaser.ai.gemini.AiInput
 import com.example.mymaser.ai.gemini.AiResult
@@ -13,7 +16,9 @@ import com.example.mymaser.ai.quickadd.fromPatterns
 import com.example.mymaser.ai.quickadd.notePatterns
 import com.example.mymaser.ai.quickadd.parseQuickAdd
 import com.example.mymaser.ai.quickadd.withNote
+import com.example.mymaser.ai.reading.AiClient
 import com.example.mymaser.ai.reading.DocumentImporter
+import com.example.mymaser.ai.reading.DocumentOpener
 import com.example.mymaser.ai.reading.ExtractedEntry
 import com.example.mymaser.ai.reading.GeminiAiClient
 import com.example.mymaser.ai.reading.LockedPdfOpener
@@ -33,10 +38,12 @@ import com.example.mymaser.ai.review.names
 import com.example.mymaser.ai.review.prepareReview
 import com.example.mymaser.ai.review.rememberNameAliases
 import com.example.mymaser.core.WhileShown
+import com.example.mymaser.core.mainScope
 import com.example.mymaser.core.runChange
 import com.example.mymaser.data.HistoryDb
 import com.example.mymaser.data.HistoryRepository
 import com.example.mymaser.data.PendingImport
+import com.example.mymaser.data.PendingImportDao
 import com.example.mymaser.document.LayoutLesson
 import com.example.mymaser.document.after
 import com.example.mymaser.history.EntryWarning
@@ -52,6 +59,7 @@ import com.example.mymaser.records.RecordsSource
 import com.example.mymaser.records.save
 import java.time.LocalDate
 import java.time.ZonedDateTime
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -154,22 +162,22 @@ internal data class ReadOptions(
 }
 
 /** Reads shared, scanned or picked documents into entries for the review sheet. */
-class ImportViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val app = application
-    private val history = HistoryRepository(HistoryDb.getInstance(application).getHistoryDao())
-    private val pendingImports = HistoryDb.getInstance(application).getPendingImportDao()
-    private val source = RecordsSource.getInstance(application)
-    private val changes = RecordChanges.getInstance(application)
-    private val notices = Notices.instance
+class ImportViewModel internal constructor(
+    private val app: Application,
+    private val history: HistoryRepository,
+    private val pendingImports: PendingImportDao,
+    private val source: RecordsSource,
+    private val changes: RecordChanges,
+    private val notices: Notices,
+    client: AiClient,
+    private val documents: DocumentOpener,
+    scope: CoroutineScope
+) : ViewModel(scope) {
 
     /** Emails the daily Gmail check found entries in, not yet reviewed. */
     val pendingEmails: StateFlow<List<PendingImport>> = pendingImports.observePending()
         .stateIn(viewModelScope, WhileShown, emptyList())
-    private val importer = DocumentImporter(GeminiAiClient.getInstance(application)) {
-        application.aiEnabledFlow().first()
-    }
-    private val pdfs = LockedPdfOpener(application)
+    private val importer = DocumentImporter(client) { app.aiEnabledFlow().first() }
 
     private val _state = MutableStateFlow<ImportState>(ImportState.Idle)
     val state: StateFlow<ImportState> = _state.asStateFlow()
@@ -180,7 +188,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
     val prefills: SharedFlow<Prefill> = _prefills.asSharedFlow()
 
     /** Known before the screens that need it open, or they'd first say that it's off. */
-    val aiEnabled: StateFlow<Boolean> = application.aiEnabledFlow()
+    val aiEnabled: StateFlow<Boolean> = app.aiEnabledFlow()
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /**
@@ -238,11 +246,13 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
             if (found.isEmpty()) null else PayslipOffer(found.size, isWanted)
     }
 
-    fun readShare(intent: Intent) = start { readShare(app, intent) }
+    fun readShare(intent: Intent) = read { readShare(app, intent) }
 
     fun readUris(uris: List<Uri>) {
-        if (uris.isNotEmpty()) start { readFiles(app, uris) }
+        if (uris.isNotEmpty()) read { readFiles(app, uris) }
     }
+
+    internal fun read(load: suspend () -> ReadDocuments) = start(load = load)
 
     /** Reads a typed or spoken note offline when possible or its wording is known, else with the model. */
     fun quickAdd(text: String) {
@@ -433,7 +443,7 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         _state.value = ImportState.Reading
         job = viewModelScope.launch {
             val loaded = load()
-            val opened = pdfs.openRedacted(
+            val opened = documents.openRedacted(
                 loaded.inputs,
                 options.readHere,
                 options.allowed,
@@ -531,6 +541,26 @@ class ImportViewModel(application: Application) : AndroidViewModel(application) 
         val aliases = app.nameAliasesFlow().first()
         return withContext(Dispatchers.Default) {
             prepareReview(entries, stored, aliases, ZonedDateTime.now())
+        }
+    }
+
+    companion object {
+        val Factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val db = HistoryDb.getInstance(app)
+                ImportViewModel(
+                    app,
+                    HistoryRepository(db.getHistoryDao()),
+                    db.getPendingImportDao(),
+                    RecordsSource.getInstance(app),
+                    RecordChanges.getInstance(app),
+                    Notices.instance,
+                    GeminiAiClient.getInstance(app),
+                    LockedPdfOpener(app),
+                    mainScope()
+                )
+            }
         }
     }
 }

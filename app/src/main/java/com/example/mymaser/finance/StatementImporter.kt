@@ -10,7 +10,7 @@ import com.example.mymaser.core.dataStore
 import com.example.mymaser.document.PdfBoxUnlocker
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.FinanceDao
-import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.finance.data.FinanceData
 import com.example.mymaser.finance.data.SavedImport
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
@@ -88,7 +88,7 @@ private data class PhoneRead(val pages: StatementImport, val table: StatementTab
  */
 class StatementImporter internal constructor(
     private val app: Application,
-    private val store: FinanceStore,
+    private val store: FinanceData,
     scope: CoroutineScope,
     private val runChange: (suspend () -> Unit) -> Unit
 ) {

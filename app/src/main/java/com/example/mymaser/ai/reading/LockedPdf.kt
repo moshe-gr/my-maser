@@ -275,8 +275,27 @@ private const val OPEN_PDF_HEADER = "Text of a PDF, read on the user's phone:\n"
 internal fun lockedPdfChars(sent: String): Int? = sent.takeIf { it.startsWith(LOCKED_PDF_HEADER) }
     ?.removePrefix(LOCKED_PDF_HEADER)?.removeSuffix(PDF_TEXT_CUT)?.length
 
+/** Makes documents ready to be read, and holds back those that mustn't be sent without asking. */
+interface DocumentOpener {
+    /**
+     * For imports and the Gmail check, which only need amounts, names and dates: message text and
+     * every PDF that has text are redacted as well. With [readHere] off, documents the phone could
+     * read are sent too. With [checkPictures] the phone reads those first, but for the [cleared]
+     * ones, which takes a while, so [onPictures] tells when it begins.
+     */
+    suspend fun openRedacted(
+        inputs: List<AiInput>,
+        readHere: Boolean = true,
+        allowed: Set<AiInput.File> = emptySet(),
+        sendWhole: Set<AiInput.File> = emptySet(),
+        checkPictures: Boolean = false,
+        cleared: Set<AiInput.File> = emptySet(),
+        onPictures: () -> Unit = {}
+    ): Unlocked
+}
+
 /** Opens PDFs with the passwords saved in Settings, off the main thread. */
-class LockedPdfOpener(private val context: Context) {
+class LockedPdfOpener(private val context: Context) : DocumentOpener {
 
     private val unlocker by lazy { PdfBoxUnlocker(context) }
 
@@ -307,20 +326,14 @@ class LockedPdfOpener(private val context: Context) {
         }
     }
 
-    /**
-     * For imports and the Gmail check, which only need amounts, names and dates: message text and
-     * every PDF that has text are redacted as well. With [readHere] off, documents the phone could
-     * read are sent too. With [checkPictures] the phone reads those first, but for the [cleared]
-     * ones, which takes a while, so [onPictures] tells when it begins.
-     */
-    suspend fun openRedacted(
+    override suspend fun openRedacted(
         inputs: List<AiInput>,
-        readHere: Boolean = true,
-        allowed: Set<AiInput.File> = emptySet(),
-        sendWhole: Set<AiInput.File> = emptySet(),
-        checkPictures: Boolean = false,
-        cleared: Set<AiInput.File> = emptySet(),
-        onPictures: () -> Unit = {}
+        readHere: Boolean,
+        allowed: Set<AiInput.File>,
+        sendWhole: Set<AiInput.File>,
+        checkPictures: Boolean,
+        cleared: Set<AiInput.File>,
+        onPictures: () -> Unit
     ): Unlocked {
         val passwords = context.pdfPasswords()
         val basis = context.maserBasisFlow().first()

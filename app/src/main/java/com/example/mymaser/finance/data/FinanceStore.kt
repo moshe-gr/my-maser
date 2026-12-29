@@ -60,12 +60,38 @@ sealed interface BackupRead {
     data object Failed : BackupRead
 }
 
+/** The finance data as the app uses it, which is in memory in tests. */
+interface FinanceData {
+    /** Null until it was opened. */
+    val access: StateFlow<FinanceAccess?>
+
+    /** Goes up when all of the data is replaced, as its ids are then others'. */
+    val dataVersion: Int
+
+    /** Opens the data, or tries again if it couldn't be. */
+    suspend fun open()
+
+    fun isOpen(db: FinanceDb): Boolean
+
+    /** A read of [db] failed, as opening it doesn't check all of it. */
+    suspend fun readFailed(db: FinanceDb, e: SQLException)
+
+    suspend fun export(target: Uri, password: String): Boolean
+
+    suspend fun readBackup(source: Uri, password: String): BackupRead
+
+    /** Returns whether it could be. */
+    suspend fun restore(snapshot: FinanceSnapshot): Boolean
+
+    suspend fun deleteAll()
+}
+
 /** Opens, backs up and deletes the encrypted finance data, whose key is sealed by [keyAlias]. */
 class FinanceStore internal constructor(
     context: Context,
     private val directory: File,
     keyAlias: String
-) {
+) : FinanceData {
 
     private val appContext = context.applicationContext
     private val file = File(directory, "finance.db")
@@ -87,14 +113,11 @@ class FinanceStore internal constructor(
     private val _access = MutableStateFlow<FinanceAccess?>(null)
     private val _dataVersion = AtomicInteger()
 
-    /** Goes up when all of the data is replaced, as its ids are then others'. */
-    val dataVersion: Int get() = _dataVersion.get()
+    override val dataVersion: Int get() = _dataVersion.get()
 
-    /** Null until it was opened. */
-    val access: StateFlow<FinanceAccess?> = _access.asStateFlow()
+    override val access: StateFlow<FinanceAccess?> = _access.asStateFlow()
 
-    /** Opens the data, or tries again if it couldn't be. */
-    suspend fun open() = mutex.withLock {
+    override suspend fun open() = mutex.withLock {
         if (_access.value !is FinanceAccess.Ready) {
             // Published even if whoever asked is gone, or the open database would leak.
             withContext(NonCancellable + Dispatchers.IO) {
@@ -117,10 +140,9 @@ class FinanceStore internal constructor(
         return isTidy
     }
 
-    fun isOpen(db: FinanceDb): Boolean = (_access.value as? FinanceAccess.Ready)?.db === db
+    override fun isOpen(db: FinanceDb): Boolean = (_access.value as? FinanceAccess.Ready)?.db === db
 
-    /** A read of [db] failed, as opening it doesn't check all of it. */
-    suspend fun readFailed(db: FinanceDb, e: SQLException) = mutex.withLock {
+    override suspend fun readFailed(db: FinanceDb, e: SQLException) = mutex.withLock {
         if (!isOpen(db)) return@withLock
         Log.w(TAG, "Couldn't read: ${e.javaClass.simpleName}")
         withContext(NonCancellable + Dispatchers.IO) {
@@ -176,7 +198,7 @@ class FinanceStore internal constructor(
     }
 
     /** Deletes everything, with the key, and starts empty. */
-    suspend fun deleteAll() = mutex.withLock {
+    override suspend fun deleteAll() = mutex.withLock {
         val open = _access.value as? FinanceAccess.Ready
         // Whoever is reading lets go before it's closed.
         _access.value = null
@@ -207,7 +229,7 @@ class FinanceStore internal constructor(
      * Writes a copy of everything to [target], encrypted with [password] instead of this phone's
      * key. Returns whether it's all there.
      */
-    suspend fun export(target: Uri, password: String): Boolean {
+    override suspend fun export(target: Uri, password: String): Boolean {
         val db = (_access.value as? FinanceAccess.Ready)?.db ?: return false
         // Without one SQLCipher wouldn't encrypt at all.
         if (password.isEmpty()) return false
@@ -252,7 +274,7 @@ class FinanceStore internal constructor(
     }
 
     /** Reads a whole backup without changing anything yet. */
-    suspend fun readBackup(source: Uri, password: String): BackupRead =
+    override suspend fun readBackup(source: Uri, password: String): BackupRead =
         withContext(Dispatchers.IO) {
             try {
                 fromOtherApp { appContext.contentResolver.openInputStream(source) }
@@ -304,7 +326,7 @@ class FinanceStore internal constructor(
     }
 
     /** Puts a backup in place of everything here, all or nothing. Returns whether it did. */
-    suspend fun restore(snapshot: FinanceSnapshot): Boolean {
+    override suspend fun restore(snapshot: FinanceSnapshot): Boolean {
         val access = _access.value
         if (access is FinanceAccess.Ready) return replaceAll(access.db, snapshot)
         if (access !is FinanceAccess.Unreadable) return false

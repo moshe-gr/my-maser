@@ -54,8 +54,8 @@ private fun NavDestination?.isOn(screen: ScreenTypes) =
 @Composable
 fun MainScreen(
     navigationViewModel: NavigationViewModel = viewModel(),
-    importViewModel: ImportViewModel = viewModel(),
-    financeViewModel: FinanceViewModel = viewModel(),
+    importViewModel: ImportViewModel = viewModel(factory = ImportViewModel.Factory),
+    financeViewModel: FinanceViewModel = viewModel(factory = FinanceViewModel.Factory),
     homeViewModel: HomeViewModel = viewModel(),
     historyViewModel: HistoryViewModel = viewModel(),
     formViewModel: EntryFormViewModel = viewModel(),

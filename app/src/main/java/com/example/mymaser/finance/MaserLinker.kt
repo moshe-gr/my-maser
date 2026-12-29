@@ -1,9 +1,7 @@
 package com.example.mymaser.finance
 
-import android.content.Context
 import com.example.mymaser.finance.data.DecidedTxns
 import com.example.mymaser.finance.data.FinanceDao
-import com.example.mymaser.finance.data.FinanceStore
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.ruleKey
 import com.example.mymaser.finance.domain.saysNoName
@@ -68,12 +66,4 @@ internal class MaserLinker(
 
     private fun keep(change: suspend (FinanceDao) -> Boolean) =
         keeper.keep(affectsImports = true, change)
-
-    companion object {
-        fun create(context: Context) = MaserLinker(
-            RecordChanges.getInstance(context),
-            ChangeKeeper.getInstance(context),
-            FinanceStore.getInstance(context)::dataVersion
-        )
-    }
 }

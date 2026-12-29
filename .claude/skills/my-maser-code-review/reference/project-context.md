@@ -63,7 +63,7 @@ Tests: `app/src/test` — plain JUnit 4 on the JVM (no Robolectric), fakes for `
 
 **Structure & state**
 - Domain logic lives in **pure top-level functions** that take `now: ZonedDateTime` / `today: LocalDate` / `zone: ZoneId` / `nowMillis` as parameters. Only ViewModels, workers and composables call `ZonedDateTime.now()` / `LocalDate.now()`. New logic that reads the clock internally is untestable and a finding.
-- ViewModels are `AndroidViewModel(app)` (or plain `ViewModel`) created with `by viewModels()` / `viewModel()` — **no factories, no DI**. Repositories/clients are built inside the ViewModel or obtained from a `getInstance(context)` singleton.
+- ViewModels are `AndroidViewModel(app)` (or plain `ViewModel`) created with `by viewModels()` / `viewModel()`, with **no DI library**. Repositories/clients are built inside the ViewModel or obtained from a `getInstance(context)` singleton. `ImportViewModel` and `FinanceViewModel` take theirs, and their scope, through the constructor, so they can be unit-tested; the app creates them with their `Factory`.
 - Singletons: `@Volatile private var instance` + `synchronized` double-checked `getInstance(context)`, storing **`context.applicationContext` only**.
 - Exposed state is `StateFlow` via `stateIn(viewModelScope, SharingStarted.Eagerly | WhileShown (WhileSubscribed(5_000)), initial)`. **`null` means "not loaded yet"** and the UI must not show defaults/empty states for it (e.g. `totalMaser`, `history`, `SettingsState`).
 - DB writes from a ViewModel go through `runChange { }` (`viewModelScope.launch { withContext(NonCancellable) { … } }`) so a started change always lands.
