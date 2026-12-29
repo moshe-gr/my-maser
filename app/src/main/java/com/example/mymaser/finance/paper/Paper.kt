@@ -40,6 +40,9 @@ data class Paper(
 ) {
     val texts: List<String> by lazy { lines.map { line -> line.joinToString(" ") { it.text } } }
 
+    /** Looked for by more than one, and finding it goes over all of the lines. */
+    internal val schedule: FoundSchedule? by lazy { findSchedule() }
+
     val hasHebrew: Boolean get() = texts.any { text -> text.any { it in HEBREW } }
 }
 

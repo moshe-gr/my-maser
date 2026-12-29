@@ -433,7 +433,8 @@ private class StatementReader(
             return
         }
         val near = above.takeLast(SECTION_LINES)
-        val names = near.mapNotNull { it.singleOrNull() }.filterNot(PAGE_NUMBER::matches)
+        val names = near.mapNotNull { it.singleOrNull() }
+            .filterNot { PAGE_NUMBER.matches(it) || PAGE_OF_PAGES.matches(it) }
         // The same titles are those of a table that goes on over the page, unless it's named anew.
         val isContinued = rows.size > sectionStart && names.any(CONTINUED::containsMatchIn)
         if (shown.withoutPage() != titles.withoutPage() || (names.isNotEmpty() && !isContinued)) {

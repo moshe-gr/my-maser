@@ -5,6 +5,7 @@ import com.example.mymaser.document.MIME_PDF
 import com.example.mymaser.document.PdfGlyph
 import com.example.mymaser.document.PdfOpen
 import com.example.mymaser.document.PdfUnlocker
+import com.example.mymaser.document.UNREAD_GLYPH
 import com.example.mymaser.document.cellsOf
 import com.example.mymaser.finance.paper.PayTotals
 import com.example.mymaser.finance.paper.paperOf
@@ -410,6 +411,27 @@ class KnownDocumentsTest {
         assertTrue(looksLikeStatement(listing("הבנק", "יתרה", *days)))
         assertFalse(looksLikeStatement(listing("הבנק", "יתרה", *days.copyOf(7).requireNoNulls())))
         assertFalse(looksLikeStatement(listing("החנות", "תודה", *days)))
+    }
+
+    @Test
+    fun `a day or an amount on a picture counts though a digit of it isn't read`() {
+        fun list(title: String, vararg days: String) = Page().apply {
+            right(1, 40f, 560f, title)
+            days.forEachIndexed { index, day ->
+                val y = 80f + index * 15f
+                right(1, y, 500f, day)
+                right(1, y, 350f, "Shop")
+                right(1, y, 200f, "4#.00")
+            }
+        }.glyphs.map { if (it.text == "#") it.copy(text = UNREAD_GLYPH) else it }
+            .let(::cellsOf)
+
+        val statement = list("Account statement", "0#/12/2026", "1#/12/2026", "2#/1#/2026")
+        assertTrue(looksLikeStatement(statement, isPictured = true))
+        // In a PDF's own text a question mark is one.
+        assertFalse(looksLikeStatement(statement))
+        val receipt = list("Donation receipt", "0#/12/2026")
+        assertFalse(looksLikeStatement(receipt, isPictured = true))
     }
 
     @Test

@@ -255,6 +255,19 @@ data class PaperSource(val table: StatementTable, val documentHash: String)
 internal val StatementTable.canBeCovered: Boolean
     get() = isReadOnPhone || pdfPages in 1..MAX_SCAN_PAGES
 
+/** The same when the pages turned out not to be there to cover, so they aren't offered again. */
+internal fun StatementImport.withoutPages(): StatementImport {
+    fun StatementTable.alone() = copy(pdfPages = 0)
+    return when (this) {
+        is StatementImport.Failed -> copy(source = source?.run { copy(table = table.alone()) })
+        is StatementImport.Columns -> copy(table = table.alone())
+        is StatementImport.Review -> copy(table = table.alone())
+        is StatementImport.LoanReview -> copy(table = table.alone())
+        is StatementImport.PayslipReview -> copy(table = table.alone())
+        else -> this
+    }
+}
+
 /** Null when there's nothing to read again, or it's too late to. */
 internal val StatementImport.source: PaperSource?
     get() = when (this) {
@@ -315,13 +328,40 @@ internal fun StatementImport.Covering.orRead(read: StatementImport?): StatementI
         ?: copy(isUnreadOnPhone = problem == null)
 
 /**
+ * These pages of a PDF for Gemini to read, as the phone read it into [source] and doesn't
+ * understand it as a paper of [kind]. What there is of it all the same, [shown], such as a part of
+ * the rows or a form to fill in, is there to go back to, as of the data at [dataVersion].
+ */
+internal fun StatementImport.Covering.ofUnknownPdf(
+    shown: StatementImport,
+    kind: PaperKind,
+    source: PaperSource,
+    dataVersion: Int
+) = copy(
+    kind = kind,
+    source = source,
+    isUnreadOnPhone = true,
+    isPdf = true,
+    before = shown.takeUnless { it is StatementImport.Failed },
+    dataVersion = dataVersion
+)
+
+/**
  * What to show once Gemini read these pages as [read]. What isn't understood is typed in, as from
- * any other file, but not in place of what the phone did read. When nothing was read it's back to
- * these pages, rather than covering them all again.
+ * any other file, but not in place of what the phone did read and understand. When nothing was read
+ * it's back to these pages, rather than covering them all again.
  */
 internal fun StatementImport.Covering.orSent(read: StatementImport): StatementImport =
-    read.takeIf { if (before == null) !it.isEmpty else it.isUnderstood }
+    read.takeIf { if (before == null || source != null) !it.isEmpty else it.isUnderstood }
         ?: afterProblem(AiError.Failed)
+
+/** An empty form, for the user to fill in what couldn't be read. */
+internal val StatementImport.isForm: Boolean
+    get() = !isEdited && when (this) {
+        is StatementImport.LoanReview -> layout != null
+        is StatementImport.PayslipReview -> layout != null
+        else -> false
+    }
 
 internal fun StatementImport.Covering.afterProblem(problem: AiError) =
     copy(problem = problem, isUnreadOnPhone = false)

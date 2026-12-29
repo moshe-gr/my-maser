@@ -12,7 +12,7 @@ data class StatementTable(
     val mayOverlap: Boolean = isFromPictures,
     /** The pictures were read by the phone, so Gemini may still be asked to. */
     val isReadOnPhone: Boolean = false,
-    /** How many pages the PDF it's from has with text; 0 for anything else, or with a password. */
+    /** How many pages the PDF it's from has; 0 for anything else, or when they can't be drawn. */
     val pdfPages: Int = 0,
     /** Places of the rows whose cells can't be told to be under their own titles. */
     val unplaced: Set<Int> = emptySet(),

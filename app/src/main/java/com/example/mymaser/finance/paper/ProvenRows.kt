@@ -1,6 +1,8 @@
 package com.example.mymaser.finance.paper
 
+import com.example.mymaser.document.UNREADABLE_CELL
 import com.example.mymaser.finance.statement.isDate
+import com.example.mymaser.finance.statement.looksLikeDate
 import com.example.mymaser.finance.statement.parseMoney
 import kotlin.math.abs
 
@@ -16,11 +18,39 @@ private const val ROUNDED = 3L
 /** The balance and two of its parts, and beside them numbers, rates or fees. */
 private val AMOUNTS = 3..10
 
-/** Payments with their columns told by their numbers, and how many dated lines aren't like them. */
-internal class ProvenRows(val rows: List<ScheduleRow>, val others: Int)
+/**
+ * Payments with their columns told by their numbers, and how many lines like a payment aren't like
+ * them. Unless it [isClear], what they have for a balance may be what's owed before each payment.
+ */
+internal class ProvenRows(val rows: List<ScheduleRow>, val others: Int, val isClear: Boolean)
 
-private class DatedLine(val day: String, val amounts: List<PaperCell>) {
+private class DatedLine(val at: Int, val day: String, val amounts: List<PaperCell>) {
     val values = amounts.map { parseMoney(it.text)?.minor ?: 0L }
+}
+
+/** Fewer values beside a day may be what's over the table, or the day the loan was given. */
+private const val MIN_VALUES = 2
+
+/** Whether it's a payment with a day or amounts that may be missing, or can't be read. */
+private fun PaperLine.isLikePayment(): Boolean {
+    val day = firstOrNull { looksLikeDate(it.text.replace(UNREADABLE_CELL, "1")) }
+        ?: firstOrNull { it.text == UNREADABLE_CELL } ?: return false
+    return count { it !== day && (parseMoney(it.text) != null || isUnreadable(it.text)) } >=
+        MIN_VALUES && count { cell -> cell.text.any(Char::isLetter) } <= 1 &&
+        !isTotal()
+}
+
+/**
+ * How many lines like a payment there are between those [at], or right before or after them, where
+ * nothing in the numbers of the others tells that one is missing. Titles may be in between.
+ */
+private fun List<PaperLine>.missedAround(at: List<Int>, known: Set<Int>): Int {
+    fun beside(places: IntProgression) = places.asSequence()
+        .filter { place -> this[place].any { cell -> cell.text.any { it.isDigit() || it == '?' } } }
+        .takeWhile { it in known || this[it].isLikePayment() }
+    val places = beside(at.first() - 1 downTo 0) + beside(at.last() + 1..lastIndex) +
+        (at.first()..at.last()).filter { this[it].isLikePayment() }
+    return places.count { it !in known }
 }
 
 /**
@@ -30,31 +60,48 @@ private class DatedLine(val day: String, val amounts: List<PaperCell>) {
  * than one way does.
  */
 internal fun provenPayments(lines: List<PaperLine>): ProvenRows? {
-    val dated = lines.mapNotNull { line ->
-        val day = line.firstOrNull { isDate(it.text) } ?: return@mapNotNull null
+    val dated = lines.mapIndexedNotNull { at, line ->
+        val day = line.firstOrNull { isDate(it.text) } ?: return@mapIndexedNotNull null
         val amounts = line.filter { it !== day && parseMoney(it.text) != null }
-        DatedLine(day.text, amounts).takeIf { amounts.size in AMOUNTS }
+        DatedLine(at, day.text, amounts).takeIf { amounts.size in AMOUNTS }
     }
     // Lines with an empty cell would have the others under wrong columns.
     val usual = dated.groupingBy { it.amounts.size }.eachCount().maxByOrNull { it.value }?.key
     val rows = dated.filter { it.amounts.size == usual }
     val others = dated.size - rows.size
     if (rows.size < MIN_PROVEN_PAYMENTS || others * ROWS_PER_OTHER > rows.size) return null
-    val columns = columnsOf(rows.map { it.values }) ?: return null
+    val ways = columnsOf(rows.map { it.values })
+    val clear = ways.filter { columns ->
+        isLeftAfter(rows.map { it.values[columns.getValue(ScheduleColumn.Balance)] })
+    }
+    val columns = (if (clear.isEmpty()) ways.firstOrNull() else clear.singleOrNull()) ?: return null
     return ProvenRows(
         rows.map { row ->
             columns.mapValues { [_, index] -> row.amounts[index].text } +
                 (ScheduleColumn.Day to row.day)
         },
-        others
+        others + lines.missedAround(rows.map { it.at }, dated.map { it.at }.toSet()),
+        isClear = clear.isNotEmpty()
     )
+}
+
+/**
+ * Whether [balances] are surely what's left after each payment. When the principal is the same each
+ * time, what was owed before it goes down just so, and only the last payment tells: nothing is left
+ * after it.
+ */
+private fun isLeftAfter(balances: List<Long>): Boolean {
+    val paidOff = balances.zipWithNext { one, next -> one - next }
+    return balances.last() <= ROUNDED ||
+        !paidOff.zipWithNext().all { [one, next] -> isNear(one, next) }
 }
 
 private fun isNear(one: Long, other: Long) = abs(one - other) <= ROUNDED
 
-private fun columnsOf(rows: List<List<Long>>): Map<ScheduleColumn, Int>? {
+/** Each way in which all of [rows] agree. */
+private fun columnsOf(rows: List<List<Long>>): List<Map<ScheduleColumn, Int>> {
     val indices = rows.first().indices
-    val ways = indices.filter { index -> isPaidOff(rows.map { it[index] }) }.flatMap { balance ->
+    return indices.filter { index -> isPaidOff(rows.map { it[index] }) }.flatMap { balance ->
         val paidOff = rows.zipWithNext { one, next -> one[balance] - next[balance] }
         // What the first one paid off isn't known, as nothing is printed before it.
         val paid = rows.drop(1)
@@ -80,7 +127,6 @@ private fun columnsOf(rows: List<List<Long>>): Map<ScheduleColumn, Int>? {
                 .ifEmpty { listOf(found) }
         }
     }
-    return ways.singleOrNull()
 }
 
 /** Whether [balances] only go down. Nothing is paid off at first when only interest is paid. */

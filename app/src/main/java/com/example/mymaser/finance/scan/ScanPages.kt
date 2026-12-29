@@ -51,15 +51,23 @@ internal fun scanPages(
     parts: List<ByteArray>,
     areShrunk: Boolean = false,
     checkActive: () -> Unit = {}
-): ScannedPages {
-    if (isPdf(parts.first())) return pdfPages(parts.first(), checkActive)
-    if (areShrunk) return ScannedPages.Pages(parts.map(::ScanPage))
-    return ScannedPages.Pages(
-        parts.map {
-            checkActive()
-            ScanPage(it).shrunk() ?: return ScannedPages.Unreadable
-        }
-    )
+): ScannedPages = try {
+    when {
+        isPdf(parts.first()) -> pdfPages(parts.first(), checkActive)
+        areShrunk -> ScannedPages.Pages(parts.map(::ScanPage))
+        else -> photoPages(parts, checkActive)
+    }
+} catch (_: OutOfMemoryError) {
+    // A page is by far the largest thing in memory, and nothing of it is kept.
+    ScannedPages.Unreadable
+}
+
+private fun photoPages(photos: List<ByteArray>, checkActive: () -> Unit): ScannedPages {
+    val pages = photos.map {
+        checkActive()
+        ScanPage(it).shrunk() ?: return ScannedPages.Unreadable
+    }
+    return ScannedPages.Pages(pages)
 }
 
 private fun pdfPages(pdf: ByteArray, checkActive: () -> Unit): ScannedPages = try {

@@ -205,6 +205,47 @@ class StatementImportTest {
     }
 
     @Test
+    fun `what was read of a PDF that isn't understood is there to go back to`() {
+        val source = PaperSource(StatementTable(emptyList(), pdfPages = 1), "hash")
+        val partly = review(listOf(row("Shop")))
+        val form = StatementImport.LoanReview(
+            source.table,
+            "hash",
+            LoanPaperKind.Balance,
+            emptyList(),
+            layout = "xxx | 99"
+        )
+        listOf(partly, form).forEach { shown ->
+            val asked = pages.ofUnknownPdf(shown, PaperKind.Loan, source, dataVersion = 3)
+            assertEquals(shown to 3, asked.before to asked.dataVersion)
+            assertTrue(asked.isPdf && asked.isUnreadOnPhone)
+            assertEquals(shown, asked.afterProblem(AiError.Network).before)
+            // The phone didn't understand it either, so Gemini's reading is no worse.
+            assertEquals(form, asked.orSent(form))
+        }
+        assertTrue(form.isForm)
+        assertFalse(partly.isForm || form.choosing(LoanPaperKind.Terms).isForm)
+        val failed = StatementImport.Failed(StatementRead.Reason.Unknown, source = source)
+        assertNull(pages.ofUnknownPdf(failed, PaperKind.Loan, source, 3).before)
+    }
+
+    @Test
+    fun `pages that can't be drawn aren't offered again`() {
+        val table = StatementTable(emptyList(), pdfPages = 2)
+        val source = PaperSource(table, "hash")
+        listOf(
+            review(listOf(row("Shop"))).copy(table = table),
+            columns.copy(table = table),
+            StatementImport.LoanReview(table, "hash", LoanPaperKind.Balance, emptyList()),
+            StatementImport.PayslipReview(table, "hash", PayslipDraft(currency = "ILS")),
+            StatementImport.Failed(StatementRead.Reason.Unknown, source = source)
+        ).forEach { shown ->
+            assertTrue(shown.source!!.table.canBeCovered)
+            assertFalse(shown.withoutPages().source!!.table.canBeCovered)
+        }
+    }
+
+    @Test
     fun `reading again asks first once the user did anything`() {
         val shown = review(listOf(row("Shop")))
         assertFalse(shown.isEdited || columns.isEdited)

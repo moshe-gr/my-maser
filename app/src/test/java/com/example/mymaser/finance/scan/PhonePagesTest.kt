@@ -59,6 +59,48 @@ class PhonePagesTest {
     }
 
     @Test
+    fun `a file that can't be read leaves the others read, by models opened once`() {
+        val opened = mutableListOf<NoText>()
+
+        fun each(vararg pages: Int, fail: (Int) -> Unit = {}): List<Boolean> = runBlocking {
+            glyphsOfEach(
+                open = { NoText().also { opened += it } },
+                files = pages.toList(),
+                pagesOf = { count ->
+                    fail(count)
+                    List(count) { page }.ifEmpty { null }
+                },
+                toGray = { it },
+                onFailure = { failures += it }
+            )
+        }.map { it != null }
+
+        assertEquals(listOf(true, false, true), each(1, 0, 2))
+        assertTrue(opened.single().isClosed)
+        assertEquals(
+            listOf(true, false, true),
+            each(1, 3, 2) { if (it == 3) throw OutOfMemoryError() }
+        )
+        assertEquals(1, failures.size)
+        // Those past what the phone has time for, together and not each.
+        assertEquals(
+            listOf(true, false, true, false),
+            each(MAX_SCAN_PAGES - 1, 2, 1, 1)
+        )
+        assertEquals(
+            listOf(null, null),
+            runBlocking {
+                glyphsOfEach<NoText, Int, GrayImage>(
+                    { throw OutOfMemoryError() },
+                    listOf(1, 1),
+                    { listOf(page) },
+                    { it }
+                )
+            }
+        )
+    }
+
+    @Test
     fun `each page is told as it comes`() {
         val told = mutableListOf<Int>()
         val models = NoText()

@@ -1,5 +1,6 @@
 package com.example.mymaser.finance.paper
 
+import com.example.mymaser.ai.reading.LABELS_PROMPT
 import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.withoutLongNumbers
@@ -51,6 +52,19 @@ class PayPaperTest {
             assertEquals(PayTotals(235_000, 150_000, 85_000), read.totals)
             assertFalse(read.hasMore)
         }
+    }
+
+    @Test
+    fun `what Gemini is told to call a payslip's amounts is what's understood`() {
+        val names = listOf("שכר ברוטו", "נטו לתשלום", "מס הכנסה", "ביטוח לאומי", "מס בריאות")
+        val told = LABELS_PROMPT.replace(Regex("\\s+"), " ")
+        names.forEach { assertTrue(it, it in told) }
+        val rows = names.mapIndexed { index, name -> "$name | ${9 - index},000.00" }
+        val read = readPayslip(pictured("תלוש שכר", *rows.toTypedArray()))!!
+        assertEquals(
+            listOf(900_000L, 800_000L, 700_000L, 600_000L, 500_000L),
+            with(read) { listOf(gross, net, incomeTax, nationalInsurance, healthTax) }
+        )
     }
 
     @Test

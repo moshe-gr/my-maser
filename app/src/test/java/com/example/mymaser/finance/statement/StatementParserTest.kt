@@ -788,6 +788,11 @@ class StatementParserTest {
             read("IL62 0108 0000 0009 9999 999 | (IBAN) מספר זה\"ב", account)
         )
         assertEquals("הפועלים" to "8901", read("בנק הפועלים", "חשבון | 12-345-678901", IBAN))
+        val other = "IL880990000000099999999"
+        // A bank whose code isn't known has no name here, and its account is told all the same.
+        assertEquals(null to "9999", read("$other | זה\"ב"))
+        assertEquals("Leumi", ibanOwnerIn(listOf("IBAN $IBAN", "Balance"))!!.bank)
+        assertEquals("לאומי", ibanOwnerIn(listOf("IBAN $IBAN", "יתרה"))!!.bank)
         // Another digit, or two accounts, tell nothing.
         assertEquals(null to null, read("IL62 0108 0000 0009 9999 998 | זה\"ב"))
         assertEquals(null to null, read("$IBAN | זה\"ב", "IL89 0108 0000 0009 9999 998"))
@@ -1302,23 +1307,28 @@ class StatementParserTest {
     @Test
     fun theNumberOfThePageBesideTheTitlesMakesNoOtherTable() {
         val title = "תאריך | בית עסק | סכום חיוב | הערות"
-        val read = parse(
-            table(
-                "עסקות בחו\"ל",
-                title,
-                "01/12/2026 | מלון | 10.00 |",
-                "סה\"כ | | 10.00 |",
-                "עסקות בארץ",
-                title,
-                "02/12/2026 | מכולת | 50.00 | .",
-                "עסקות בארץ - המשך",
-                "$title | 2 מתוך 3",
-                "03/12/2026 | קפה | 15.00 | הוראת קבע |",
-                "סה\"כ | | 65.00 | |"
+        listOf(
+            arrayOf("עסקות בארץ - המשך", "$title | 2 מתוך 3"),
+            // On a line of its own, it's no name of another table either.
+            arrayOf("2 מתוך 3", title)
+        ).forEach { nextPage ->
+            val read = parse(
+                table(
+                    "עסקות בחו\"ל",
+                    title,
+                    "01/12/2026 | מלון | 10.00 |",
+                    "סה\"כ | | 10.00 |",
+                    "עסקות בארץ",
+                    title,
+                    "02/12/2026 | מכולת | 50.00 | .",
+                    *nextPage,
+                    "03/12/2026 | קפה | 15.00 | הוראת קבע |",
+                    "סה\"כ | | 65.00 | |"
+                )
             )
-        )
-        assertEquals(SumCheck.AddsUp, read.sums)
-        assertEquals(listOf("", "", "הוראת קבע"), read.rows.map { it.details })
+            assertEquals(SumCheck.AddsUp, read.sums)
+            assertEquals(listOf("", "", "הוראת קבע"), read.rows.map { it.details })
+        }
     }
 
     @Test

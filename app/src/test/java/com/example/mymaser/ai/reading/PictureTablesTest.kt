@@ -61,4 +61,16 @@ class PictureTablesTest {
             assertFalse("Leave out what they cover" in covered)
         }
     }
+
+    @Test
+    fun `Gemini is told not to call two things by one name`() {
+        val told = LABELS_PROMPT.replace(Regex("\\s+"), " ")
+        listOf(
+            "Never give one name to two different things",
+            "נטו לתשלום (net pay) for what's paid out in the end",
+            "מספר תשלומים (number of payments) for all of the loan's and not those left",
+            // Or the same loan would be there twice.
+            "When only a sentence states one of these"
+        ).forEach { assertTrue(it, it in told) }
+    }
 }

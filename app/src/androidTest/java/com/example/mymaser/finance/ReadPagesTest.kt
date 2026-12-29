@@ -77,7 +77,10 @@ class ReadPagesTest {
             listOf("תאריך", "10/01/2026"),
             listOf("סכום", "180.00")
         )
-        assertEquals(true, looksLikeStatement(assets, page(loan).picture))
-        assertEquals(false, looksLikeStatement(assets, page(receipt).picture))
+        val noPicture = byteArrayOf(1, 2, 3)
+        assertEquals(
+            listOf(true, false, null),
+            looksLikeStatement(assets, listOf(page(loan).picture, page(receipt).picture, noPicture))
+        )
     }
 }

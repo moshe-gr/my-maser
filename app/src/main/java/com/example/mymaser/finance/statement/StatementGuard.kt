@@ -1,6 +1,7 @@
 package com.example.mymaser.finance.statement
 
 import com.example.mymaser.document.PdfCell
+import com.example.mymaser.document.UNREADABLE_CELL
 import com.example.mymaser.finance.paper.looksLikeLoan
 import com.example.mymaser.finance.paper.paperOf
 
@@ -43,13 +44,21 @@ private val TELLING_COLUMNS = setOf(
     StatementColumn.Credit
 )
 
+/** `1?/0?/2026` as a day that it may be, and `1?0.00` as an amount. */
+private fun withAnyDigits(text: String): String = text.replace(UNREADABLE_CELL, "1")
+
 /**
  * Whether a PDF is a statement of a bank, a card or a loan, which must not be sent anywhere unasked.
  * Errs on the side of yes for a page that lists transactions, days in any form: missing a statement is worse
  * than asking once too often. With [isPart], [cells] are only the start of a page, where the least
- * sign of one is enough.
+ * sign of one is enough. With [isPictured] they were read off a picture, where any digit may be a
+ * "?", and a day or an amount is one all the same.
  */
-fun looksLikeStatement(cells: List<PdfCell>, isPart: Boolean = false): Boolean {
+fun looksLikeStatement(
+    cells: List<PdfCell>,
+    isPart: Boolean = false,
+    isPictured: Boolean = false
+): Boolean {
     // Two amounts under one title are none in the table, so the lines as printed count too.
     val printed = printedLines(cells).map { line -> line.map { it.text } }
     val tables = listOf(pdfTable(cells).rows, printed)
@@ -60,7 +69,7 @@ fun looksLikeStatement(cells: List<PdfCell>, isPart: Boolean = false): Boolean {
         }
     }
     val listed = tables.maxOf { rows ->
-        rows.count { row ->
+        rows.map { if (isPictured) it.map(::withAnyDigits) else it }.count { row ->
             row.any(::looksLikeDate) && row.any { !looksLikeDate(it) && isPrintedAmount(it) }
         }
     }

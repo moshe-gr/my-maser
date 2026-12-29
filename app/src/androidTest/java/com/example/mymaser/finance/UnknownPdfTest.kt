@@ -3,12 +3,16 @@ package com.example.mymaser.finance
 import android.app.Application
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import androidx.datastore.preferences.core.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.mymaser.core.dataStore
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceStore
 import com.example.mymaser.finance.paper.LoanPaperKind
 import com.example.mymaser.finance.paper.PaperKind
+import com.example.mymaser.preferences.SettingsKeys
+import com.example.mymaser.preferences.aiEnabledFlow
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.KeyStore
@@ -80,12 +84,39 @@ class UnknownPdfTest {
         }
     }
 
+    /** As [isOn], and then as it was. */
+    private suspend fun withAi(isOn: Boolean, test: suspend () -> Unit) {
+        val before = context.aiEnabledFlow().first()
+        context.dataStore.edit { it[SettingsKeys.AI_ENABLED] = isOn }
+        try {
+            test()
+        } finally {
+            context.dataStore.edit { it[SettingsKeys.AI_ENABLED] = before }
+        }
+    }
+
+    private fun letter() = pdf(
+        listOf(listOf("Your new loan")) +
+            List(6) { listOf("Interest clause ${'A' + it}", "as agreed", "in the branch") }
+    )
+
     @Test
     fun aPdfThePhoneDoesntUnderstandIsThereToCover() = runBlocking {
-        val file = pdf(
-            listOf(listOf("Your new loan")) +
-                List(6) { listOf("Interest clause ${'A' + it}", "as agreed", "in the branch") }
-        )
+        withAi(isOn = true) { assertAsksToCover() }
+    }
+
+    @Test
+    fun withoutGeminiWhatThePhoneReadComesFirst() = runBlocking {
+        withAi(isOn = false) {
+            val file = letter()
+            val shown = shown { importer.add(listOf(suspend { file })) }
+            assertFalse(shown is StatementImport.Covering)
+            assertTrue(shown { importer.useGemini() } is StatementImport.Covering)
+        }
+    }
+
+    private suspend fun assertAsksToCover() {
+        val file = letter()
         val shown = shown { importer.add(listOf(suspend { file })) } as StatementImport.Covering
         assertTrue(shown.isPdf)
         assertTrue(shown.isUnreadOnPhone)

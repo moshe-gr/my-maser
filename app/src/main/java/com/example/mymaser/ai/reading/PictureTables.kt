@@ -71,16 +71,19 @@ checks the sums afterwards. The pages are often in Hebrew. Return its lines as J
   in anything.
 - Only labels and titles may be worded otherwise, as the program knows these names alone. When one
   surely means the same as a name here, write that name instead, in the paper's language. When it
-  means none of them, or may mean something else, copy it as printed.
+  means none of them, or may mean something else, copy it as printed. Never give one name to two
+  different things: when the paper prints a name of these itself, that's the one, and when two of
+  its labels could each be it, copy both as printed.
   Titles of a loan's table of payments: תאריך תשלום (payment date), קרן (principal), ריבית (interest),
   הצמדה (linkage), סכום תשלום (payment amount), יתרה (balance) for what's left after the payment.
   Labels of a loan: סכום ההלוואה (loan amount), שיעור ריבית (interest rate) for the yearly one without
-  the costs, מספר תשלומים (number of payments), תשלום חודשי (monthly payment), תאריך תשלום ראשון
-  (first payment date), יתרה לסילוק (payoff amount), סוג הצמדה (linkage).
-  Labels of a payslip: שכר ברוטו (gross pay), נטו לתשלום (net pay), מס הכנסה (income tax),
-  ביטוח לאומי (national insurance), מס בריאות (health tax).
-- When a sentence states one of these, such as the sum that was lent, give it a row of its own: the
-  name, and the value copied as printed.
+  the costs, מספר תשלומים (number of payments) for all of the loan's and not those left, תשלום חודשי
+  (monthly payment), תאריך תשלום ראשון (first payment date), יתרה לסילוק (payoff amount), סוג הצמדה
+  (linkage).
+  Labels of a payslip: שכר ברוטו (gross pay), נטו לתשלום (net pay) for what's paid out in the end,
+  מס הכנסה (income tax), ביטוח לאומי (national insurance), מס בריאות (health tax).
+- When only a sentence states one of these, such as the sum that was lent, and no label or table on
+  the pages does, give it a row of its own: the name, and the value copied as printed.
 - Never guess. If a cell, or even one digit of it, can't be read for certain, the cell is "$UNREADABLE_CELL".
 - Pictures may overlap: when the last lines of one are the same part of the paper as the first lines
   of the next, copy them once.
