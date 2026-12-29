@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -187,7 +189,14 @@ fun ImportReviewSheet(
             when (state) {
                 ImportState.Idle -> Unit
 
-                ImportState.Reading -> progress?.let { ReadingSteps(it, onStop = onDismiss) }
+                // With large letters it's longer than a small screen, and Stop comes last.
+                ImportState.Reading -> progress?.let {
+                    ReadingSteps(
+                        it,
+                        onStop = onDismiss,
+                        modifier = Modifier.verticalScroll(rememberScrollState())
+                    )
+                }
 
                 is ImportState.Empty -> Message(
                     text = stringResource(R.string.import_nothing_found).takeIf {
