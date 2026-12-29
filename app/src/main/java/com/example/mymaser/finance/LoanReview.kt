@@ -80,6 +80,9 @@ data class LoanDraft(
         LoanPaperKind.Terms -> calculatedPlan()
     }
 
+    /** Whether payments after [today] are missing in between, which those that are here don't tell. */
+    fun hasGap(today: LocalDate): Boolean = printedPlan()?.hasGapAfter(today) == true
+
     private fun printedPlan(): LoanSchedule? {
         val printed = schedule ?: return null
         val payments = printed.payments.map { one ->
@@ -210,24 +213,28 @@ internal fun List<LoanDraft>.matchedWith(holdings: List<Holding>): List<LoanDraf
     }
 }
 
-/** One part in so many may be the interest since the last payment. */
+/** One part in so many may be the interest since the last payment, or rounding. */
 private const val AGREES_WITHIN = 100
 
 /**
- * Whether its schedule has it owing something else than the paper says, about [day]. A payment of
- * about then may be in the balance or not.
+ * Whether its schedule has it owing something else than the paper says, about [day], with or
+ * without the interest and fees it has apart. A payment of about then may be in the balance or not.
  */
 private fun ReadLoan.isAtOdds(day: LocalDate): Boolean {
-    val owed = balance ?: return false
+    val owed = listOfNotNull(balance ?: return false, principal)
     val payments = schedule?.payments ?: return false
-    val left = listOf(schedule.opening) + payments.map { it.balance }
+    // Each with the interest until the next payment, which is more when it's for a quarter.
+    val left = (listOf(schedule.opening) + payments.map { it.balance })
+        .zip(payments.map { it.interest } + 0L)
     val near = if (payments.any { it.day == null }) {
         left
     } else {
         val paid = payments.count { it.day != null && it.day <= day }
         left.subList(maxOf(paid - 1, 0), minOf(paid + 2, left.size))
     }
-    return near.none { abs(it - owed) <= maxOf(it, owed) / AGREES_WITHIN }
+    return near.none { [balance, interest] ->
+        owed.any { abs(balance - it) <= maxOf(maxOf(balance, it) / AGREES_WITHIN, interest) }
+    }
 }
 
 /**

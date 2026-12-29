@@ -419,6 +419,57 @@ class LoanOutlookTest {
     }
 
     @Test
+    fun `every other payment missing is told by what's owed`() {
+        val whole = schedule(1, isCalculated = false)
+        val today = LocalDate.of(2027, 6, 15)
+        val lacking =
+            LoanSchedule(whole.plan, whole.payments.filterIndexed { at, _ -> at % 2 == 0 })
+        // By its days alone it's paid every other month.
+        assertEquals(2, lacking.monthsApart)
+        val loan = followed(lacking, today)
+        assertTrue(loan.hasGap)
+        assertNull(loan.interestLeft)
+        assertNull(loan.interestThisYear)
+        // A few agorot more than was paid are only rounding.
+        val rounded = printed(
+            300_000,
+            longArrayOf(101_000, 1_000, 200_000),
+            longArrayOf(101_000, 1_000, 99_999),
+            longArrayOf(101_000, 1_000, 0)
+        )
+        assertEquals(3_000L, followed(rounded).interestLeft)
+    }
+
+    @Test
+    fun `of two steps as common the shorter one tells what's missing`() {
+        val rows = printed(
+            300_000,
+            longArrayOf(3_000, 3_000, 300_000),
+            longArrayOf(3_000, 3_000, 300_000),
+            longArrayOf(3_000, 3_000, 300_000),
+            longArrayOf(153_000, 3_000, 150_000),
+            longArrayOf(153_000, 3_000, 0)
+        )
+        val lacking =
+            LoanSchedule(rows.plan, rows.payments.filterIndexed { at, _ -> at !in 1..2 })
+        assertEquals(1, lacking.monthsApart)
+        assertTrue(followed(lacking).hasGap)
+    }
+
+    @Test(timeout = 5_000)
+    fun `a last payment by a misread number, millions of years ahead, takes no time`() {
+        val whole = schedule(1, isCalculated = false)
+        val last = whole.payments.last()
+        val far = last.copy(day = whole.payments.first().day.plusMonths(2_000_000_000))
+        val lacking = LoanSchedule(whole.plan, whole.payments.dropLast(1) + far)
+        val loan = followed(lacking, LocalDate.of(2027, 6, 15))
+        assertTrue(loan.hasGap)
+        assertEquals(254_385L, loan.interestThisYear)
+        // The one of December is missing.
+        assertNull(followed(lacking, LocalDate.of(2027, 12, 31)).interestThisYear)
+    }
+
+    @Test
     fun `a loan said to be linked beside its schedule is an estimate too`() {
         val plan = schedule(1, isCalculated = false)
         assertFalse(followed(plan).isEstimate)

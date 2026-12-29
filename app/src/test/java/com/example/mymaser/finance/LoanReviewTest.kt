@@ -256,6 +256,132 @@ class LoanReviewTest {
     }
 
     @Test
+    fun `a balance is held against the schedule on the paper's own day`() {
+        fun isAtOdds(owed: String) = readLoans(
+            rows(
+                "דוח יתרות משכנתא",
+                "יתרות ליום 15/12/2026",
+                "מסלול | יתרה לסילוק | ריבית",
+                "קבועה לא צמודה | $owed | 4.25%",
+                "פריים | 20,000.00 | 5.5%",
+                "לוח סילוקין - קבועה לא צמודה",
+                "תאריך | תשלום | קרן | ריבית | יתרה",
+                "10/12/2026 | 1,030.00 | 1,000.00 | 30.00 | 10,000.00",
+                "10/01/2027 | 1,020.00 | 1,000.00 | 20.00 | 9,000.00",
+                "10/02/2027 | 1,010.00 | 1,000.00 | 10.00 | 8,000.00",
+                "10/03/2027 | 1,010.00 | 1,000.00 | 10.00 | 7,000.00",
+                "10/04/2027 | 1,010.00 | 1,000.00 | 10.00 | 6,000.00"
+            ).paper
+        )!!.comparedOn(LocalDate.of(2027, 4, 15)).hasOtherBalances
+        assertFalse(isAtOdds("10,000.00"))
+        assertTrue(isAtOdds("6,000.00"))
+    }
+
+    @Test
+    fun `a balance may be after any payment of a schedule without days`() {
+        fun read(owed: String) = readLoans(
+            rows(
+                "דוח יתרות משכנתא",
+                "מסלול | יתרה לסילוק | ריבית",
+                "קבועה לא צמודה | $owed | 4.25%",
+                "פריים | 23,000.00 | 5.5%",
+                "סה\"כ | 30,000.00 |",
+                "לוח סילוקין - קבועה לא צמודה",
+                "מס' תשלום | תשלום | קרן | ריבית | יתרה",
+                "1 | 1,030.00 | 1,000.00 | 30.00 | 10,000.00",
+                "2 | 1,020.00 | 1,000.00 | 20.00 | 9,000.00",
+                "3 | 1,010.00 | 1,000.00 | 10.00 | 8,000.00",
+                "4 | 1,010.00 | 1,000.00 | 10.00 | 7,000.00"
+            ).paper
+        )!!.also { assertEquals(4, it.loans.first().schedule?.payments?.size) }
+            .comparedOn(TODAY)
+        assertEquals(3_000_000L to false, read("7,000.00").let { it.total to it.hasOtherBalances })
+        assertEquals(null to true, read("5,000.00").let { it.total to it.hasOtherBalances })
+    }
+
+    @Test
+    fun `interest and a fee for paying early aren't another balance`() {
+        fun read(titles: String, fixed: String, prime: String, total: String) = readLoans(
+            rows(
+                "דוח יתרות משכנתא",
+                "יתרות ליום 15/12/2026",
+                titles,
+                "קבועה לא צמודה | 4.25% | $fixed",
+                "פריים | 5.5% | $prime",
+                "סה\"כ | | $total",
+                "לוח סילוקין - קבועה לא צמודה",
+                "תאריך | תשלום | קרן | ריבית | יתרה",
+                "10/12/2026 | 2,520.00 | 1,100.00 | 1,420.00 | 400,000.00",
+                "10/01/2027 | 2,517.00 | 1,100.00 | 1,417.00 | 398,900.00",
+                "10/02/2027 | 2,513.00 | 1,100.00 | 1,413.00 | 397,800.00"
+            ).paper
+        )!!.also { assertEquals(3, it.loans.first().schedule?.payments?.size) }
+            .comparedOn(TODAY)
+        val fee = read(
+            "מסלול | ריבית | יתרת קרן | עמלת פירעון מוקדם | סה\"כ",
+            "400,000.00 | 12,000.00 | 412,000.00",
+            "200,000.00 | 0.00 | 200,000.00",
+            "600,000.00 | 12,000.00 | 612,000.00"
+        )
+        // All of it is still what's owed.
+        assertEquals(41_200_000L, fee.loans.first().balance)
+        assertEquals(61_200_000L to false, fee.total to fee.hasOtherBalances)
+        // What an index added is of the loan itself, so without it the schedule isn't right.
+        val linked = read(
+            "מסלול | ריבית | יתרת קרן | הפרשי הצמדה | סה\"כ",
+            "400,000.00 | 12,000.00 | 412,000.00",
+            "200,000.00 | 0.00 | 200,000.00",
+            "600,000.00 | 12,000.00 | 612,000.00"
+        )
+        assertEquals(41_200_000L, linked.loans.first().balance)
+        assertEquals(null to true, linked.total to linked.hasOtherBalances)
+    }
+
+    @Test
+    fun `the interest of most of a quarter isn't another balance`() {
+        fun isAtOdds(owed: String) = readLoans(
+            rows(
+                "דוח יתרות משכנתא",
+                "יתרות ליום 08/12/2026",
+                "מסלול | יתרה לסילוק | ריבית",
+                "קבועה לא צמודה | $owed | 6%",
+                "פריים | 200,000.00 | 5.5%",
+                "לוח סילוקין - קבועה לא צמודה",
+                "תאריך | תשלום | קרן | ריבית | יתרה",
+                "10/06/2026 | 1,500.00 | 0.00 | 1,500.00 | 100,000.00",
+                "10/09/2026 | 1,500.00 | 0.00 | 1,500.00 | 100,000.00",
+                "10/12/2026 | 1,500.00 | 0.00 | 1,500.00 | 100,000.00",
+                "10/03/2027 | 51,500.00 | 50,000.00 | 1,500.00 | 50,000.00",
+                "10/06/2027 | 50,750.00 | 50,000.00 | 750.00 | 0.00"
+            ).paper
+        )!!.also { assertEquals(5, it.loans.first().schedule?.payments?.size) }
+            .comparedOn(TODAY).hasOtherBalances
+        assertFalse(isAtOdds("101,480.00"))
+        assertTrue(isAtOdds("101,600.00"))
+    }
+
+    @Test
+    fun `a schedule that adds up may still lack a payment of interest alone`() {
+        fun draft(vararg months: Int) = drafts(
+            rows(
+                "לוח סילוקין להלוואה",
+                "תאריך | תשלום | קרן | ריבית | יתרה",
+                *months.map { "10/%02d/2027 | 10.00 | 0.00 | 10.00 | 2,000.00".format(it) }
+                    .toTypedArray(),
+                "10/05/2027 | 1,010.00 | 1,000.00 | 10.00 | 1,000.00",
+                "10/06/2027 | 1,005.00 | 1,000.00 | 5.00 | 0.00"
+            )
+        ).single()
+        val [whole, lacking] = listOf(draft(1, 2, 3, 4), draft(1, 2, 4))
+        listOf(whole, lacking).forEach {
+            assertEquals(ScheduleCheck.AddsUp, it.schedule?.check)
+        }
+        assertEquals(false to true, whole.hasGap(TODAY) to lacking.hasGap(TODAY))
+        // What was before today changes nothing of what's ahead.
+        assertFalse(lacking.hasGap(LocalDate.of(2027, 4, 15)))
+    }
+
+    @Test
     fun `terms wait until it's said what the total is`() {
         val draft = drafts(
             rows(

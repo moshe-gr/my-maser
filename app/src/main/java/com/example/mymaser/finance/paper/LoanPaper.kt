@@ -86,7 +86,9 @@ data class ReadLoan(
     /** Of the last payment. */
     val lastDay: LocalDate? = null,
     /** When its interest is next set again. */
-    val nextRateDay: LocalDate? = null
+    val nextRateDay: LocalDate? = null,
+    /** What a schedule has of [balance], when that has the interest until its day or a fee in it. */
+    val principal: Long? = null
 )
 
 data class ReadLoans(
@@ -486,6 +488,8 @@ internal class FoundSchedule(
     val heading: String = "",
     val name: String? = null,
     val lastDigits: String? = null,
+    /** An index added to its payments, and it's not only that there's a column for it. */
+    val hasLinkage: Boolean = isLinked,
     /** One for each of several loans, when all of them can be told apart. [read] is null then. */
     val several: List<LabeledSchedule> = emptyList()
 )
@@ -661,6 +665,7 @@ private fun Paper.titledSchedule(): FoundSchedule? {
         heading = own.first().heading,
         name = own.first().name,
         lastDigits = own.first().lastDigits,
+        hasLinkage = isLinked(own),
         several = several
     )
 }
@@ -955,10 +960,12 @@ internal fun loanOf(found: List<LabeledLoan>, order: DateOrder): ReadLoan {
     val balance = found.filter { it.field == LoanField.Balance }.minByOrNull { it.rank }
     val values = found.map { it.field }.distinct()
         .mapNotNull { field -> text(field)?.let { field to it } }.toMap()
+    val owed = owedBy(values, isPrincipal = balance?.rank in PRINCIPAL_RANKS)
     return ReadLoan(
         name = text(LoanField.Name)?.let(::loanNameIn),
         lastDigits = text(LoanField.Number)?.let(::digitsOf),
-        balance = owedBy(values, isPrincipal = balance?.rank in PRINCIPAL_RANKS),
+        balance = owed?.all,
+        principal = owed?.principal,
         yearlyRate = text(LoanField.Rate)?.let(::rateIn),
         payment = money(LoanField.Payment)?.takeIf { it > 0 },
         isLinked = listOf(LoanField.Name, LoanField.Rate, LoanField.Linkage)
@@ -1166,7 +1173,8 @@ internal fun Paper.loansWith(payments: FoundSchedule?): ReadLoans? {
                     payments.lastDigits,
                     payments.heading,
                     // What the paper says of others isn't of this one.
-                    isLinked = isLinked(payments.name ?: payments.heading)
+                    isLinked = payments.hasLinkage ||
+                        isLinked(payments.name ?: payments.heading)
                 )
             }
         )
@@ -1180,7 +1188,9 @@ internal fun Paper.loansWith(payments: FoundSchedule?): ReadLoans? {
         }
 
         // Over the table are the loan's own details, and each row of it has amounts of its own.
-        schedule != null -> listOf(loanOf(found, order).copy(balance = null, schedule = schedule))
+        schedule != null -> listOf(
+            loanOf(found, order).copy(balance = null, principal = null, schedule = schedule)
+        )
 
         else -> blocks(found).map { loanOf(it, order) }.filter { it.isEnough }
     }

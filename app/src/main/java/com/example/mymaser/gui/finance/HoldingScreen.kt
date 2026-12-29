@@ -147,14 +147,15 @@ internal fun HoldingScreen(
         )
     }
     if (isChanging) {
+        val hasLastDay = holding.kind.hasTerms && (!isFollowed || loan.stopsWith != null)
         ChangeDialog(
             holding,
             terms,
             details,
             today,
-            // A schedule that goes on to the end knows better.
-            hasTerms = holding.kind.hasTerms &&
-                (!isFollowed || (loan.stopsWith != null && loan.isMonthly)),
+            // A schedule that goes on to the end knows better, and terms are of a month.
+            hasTerms = hasLastDay && (!isFollowed || loan.isMonthly),
+            hasLastDay = hasLastDay,
             // One that's linked by its schedule stays so with it.
             hasLinked = schedule?.plan?.isLinked != true,
             onChange = { name, changed, about ->
@@ -302,6 +303,7 @@ private fun ChangeDialog(
     details: LoanDetails?,
     today: LocalDate,
     hasTerms: Boolean,
+    hasLastDay: Boolean,
     hasLinked: Boolean,
     onChange: (String, LoanTerms?, LoanDetails?) -> Unit,
     onDismiss: () -> Unit
@@ -337,7 +339,7 @@ private fun ChangeDialog(
                 borrowed,
                 { borrowed = it },
                 lastDay,
-                if (hasTerms) { day -> lastDay = day } else null,
+                if (hasLastDay) { day -> lastDay = day } else null,
                 nextRateDay,
                 { nextRateDay = it },
                 holding.currency,

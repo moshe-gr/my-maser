@@ -260,7 +260,7 @@ data class LoansTotal(
     val interestLeft: Long,
     val lastMonth: YearMonth?,
     val linked: Long,
-    /** How many aren't in [monthly] and [interestLeft], as their payments aren't known. */
+    /** How many aren't in [monthly] and [interestLeft], as not all of their payments are known. */
     val withoutPayments: Int,
     /** How many are in none of the sums, as there's no exchange rate. */
     val unconverted: Int,

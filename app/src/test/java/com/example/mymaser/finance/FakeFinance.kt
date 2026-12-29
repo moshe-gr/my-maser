@@ -60,6 +60,8 @@ private class DaoInMemory(private val data: MutableStateFlow<FinanceSnapshot>) :
 
     override fun observeHoldings() = observe { it.holdings }
 
+    override suspend fun holdings() = now.holdings
+
     override fun observeBalances() = observe { it.balances }
 
     override fun observeLoanTerms() = observe { it.loanTerms }

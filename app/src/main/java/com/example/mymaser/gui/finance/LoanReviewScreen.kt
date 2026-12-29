@@ -93,7 +93,7 @@ internal fun LoanReviewScreen(
     val hasSchedule = state.loans.any { it.schedule != null }
     ScreenColumn {
         SheetTitle(stringResource(R.string.finance_loan_review_title))
-        LoanFindings(state)
+        LoanFindings(state, today)
         PaperChoice(state.kind, hasSchedule, actions.onChoosePaper)
         state.loans.forEachIndexed { index, loan ->
             LoanCard(
@@ -159,7 +159,7 @@ private fun PaperChoice(
 
 /** How well the paper was read, and whether its own numbers agree. */
 @Composable
-private fun LoanFindings(state: StatementImport.LoanReview) {
+private fun LoanFindings(state: StatementImport.LoanReview, today: LocalDate) {
     if (state.layout != null) {
         Finding(Icons.Outlined.Info, stringResource(R.string.finance_loan_unread))
         MissingPages(state.table, isTable = false)
@@ -204,17 +204,23 @@ private fun LoanFindings(state: StatementImport.LoanReview) {
     }
     if (state.kind == LoanPaperKind.Schedule) {
         state.loans.singleOrNull()?.let {
-            ScheduleFindings(it, state.table, isAtOdds = state.hasOtherBalances)
+            ScheduleFindings(it, state.table, isAtOdds = state.hasOtherBalances, today)
         }
     }
 }
 
 @Composable
-private fun ScheduleFindings(loan: LoanDraft, table: StatementTable, isAtOdds: Boolean) {
+private fun ScheduleFindings(
+    loan: LoanDraft,
+    table: StatementTable,
+    isAtOdds: Boolean,
+    today: LocalDate
+) {
     val schedule = loan.schedule ?: return
+    val hasGap = remember(loan, today) { loan.hasGap(today) }
     when (val check = remember(table, schedule) { table.checkOf(schedule) }) {
-        // Its payments may add up and still not be what's owed.
-        ScheduleCheck.AddsUp -> if (!isAtOdds) {
+        // Its payments may add up and still not be what's owed, or all of them.
+        ScheduleCheck.AddsUp -> if (!isAtOdds && !hasGap) {
             Finding(Icons.Outlined.CheckCircle, stringResource(R.string.finance_schedule_adds_up))
         }
 
@@ -240,6 +246,13 @@ private fun ScheduleFindings(loan: LoanDraft, table: StatementTable, isAtOdds: B
                 schedule.unread,
                 schedule.unread
             ),
+            isProblem = true
+        )
+    }
+    if (hasGap) {
+        Finding(
+            Icons.Outlined.ReportProblem,
+            stringResource(R.string.finance_schedule_gap),
             isProblem = true
         )
     }
@@ -274,7 +287,7 @@ private fun LoanCard(
         val target = holdings.firstOrNull { it.id == loan.target }
         LoanTarget(loan, target, holdings, onChange)
         if (isOneOfMany && paper == LoanPaperKind.Schedule) {
-            ScheduleFindings(loan, table, isAtOdds)
+            ScheduleFindings(loan, table, isAtOdds, today)
         }
         when (paper) {
             LoanPaperKind.Balance -> BalanceDetails(loan, target == null, today, onChange)

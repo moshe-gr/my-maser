@@ -78,6 +78,21 @@ private class TrackTable(val kind: TableKind, val parts: List<TablePart>, val da
     val loans: List<ReadLoan> = parts.flatMap { it.loans }
     val sum: Long get() = loans.sumOf { it.balance ?: 0L }
 
+    /** With the number that's printed over it, when it has none of its own. */
+    fun numbered(lastDigits: String?): TrackTable =
+        if (lastDigits == null || loans.any { it.lastDigits != null }) {
+            this
+        } else {
+            val now = parts.map { part ->
+                TablePart(
+                    part.loans.map { it.copy(lastDigits = lastDigits) },
+                    part.total,
+                    part.others
+                )
+            }
+            TrackTable(kind, now, day)
+        }
+
     /** One that its rows don't come to, with others before it or after: some of them weren't read. */
     private val larger: Long? = parts.indices.mapNotNull { at ->
         val before = parts.take(at + 1)
@@ -130,13 +145,20 @@ private fun Paper.isUnderBalances(at: Int): Boolean = headingsOver(at)
 private fun onlyDayIn(heading: String, order: DateOrder): LocalDate? =
     datesIn(listOf(heading)).mapNotNull { readDate(it, order) }.distinct().singleOrNull()
 
+/** What's owed, and see [ReadLoan.principal]. */
+internal class Owed(val all: Long, val principal: Long? = null)
+
+/** What of [PARTS] isn't in the balances of a schedule. */
+private val NOT_IN_SCHEDULES =
+    listOf(LoanField.InterestAmount, LoanField.InterestLinkage, LoanField.Fee)
+
 /**
  * What's owed by a row or a list of [values]. Beside only the principal, an index may have added to
  * it or taken off it, and the total counts when it's just what its parts come to. Null when it
  * can't be told. A part with the balance's own sign adds to it, as some papers print what's owed
  * with a minus.
  */
-internal fun owedBy(values: Map<LoanField, String>, isPrincipal: Boolean): Long? {
+internal fun owedBy(values: Map<LoanField, String>, isPrincipal: Boolean): Owed? {
     val printed = values[LoanField.Balance]?.let(::parseMoney)?.minor ?: return null
 
     fun money(field: LoanField) =
@@ -145,11 +167,16 @@ internal fun owedBy(values: Map<LoanField, String>, isPrincipal: Boolean): Long?
     val parts = PARTS.mapNotNull(::money)
     val total = money(LoanField.Total)
     val owed = when {
-        total != null && parts.isNotEmpty() && isNear(balance + parts.sum(), total) -> total
-        !isPrincipal || LoanField.LinkageAmount !in values -> balance
-        else -> money(LoanField.LinkageAmount)?.let { balance + it }
+        total != null && parts.isNotEmpty() && isNear(balance + parts.sum(), total) -> {
+            val more = NOT_IN_SCHEDULES.sumOf { money(it) ?: 0L }
+            Owed(total, (total - more).takeIf { more != 0L })
+        }
+
+        !isPrincipal || LoanField.LinkageAmount !in values -> Owed(balance)
+
+        else -> money(LoanField.LinkageAmount)?.let { Owed(balance + it) }
     }
-    return owed?.takeIf { it >= 0 }
+    return owed?.takeIf { it.all >= 0 }
 }
 
 /** What every debt is, whichever sign it's printed with. */
@@ -213,7 +240,7 @@ private class TrackRows(
     private fun addsUp(row: Map<LoanField, String>, isAmount: Boolean): Boolean {
         val values = valuesOf(row, isAmount)
         val total = debtIn(values[LoanField.Total]) ?: return false
-        return owedBy(values, isPrincipal = false)?.let { isNear(it, total) } == true
+        return owedBy(values, isPrincipal = false)?.let { isNear(it.all, total) } == true
     }
 
     fun totalAt(at: Int): Long? {
@@ -221,7 +248,7 @@ private class TrackRows(
         return if (kind == TableKind.Parts) {
             debtIn(values[LoanField.Total])
         } else {
-            owedBy(values, isPrincipal)
+            owedBy(values, isPrincipal)?.all
         }
     }
 
@@ -256,15 +283,11 @@ private class TrackRows(
         }
         if (!isLoan) return null
         val loan = loanOf(found.map { [field, text] -> Labeled(field, 0, text, at) }, order)
-        val balance = when {
-            // Nothing but its sum tells that these are its parts.
-            kind == TableKind.Parts ->
-                debtIn(values[LoanField.Total]).takeIf { addsUp(row, isAmount) }
-
-            else -> owedBy(values, isPrincipal)
-        }
+        // Nothing but its sum tells that the parts are of what's owed.
+        val owed = owedBy(values, isPrincipal)
+            .takeIf { kind != TableKind.Parts || addsUp(row, isAmount) }
         return TrackRow(
-            loan.copy(balance = balance),
+            loan.copy(balance = owed?.all, principal = owed?.principal),
             found.keys,
             hasBalance = LoanField.Balance in found || isUnread
         )
@@ -331,11 +354,7 @@ private fun Paper.tablesUnder(
     val isNumbered = LoanField.Number in header.columns
 
     // As over a table that is of that loan alone.
-    fun numberFor(at: Int) = if (isNumbered) {
-        null
-    } else {
-        numbers.lastOrNull { it.line in from until at }?.let { digitsOf(it.text) }
-    }
+    fun numberFor(at: Int) = if (isNumbered) null else numbers.digitsOn(from until at)
     val tables = mutableListOf<TrackTable>()
     val parts = mutableListOf<TablePart>()
     val rows = mutableListOf<TrackRow>()
@@ -389,6 +408,10 @@ private fun Paper.tablesUnder(
     return tables to at
 }
 
+/** The number on the last of [lines] that has one. */
+private fun List<Labeled<LoanField>>.digitsOn(lines: IntRange): String? =
+    lastOrNull { it.line in lines }?.let { digitsOf(it.text) }
+
 /** Those of parts that never add up tell only which loans there are. */
 private fun TrackTable.withoutWrongParts(): TrackTable =
     if (kind != TableKind.Parts || loans.any { it.balance != null }) {
@@ -423,12 +446,15 @@ internal fun Paper.trackTables(order: DateOrder, numbers: List<Labeled<LoanField
     var from = 0
     var at = 0
     while (at < lines.size) {
-        beside[at]?.let { [table, end] ->
-            tables += table
+        val side = beside[at]
+        if (side != null) {
+            val [table, end] = side
+            tables += table.numbered(ofLoans.digitsOn(from until at))
             at = end
             from = end
+            // Another one may begin right there.
+            continue
         }
-        if (at >= lines.size) break
         val header = headerAt(at, LOAN_LABELS) { kindOf(it) != null }
         val kind = header?.let { kindOf(it.columns) }
         if (header == null || kind == null) {
@@ -450,12 +476,11 @@ internal fun Paper.trackTables(order: DateOrder, numbers: List<Labeled<LoanField
     }
     val printed = balances.flatMap { table -> table.parts.mapNotNull { it.total } } +
         totalAmounts()
-    val joined = joinedTracks(balances.map { OwedTable(it.loans, it.day) }, printed)
-    val more = details.map { OwedTable(it.loans, it.day) }
-    val day = joined.day ?: balances.mapNotNull { it.day }.distinct().singleOrNull()
-    val all = more.fold(joined.tracks.map { it.asOf(day) }) { known, table ->
-        known.withDetails(table)
-    }
+    // Without a day a table tells how it is now, wherever it's printed.
+    val day = balances.mapNotNull { it.day }.maxOrNull()
+    val joined = joinedTracks(balances.map { OwedTable(it.loans, it.day ?: day) }, printed)
+    val more = details.map { OwedTable(it.loans, it.day ?: day) }
+    val all = more.fold(joined.tracks) { known, table -> known.withDetails(table) }
     val loans = all.map { it.loan }
     val number = ofAll.mapNotNull { digitsOf(it.text) }.distinct().singleOrNull()
     return Tracks(
@@ -520,17 +545,38 @@ private fun Paper.tablesOfTracksBesideEachOther(order: DateOrder): Map<Int, Pair
         }
     }
 
+/** Whether these are the titles of a table with a track in each row. */
+private fun PaperLine.hasTitles(): Boolean =
+    any { LOAN_LABELS.find(it.text) != null && !it.isTotalTitle() }
+
 /** How many lines from the line [at] on are a table with a track in each column, or null. */
 private fun Paper.rowsOfTracksBesideEachOther(at: Int): Int? {
-    val [label, names] = labelAndRest(lines[at]) ?: return null
-    if (LOAN_LABELS.find(label.text)?.value !in NAMING) return null
-    if (names.size < MIN_SIDE_TRACKS) return null
-    if (names.any { LOAN_LABELS.find(it.text) != null && !it.isTotalTitle() }) return null
-    return lines.drop(at).takeWhile { line ->
+    fun labelOn(line: Int) = lines.getOrNull(line)?.let(::labelAndRest)
+        ?.let { [title, _] -> LOAN_LABELS.find(title.text) }
+
+    fun hasBalance(on: IntRange) = on.any { labelOn(it)?.value == LoanField.Balance }
+
+    val naming = labelOn(at)?.takeIf { it.value in NAMING } ?: return null
+    val [_, names] = labelAndRest(lines[at]) ?: return null
+    if (names.size < MIN_SIDE_TRACKS || names.hasTitles()) return null
+    val last = at + lines.drop(at).takeWhile { line ->
         labelAndRest(line)?.let { [title, rest] ->
-            LOAN_LABELS.find(title.text) != null && rest.size <= names.size
+            LOAN_LABELS.find(title.text) != null && rest.size <= names.size && !rest.hasTitles()
         } == true
-    }.size.takeIf { it > MIN_SIDE_LINES }
+    }.size
+    // Named again it's another table, unless it only says more of the same ones on the next page.
+    val again = (at + 1 until last).filter { labelOn(it) == naming }
+    var end = again.zip(again.drop(1) + last).firstOrNull { [from, to] ->
+        texts[from] != texts[at] || (hasBalance(at until from) && hasBalance(from until to))
+    }?.first ?: last
+    // The one number over another table is of the loans in that.
+    val isBeforeAnother = labelOn(end)?.value in NAMING
+    if (isBeforeAnother && labelOn(end - 1)?.value == LoanField.Number &&
+        labelAndRest(lines[end - 1])?.second?.size == 1
+    ) {
+        end--
+    }
+    return (end - at).takeIf { it > MIN_SIDE_LINES }
 }
 
 private fun Paper.tracksBesideEachOther(at: Int, rows: Int, order: DateOrder): TrackTable? {
@@ -568,7 +614,7 @@ private fun Paper.tracksBesideEachOther(at: Int, rows: Int, order: DateOrder): T
         // Another one that can be read may be less, as of the principal alone.
         val isUnread = unread[track]?.let { balance == null || it < balance } == true
         val loan = loanOf(found[track], order)
-        names[track] to if (isUnread) loan.copy(balance = null) else loan
+        names[track] to if (isUnread) loan.copy(balance = null, principal = null) else loan
     }
     val [totals, tracks] = loans.partition { [name, _] -> name.isTotalTitle() }
     val areLoans = tracks.size >= MIN_SIDE_TRACKS && names.indices.all { track ->

@@ -1249,9 +1249,9 @@
         <item quantity="other">%d תקציבים במטבע אחר לא נספרו, כי אין שער חליפין עבורם.</item>
     </plurals>
     <plurals name="finance_loans_without_payments">
-        <item quantity="one">הלוואה אחת לא נכללת בתשלומים ובריבית, כי התשלום שלה לא ידוע.</item>
-        <item quantity="two">%d הלוואות לא נכללות בתשלומים ובריבית, כי התשלומים שלהן לא ידועים.</item>
-        <item quantity="other">%d הלוואות לא נכללות בתשלומים ובריבית, כי התשלומים שלהן לא ידועים.</item>
+        <item quantity="one">הלוואה אחת לא נכללת בתשלומים ובריבית, כי לא כל התשלומים שלה ידועים.</item>
+        <item quantity="two">%d הלוואות לא נכללות בתשלומים ובריבית, כי לא כל התשלומים שלהן ידועים.</item>
+        <item quantity="other">%d הלוואות לא נכללות בתשלומים ובריבית, כי לא כל התשלומים שלהן ידועים.</item>
     </plurals>
     <plurals name="finance_months_count">
         <item quantity="one">חודש אחד</item>

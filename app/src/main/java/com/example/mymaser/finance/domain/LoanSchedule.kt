@@ -72,19 +72,20 @@ data class LoanSchedule(val plan: LoanPlan, val payments: List<LoanPayment>) {
     /** Whether some of those of the year of [today] up to it may be missing. */
     fun hasGapInYear(today: LocalDate): Boolean = gaps.any { [one, next] ->
         val missing = daysBetween(one.day, next.day)
-        if (missing.isEmpty()) {
+        if (missing.none()) {
             one.day <= today && next.day.year >= today.year
         } else {
-            missing.any { it.year == today.year && it <= today }
+            // A misread number may have the next one a million years ahead.
+            missing.takeWhile { it <= today }.any { it.year == today.year }
         }
     }
 
     /** When payments would be between these two, none if there's no room for any. */
-    private fun daysBetween(one: LocalDate, next: LocalDate): List<LocalDate> {
+    private fun daysBetween(one: LocalDate, next: LocalDate): Sequence<LocalDate> {
         // It may be paid some days sooner or later.
         val last = next.minusDays(monthsApart * LONGEST_MONTH / 2L)
         return generateSequence(1L) { it + 1 }.map { one.plusMonths(it * monthsApart) }
-            .takeWhile { it < last }.toList()
+            .takeWhile { it < last }
     }
 
     /** The next payment after [day], or else the last one, without fees and the like. */

@@ -124,6 +124,28 @@ class FinanceViewModelTest {
         }
 
     @Test
+    fun `a loan's paper whose schedule isn't of its balance is said to be at odds`() =
+        test { model ->
+            val paper = listOf(
+                "דוח יתרות משכנתא",
+                "מסלול,יתרה לסילוק,ריבית",
+                "קבועה לא צמודה,50000.00,4.25%",
+                "פריים,20000.00,5.5%",
+                "סה״כ,70000.00,",
+                "לוח סילוקין - קבועה לא צמודה",
+                "תאריך,תשלום,קרן,ריבית,יתרה",
+                "10/01/2027,1030.00,1000.00,30.00,2000.00",
+                "10/02/2027,1020.00,1000.00,20.00,1000.00",
+                "10/03/2027,1010.00,1000.00,10.00,0.00"
+            ).joinToString("\n").toByteArray()
+            model.importFiles(listOf(StatementFile(paper, name = "loan.csv")))
+            val review = model.importer.state.first { it is StatementImport.LoanReview }
+                as StatementImport.LoanReview
+            assertEquals(listOf(3, null), review.loans.map { it.schedule?.payments?.size })
+            assertEquals(null to true, review.total to review.hasOtherBalances)
+        }
+
+    @Test
     fun `a skipped statement leaves nothing, and the next one comes`() = test { model ->
         model.importFiles(listOf(statement("Invented Grocer"), statement("Another Shop")))
         model.awaitReview()
