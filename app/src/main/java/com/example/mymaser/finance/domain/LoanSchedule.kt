@@ -41,11 +41,16 @@ data class LoanSchedule(val plan: LoanPlan, val payments: List<LoanPayment>) {
     val isCutShort: Boolean
         get() = payments.lastOrNull()?.let { isStillOwed(it.balance, it.payment) } == true
 
-    /** From one payment to the next, as most of them are. */
+    /**
+     * From one payment to the next, as most of them are. Hardly any loan is paid every other month,
+     * so when it's so only once a payment is missing there, and of as many the shorter tells.
+     */
     val monthsApart: Int by lazy {
         payments.zipWithNext { one, next ->
             ChronoUnit.MONTHS.between(YearMonth.from(one.day), YearMonth.from(next.day)).toInt()
-        }.filter { it > 0 }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 1
+        }.filter { it > 0 }.groupingBy { it }.eachCount()
+            .filterNot { [months, times] -> months == 2 && times == 1 }
+            .maxWithOrNull(compareBy({ it.value }, { -it.key }))?.key ?: 1
     }
 
     /**

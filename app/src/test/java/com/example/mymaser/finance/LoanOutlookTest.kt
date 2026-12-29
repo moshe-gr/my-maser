@@ -364,6 +364,46 @@ class LoanOutlookTest {
     }
 
     @Test
+    fun `a payment of interest alone is missed too, however few there are`() {
+        val rows = printed(
+            300_000,
+            longArrayOf(3_000, 3_000, 300_000),
+            longArrayOf(3_000, 3_000, 300_000),
+            longArrayOf(153_000, 3_000, 150_000),
+            longArrayOf(151_500, 1_500, 0)
+        )
+
+        fun without(vararg missing: Int) = LoanSchedule(
+            rows.plan,
+            rows.payments.filterIndexed { at, _ -> at !in missing }
+        )
+        assertEquals(10_500L, followed(rows).interestLeft)
+        listOf(without(1), without(1, 3), without(0, 2)).forEach {
+            assertEquals(1, it.monthsApart)
+            assertTrue(followed(it).hasGap)
+            assertNull(followed(it).interestLeft)
+        }
+        // Every other month for sure, and once a quarter with only two left.
+        val everyOther = printed(
+            300_000,
+            longArrayOf(103_000, 3_000, 200_000),
+            longArrayOf(102_000, 2_000, 100_000),
+            longArrayOf(101_000, 1_000, 0),
+            step = 2
+        )
+        assertEquals(2, everyOther.monthsApart)
+        assertEquals(6_000L, followed(everyOther).interestLeft)
+        val quarterly = printed(
+            200_000,
+            longArrayOf(102_000, 2_000, 100_000),
+            longArrayOf(101_000, 1_000, 0),
+            step = 3
+        )
+        assertEquals(3, quarterly.monthsApart)
+        assertEquals(3_000L, followed(quarterly).interestLeft)
+    }
+
+    @Test
     fun `a loan said to be linked beside its schedule is an estimate too`() {
         val plan = schedule(1, isCalculated = false)
         assertFalse(followed(plan).isEstimate)
