@@ -2,6 +2,7 @@ package com.example.mymaser.finance.scan
 
 import com.example.mymaser.ai.reading.Page
 import com.example.mymaser.document.PdfGlyph
+import com.example.mymaser.document.UNREAD_GLYPH
 import com.example.mymaser.document.ocr.GrayImage
 import com.example.mymaser.document.ocr.LineScores
 import com.example.mymaser.document.ocr.TextMap
@@ -122,6 +123,10 @@ class PhonePagesTest {
         assertEquals(null, isStatementOn(listOf(emptyList())))
         assertEquals(null, isStatementOn(listOf(receipt, emptyList())))
         assertEquals(true, isStatementOn(listOf(statement, emptyList())))
+        // There is something on the page, and nobody can tell what.
+        val unread = print(UNREAD_GLYPH, UNREAD_GLYPH)
+        assertEquals(null, isStatementOn(listOf(unread)))
+        assertEquals(null, isStatementOn(listOf(receipt, unread)))
     }
 
     @Test

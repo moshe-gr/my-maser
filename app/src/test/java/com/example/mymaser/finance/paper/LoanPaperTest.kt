@@ -490,14 +490,14 @@ class LoanPaperTest {
 
     @Test
     fun `only payments once a month are taken from a letter's terms`() {
-        fun terms(often: String, last: String) = readLoans(
+        fun terms(often: String, last: String, principal: String = "12 | $often") = readLoans(
             printed(
                 "העמדת הלוואה",
                 "העמדנו לך הלוואה בסך 12,000.00",
                 "שיעור ריבית | 6.00%",
                 "תנאי הפרעון | מספר תשלומים | תדירות | מועד תשלום ראשון | מועד תשלום אחרון",
                 "פרעון ריבית | 12 | $often | 15/03/2026 | $last",
-                "פרעון קרן | 12 | $often | 15/03/2026 | $last"
+                "פרעון קרן | $principal | 15/03/2026 | $last"
             )
         )!!.loans.single().let { it.count to it.firstDay }
 
@@ -517,7 +517,10 @@ class LoanPaperTest {
             terms("?", "15/12/2028"),
             terms("רבעוני", "15/02/2027"),
             terms("", "?"),
-            terms("?", "")
+            terms("?", ""),
+            // How many payments the principal is paid in can't be read.
+            terms("חודשי", "15/02/2027", principal = "? | רבעוני"),
+            terms("חודשי", "15/02/2027", principal = " | חודשי")
         ).forEach { assertEquals(null to null, it) }
     }
 

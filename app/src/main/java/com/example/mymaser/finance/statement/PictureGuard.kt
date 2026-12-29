@@ -32,6 +32,6 @@ internal suspend fun looksLikeStatement(
  */
 internal fun isStatementOn(pages: List<List<PdfGlyph>>): Boolean? = when {
     looksLikeStatement(cellsOf(pages.flatten()), isPictured = true) -> true
-    pages.any { it.isEmpty() } -> null
+    pages.any { page -> page.none { it.text.any(Char::isLetterOrDigit) } } -> null
     else -> false
 }

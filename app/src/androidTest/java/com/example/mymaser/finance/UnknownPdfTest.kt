@@ -111,7 +111,9 @@ class UnknownPdfTest {
             val file = letter()
             val shown = shown { importer.add(listOf(suspend { file })) }
             assertFalse(shown is StatementImport.Covering)
-            assertTrue(shown { importer.useGemini() } is StatementImport.Covering)
+            val asked = shown { importer.useGemini() } as StatementImport.Covering
+            assertEquals(PaperKind.Loan, asked.kind)
+            assertCanBeFilledIn(asked)
         }
     }
 
@@ -122,6 +124,13 @@ class UnknownPdfTest {
         assertTrue(shown.isUnreadOnPhone)
         assertEquals(PaperKind.Loan, shown.kind)
         assertEquals(1, shown.pages.size)
+        assertCanBeFilledIn(shown)
+    }
+
+    /** The user may rather type it in than send it. */
+    private suspend fun assertCanBeFilledIn(asked: StatementImport.Covering) {
+        assertTrue(asked.before!!.isForm)
+        assertEquals(asked.before, shown { importer.backToPhone() })
     }
 
     @Test

@@ -969,6 +969,13 @@ private const val TERMS_LINES = 6
 private val MONTHLY =
     Regex("(?:(?:כל|מדי|פעם ב) ?)?חודש(?:י|ית)?|monthly|every month", RegexOption.IGNORE_CASE)
 
+/** Whether [row] is of payments, though how many may be unreadable, and not what's under the table. */
+private fun isRepayment(row: Map<TermsColumn, String>): Boolean {
+    val count = row[TermsColumn.Count].orEmpty()
+    return countIn(count) != null || UNREADABLE_CELL in count ||
+        listOf(TermsColumn.FirstDay, TermsColumn.LastDay).any { row[it]?.let(::isDate) == true }
+}
+
 /**
  * Whether [row] of the terms is of [count] payments once a month, as no others can be worked out.
  * The last of them may be a few days off, and so in the next month.
@@ -1059,7 +1066,7 @@ private fun Paper.termsInLetter(labeled: List<LabeledLoan>): List<LabeledLoan> {
         } ?: return@buildList
         val rows = (header.firstRow until minOf(header.firstRow + TERMS_LINES, lines.size))
             .filter { isInPlace(header, it) }.map { header.row(lines[it]) }
-            .filter { it[TermsColumn.Count]?.let(::countIn) != null }
+            .filter(::isRepayment)
         // With other times for the interest than for the principal, the payments aren't equal.
         val [count, day] = listOf(TermsColumn.Count, TermsColumn.FirstDay).map { column ->
             rows.map { it[column] }.distinct().singleOrNull()

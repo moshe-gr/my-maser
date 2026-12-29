@@ -206,6 +206,13 @@ class StatementImporter internal constructor(
         return pages.ofUnknownPdf(shown, kind, source, dataVersion)
     }
 
+    /** With a form of their kind to fill in, when nothing was read off these pages of a PDF. */
+    private suspend fun StatementImport.Covering.orForm(): StatementImport.Covering {
+        val from = source ?: return this
+        if (before != null || kind == PaperKind.Statement) return this
+        return copy(before = readAs(kind, from))
+    }
+
     /** A letter has no table, and may still say what a loan comes to. */
     private suspend fun readLabels(
         source: PaperSource,
@@ -374,7 +381,7 @@ class StatementImporter internal constructor(
         val dataVersion = store.dataVersion
         queue.run {
             drawn(pdf.file, pdf.documentHash)?.copy(isPdf = true)
-                ?.insteadOf(shown, dataVersion, pdf.kind) ?: shown.withoutPages()
+                ?.insteadOf(shown, dataVersion, pdf.kind)?.orForm() ?: shown.withoutPages()
         }
     }
 
