@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.mymaser.core.runChange
 import com.example.mymaser.mailbox.Mailbox
 import com.example.mymaser.mailbox.MailboxProblem
+import com.example.mymaser.mailbox.MailboxScheduler
 import com.example.mymaser.mailbox.MailboxStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +58,7 @@ class MailboxViewModel(app: Application) : AndroidViewModel(app) {
         currentWork.value = MailboxWork(isBusy = true)
         runChange {
             val problem = change()
+            MailboxScheduler.sync(getApplication())
             currentWork.value =
                 MailboxWork(problem = problem, canLeaveAnyway = isLeaving && problem != null)
         }

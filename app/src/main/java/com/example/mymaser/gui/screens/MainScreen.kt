@@ -36,6 +36,7 @@ import com.example.mymaser.gui.finance.SecureWindow
 import com.example.mymaser.gui.finance.UnsavedDialog
 import com.example.mymaser.gui.finance.financeGraph
 import com.example.mymaser.gui.finance.financePageTitle
+import com.example.mymaser.gui.finance.openInbox
 import com.example.mymaser.gui.finance.openStatementImport
 import com.example.mymaser.gui.finance.showLoans
 import com.example.mymaser.gui.viewmodels.ChatViewModel
@@ -117,6 +118,14 @@ fun MainScreen(
         if (!openLoans || !isPageKnown) return@LaunchedEffect
         navController.showLoans()
         financeViewModel.loansOpened()
+    }
+
+    val openInbox by navigationViewModel.inboxRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(openInbox) {
+        if (!openInbox) return@LaunchedEffect
+        navigator.openTab(ScreenTypes.Finances)
+        navController.openInbox()
+        navigationViewModel.consumeInbox()
     }
 
     ImportReview(
@@ -202,7 +211,8 @@ fun MainScreen(
                 financeGraph(
                     navController,
                     financeViewModel,
-                    onOpenSettings = navigator::openSettings
+                    onOpenSettings = navigator::openSettings,
+                    onReadForRecords = importViewModel::readFromMuse
                 )
             },
             modifier = Modifier

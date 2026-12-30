@@ -357,6 +357,20 @@ sealed interface StatementImport {
                 .takeIf { same.isEmpty() || isAnother || replaced != null }
         }
     }
+
+    /** Something saved, which only a bot's document tells of. */
+    data class SavingReview(
+        val documentHash: String,
+        val draft: SavingDraft,
+        val isSaving: Boolean = false,
+        /** The data [draft] was matched with, as in any other the same ids are others'. */
+        val dataVersion: Int = 0,
+        /** See [LoanReview.isEdited]. */
+        val isEdited: Boolean = false
+    ) : StatementImport {
+        fun changing(change: (SavingDraft) -> SavingDraft) =
+            copy(draft = change(draft), isEdited = true)
+    }
 }
 
 /** [replaces] is the id of the one it's in place of. */
@@ -391,6 +405,16 @@ internal val StatementImport.source: PaperSource?
         is StatementImport.LoanReview -> PaperSource(table, documentHash).takeIf { !isSaving }
         is StatementImport.PayslipReview -> PaperSource(table, documentHash).takeIf { !isSaving }
         else -> null
+    }?.takeUnless { it.table.isData }
+
+/** It came as data, so it isn't a matter of how well a paper was read. */
+internal val StatementImport.isData: Boolean
+    get() = when (this) {
+        is StatementImport.Review -> table.isData
+        is StatementImport.LoanReview -> table.isData
+        is StatementImport.PayslipReview -> table.isData
+        is StatementImport.SavingReview -> true
+        else -> false
     }
 
 /** Nothing was read from it, not even words to tell how it's laid out. */
@@ -429,6 +453,7 @@ internal val StatementImport.isEdited: Boolean
         is StatementImport.Review -> isEdited
         is StatementImport.LoanReview -> isEdited
         is StatementImport.PayslipReview -> isEdited
+        is StatementImport.SavingReview -> isEdited
         else -> false
     }
 
@@ -569,6 +594,7 @@ internal val StatementImport.isBeingSaved: Boolean
         is StatementImport.Review -> isSaving
         is StatementImport.LoanReview -> isSaving
         is StatementImport.PayslipReview -> isSaving
+        is StatementImport.SavingReview -> isSaving
         else -> false
     }
 

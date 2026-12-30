@@ -25,6 +25,7 @@ import com.example.mymaser.history.predictDueEntries
 import com.example.mymaser.history.recurringSourceNames
 import com.example.mymaser.history.toNewEntry
 import com.example.mymaser.history.yearPace
+import com.example.mymaser.mailbox.Mailbox
 import com.example.mymaser.preferences.SettingsKeys
 import com.example.mymaser.preferences.setPreference
 import com.example.mymaser.records.Notice
@@ -102,6 +103,10 @@ class HomeViewModel(private val app: Application) : AndroidViewModel(app) {
                 )
             )
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, WhileShown, emptyList())
+
+    /** How many things that Muse sent wait to be reviewed. What they are, only Finances shows. */
+    val fromMuse: StateFlow<Int> = Mailbox.getInstance(app).items.map { it.orEmpty().size }
+        .stateIn(viewModelScope, WhileShown, 0)
 
     /** How many entries the user marked to take care of. */
     val followUps: StateFlow<Int> = records.map { all -> all.stored.count { it.followUp } }

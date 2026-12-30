@@ -1404,4 +1404,127 @@
     <string name="mailbox_problem_not_ours">התיבה כבר לא מכירה את הטלפון הזה. נתק, ואז התחבר שוב.</string>
     <string name="mailbox_problem_not_saved">הטלפון לא הצליח לשמור את החיבור. נסה שוב.</string>
     <string name="mailbox_problem_other">התיבה לא הצליחה לעשות את זה. נסה שוב מאוחר יותר.</string>
+
+    <plurals name="notify_mailbox_title">
+        <item quantity="one">פריט אחד מ־Muse</item>
+        <item quantity="two">%d פריטים מ־Muse</item>
+        <item quantity="other">%d פריטים מ־Muse</item>
+    </plurals>
+    <plurals name="mailbox_found_title">
+        <item quantity="one">פריט אחד מ־Muse לעיון</item>
+        <item quantity="two">%d פריטים מ־Muse לעיון</item>
+        <item quantity="other">%d פריטים מ־Muse לעיון</item>
+    </plurals>
+    <plurals name="inbox_save_ready">
+        <item quantity="one">שמור פריט מוכן אחד</item>
+        <item quantity="two">שמור %d פריטים מוכנים</item>
+        <item quantity="other">שמור %d פריטים מוכנים</item>
+    </plurals>
+    <plurals name="inbox_saved">
+        <item quantity="one">מסמך אחד נשמר.</item>
+        <item quantity="two">%d מסמכים נשמרו.</item>
+        <item quantity="other">%d מסמכים נשמרו.</item>
+    </plurals>
+    <plurals name="inbox_saved_left">
+        <item quantity="one">על אחד צריך לעבור קודם.</item>
+        <item quantity="two">על %d צריך לעבור קודם.</item>
+        <item quantity="other">על %d צריך לעבור קודם.</item>
+    </plurals>
+    <plurals name="inbox_dismissed">
+        <item quantity="one">פריט אחד הוסר</item>
+        <item quantity="two">%d פריטים הוסרו</item>
+        <item quantity="other">%d פריטים הוסרו</item>
+    </plurals>
+    <plurals name="inbox_entries">
+        <item quantity="one">הכנסה או תרומה אחת</item>
+        <item quantity="two">%d הכנסות ותרומות</item>
+        <item quantity="other">%d הכנסות ותרומות</item>
+    </plurals>
+    <plurals name="inbox_received">
+        <item quantity="one">התקבל אחד</item>
+        <item quantity="two">התקבלו %d</item>
+        <item quantity="other">התקבלו %d</item>
+    </plurals>
+    <plurals name="inbox_saving_history">
+        <item quantity="one">יש בו גם את היתרה ביום אחד נוסף.</item>
+        <item quantity="two">יש בו גם את היתרה ב־%d ימים נוספים.</item>
+        <item quantity="other">יש בו גם את היתרה ב־%d ימים נוספים.</item>
+    </plurals>
+    <string name="notify_mailbox_text">פתח את האפליקציה כדי לעבור על מה שהגיע.</string>
+    <string name="inbox_title">מ־Muse</string>
+    <string name="inbox_empty">אין כרגע דבר מ־Muse.</string>
+    <string name="inbox_not_connected">Muse לא מחובר.</string>
+    <string name="inbox_ready_hint">מוכן פירושו שהסכומים מסתדרים, שום דבר לא נראה כפול, וזה שייך לחשבון, מעסיק, הלוואה או חיסכון שכבר קיימים אצלך.</string>
+    <string name="inbox_ready">מוכן</string>
+    <string name="inbox_nothing_new">אין בו שום דבר חדש</string>
+    <string name="inbox_look_new_account">חשבון חדש</string>
+    <string name="inbox_look_new_employer">מעסיק חדש</string>
+    <string name="inbox_look_new_loan">הלוואה חדשה</string>
+    <string name="inbox_look_new_saving">חיסכון חדש</string>
+    <string name="inbox_look_off">הסכומים לא מסתדרים</string>
+    <string name="inbox_look_unchecked">לא ניתן לבדיקה</string>
+    <string name="inbox_look_repeats">אולי כפול</string>
+    <string name="inbox_look_before">כבר יובא</string>
+    <string name="inbox_look_same_month">כבר יש תלוש לחודש הזה</string>
+    <string name="inbox_look_older">יש לך יתרה אחרת מאותו יום או אחריו</string>
+    <string name="inbox_look_incomplete">חסר בו משהו</string>
+    <string name="inbox_type_entries">הכנסות ותרומות</string>
+    <string name="inbox_type_statement">תנועות בנק או כרטיס</string>
+    <string name="inbox_type_payslip">תלושי שכר</string>
+    <string name="inbox_type_loan">הלוואות</string>
+    <string name="inbox_type_saving">חסכונות</string>
+    <string name="inbox_entries_text">לעיון לפני שמוסיפים למעשר</string>
+    <string name="inbox_entries_note">את אלה שלח Muse. השווה אותם לקבלות ולתלושים לפני שתוסיף אותם.</string>
+    <string name="inbox_organisation_number">מספר עמותה: %s</string>
+    <string name="inbox_file">קובץ</string>
+    <string name="inbox_file_size">קובץ · %.1f MB</string>
+    <string name="inbox_file_title">מה יש בקובץ הזה?</string>
+    <string name="inbox_file_text">בכספים הוא נקרא בטלפון שלך. כהכנסה או תרומה הוא נקרא כמו קובץ שאתה משתף, וייתכן שיישלח ל־Google Gemini.</string>
+    <string name="inbox_file_finances">דף חשבון, תלוש או הלוואה</string>
+    <string name="inbox_file_records">הכנסה או תרומה</string>
+    <string name="inbox_newer">מיועד לגרסה חדשה יותר</string>
+    <string name="inbox_newer_text">עדכן את האפליקציה כדי לפתוח אותו.</string>
+    <string name="inbox_unusable">לא ניתן להשתמש בו</string>
+    <string name="inbox_unusable_text">משהו בו אינו כמו שצריך. בקש מ־Muse לשלוח אותו שוב.</string>
+    <string name="inbox_dismiss">הסר את %s</string>
+    <string name="inbox_dismiss_all">הסר הכול</string>
+    <string name="inbox_dismiss_all_title">להסיר הכול?</string>
+    <string name="inbox_dismiss_all_text">שום דבר ממנו לא יישמר.</string>
+    <string name="inbox_compare">את זה שלח Muse. השווה למקור לפני שתשמור.</string>
+    <string name="inbox_leave_text">שום דבר ממנו עדיין לא נשמר. הוא יישאר תחת \"מ־Muse\".</string>
+    <string name="inbox_saving_title">בדוק את החיסכון</string>
+    <string name="inbox_saving_which">איזה חיסכון זה?</string>
+    <string name="inbox_saving_new">חדש</string>
+    <string name="inbox_saving_save">שמור יתרה</string>
+    <string name="inbox_saving_saved">החיסכון נשמר</string>
+    <string name="inbox_check">בדוק עכשיו</string>
+    <string name="inbox_checking">בודק…</string>
+    <string name="inbox_nothing_came">לא הגיע שום דבר חדש.</string>
+    <string name="inbox_problem_unreachable">לא ניתן היה להגיע לתיבה. בדוק את החיבור לאינטרנט.</string>
+    <string name="inbox_problem_requests">יש יותר מדי בקשות פתוחות. בטל אחת קודם.</string>
+    <string name="inbox_ask">בקש מ־Muse</string>
+    <string name="inbox_requests">מה ביקשת</string>
+    <string name="inbox_requests_hint">Muse בודק רק כשאומרים לו, אז כתוב לו בצ\'אט “check My Maser”. בקשה מסתיימת אחרי 30 יום.</string>
+    <string name="inbox_request_waiting">מחכה ל־Muse</string>
+    <string name="inbox_request_done">בוצע</string>
+    <string name="inbox_request_some">Muse מצא רק חלק</string>
+    <string name="inbox_request_not_found">Muse לא מצא</string>
+    <string name="inbox_request_no_access">ל־Muse אין גישה לזה</string>
+    <string name="inbox_request_cancel">בטל בקשה: %s</string>
+    <string name="ask_missing">אולי חסר</string>
+    <string name="ask_what">מה לבקש</string>
+    <string name="ask_days">מאילו ימים</string>
+    <string name="ask_from">מתאריך</string>
+    <string name="ask_to">עד תאריך</string>
+    <string name="ask_name">בנק, מעסיק או עמותה (לא חובה)</string>
+    <string name="ask_name_hint">Muse ו־Meta רואים אותו. אל תכתוב מספרי חשבון.</string>
+    <string name="ask_file">קבצים מקוריים</string>
+    <string name="ask_file_text">ה־PDF או ה־Excel עצמו, שהטלפון שלך קורא. אחרת Muse שולח את מה שכתוב בו, ביתר פירוט.</string>
+    <string name="ask_seen">כל מה ש־Muse יראה:</string>
+    <string name="ask_send">שלח</string>
+    <string name="ask_sending">שולח…</string>
+    <string name="ask_then">הבקשה תחכה בתיבה שלך. אחר כך כתוב בצ\'אט של Muse “check My Maser”.</string>
+    <string name="ask_words_from">מ־%s</string>
+    <string name="ask_words_to">עד %s</string>
+    <string name="ask_words_file">קבצים מקוריים</string>
 </resources>

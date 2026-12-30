@@ -2,6 +2,7 @@ package com.example.mymaser.mailbox
 
 import android.content.Context
 import android.util.Log
+import com.example.mymaser.records.SaveOrigin
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -48,8 +49,19 @@ enum class MailboxProblem {
     /** The mailbox doesn't know this phone any more. */
     NotOurs,
     NotSaved,
+
+    /** Muse has as many requests open as the mailbox keeps. */
+    TooManyRequests,
     Other
 }
+
+/** How asking the mailbox went: how many items are [added], and what stopped it, if anything did. */
+data class Collected(val added: Int, val problem: MailboxProblem? = null)
+
+private const val ASK_AGAIN_MS = 5 * 60 * 1000L
+
+/** The biggest file it takes, and what sealing it adds. */
+private const val MAX_ITEM_BYTES = 14 * 1024 * 1024 + 4096
 
 /** What the mailbox's answer to a claim means for the user. */
 internal fun MailboxRefusal.claimProblem(): MailboxProblem = when (code) {
@@ -60,18 +72,152 @@ internal fun MailboxRefusal.claimProblem(): MailboxProblem = when (code) {
     else -> MailboxProblem.Other
 }
 
+/** What Muse sent and what it's asked, as the screens use it, which is in memory in tests. */
+interface MuseItems {
+    val status: StateFlow<MailboxStatus?>
+
+    /** What waits for the user on this phone, oldest first. Null until it's known. */
+    val items: StateFlow<List<WaitingItem>?>
+
+    /** The requests as the mailbox had them last. Null until it was asked. */
+    val requests: StateFlow<List<MuseRequest>?>
+
+    suspend fun collect(): Collected
+
+    /** Null when it isn't here any more, or the phone's keystore doesn't answer. */
+    suspend fun open(item: WaitingItem): OpenedItem?
+
+    /** The user decided on them, so they aren't shown again. */
+    suspend fun settle(ids: Collection<String>)
+
+    /** What was decided on was undone. */
+    suspend fun bringBack(ids: Collection<String>)
+
+    /** Asks Muse, who sees it the next time it looks. With the same [id] it isn't asked twice. */
+    suspend fun ask(id: String, question: MuseQuestion): MailboxProblem?
+
+    suspend fun cancel(request: MuseRequest): MailboxProblem?
+}
+
+/** To settle [ids] once entries from them are saved, and to bring them back when that's undone. */
+fun MuseItems.originOf(ids: List<String>) = SaveOrigin(
+    onSaved = { settle(ids) },
+    onUndone = { bringBack(ids) }
+)
+
 /** The one connection to the user's mailbox. All that changes it goes one after another. */
-class Mailbox private constructor(directory: File) {
+class Mailbox private constructor(directory: File) : MuseItems {
     private val vault = MailboxVault(directory)
+    private val inbox = Inbox(directory)
     private val turn = Mutex()
     private val current = MutableStateFlow<MailboxStatus?>(null)
 
     /** Null until it's known. */
-    val status: StateFlow<MailboxStatus?> = current.asStateFlow()
+    override val status: StateFlow<MailboxStatus?> = current.asStateFlow()
+
+    private val currentItems = MutableStateFlow<List<WaitingItem>?>(null)
+
+    override val items: StateFlow<List<WaitingItem>?> = currentItems.asStateFlow()
+
+    private val currentRequests = MutableStateFlow<List<MuseRequest>?>(null)
+
+    override val requests: StateFlow<List<MuseRequest>?> = currentRequests.asStateFlow()
+
+    /** Kept while the app runs, as each reading asks the keystore. */
+    private var known: Connection? = null
+
+    /** When it was last asked while the app was open, by a clock that only runs forward. */
+    @Volatile
+    private var askedAt: Long? = null
+
+    /** For each time the app is opened, which may be often. */
+    suspend fun collectIfDue(now: Long) {
+        load()
+        if (current.value !is MailboxStatus.Connected) return
+        if (askedAt?.let { now - it < ASK_AGAIN_MS } == true) return
+        askedAt = now
+        collect()
+    }
+
+    /** One at a time, or both would fetch the same. */
+    private val collecting = Mutex()
 
     /** Looks again only as long as it isn't known. */
     suspend fun load() = locked {
         if (current.value == null || current.value == MailboxStatus.Unavailable) stored()
+        if (currentItems.value == null) showItems()
+    }
+
+    /**
+     * Brings what waits in the mailbox to the phone and deletes it there, item by item, so nothing
+     * is lost if it stops in between. In turns with all else, so the user doesn't wait for it.
+     */
+    override suspend fun collect(): Collected = collecting.withLock {
+        load()
+        var waiting: Waiting? = null
+        val problem = connected { waiting = it.waiting() }
+        val found = waiting ?: return@withLock Collected(0, problem)
+        currentRequests.value = found.requests
+        locked { inbox.tidy(System.currentTimeMillis()) }
+        var added = 0
+        for (item in found.items) {
+            val stopped = connected {
+                if (fetch(it, item)) added++
+            }
+            if (stopped != null) return@withLock Collected(added, stopped)
+        }
+        Log.i(LOG_TAG, "Collected $added of ${found.items.size}")
+        Collected(added)
+    }
+
+    /** Returns whether it's new. What isn't is only deleted there, as the last time that failed. */
+    private suspend fun fetch(api: MailboxApi, item: WaitingItem): Boolean {
+        val now = System.currentTimeMillis()
+        // What was here so long ago isn't known any more, so it could be sent again.
+        val isOld = now - item.envelope.at > KEEP_SEEN
+        val isNew = !isOld && item.bytes <= MAX_ITEM_BYTES && !inbox.hasSeen(item.id)
+        if (isNew) {
+            if (!inbox.hasRoomFor(item.bytes)) return false
+            inbox.put(item, api.download(item), now)
+            showItems()
+        }
+        api.delete(item.id)
+        return isNew
+    }
+
+    override suspend fun open(item: WaitingItem): OpenedItem? = locked {
+        val keys = (known ?: stored())?.keys ?: return@locked null
+        inbox.sealed(item.id)?.let { keys.openItem(item, it) }
+    }
+
+    override suspend fun settle(ids: Collection<String>) = locked {
+        inbox.settle(ids, System.currentTimeMillis())
+        showItems()
+    }
+
+    override suspend fun bringBack(ids: Collection<String>) = locked {
+        inbox.bringBack(ids)
+        showItems()
+    }
+
+    private fun showItems() {
+        currentItems.value = inbox.waiting()
+    }
+
+    override suspend fun ask(id: String, question: MuseQuestion): MailboxProblem? =
+        connected { it.ask(id, question) } ?: refreshRequests()
+
+    override suspend fun cancel(request: MuseRequest): MailboxProblem? =
+        connected { it.cancel(request.id) } ?: refreshRequests()
+
+    private suspend fun refreshRequests(): MailboxProblem? =
+        connected { currentRequests.value = it.waiting().requests }
+
+    /** Does [work] with the mailbox, if the phone has one. */
+    private suspend fun connected(work: suspend (MailboxApi) -> Unit): MailboxProblem? = locked {
+        val connection = known ?: stored()
+        val address = connection?.address ?: return@locked MailboxProblem.Other
+        asking({ it.problem() }) { work(MailboxApi(address, connection.appKey)) }
     }
 
     /** Makes the keys and a code to set up a mailbox with, unless that was begun. */
@@ -140,6 +286,7 @@ class Mailbox private constructor(directory: File) {
     private fun MailboxRefusal.problem() = when {
         status == HttpURLConnection.HTTP_UNAUTHORIZED -> MailboxProblem.NotOurs
         code == null -> MailboxProblem.NotAMailbox
+        code == "too-many-requests" -> MailboxProblem.TooManyRequests
         else -> MailboxProblem.Other
     }
 
@@ -194,10 +341,16 @@ class Mailbox private constructor(directory: File) {
 
     private fun forget() {
         vault.clear()
+        // Nothing here could be opened without its key.
+        inbox.clear()
+        known = null
+        currentRequests.value = null
+        showItems()
         current.value = MailboxStatus.Disconnected
     }
 
     private fun show(connection: Connection) {
+        known = connection
         current.value = when (val address = connection.address) {
             null -> MailboxStatus.SettingUp(connection.setupCode)
             else -> MailboxStatus.Connected(address, hasNewMuseKey = connection.museKey != null)

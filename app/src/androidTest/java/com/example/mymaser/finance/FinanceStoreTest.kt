@@ -42,6 +42,7 @@ import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.data.LoanUpdate
 import com.example.mymaser.finance.data.PayDeposit
 import com.example.mymaser.finance.data.Payslip
+import com.example.mymaser.finance.data.SavedBatch
 import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
@@ -797,6 +798,29 @@ class FinanceStoreTest {
         dao.deletePayslip(old.id)
         assertTrue(dao.payDeposits().isEmpty())
         assertNull(save(old.id))
+    }
+
+    @Test
+    fun undoingABatchTakesBackEverythingThatWasSavedTogether() = runBlocking {
+        fill()
+        val before = dao.snapshot()
+        val loan = before.holdings.single()
+
+        suspend fun updateTo(amount: Long) =
+            dao.saveLoans(listOf(update(loan, amount)), store.dataVersion, store::dataVersion)!!
+
+        // The second changes what the first saved, so they're given back in the other order.
+        val loans = listOf(updateTo(80_000_000), updateTo(70_000_000))
+        val payslip = dao.savePayslip(
+            before.payslips.single().copy(id = 0, net = 650),
+            emptyList(),
+            replaces = before.payslips.single().id,
+            store.dataVersion,
+            dataVersion = store::dataVersion
+        )!!
+        val batch = SavedBatch(loans + payslip, store.dataVersion)
+        assertTrue(dao.undoImport(batch, store::dataVersion))
+        assertEquals(before, dao.snapshot())
     }
 
     @Test

@@ -74,8 +74,8 @@ private val PaperKind.content: PictureContent
 
 /** How saving what was imported went. */
 sealed interface ImportSaved {
-    /** [saved] is what was added, to undo it. */
-    data class Done(val saved: SavedImport) : ImportSaved
+    /** [saved] is what was added, to undo it. [itemId] is what Muse sent it as. */
+    data class Done(val saved: SavedImport, val itemId: String? = null) : ImportSaved
 
     /** The data isn't as the review saw it. Nothing was saved, and it stays open. */
     data object Changed : ImportSaved
@@ -174,14 +174,15 @@ class StatementImporter internal constructor(
     }
 
     private suspend fun read(file: StatementFile): StatementImport {
+        file.document?.let {
+            at(ReadingStep.Compare)
+            return store.reviewOf(it, hashOf(file.parts), LocalDate.now())
+        }
         val passwords = app.pdfPasswords()
         // Before anything is compared with the data, so that it's never newer than that.
         val dataVersion = store.dataVersion
         val [read, hash] = withContext(Dispatchers.Default) {
-            val digest = MessageDigest.getInstance("SHA-256")
-            file.parts.forEach(digest::update)
-            readStatementFile(file.bytes, unlocker, passwords) to
-                digest.digest().joinToString("") { "%02x".format(it) }
+            readStatementFile(file.bytes, unlocker, passwords) to hashOf(file.parts)
         }
         return when (read) {
             is StatementRead.Table -> {
@@ -718,13 +719,8 @@ class StatementImporter internal constructor(
     /** [shown] beside what the data holds now. A new account's name may be typed meanwhile. */
     private suspend fun compare(shown: StatementImport.Review): StatementImport.Review {
         at(ReadingStep.Compare)
-        val accounts = store.ask { it.accounts() }
-        val account = shown.accountAmong(accounts)
-        val statements = store.ask { it.statements() }
-        val stored = if (account.id == 0L) emptyList() else store.ask { it.txnsOf(account.id) }
-        val compared = withContext(Dispatchers.Default) {
-            shown.comparedAgain(accounts, account, statements, stored)
-        }.let { it.copy(isEdited = it.isEdited || review?.isEdited == true) }
+        val compared = store.compared(shown)
+            .let { it.copy(isEdited = it.isEdited || review?.isEdited == true) }
         val name = review?.takeIf { it.isNewAccount }?.account?.name
         if (!compared.isNewAccount || name == null) return compared
         return compared.copy(account = compared.account.copy(name = name))
@@ -755,8 +751,16 @@ class StatementImporter internal constructor(
         if (isGoingOn) return
         review?.takeIf { !it.isSaving }?.let { compareAgain(it, ::inNewData) }
         updatePayslip(::askedAgain)
-        (state.value as? StatementImport.LoanReview)?.takeIf { !it.isSaving }?.let { shown ->
-            queue.run(meanwhile = shown) { matchedAgain(shown) }
+        when (val shown = state.value) {
+            is StatementImport.LoanReview -> if (!shown.isSaving) {
+                queue.run(meanwhile = shown) { matchedAgain(shown) }
+            }
+
+            is StatementImport.SavingReview -> if (!shown.isSaving) {
+                queue.run(meanwhile = shown) { matchedAgain(shown) }
+            }
+
+            else -> Unit
         }
     }
 
@@ -809,36 +813,9 @@ class StatementImporter internal constructor(
         val shown = review?.takeIf { it.canSave } ?: return
         val saving = shown.copy(isSaving = true)
         queue.update { saving }
-        val rows = shown.parsed.rows
-        val today = LocalDate.now()
-        val statement = Statement(
-            accountId = shown.account.id,
-            firstDay =
-                listOfNotNull(shown.extras?.from, rows.minOfOrNull { it.day }).minOrNull() ?: today,
-            lastDay =
-                listOfNotNull(shown.extras?.to, rows.maxOfOrNull { it.day }).maxOrNull() ?: today,
-            closingBalance = shown.parsed.closing,
-            closingCurrency = shown.parsed.balanceCurrency,
-            documentHash = shown.documentHash,
-            importedOn = today
-        )
-        val layout = shown.columns?.let { columns ->
-            shown.parsed.layout?.let { StatementLayout(it, shown.parsed.kind, columns.toText()) }
-        }
         saveShown(saving, onSaved, giveBack = { isChanged ->
             if (isChanged) compareAgain(shown) else queue.update { shown }
-        }) { dao ->
-            dao.saveStatement(
-                account = shown.account.copy(name = accountName),
-                statement = statement,
-                txns = shown.chosen.map { it.toTxn() },
-                layout = layout,
-                comparedWith = shown.comparedWith,
-                more = shown.extras?.more.orEmpty(),
-                moreOfTxns = shown.moreOfChosen,
-                dataVersion = store::dataVersion
-            )
-        }
+        }, shown = shown.copy(account = shown.account.copy(name = accountName)))
     }
 
     /** Saves the loans the user left in, and goes on to the next. */
@@ -854,11 +831,34 @@ class StatementImporter internal constructor(
             } else {
                 queue.run(meanwhile = shown) { matchedAgain(shown) }
             }
-        }) { dao ->
-            shown.updates(dao.holdings(), LocalDate.now())
-                ?.let { dao.saveLoans(it, shown.dataVersion, store::dataVersion) }
-                ?.also { noteChange() }
-        }
+        })
+    }
+
+    /** Saves something saved, and goes on to the next. */
+    fun saveSaving(onSaved: (ImportSaved) -> Unit) {
+        val shown = state.value as? StatementImport.SavingReview ?: return
+        if (shown.isSaving) return
+        val saving = shown.copy(isSaving = true)
+        queue.update { saving }
+        saveShown(saving, onSaved, giveBack = {
+            if (shown.dataVersion == store.dataVersion) {
+                queue.update { shown }
+            } else {
+                queue.run(meanwhile = shown) { matchedAgain(shown) }
+            }
+        })
+    }
+
+    fun changeSaving(change: (SavingDraft) -> SavingDraft) = queue.update {
+        if (it is StatementImport.SavingReview && !it.isSaving) it.changing(change) else it
+    }
+
+    /** The same one among those the data holds now, with what was corrected meanwhile. */
+    private suspend fun matchedAgain(shown: StatementImport.SavingReview): StatementImport {
+        val dataVersion = store.dataVersion
+        val holdings = store.ask { it.holdings() }
+        val now = state.value as? StatementImport.SavingReview ?: shown
+        return now.matchedAgain(holdings, dataVersion)
     }
 
     /** Saves the payslip, and goes on to the next. */
@@ -871,37 +871,29 @@ class StatementImporter internal constructor(
             // Another window may have replaced the data.
             val isSameData = shown.dataVersion == store.dataVersion
             queue.update { if (isSameData) shown else askedAgain(shown) }
-        }) { dao ->
-            shown.toSave(withDeposits(dao.payslips(), emptyList()))?.let { [one, replaces] ->
-                dao.savePayslip(
-                    one.payslip,
-                    one.deposits,
-                    replaces,
-                    shown.dataVersion,
-                    shown.more,
-                    store::dataVersion
-                )
-            }?.also { noteChange() }
-        }
+        })
     }
 
-    /** A statement tells by its own day that there's something to back up. */
     private suspend fun noteChange() = app.dataStore.noteDays {
         it[SettingsKeys.FINANCE_CHANGED_DAY] = LocalDate.now().toEpochDay()
     }
 
     /**
-     * Goes on to the next once [save] saved what's on screen as [saving], or shows it again by
-     * [giveBack]. Null from [save] is for data that isn't as it was when it was shown.
+     * Goes on to the next once what's on screen as [saving] is saved, or shows it again by
+     * [giveBack]. [shown] is what to save of it.
      */
     private fun saveShown(
         saving: StatementImport,
         onSaved: (ImportSaved) -> Unit,
         giveBack: (isChanged: Boolean) -> Unit,
-        save: suspend (FinanceDao) -> SavedImport?
+        shown: StatementImport = saving
     ) = runChange {
-        val result = store.save { dao -> save(dao)?.let(ImportSaved::Done) ?: ImportSaved.Changed }
-            ?: ImportSaved.Failed
+        val itemId = queue.itemId
+        val result = store.save { dao ->
+            dao.saveShown(shown, LocalDate.now(), store::dataVersion)
+                ?.let { ImportSaved.Done(it, itemId) } ?: ImportSaved.Changed
+        } ?: ImportSaved.Failed
+        if (result is ImportSaved.Done && result.saved.hasNoDay) noteChange()
         // Everything may have been deleted meanwhile, with the import.
         if (state.value === saving) {
             if (result is ImportSaved.Done) {

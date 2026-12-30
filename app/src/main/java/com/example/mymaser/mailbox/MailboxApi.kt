@@ -8,6 +8,7 @@ import java.net.URISyntaxException
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -57,6 +58,28 @@ internal class MailboxApi(private val address: String, private val appKey: Strin
         call("PUT", "muse-key", JSONObject().put("museKeyHash", hashOf(museKey)))
     }
 
+    /** What waits, and what became of the app's requests. What isn't right in it is left out. */
+    suspend fun waiting(): Waiting {
+        val answer = call("GET", "waiting")
+        return waitingIn(answer) ?: throw MailboxRefusal(HttpURLConnection.HTTP_OK, code = null)
+    }
+
+    suspend fun download(item: WaitingItem): ByteArray =
+        call("GET", "items/${item.id}", limit = item.bytes)
+
+    suspend fun delete(id: String) {
+        call("DELETE", "items/$id")
+    }
+
+    /** Asking again with the same [id] doesn't ask twice. */
+    suspend fun ask(id: String, question: MuseQuestion) {
+        call("PUT", "requests/$id", question.toJson())
+    }
+
+    suspend fun cancel(id: String) {
+        call("DELETE", "requests/$id")
+    }
+
     /** Deletes all that's in the mailbox, and it's nobody's afterwards. */
     suspend fun disconnect() {
         call("DELETE", "claim")
@@ -93,6 +116,21 @@ internal class MailboxApi(private val address: String, private val appKey: Strin
             connection.disconnect()
         }
     }
+}
+
+internal class Waiting(val items: List<WaitingItem>, val requests: List<MuseRequest>)
+
+/** Null when it isn't the mailbox's answer. */
+internal fun waitingIn(answer: ByteArray): Waiting? = try {
+    val root = JSONObject(answer.decodeToString())
+
+    fun JSONArray.objects() = List(length()) { optJSONObject(it) }.filterNotNull()
+    Waiting(
+        root.getJSONArray("items").objects().mapNotNull { it.toWaitingItem() },
+        root.getJSONArray("requests").objects().mapNotNull { it.toRequest() }
+    )
+} catch (_: JSONException) {
+    null
 }
 
 private val ERROR_CODE = Regex("[a-z-]{1,40}")

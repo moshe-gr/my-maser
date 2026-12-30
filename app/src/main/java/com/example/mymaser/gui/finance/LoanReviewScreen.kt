@@ -45,6 +45,7 @@ import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.domain.MAX_LOAN_PAYMENTS
 import com.example.mymaser.finance.domain.typedToMinor
 import com.example.mymaser.finance.domain.typedToRate
+import com.example.mymaser.finance.isData
 import com.example.mymaser.finance.loansIn
 import com.example.mymaser.finance.paper.LoanPaperKind
 import com.example.mymaser.finance.paper.PaperKind
@@ -168,7 +169,11 @@ private fun LoanFindings(state: StatementImport.LoanReview, today: LocalDate) {
     if (state.table.isFromPictures) {
         PictureFindings(state.table, isTable = state.kind == LoanPaperKind.Schedule)
     } else {
-        Note(stringResource(R.string.finance_loan_compare))
+        Note(
+            stringResource(
+                if (state.isData) R.string.inbox_compare else R.string.finance_loan_compare
+            )
+        )
         MissingPages(state.table, isTable = false)
     }
     if (state.missing > 0) {

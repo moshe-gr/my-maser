@@ -27,6 +27,14 @@ sealed interface Notice {
 
     data object PayslipSaved : Saved
 
+    data object SavingSaved : Saved
+
+    /** Of what Muse sent: [saved] together, while [left] weren't ready after all. */
+    data class BatchSaved(val saved: Int, val left: Int) : Saved
+
+    /** Of what Muse sent, [count] that the user doesn't want. */
+    data class Dismissed(val count: Int) : Notice
+
     /** An undo left [count] entries, as the user edited them since. */
     data class EditedKept(val count: Int) : Notice
 
@@ -113,15 +121,27 @@ class Notices internal constructor(private val now: () -> Long) {
     }
 }
 
+/** Who gave what was saved, to be told of it. Neither may hold on to a screen. */
+class SaveOrigin(val onSaved: suspend () -> Unit, val onUndone: suspend () -> Unit)
+
 /** Saves [entries], says so with [notice], and offers to undo it. See [RecordChanges.addEntries]. */
 internal fun RecordChanges.save(
     entries: List<NewEntry>,
     notices: Notices,
     notice: Notice,
-    emailIds: List<String> = emptyList()
+    emailIds: List<String> = emptyList(),
+    origin: SaveOrigin? = null
 ) = start {
     val saved = addEntries(entries, emailIds)
-    notices.post(notice) { start { notices.sayKept(undoSave(saved, emailIds, entries)) } }
+    origin?.onSaved()
+    notices.post(notice) {
+        start {
+            val kept = undoSave(saved, emailIds, entries)
+            // With one of them kept, it would come a second time.
+            if (kept.isEmpty()) origin?.onUndone()
+            notices.sayKept(kept)
+        }
+    }
 }
 
 /** Says that an undo left the [kept] entries, if any. */

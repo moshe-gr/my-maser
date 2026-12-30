@@ -80,7 +80,9 @@ data class LoanUpdate(
 data class SavedLoans(
     val newIds: List<Long>,
     val before: List<LoanState>,
-    override val dataVersion: Int
+    override val dataVersion: Int,
+    /** They're savings, or anything else that's owned. */
+    val areOwned: Boolean = false
 ) : SavedImport {
     val count: Int get() = newIds.size + before.size
 }
@@ -94,6 +96,9 @@ data class SavedPayslip(
     override val dataVersion: Int,
     val replacedMore: List<DocumentDetail> = emptyList()
 ) : SavedImport
+
+/** Several saved together, in this order, to be undone together. */
+data class SavedBatch(val imports: List<SavedImport>, override val dataVersion: Int) : SavedImport
 
 /** Those the user decided about for the maser records, to undo it while the data is the same. */
 data class DecidedTxns(val ids: Set<Long>, val dataVersion: Int)
@@ -413,7 +418,21 @@ interface FinanceDao {
             }
             saveMoreOfHolding(id, loan.more)
         }
-        return SavedLoans(newIds, before, dataVersion())
+        return SavedLoans(
+            newIds,
+            before,
+            dataVersion(),
+            areOwned = loans.none { it.holding.kind.isOwed }
+        )
+    }
+
+    /** Takes back what [saved] tells of, the last first. Returns whether there was anything to. */
+    @Transaction
+    suspend fun undoImport(saved: SavedImport, dataVersion: () -> Int): Boolean = when (saved) {
+        is SavedStatement -> undo(saved, dataVersion)
+        is SavedLoans -> undoLoans(saved, dataVersion)
+        is SavedPayslip -> undoPayslip(saved, dataVersion)
+        is SavedBatch -> saved.imports.asReversed().count { undoImport(it, dataVersion) } > 0
     }
 
     /** Returns whether it was undone, as [undo] does. A loan deleted since stays so. */

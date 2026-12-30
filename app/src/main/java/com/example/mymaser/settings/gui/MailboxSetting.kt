@@ -321,14 +321,23 @@ private fun MailboxHeader(status: MailboxStatus?, isBusy: Boolean) {
 @StringRes
 private fun MailboxProblem.messageRes(): Int = when (this) {
     MailboxProblem.BadAddress -> R.string.mailbox_problem_address
+
     MailboxProblem.Unreachable -> R.string.mailbox_problem_unreachable
+
     MailboxProblem.NotAMailbox -> R.string.mailbox_problem_not_mailbox
+
     MailboxProblem.NoSetupCode -> R.string.mailbox_problem_no_code
+
     MailboxProblem.WrongCode -> R.string.mailbox_problem_wrong_code
+
     MailboxProblem.UsedCode -> R.string.mailbox_problem_used_code
+
     MailboxProblem.NotOurs -> R.string.mailbox_problem_not_ours
+
     MailboxProblem.NotSaved -> R.string.mailbox_problem_not_saved
-    MailboxProblem.Other -> R.string.mailbox_problem_other
+
+    // Nothing is asked for here.
+    MailboxProblem.TooManyRequests, MailboxProblem.Other -> R.string.mailbox_problem_other
 }
 
 @ScreenPreviews

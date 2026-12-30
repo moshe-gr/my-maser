@@ -23,6 +23,8 @@ import com.example.mymaser.currency.RateTable
 import com.example.mymaser.data.CurrencyRepository
 import com.example.mymaser.data.HistoryDb
 import com.example.mymaser.data.HistoryRepository
+import com.example.mymaser.document.DocumentFormat
+import com.example.mymaser.document.documentFormat
 import com.example.mymaser.finance.ChangeKeeper
 import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.MaserGaps
@@ -40,7 +42,7 @@ import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceData
 import com.example.mymaser.finance.data.FinanceStore
-import com.example.mymaser.finance.data.SavedImport
+import com.example.mymaser.finance.data.SavedBatch
 import com.example.mymaser.finance.data.SavedLoans
 import com.example.mymaser.finance.data.SavedPayslip
 import com.example.mymaser.finance.data.SavedStatement
@@ -72,6 +74,8 @@ import com.example.mymaser.finance.withoutLostEntries
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
+import com.example.mymaser.mailbox.Mailbox
+import com.example.mymaser.mailbox.MuseItems
 import com.example.mymaser.preferences.MaserBasis
 import com.example.mymaser.preferences.SettingsKeys
 import com.example.mymaser.preferences.aiEnabledFlow
@@ -150,6 +154,8 @@ class FinanceViewModel internal constructor(
     rates: Flow<RateTable>,
     /** Downloads what's missing for those currencies since that day. */
     private val ensureRates: suspend (Set<String>, LocalDate) -> Unit,
+    mailbox: MuseItems,
+    loadFormat: () -> DocumentFormat,
     scope: CoroutineScope
 ) : ViewModel(scope) {
 
@@ -258,6 +264,26 @@ class FinanceViewModel internal constructor(
     /** The statements being imported. */
     val importer = StatementImporter(app, store, viewModelScope, ::runChange)
 
+    /** What Muse sent. */
+    val inbox = MuseInbox(
+        app,
+        mailbox,
+        store,
+        records,
+        changes,
+        keeper,
+        notices,
+        viewModelScope,
+        import = ::add,
+        noteChange = {
+            app.dataStore.noteDays {
+                it[SettingsKeys.FINANCE_CHANGED_DAY] = LocalDate.now().toEpochDay()
+            }
+        },
+        runChange = ::runChange,
+        loadFormat = loadFormat
+    )
+
     init {
         viewModelScope.launch { keeper.importsAffected.collect { importer.refresh() } }
     }
@@ -323,15 +349,25 @@ class FinanceViewModel internal constructor(
             val saved = result.saved
             val notice = when (saved) {
                 is SavedStatement -> Notice.StatementSaved(saved.txns)
-                is SavedLoans -> Notice.LoansSaved(saved.count)
+
+                is SavedLoans ->
+                    if (saved.areOwned) Notice.SavingSaved else Notice.LoansSaved(saved.count)
+
                 is SavedPayslip -> Notice.PayslipSaved
+
+                is SavedBatch -> Notice.BatchSaved(saved.imports.size, left = 0)
             }
-            if (saved is SavedLoans && importer.state.value == StatementImport.Idle) {
-                _openLoans.value = true
-            }
+            // From the inbox, the rest of it is what's next.
+            val isLoan = saved is SavedLoans && !saved.areOwned && result.itemId == null
+            if (isLoan && importer.state.value == StatementImport.Idle) _openLoans.value = true
+            val bringBack = result.itemId?.let(inbox::reviewed)
             val keeper = keeper
             val version = store::dataVersion
-            notices.post(notice) { keeper.undo(saved, version) }
+            notices.post(notice) {
+                // Does nothing once a backup was restored, which may have a statement of the same id.
+                keeper.keep(affectsImports = true) { it.undoImport(saved, version) }
+                bringBack?.invoke()
+            }
         }
     }
 
@@ -522,22 +558,14 @@ class FinanceViewModel internal constructor(
                     Notices.instance,
                     currencies.rates,
                     ensureRates = { used, since -> currencies.ensureRates(used, since) },
+                    Mailbox.getInstance(app),
+                    loadFormat = app::documentFormat,
                     mainScope()
                 )
             }
         }
     }
 }
-
-/** Does nothing once a backup was restored, which may have a statement of the same id. */
-private fun ChangeKeeper.undo(saved: SavedImport, dataVersion: () -> Int) =
-    keep(affectsImports = true) { dao ->
-        when (saved) {
-            is SavedStatement -> dao.undo(saved, dataVersion)
-            is SavedLoans -> dao.undoLoans(saved, dataVersion)
-            is SavedPayslip -> dao.undoPayslip(saved, dataVersion)
-        }
-    }
 
 private fun Preferences.day(key: Preferences.Key<Long>): LocalDate? =
     this[key]?.let(LocalDate::ofEpochDay)

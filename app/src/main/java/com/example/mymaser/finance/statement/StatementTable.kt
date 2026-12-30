@@ -26,6 +26,8 @@ data class StatementTable(
     val leftOut: Int = 0,
     /** Of a PDF with too many pages to cover, those that most likely say what's owed. */
     val loanPages: List<Int> = emptyList(),
+    /** Nothing was read: it came as data, so there's nothing to read again, or as something else. */
+    val isData: Boolean = false,
     /** The same as it's printed, when that's known. */
     private val printed: Paper? = null
 ) {

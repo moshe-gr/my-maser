@@ -57,6 +57,10 @@ internal class StatementQueue(
         private set
     private var place = 0
 
+    /** See [StatementFile.itemId], of the file on screen. */
+    var itemId: String? = null
+        private set
+
     /** What's going on, which may hold a file or its pages, so it's let go of once it's done. */
     private var work: (suspend () -> StatementImport)? = null
 
@@ -86,6 +90,7 @@ internal class StatementQueue(
     fun next() {
         job?.cancel()
         current?.cancel()
+        itemId = null
         val turn = waiting.removeFirstOrNull()
         current = turn?.holding
         if (turn == null) {
@@ -102,6 +107,7 @@ internal class StatementQueue(
         )
         run {
             val shown = turn.file.await()?.let { file ->
+                itemId = file.itemId
                 reading?.change { it.copy(name = file.name, sent = file.sent) }
                 read(file)
             } ?: StatementImport.Failed(StatementRead.Reason.Unknown)

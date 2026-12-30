@@ -1343,4 +1343,118 @@
     <string name="mailbox_deploy_url" translatable="false">https://deploy.workers.cloudflare.com/?url=https://github.com/moshe-gr/my-maser/tree/main/mailbox</string>
     <!-- For Muse, not the user. -->
     <string name="mailbox_muse_message" translatable="false">Build a custom connector called My Maser to a remote MCP server over Streamable HTTP. Its address is %s/mcp. It uses a bearer key in the Authorization header. Ask me for the key in your secure credential prompt, never in the chat. When you have it, list its tools.\n\nAfter that, whenever I say “check My Maser”, call list_requests, find what it asks for, call describe_format for each type you need, and send everything with submit_documents. Only send what I ask for or what a request asks for.</string>
+
+    <plurals name="notify_mailbox_title">
+        <item quantity="one">%d item from Muse</item>
+        <item quantity="other">%d items from Muse</item>
+    </plurals>
+    <plurals name="mailbox_found_title">
+        <item quantity="one">%d item from Muse to review</item>
+        <item quantity="other">%d items from Muse to review</item>
+    </plurals>
+    <plurals name="inbox_save_ready">
+        <item quantity="one">Save %d ready</item>
+        <item quantity="other">Save %d ready</item>
+    </plurals>
+    <plurals name="inbox_saved">
+        <item quantity="one">%d document saved.</item>
+        <item quantity="other">%d documents saved.</item>
+    </plurals>
+    <plurals name="inbox_saved_left">
+        <item quantity="one">%d needs a look first.</item>
+        <item quantity="other">%d need a look first.</item>
+    </plurals>
+    <plurals name="inbox_dismissed">
+        <item quantity="one">%d item dismissed</item>
+        <item quantity="other">%d items dismissed</item>
+    </plurals>
+    <plurals name="inbox_entries">
+        <item quantity="one">%d income or donation</item>
+        <item quantity="other">%d income and donations</item>
+    </plurals>
+    <plurals name="inbox_received">
+        <item quantity="one">%d received</item>
+        <item quantity="other">%d received</item>
+    </plurals>
+    <plurals name="inbox_saving_history">
+        <item quantity="one">It also has the balance on %d other day.</item>
+        <item quantity="other">It also has the balance on %d other days.</item>
+    </plurals>
+    <string name="notify_mailbox_text">Open the app to review what came.</string>
+    <string name="inbox_title">From Muse</string>
+    <string name="inbox_empty">Nothing from Muse is waiting.</string>
+    <string name="inbox_not_connected">Muse isn\'t connected.</string>
+    <string name="inbox_ready_hint">Ready means that it adds up, nothing looks repeated, and it\'s of an account, employer, loan or savings you already have.</string>
+    <string name="inbox_ready">Ready</string>
+    <string name="inbox_nothing_new">Nothing new in it</string>
+    <string name="inbox_look_new_account">New account</string>
+    <string name="inbox_look_new_employer">New employer</string>
+    <string name="inbox_look_new_loan">New loan</string>
+    <string name="inbox_look_new_saving">New savings</string>
+    <string name="inbox_look_off">Doesn\'t add up</string>
+    <string name="inbox_look_unchecked">Can\'t be checked</string>
+    <string name="inbox_look_repeats">May be repeated</string>
+    <string name="inbox_look_before">Imported before</string>
+    <string name="inbox_look_same_month">That month already has a payslip</string>
+    <string name="inbox_look_older">You have another balance from that day or later</string>
+    <string name="inbox_look_incomplete">Something is missing</string>
+    <string name="inbox_type_entries">Income and donations</string>
+    <string name="inbox_type_statement">Bank or card transactions</string>
+    <string name="inbox_type_payslip">Payslips</string>
+    <string name="inbox_type_loan">Loans</string>
+    <string name="inbox_type_saving">Savings</string>
+    <string name="inbox_entries_text">Review before adding to your maser</string>
+    <string name="inbox_entries_note">Muse sent these. Compare them with your receipts and payslips before you add them.</string>
+    <string name="inbox_organisation_number">Organisation number: %s</string>
+    <string name="inbox_file">File</string>
+    <string name="inbox_file_size">File · %.1f MB</string>
+    <string name="inbox_file_title">What\'s in this file?</string>
+    <string name="inbox_file_text">In Finances it\'s read on your phone. As income or a donation it\'s read like a file you share, which may send it to Google Gemini.</string>
+    <string name="inbox_file_finances">Statement, payslip or loan</string>
+    <string name="inbox_file_records">Income or donation</string>
+    <string name="inbox_newer">Made for a newer version</string>
+    <string name="inbox_newer_text">Update the app to open it.</string>
+    <string name="inbox_unusable">Can\'t be used</string>
+    <string name="inbox_unusable_text">Something in it isn\'t as it should be. Ask Muse to send it again.</string>
+    <string name="inbox_dismiss">Dismiss %s</string>
+    <string name="inbox_dismiss_all">Dismiss all</string>
+    <string name="inbox_dismiss_all_title">Dismiss everything?</string>
+    <string name="inbox_dismiss_all_text">Nothing of it will be saved.</string>
+    <string name="inbox_compare">Muse sent this. Compare it with the original before you save it.</string>
+    <string name="inbox_leave_text">Nothing from it was saved yet. It stays under From Muse.</string>
+    <string name="inbox_saving_title">Check the savings</string>
+    <string name="inbox_saving_which">Which savings are these?</string>
+    <string name="inbox_saving_new">New</string>
+    <string name="inbox_saving_save">Save balance</string>
+    <string name="inbox_saving_saved">Savings saved</string>
+    <string name="inbox_check">Check now</string>
+    <string name="inbox_checking">Checking…</string>
+    <string name="inbox_nothing_came">Nothing new came.</string>
+    <string name="inbox_problem_unreachable">Couldn\'t reach the mailbox. Check your internet connection.</string>
+    <string name="inbox_problem_requests">Too many requests are open. Cancel one first.</string>
+    <string name="inbox_ask">Ask Muse</string>
+    <string name="inbox_requests">What you asked for</string>
+    <string name="inbox_requests_hint">Muse only looks when you tell it to, so say “check My Maser” in its chat. A request ends after 30 days.</string>
+    <string name="inbox_request_waiting">Waiting for Muse</string>
+    <string name="inbox_request_done">Done</string>
+    <string name="inbox_request_some">Muse only found some of it</string>
+    <string name="inbox_request_not_found">Muse didn\'t find it</string>
+    <string name="inbox_request_no_access">Muse has no access to it</string>
+    <string name="inbox_request_cancel">Cancel request: %s</string>
+    <string name="ask_missing">May be missing</string>
+    <string name="ask_what">What to ask for</string>
+    <string name="ask_days">From which days</string>
+    <string name="ask_from">From</string>
+    <string name="ask_to">Until</string>
+    <string name="ask_name">Bank, employer or organization (optional)</string>
+    <string name="ask_name_hint">Muse and Meta see it. Don\'t write account numbers.</string>
+    <string name="ask_file">Original files</string>
+    <string name="ask_file_text">The PDF or Excel itself, which your phone reads. Otherwise Muse sends what it says, with more detail.</string>
+    <string name="ask_seen">All that Muse will see:</string>
+    <string name="ask_send">Send</string>
+    <string name="ask_sending">Sending…</string>
+    <string name="ask_then">It waits in your mailbox. Then say “check My Maser” in Muse\'s chat.</string>
+    <string name="ask_words_from">from %s</string>
+    <string name="ask_words_to">until %s</string>
+    <string name="ask_words_file">original files</string>
 </resources>

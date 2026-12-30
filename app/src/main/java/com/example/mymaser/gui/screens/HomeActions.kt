@@ -10,6 +10,7 @@ import com.example.mymaser.gui.components.AnimatedPresence
 import com.example.mymaser.gui.components.DueCards
 import com.example.mymaser.gui.components.EmailImportCard
 import com.example.mymaser.gui.components.FollowUpCard
+import com.example.mymaser.gui.components.MailboxCard
 import com.example.mymaser.gui.components.NextStepCard
 import com.example.mymaser.gui.components.QuickAddField
 import com.example.mymaser.gui.components.ReminderPromptCard
@@ -31,13 +32,15 @@ internal fun HomeActions(
 ) {
     val nextSteps by viewModel.nextSteps.collectAsStateWithLifecycle()
     val pendingEmails by importViewModel.pendingEmails.collectAsStateWithLifecycle()
+    val fromMuse by viewModel.fromMuse.collectAsStateWithLifecycle()
     val followUps by viewModel.followUps.collectAsStateWithLifecycle()
     val followUpRemindersOn by viewModel.followUpRemindersOn.collectAsStateWithLifecycle()
     val predictions by viewModel.predictions.collectAsStateWithLifecycle()
     val reminderPrompt by viewModel.reminderPrompt.collectAsStateWithLifecycle()
 
     QuickAddField(onSubmit = importViewModel::quickAdd)
-    val needsAttention = pendingEmails.isNotEmpty() || followUps > 0 || nextSteps.isNotEmpty()
+    val needsAttention = pendingEmails.isNotEmpty() || fromMuse > 0 || followUps > 0 ||
+        nextSteps.isNotEmpty()
     AnimatedPresence(Unit.takeIf { needsAttention }) {
         SectionHeader(stringResource(R.string.home_attention))
     }
@@ -47,6 +50,9 @@ internal fun HomeActions(
             onReview = importViewModel::reviewEmails,
             onDismiss = importViewModel::dismissEmails
         )
+    }
+    AnimatedPresence(fromMuse.takeIf { it > 0 }) { count ->
+        MailboxCard(items = count, onReview = navigationViewModel::requestInbox)
     }
     AnimatedPresence(followUps.takeIf { it > 0 }) { count ->
         FollowUpCard(

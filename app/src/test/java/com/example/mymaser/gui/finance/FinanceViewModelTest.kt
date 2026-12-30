@@ -17,6 +17,7 @@ import com.example.mymaser.finance.data.SavedLoans
 import com.example.mymaser.finance.saveChange
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementRead
+import com.example.mymaser.mailbox.FakeMuse
 import com.example.mymaser.onOneThread
 import com.example.mymaser.records.FakeRecords
 import com.example.mymaser.records.Notice
@@ -56,6 +57,8 @@ class FinanceViewModelTest {
         notices,
         flowOf(RateTable.EMPTY),
         ensureRates = { _, _ -> },
+        FakeMuse(),
+        loadFormat = { error("Not used") },
         scope
     )
 

@@ -53,6 +53,10 @@ import com.example.mymaser.document.after
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.Prefill
+import com.example.mymaser.mailbox.Mailbox
+import com.example.mymaser.mailbox.MuseItems
+import com.example.mymaser.mailbox.OpenedItem
+import com.example.mymaser.mailbox.originOf
 import com.example.mymaser.preferences.aiEnabledFlow
 import com.example.mymaser.preferences.displayCurrencyFlow
 import com.example.mymaser.preferences.maserBasisFlow
@@ -60,6 +64,7 @@ import com.example.mymaser.records.Notice
 import com.example.mymaser.records.Notices
 import com.example.mymaser.records.RecordChanges
 import com.example.mymaser.records.RecordsSource
+import com.example.mymaser.records.SaveOrigin
 import com.example.mymaser.records.save
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -179,6 +184,7 @@ class ImportViewModel internal constructor(
     private val notices: Notices,
     private val client: AiClient,
     private val documents: DocumentOpener,
+    private val muse: MuseItems,
     scope: CoroutineScope
 ) : ViewModel(scope) {
 
@@ -224,6 +230,9 @@ class ImportViewModel internal constructor(
         /** Already opened, so they're no longer among [documents] as files. */
         val payslips: List<AiInput.File>
     )
+
+    /** Of the documents on screen, if anyone asked to be told. */
+    private var origin: SaveOrigin? = null
 
     /** Kept only while a retryable failure is on screen. */
     private var pendingRetry: Retry? = null
@@ -283,6 +292,21 @@ class ImportViewModel internal constructor(
 
     internal fun read(load: suspend () -> ReadDocuments) = start(load = load)
 
+    /** Reads a file that Muse sent, which the user said is about income or a donation. */
+    fun readFromMuse(id: String) {
+        start {
+            val item = muse.items.value?.firstOrNull { it.id == id }
+            val file = item?.let { muse.open(it) } as? OpenedItem.File
+            val input = file?.mimeType?.let { AiInput.File(file.bytes, it) }
+            ReadDocuments(
+                listOfNotNull(input),
+                skipped = if (input == null) 1 else 0,
+                name = file?.name
+            )
+        }
+        origin = muse.originOf(listOf(id))
+    }
+
     /** Reads a typed or spoken note offline when possible or its wording is known, else with the model. */
     fun quickAdd(text: String) {
         val note = text.trim()
@@ -317,6 +341,7 @@ class ImportViewModel internal constructor(
     private fun review(prefill: Prefill, date: LocalDate) {
         val amount = prefill.amount ?: return
         clear()
+        origin = null
         job = viewModelScope.launch {
             val entry = ExtractedEntry(
                 isDonation = prefill.isDonation,
@@ -414,6 +439,7 @@ class ImportViewModel internal constructor(
         val emails = pendingEmails.value
         if (emails.isEmpty()) return
         clear()
+        origin = null
         job = viewModelScope.launch {
             val read = emails.flatMap { email ->
                 entriesFromJson(email.entriesJson).map { it to email.messageId }
@@ -442,7 +468,7 @@ class ImportViewModel internal constructor(
      */
     fun saveReview(entries: List<NewEntry>): List<ForFinances> {
         val review = _state.value as? ImportState.Review ?: return emptyList()
-        changes.save(entries, notices, Notice.EntriesSaved(entries.size), review.emailIds)
+        changes.save(entries, notices, Notice.EntriesSaved(entries.size), review.emailIds, origin)
         runChange { app.rememberNameAliases(aliasesFrom(entries, app.nameAliasesFlow().first())) }
         learn(entries.mapNotNull { it.lesson })
         return closeReview()
@@ -453,6 +479,7 @@ class ImportViewModel internal constructor(
 
     fun dismiss() {
         clear()
+        origin = null
         board.stop()
         _state.value = ImportState.Idle
     }
@@ -491,6 +518,7 @@ class ImportViewModel internal constructor(
         load: suspend () -> ReadDocuments
     ) {
         val offered = if (isAgain) payslips else emptyList()
+        if (!isAgain) origin = null
         val sentBefore = if (isAgain) sentFiles else emptySet()
         val sent = board.progress.value?.sent?.takeIf { isAgain } ?: SentToGemini.Nothing
         clear()
@@ -632,6 +660,7 @@ class ImportViewModel internal constructor(
                     Notices.instance,
                     GeminiAiClient.getInstance(app),
                     LockedPdfOpener(app),
+                    Mailbox.getInstance(app),
                     mainScope()
                 )
             }

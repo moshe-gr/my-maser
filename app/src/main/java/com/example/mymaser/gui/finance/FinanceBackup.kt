@@ -225,16 +225,25 @@ internal fun MessageDialog(
     confirm: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    canCancel: Boolean = true
+    canCancel: Boolean = true,
+    /** Another thing to do, in place of cancelling, which a tap beside it does as well. */
+    other: String? = null,
+    onOther: () -> Unit = {}
 ) = AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(title) },
     text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
     confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } },
-    dismissButton = if (canCancel) {
-        { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
-    } else {
-        null
+    dismissButton = when {
+        other != null -> {
+            { TextButton(onClick = onOther) { Text(other) } }
+        }
+
+        canCancel -> {
+            { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+        }
+
+        else -> null
     }
 )
 

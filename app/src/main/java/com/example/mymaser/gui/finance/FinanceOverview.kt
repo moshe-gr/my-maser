@@ -26,6 +26,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +67,7 @@ import com.example.mymaser.gui.components.ActionCard
 import com.example.mymaser.gui.components.ControlRow
 import com.example.mymaser.gui.components.DocumentMenu
 import com.example.mymaser.gui.components.IconBadge
+import com.example.mymaser.gui.components.MailboxCard
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.ScreenColumn
 import com.example.mymaser.gui.components.SectionHeader
@@ -84,7 +86,8 @@ internal class OverviewCards(
     val onReviewMissing: () -> Unit,
     val onIgnoreMissing: () -> Unit,
     val onIgnoreSalaries: () -> Unit,
-    val onBackUp: () -> Unit
+    val onBackUp: () -> Unit,
+    val onOpenInbox: () -> Unit = {}
 )
 
 /** The pages for planning ahead. */
@@ -106,6 +109,8 @@ internal fun FinanceOverview(
     gaps: MaserGaps?,
     suggestBackup: Boolean,
     isImporting: Boolean,
+    /** How many things from Muse wait. Null when it isn't connected. */
+    fromMuse: Int?,
     onContinueImport: () -> Unit,
     onImport: (List<Uri>) -> Unit,
     onScan: (Uri) -> Unit,
@@ -131,8 +136,10 @@ internal fun FinanceOverview(
                 }
             }
         }
+        if (fromMuse != null && fromMuse > 0) MailboxCard(fromMuse, cards.onOpenInbox)
         if (accounts.isEmpty() && plans?.hasAny != true) {
             Introduction(onImport, onScan, planLinks.onOpenNetWorth, onRestore)
+            if (fromMuse == 0) InboxButton(cards.onOpenInbox)
             return@ScreenColumn
         }
         ToReview(gaps ?: MaserGaps(), suggestBackup, cards)
@@ -152,10 +159,18 @@ internal fun FinanceOverview(
             }
         }
         ImportStatementButton(onImport, onScan)
+        if (fromMuse == 0) InboxButton(cards.onOpenInbox)
         SectionHeader(stringResource(R.string.finance_your_data))
         YourData(cards.onBackUp, onRestore, onDeleteAll)
     }
 }
+
+/** Where Muse is asked for more, while nothing from it waits. */
+@Composable
+private fun InboxButton(onOpen: () -> Unit) =
+    OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.inbox_title))
+    }
 
 @Composable
 private fun ToReview(gaps: MaserGaps, suggestBackup: Boolean, cards: OverviewCards) {
@@ -573,6 +588,7 @@ private fun FinanceOverviewPreview() {
             gaps = MaserGaps(missing = listOf(sampleSorted, sampleSorted)),
             suggestBackup = true,
             isImporting = false,
+            fromMuse = 2,
             {}, {}, {}, {}, {}, {}, {},
             OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}, {}, {}), {}, {}
         )
@@ -585,7 +601,7 @@ private fun FinanceIntroductionPreview() {
     MaserPreview {
         FinanceOverview(
             emptyList(), null, Plans(), null, false, false,
-            {}, {}, {}, {}, {}, {}, {},
+            2, {}, {}, {}, {}, {}, {}, {},
             OverviewCards({}, {}, {}, {}), PlanLinks({}, {}, {}, {}, {}, {}), {}, {}
         )
     }

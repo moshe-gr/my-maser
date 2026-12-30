@@ -18,6 +18,8 @@ import com.example.mymaser.gui.screens.MainScreen
 import com.example.mymaser.gui.screens.NavigationViewModel
 import com.example.mymaser.gui.theme.MaserAppTheme
 import com.example.mymaser.gui.viewmodels.ImportViewModel
+import com.example.mymaser.mailbox.Mailbox
+import com.example.mymaser.mailbox.MailboxScheduler
 import com.example.mymaser.reminders.ReminderScheduler
 import com.example.mymaser.reminders.createNotificationChannels
 import com.example.mymaser.reminders.toDeepLink
@@ -38,6 +40,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             ReminderScheduler.sync(applicationContext)
             GmailScheduler.sync(applicationContext)
+            MailboxScheduler.sync(applicationContext)
         }
         // One whose result never came, as when the app was closed meanwhile, would stay for good.
         lifecycleScope.launch(Dispatchers.IO) { deleteOldScans(applicationContext) }
@@ -56,6 +59,9 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         FinanceLock.instance.onReturn(SystemClock.elapsedRealtime())
+        lifecycleScope.launch {
+            Mailbox.getInstance(applicationContext).collectIfDue(SystemClock.elapsedRealtime())
+        }
     }
 
     override fun onStop() {

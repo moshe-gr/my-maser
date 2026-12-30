@@ -37,6 +37,19 @@ class NavigationViewModel : ViewModel() {
         _historyFilter.value = null
     }
 
+    private val _inboxRequest = MutableStateFlow(false)
+
+    /** The user wants to see what Muse sent, from the card on Home. */
+    val inboxRequest: StateFlow<Boolean> = _inboxRequest.asStateFlow()
+
+    fun requestInbox() {
+        _inboxRequest.value = true
+    }
+
+    fun consumeInbox() {
+        _inboxRequest.value = false
+    }
+
     private val _entry = MutableStateFlow<Int?>(null)
 
     /** The entry whose summary History should open, from the recent ones on Home. */
