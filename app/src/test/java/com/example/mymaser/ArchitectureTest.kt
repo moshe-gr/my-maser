@@ -26,6 +26,7 @@ private val LAYERS = listOf(
     setOf("finance"),
     setOf("reminders"),
     setOf("gmail"),
+    setOf("mailbox"),
     setOf("gui.viewmodels"),
     setOf("gui", "settings"),
     setOf("app")

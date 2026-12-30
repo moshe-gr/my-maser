@@ -12,6 +12,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.room3.useReaderConnection
 import androidx.room3.withWriteTransaction
+import com.example.mymaser.core.KeyRead
+import com.example.mymaser.core.SealedKey
 import com.example.mymaser.core.copyAtMost
 import com.example.mymaser.core.fromOtherApp
 import java.io.File
@@ -95,7 +97,7 @@ class FinanceStore internal constructor(
 
     private val appContext = context.applicationContext
     private val file = File(directory, "finance.db")
-    private val key = FinanceKey(File(directory, "finance.key"), keyAlias)
+    private val key = SealedKey(File(directory, "finance.key"), keyAlias)
     private val exported = File(directory, "export.db")
     private val restored = File(directory, "restore.db")
     private val old = SetAside(
@@ -416,3 +418,10 @@ private val IllegalStateException.isLockFailure: Boolean
 /** The same password typed on another keyboard may be other bytes. */
 private fun backupPassword(password: String): ByteArray =
     Normalizer.normalize(password, Normalizer.Form.NFC).encodeToByteArray()
+
+/**
+ * [key] the way SQLCipher takes a key as it is. Anything else is a password it first strengthens,
+ * which takes a while and adds nothing to a random key.
+ */
+internal fun rawKey(key: ByteArray): ByteArray =
+    key.joinToString("", prefix = "x'", postfix = "'") { "%02x".format(it) }.encodeToByteArray()

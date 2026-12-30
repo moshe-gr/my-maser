@@ -1,7 +1,7 @@
 /** What Muse can do with the mailbox: see the format and the requests, and send. Never read. */
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import schema from "../format.schema.json";
+import schema from "../format/format.schema.json";
 import { checkDocument, HINTS, TYPES } from "./check";
 import { EXAMPLES } from "./examples";
 import { readAtMost, Refusal } from "./http";

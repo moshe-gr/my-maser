@@ -21,7 +21,7 @@ day. What isn't collected is deleted after 14 days, and a request after 30.
 
 ## The format
 
-`format.schema.json` defines it, and `examples/` shows it. Some rules a schema can't express are in
+`format/format.schema.json` defines it, and `examples/` shows it. Some rules a schema can't express are in
 `src/check.ts`, such as that a statement has to add up. A change to the format needs all three, and the
 app's own check.
 

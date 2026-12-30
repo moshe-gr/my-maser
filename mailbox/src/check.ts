@@ -3,7 +3,7 @@
  * Kotlin; the files in examples/ keep the two alike. A problem tells where and what kind, and never
  * what was there.
  */
-import schema from "../format.schema.json";
+import schema from "../format/format.schema.json";
 
 export type Problem = { at: string; code: ProblemCode };
 

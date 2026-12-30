@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import schema from "../format.schema.json";
+import schema from "../format/format.schema.json";
 import { checkDocument, HINTS, toMinor, TYPES } from "../src/check";
 import { schemaOf } from "../src/muse";
 

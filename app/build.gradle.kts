@@ -86,6 +86,8 @@ configure<ApplicationExtension> {
         unitTests.isReturnDefaultValues = true
     }
     sourceSets {
+        // The format that a bot's documents are checked by, here and in the mailbox.
+        getByName("main").assets.directories.add("$rootDir/mailbox/format")
         getByName("androidTest").assets.directories.add("$projectDir/schemas")
     }
     namespace = "com.example.mymaser"
@@ -209,8 +211,11 @@ androidComponents {
     }
 }
 
-// The tests read a drawn statement with the same models.
+// The tests read a drawn statement with the same models, and the mailbox's own examples.
 tasks.withType<Test>().configureEach {
+    listOf("format", "examples").forEach {
+        inputs.dir(rootDir.resolve("mailbox/$it")).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
     val models = extractOcrModels.flatMap { it.assets }
     inputs.dir(models).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("ocrModels")
     jvmArgumentProviders.add(

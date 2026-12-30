@@ -40,6 +40,14 @@ export class Phone {
     return new Phone(keys, new Uint8Array((await crypto.subtle.exportKey("raw", keys.publicKey)) as ArrayBuffer));
   }
 
+  /** The one in examples/sealed.json, which the app's tests open too. */
+  static async of(publicKey: string, privateKey: string): Promise<Phone> {
+    const bytes = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+    const pair = { name: "ECDH", namedCurve: "P-256" };
+    const own = await crypto.subtle.importKey("pkcs8", bytes(privateKey), pair, false, ["deriveBits"]);
+    return new Phone({ privateKey: own } as CryptoKeyPair, bytes(publicKey));
+  }
+
   async claim(setupCode = SETUP_CODE, appKey = APP_KEY, museKey = MUSE_KEY): Promise<Response> {
     return call("POST", "/app/claim", undefined, {
       setupCode,

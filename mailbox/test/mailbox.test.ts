@@ -2,6 +2,7 @@ import { reset, runDurableObjectAlarm, runInDurableObject } from "cloudflare:tes
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import payslip from "../examples/valid/payslip-full.json";
+import sealedExample from "../examples/sealed.json";
 import statement from "../examples/valid/statement-full.json";
 import { LIMITS } from "../src/mailbox";
 import { APP_KEY, call, hashOf, mcp, MUSE_KEY, Phone, URL_BASE, useTool, waiting } from "./phone";
@@ -126,6 +127,16 @@ describe("keys", () => {
     expect(await statusOf(exports.default.fetch("http://mailbox.example/mcp"))).toBe(403);
     expect(await statusOf(exports.default.fetch(`${URL_BASE}/`))).toBe(404);
     expect(await statusOf(exports.default.fetch(`${URL_BASE}/.well-known/oauth-protected-resource`))).toBe(404);
+  });
+});
+
+describe("the sealed example", () => {
+  it("opens here as it does in the app's tests", async () => {
+    const { phone: keys, sealed, envelope, plain } = sealedExample;
+    const phone = await Phone.of(keys.publicKey, keys.privateKey);
+    const bytes = Uint8Array.from(atob(sealed), (char) => char.charCodeAt(0));
+    const opened = await phone.open(bytes, { ...envelope, kind: "document" });
+    expect(new TextDecoder().decode(opened)).toBe(plain);
   });
 });
 

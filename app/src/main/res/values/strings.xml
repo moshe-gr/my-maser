@@ -1208,4 +1208,41 @@
         <item quantity="one">%d item in another currency isn\'t counted, as there\'s no exchange rate for it.</item>
         <item quantity="other">%d items in other currencies aren\'t counted, as there\'s no exchange rate for them.</item>
     </plurals>
+
+    <string name="mailbox_title">Muse</string>
+    <string name="mailbox_description">Lets Meta\'s Muse agent send you statements, payslips, loans, savings, income and donations. They wait in a mailbox of your own at Cloudflare, encrypted so that only this phone can open them, and nothing is saved before you review it. Muse can\'t read anything in the app. Meta sees what you give Muse, and Cloudflare handles each document for a moment while it\'s encrypted.</string>
+    <string name="mailbox_connect">Connect Muse</string>
+    <string name="mailbox_status_setup">Being set up</string>
+    <string name="mailbox_unavailable">The phone couldn\'t open the connection\'s key. Try again later.</string>
+    <string name="mailbox_setup_step_cloudflare">1. Put up your own mailbox at Cloudflare. It\'s free, but you need an account. Where it asks for SETUP_CODE, paste this code:</string>
+    <string name="mailbox_setup_again">Already have a mailbox? Replace its SETUP_CODE in Cloudflare instead, under Settings, Variables and Secrets.</string>
+    <string name="mailbox_copy_code">Copy code</string>
+    <string name="mailbox_open_cloudflare">Open Cloudflare</string>
+    <string name="mailbox_setup_step_address">2. Paste the mailbox\'s address here. A new one may take a few minutes to answer.</string>
+    <string name="mailbox_address">Mailbox address</string>
+    <string name="mailbox_address_hint">Ends in workers.dev</string>
+    <string name="mailbox_claim">Connect</string>
+    <string name="mailbox_muse_step_message">1. Copy this message and send it to Muse in its chat.</string>
+    <string name="mailbox_copy_message">Copy message</string>
+    <string name="mailbox_muse_step_key">2. When Muse opens its secure prompt, paste the key there. Never paste it in the chat.</string>
+    <string name="mailbox_copy_key">Copy key</string>
+    <string name="mailbox_key_given">Muse has the key</string>
+    <string name="mailbox_ready">Muse can send documents to your mailbox.</string>
+    <string name="mailbox_new_key">New key for Muse</string>
+    <string name="mailbox_disconnect_title">Disconnect Muse?</string>
+    <string name="mailbox_disconnect_text">Whatever you haven\'t reviewed yet is deleted, here and in the mailbox. What you saved stays. To connect again you\'ll need to set a new code in Cloudflare.</string>
+    <string name="mailbox_disconnect_anyway">Disconnect anyway</string>
+    <string name="mailbox_not_told">The mailbox couldn\'t be told, so what waits in it stays there, encrypted, for up to 14 days.</string>
+    <string name="mailbox_problem_address">That isn\'t a mailbox\'s address. It should look like https://my-maser-mailbox.name.workers.dev</string>
+    <string name="mailbox_problem_unreachable">Couldn\'t reach the mailbox. Check your internet connection. If you\'ve just put it up, wait a few minutes.</string>
+    <string name="mailbox_problem_not_mailbox">Something answers at that address, but it isn\'t your mailbox.</string>
+    <string name="mailbox_problem_no_code">The mailbox has no setup code yet. Set SETUP_CODE in Cloudflare to the code above.</string>
+    <string name="mailbox_problem_wrong_code">The mailbox has another setup code. Set SETUP_CODE in Cloudflare to the code above.</string>
+    <string name="mailbox_problem_used_code">This code was already used. Cancel and start again to get a new one.</string>
+    <string name="mailbox_problem_not_ours">The mailbox doesn\'t know this phone any more. Disconnect, then connect again.</string>
+    <string name="mailbox_problem_not_saved">The phone couldn\'t save the connection. Try again.</string>
+    <string name="mailbox_problem_other">The mailbox couldn\'t do that. Try again later.</string>
+    <string name="mailbox_deploy_url" translatable="false">https://deploy.workers.cloudflare.com/?url=https://github.com/moshe-gr/my-maser/tree/main/mailbox</string>
+    <!-- For Muse, not the user. -->
+    <string name="mailbox_muse_message" translatable="false">Build a custom connector called My Maser to a remote MCP server over Streamable HTTP. Its address is %s/mcp. It uses a bearer key in the Authorization header. Ask me for the key in your secure credential prompt, never in the chat. When you have it, list its tools.\n\nAfter that, whenever I say “check My Maser”, call list_requests, find what it asks for, call describe_format for each type you need, and send everything with submit_documents. Only send what I ask for or what a request asks for.</string>
 </resources>

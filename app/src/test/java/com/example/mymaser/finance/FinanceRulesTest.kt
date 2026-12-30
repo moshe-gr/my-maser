@@ -327,7 +327,8 @@ class FinanceRulesTest {
             place.parentFile != null && mayReach.none { place.startsWith(it) }
         }
         // What matters most is named, as a list that missed them would pass.
-        val needed = listOf("ai", "gmail", "gui/viewmodels", "history", "reminders", "settings")
+        val needed =
+            listOf("ai", "gmail", "gui/viewmodels", "history", "mailbox", "reminders", "settings")
         needed.forEach { folder ->
             assertTrue(folder, outside.any { it.inApp().startsWith(folder) })
         }

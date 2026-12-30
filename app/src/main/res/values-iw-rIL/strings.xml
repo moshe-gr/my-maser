@@ -1273,4 +1273,38 @@
         <item quantity="two">%d פריטים במטבע אחר לא נספרו, כי אין שער חליפין עבורם.</item>
         <item quantity="other">%d פריטים במטבע אחר לא נספרו, כי אין שער חליפין עבורם.</item>
     </plurals>
+
+    <string name="mailbox_title">Muse</string>
+    <string name="mailbox_description">מאפשר ל־Muse, הסוכן של Meta, לשלוח לך דפי חשבון, תלושים, הלוואות, חסכונות, הכנסות ותרומות. הם מחכים בתיבה משלך ב־Cloudflare, מוצפנים כך שרק הטלפון הזה יכול לפתוח אותם, ושום דבר לא נשמר לפני שתעבור עליו. Muse לא יכול לקרוא שום דבר באפליקציה. Meta רואה את מה שתיתן ל־Muse, ו־Cloudflare מטפלת בכל מסמך לרגע, בזמן שהוא מוצפן.</string>
+    <string name="mailbox_connect">חיבור Muse</string>
+    <string name="mailbox_status_setup">בהקמה</string>
+    <string name="mailbox_unavailable">הטלפון לא הצליח לפתוח את מפתח החיבור. נסה שוב מאוחר יותר.</string>
+    <string name="mailbox_setup_step_cloudflare">1. הקם תיבה משלך ב־Cloudflare. זה חינם, אבל צריך חשבון. במקום שבו מבקשים SETUP_CODE, הדבק את הקוד הזה:</string>
+    <string name="mailbox_setup_again">כבר יש לך תיבה? החלף את ה־SETUP_CODE שלה ב־Cloudflare, תחת Settings, Variables and Secrets.</string>
+    <string name="mailbox_copy_code">העתק קוד</string>
+    <string name="mailbox_open_cloudflare">פתח את Cloudflare</string>
+    <string name="mailbox_setup_step_address">2. הדבק כאן את הכתובת של התיבה. תיבה חדשה עשויה לענות רק אחרי כמה דקות.</string>
+    <string name="mailbox_address">כתובת התיבה</string>
+    <string name="mailbox_address_hint">מסתיימת ב־workers.dev</string>
+    <string name="mailbox_claim">התחבר</string>
+    <string name="mailbox_muse_step_message">1. העתק את ההודעה הזאת ושלח אותה ל־Muse בצ\'אט.</string>
+    <string name="mailbox_copy_message">העתק הודעה</string>
+    <string name="mailbox_muse_step_key">2. כש־Muse יפתח חלון מאובטח, הדבק שם את המפתח. לעולם אל תדביק אותו בצ\'אט.</string>
+    <string name="mailbox_copy_key">העתק מפתח</string>
+    <string name="mailbox_key_given">המפתח אצל Muse</string>
+    <string name="mailbox_ready">Muse יכול לשלוח מסמכים לתיבה שלך.</string>
+    <string name="mailbox_new_key">מפתח חדש ל־Muse</string>
+    <string name="mailbox_disconnect_title">לנתק את Muse?</string>
+    <string name="mailbox_disconnect_text">כל מה שעוד לא עברת עליו יימחק, כאן ובתיבה. מה ששמרת נשאר. כדי להתחבר שוב תצטרך להגדיר קוד חדש ב־Cloudflare.</string>
+    <string name="mailbox_disconnect_anyway">נתק בכל זאת</string>
+    <string name="mailbox_not_told">לא ניתן היה לעדכן את התיבה, ולכן מה שמחכה בה יישאר שם, מוצפן, עד 14 יום.</string>
+    <string name="mailbox_problem_address">זו לא כתובת של תיבה. היא צריכה להיראות כך: https://my-maser-mailbox.name.workers.dev</string>
+    <string name="mailbox_problem_unreachable">לא ניתן היה להגיע לתיבה. בדוק את החיבור לאינטרנט. אם הקמת אותה ממש עכשיו, חכה כמה דקות.</string>
+    <string name="mailbox_problem_not_mailbox">משהו עונה בכתובת הזאת, אבל זו לא התיבה שלך.</string>
+    <string name="mailbox_problem_no_code">עדיין אין לתיבה קוד הקמה. הגדר ב־Cloudflare את SETUP_CODE לקוד שלמעלה.</string>
+    <string name="mailbox_problem_wrong_code">לתיבה יש קוד הקמה אחר. הגדר ב־Cloudflare את SETUP_CODE לקוד שלמעלה.</string>
+    <string name="mailbox_problem_used_code">הקוד הזה כבר נוצל. בטל והתחל מחדש כדי לקבל קוד חדש.</string>
+    <string name="mailbox_problem_not_ours">התיבה כבר לא מכירה את הטלפון הזה. נתק, ואז התחבר שוב.</string>
+    <string name="mailbox_problem_not_saved">הטלפון לא הצליח לשמור את החיבור. נסה שוב.</string>
+    <string name="mailbox_problem_other">התיבה לא הצליחה לעשות את זה. נסה שוב מאוחר יותר.</string>
 </resources>

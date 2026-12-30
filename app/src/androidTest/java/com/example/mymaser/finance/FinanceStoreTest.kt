@@ -20,6 +20,7 @@ import androidx.room3.withWriteTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mymaser.ai.reading.readFiles
+import com.example.mymaser.core.SealedKey
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.data.BalancePoint
@@ -29,7 +30,6 @@ import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceDb
-import com.example.mymaser.finance.data.FinanceKey
 import com.example.mymaser.finance.data.FinanceStore
 import com.example.mymaser.finance.data.Goal
 import com.example.mymaser.finance.data.Holding
@@ -356,7 +356,7 @@ class FinanceStoreTest {
         // A full folder in the key's place, which the finished key can't replace.
         val inTheWay = File(directory, "finance.key").apply { mkdirs() }
         File(inTheWay, "file").writeText("in the way")
-        assertThrows(IOException::class.java) { FinanceKey(inTheWay, KEY_ALIAS).create() }
+        assertThrows(IOException::class.java) { SealedKey(inTheWay, KEY_ALIAS).create() }
 
         directory.deleteRecursively()
         directory.mkdirs()
