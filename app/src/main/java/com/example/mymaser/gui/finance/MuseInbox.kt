@@ -367,10 +367,17 @@ class MuseInbox internal constructor(
             notices.post(Notice.StatementNotSaved)
             return
         }
-        if (saved.any { it.second.hasNoDay }) noteChange()
         val settled = saved.map { it.first }
+        val savedIn = saved.first().second.dataVersion
         mailbox.settle(settled)
-        val batch = SavedBatch(saved.map { it.second }, store.dataVersion)
+        if (store.dataVersion != savedIn) {
+            // Restored just now, so they aren't in the data and still wait.
+            mailbox.bringBack(settled)
+            notices.post(Notice.StatementNotSaved)
+            return
+        }
+        if (saved.any { it.second.hasNoDay }) noteChange()
+        val batch = SavedBatch(saved.map { it.second }, savedIn)
         val notice = Notice.BatchSaved(saved.size, left = ids.size - saved.size)
         val keeper = keeper
         val version = store::dataVersion

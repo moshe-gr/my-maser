@@ -243,7 +243,7 @@ internal fun PayslipScreen(
     ScreenColumn {
         SheetTitle(isolated(payslip.payslip.employer))
         PayslipFields(draft) { change -> edit = PayslipEdit(saved, change(edit.over(saved))) }
-        DocumentDetails(more, payslip.payslip.currency)
+        DocumentDetails(more, draft.currency)
         Button(
             onClick = { changed?.let(onSave) },
             enabled = changed != null && draft != saved,

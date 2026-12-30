@@ -43,6 +43,7 @@ private fun review(rows: List<StatementRow>, account: Account = newAccount(parse
         rows = emptyList(),
         accounts = emptyList(),
         account = account,
+        dataVersion = 0,
         columns = null,
         importedBefore = null
     )

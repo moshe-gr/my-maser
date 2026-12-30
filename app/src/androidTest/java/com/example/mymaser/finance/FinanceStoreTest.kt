@@ -114,6 +114,8 @@ class FinanceStoreTest {
         statement,
         txns(count),
         StatementLayout("key", StatementKind.Bank, "0:Date"),
+        comparedWith = emptySet(),
+        chosenIn = store.dataVersion,
         more = listOf(DocumentDetail(field = "creditLimit", value = "5000")),
         moreOfTxns = mapOf(1 to listOf(DocumentDetail(field = "city", value = SECRET))),
         dataVersion = store::dataVersion
@@ -649,15 +651,22 @@ class FinanceStoreTest {
         val account = dao.accounts().single()
         val compared = dao.txnIdsOf(account.id).toSet()
 
-        suspend fun save(account: Account, comparedWith: Set<Long>) = dao.saveStatement(
+        suspend fun save(
+            account: Account,
+            comparedWith: Set<Long>,
+            chosenIn: Int = store.dataVersion
+        ) = dao.saveStatement(
             account,
             statement,
             txns(1),
             null,
             comparedWith,
+            chosenIn,
             dataVersion = store::dataVersion
         )
         assertNull(save(account, emptySet()))
+        // Chosen in other data, where the same ids were others'.
+        assertNull(save(account, compared, store.dataVersion - 1))
         assertEquals(3, dao.txns().size)
         assertEquals(1, save(account, compared)?.txns)
 

@@ -186,7 +186,8 @@ export class Mailbox extends DurableObject<Env> {
     return this.ctx.storage.transactionSync(() => {
       // Meanwhile others may have come.
       this.checkStill(claim);
-      const isFull = this.whyFull(bytes);
+      const now = Date.now();
+      const isFull = this.whyFull(bytes, now);
       if (isFull) return isFull;
       const { id, at } = envelope;
       this.sql.exec("INSERT INTO item VALUES (?, ?, ?, ?, ?, ?)", id, batchId, at, kind, bytes, requestId);
@@ -194,15 +195,16 @@ export class Mailbox extends DurableObject<Env> {
       for (let from = 0, number = 1; from < cipher.byteLength; from += PIECE_BYTES, number++) {
         this.sql.exec("INSERT INTO piece VALUES (?, ?, ?)", id, number, cipher.slice(from, from + PIECE_BYTES));
       }
-      const day = Math.floor(at / DAY_MS);
+      // Sealing may have gone on past midnight, and it's the day that was checked just now.
+      const day = Math.floor(now / DAY_MS);
       this.sql.exec("INSERT INTO day VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET items = items + 1", day);
       if (requestId) this.sql.exec("UPDATE request SET received = received + 1 WHERE id = ?", requestId);
       return null;
     });
   }
 
-  private whyFull(more: number): "mailbox-full" | "daily-limit" | null {
-    const today = Math.floor(Date.now() / DAY_MS);
+  private whyFull(more: number, now = Date.now()): "mailbox-full" | "daily-limit" | null {
+    const today = Math.floor(now / DAY_MS);
     const [waiting] = this.sql.exec<{ items: number; bytes: number }>(
       "SELECT COUNT(*) AS items, COALESCE(SUM(bytes), 0) AS bytes FROM item",
     );

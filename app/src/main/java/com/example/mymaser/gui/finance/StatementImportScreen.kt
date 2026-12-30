@@ -668,7 +668,8 @@ private fun Findings(
         parsed.signExample?.let { SignChoice(state, it, onSetSigns) }
         if (state.isData) {
             Note(stringResource(R.string.inbox_compare))
-            DocumentDetails(state.extras?.more.orEmpty(), state.account.currency)
+            val currency = state.account.currency
+            DocumentDetails(state.extras?.moreIn(currency).orEmpty(), currency)
         } else {
             TextButton(onClick = onFixColumns, enabled = !state.isSaving && !state.isComparing) {
                 Text(stringResource(R.string.finance_fix_columns))
@@ -827,6 +828,7 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
                 ),
                 rows = rows,
                 accounts = listOf(Account(1, StatementKind.Card, "Example card", "4321", "ILS")),
+                dataVersion = 0,
                 account = Account(0, StatementKind.Bank, "", "1234", "ILS"),
                 columns = null,
                 importedBefore = null,

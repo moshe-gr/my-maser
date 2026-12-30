@@ -688,6 +688,39 @@ class MuseInboxTest {
     }
 
     @Test
+    fun `what a restore in another window takes away right after it's saved still waits`() =
+        test { model ->
+            finance.restore(KNOWN)
+            val id = muse.add(payslip(2))
+            model.inbox.await()
+            muse.meanwhile = { finance.restore(KNOWN) }
+            model.inbox.saveReady()
+            assertEquals(Notice.StatementNotSaved, awaitNotice().notice)
+            assertEquals(listOf(id), muse.items.value!!.map { it.id })
+            assertEquals(KNOWN, finance.stored)
+        }
+
+    @Test
+    fun `a statement isn't saved to the account that has the same id in restored data`() =
+        test { model ->
+            finance.restore(KNOWN)
+            model.inbox.review(muse.add(bank("1000", "990", 1 to "-10")))
+            val shown = model.importer.state.first { it is StatementImport.Review && it.canSave }
+            assertEquals(900L, (shown as StatementImport.Review).account.id)
+            val other = Account(900, StatementKind.Bank, "Other", "5678", "ILS")
+            val restored = KNOWN.copy(accounts = listOf(other))
+            finance.restore(restored)
+            finance.save { assertNull(it.saveShown(shown, TODAY, finance::dataVersion)) }
+            // The review finds its account again rather than add to the other one.
+            model.importer.save("Mine", model::importSaved)
+            val again = model.importer.state.first {
+                it is StatementImport.Review && it.canSave && it.dataVersion == finance.dataVersion
+            } as StatementImport.Review
+            assertTrue(again.isNewAccount)
+            assertEquals(restored, finance.stored)
+        }
+
+    @Test
     fun `no backup is restored while a batch is being saved`() = test { model ->
         finance.restore(KNOWN)
         muse.add(payslip(2))

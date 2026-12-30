@@ -47,6 +47,7 @@ internal suspend fun FinanceData.reviewOf(
                     rows = emptyList(),
                     accounts = accounts,
                     account = parsed.surelyOf(accounts) ?: newAccount(parsed),
+                    dataVersion = dataVersion,
                     columns = null,
                     importedBefore = null,
                     extras = extras

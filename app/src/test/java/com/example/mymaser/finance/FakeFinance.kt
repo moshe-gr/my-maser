@@ -154,6 +154,7 @@ private class DaoInMemory(
         txns: List<Txn>,
         layout: StatementLayout?,
         comparedWith: Set<Long>,
+        chosenIn: Int,
         more: List<DocumentDetail>,
         moreOfTxns: Map<Int, List<DocumentDetail>>,
         dataVersion: () -> Int
@@ -163,6 +164,7 @@ private class DaoInMemory(
         txns,
         layout,
         comparedWith,
+        chosenIn,
         more,
         moreOfTxns,
         dataVersion

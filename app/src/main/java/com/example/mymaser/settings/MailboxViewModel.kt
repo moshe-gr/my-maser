@@ -43,10 +43,7 @@ class MailboxViewModel(app: Application) : AndroidViewModel(app) {
 
     fun replaceMuseKey() = run { mailbox.replaceMuseKey() }
 
-    fun museKeyGiven() = run {
-        mailbox.museKeyGiven()
-        null
-    }
+    fun museKeyGiven() = run { mailbox.museKeyGiven() }
 
     fun disconnect(anyway: Boolean) = run(isLeaving = true) { mailbox.disconnect(anyway) }
 

@@ -25,6 +25,9 @@ internal class FakeMuse : MuseItems {
     /** Asking for something takes until this is completed. */
     var answer: CompletableDeferred<Unit>? = null
 
+    /** What happens elsewhere while something is settled, once. */
+    var meanwhile: (suspend () -> Unit)? = null
+
     /** How often each was opened. */
     val opens = mutableMapOf<String, Int>()
     val asked = mutableListOf<Pair<String, MuseQuestion>>()
@@ -62,6 +65,10 @@ internal class FakeMuse : MuseItems {
     override suspend fun settle(ids: Collection<String>) {
         settled += items.value!!.filter { it.id in ids }.associateBy { it.id }
         items.value = items.value!!.filterNot { it.id in ids }
+        meanwhile?.let {
+            meanwhile = null
+            it()
+        }
     }
 
     override suspend fun bringBack(ids: Collection<String>) {

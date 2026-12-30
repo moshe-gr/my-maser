@@ -655,8 +655,9 @@ interface FinanceDao {
      * nothing. The ids the rows refer to each other by are filled in here.
      *
      * [txns] were picked by comparing with the account's transactions of ids [comparedWith]. If
-     * those aren't the ones here any more, as after an undo, nothing is saved and this is null.
-     * [dataVersion] is asked while nothing else can change the data.
+     * those aren't the ones here any more, as after an undo, nothing is saved and this is null. So
+     * it is when [account] was chosen in other data than there is now, where the same ids may be
+     * others'. [dataVersion] is asked while nothing else can change the data.
      *
      * [more] is what else the statement says, and [moreOfTxns] the same for each of [txns] by its
      * place.
@@ -667,11 +668,13 @@ interface FinanceDao {
         statement: Statement,
         txns: List<Txn>,
         layout: StatementLayout?,
-        comparedWith: Set<Long> = emptySet(),
+        comparedWith: Set<Long>,
+        chosenIn: Int,
         more: List<DocumentDetail> = emptyList(),
         moreOfTxns: Map<Int, List<DocumentDetail>> = emptyMap(),
         dataVersion: () -> Int
     ): SavedStatement? {
+        if (dataVersion() != chosenIn) return null
         val isNew = account.id == 0L
         val isStale = !isNew &&
             (countAccounts(account.id) == 0 || txnIdsOf(account.id).toSet() != comparedWith)

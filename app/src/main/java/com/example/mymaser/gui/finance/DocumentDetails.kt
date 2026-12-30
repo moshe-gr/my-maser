@@ -182,9 +182,11 @@ internal fun DocumentDetails(
     }
     if (!isOpen) return
     val lists = remember(details) { details.groupBy { it.section } }
+    // A statement may be in another currency than its account.
+    val own = lists[""]?.firstOrNull { it.field == DetailField.Currency.key }?.value ?: currency
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         lists[""].orEmpty().forEach { detail ->
-            Detail(fieldLabel(detail.field), shown(detail.field, detail.value, currency))
+            Detail(fieldLabel(detail.field), shown(detail.field, detail.value, own))
         }
         DetailList.entries.forEach { list ->
             val items = lists[list.key] ?: return@forEach
@@ -193,7 +195,7 @@ internal fun DocumentDetails(
                     .map { one -> one.associate { it.field to it.value } }
             }
             SectionHeader(stringResource(list.label))
-            InParts(ofEach) { ListedDetail(it, list, currency) }
+            InParts(ofEach) { ListedDetail(it, list, own) }
         }
     }
 }

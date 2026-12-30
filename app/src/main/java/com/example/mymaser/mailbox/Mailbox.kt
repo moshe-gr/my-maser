@@ -359,9 +359,11 @@ class Mailbox internal constructor(
         val problem = asking({ it.problem() }, work)
         if (problem == null || problem == MailboxProblem.NotOurs) {
             locked {
+                // What it says of an earlier connection isn't about the one there is now.
+                if (!isStill(connection)) return@locked
                 val wasRefused = isRefused
                 isRefused = problem != null
-                if (wasRefused != isRefused) known?.takeIf { isStill(connection) }?.let(::show)
+                if (wasRefused != isRefused) known?.let(::show)
             }
         }
         return problem

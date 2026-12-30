@@ -1364,8 +1364,8 @@
         <item quantity="other">%d documents saved</item>
     </plurals>
     <plurals name="inbox_saved_left">
-        <item quantity="one">%d needs a look first.</item>
-        <item quantity="other">%d need a look first.</item>
+        <item quantity="one">%d wasn\'t saved.</item>
+        <item quantity="other">%d weren\'t saved.</item>
     </plurals>
     <plurals name="inbox_dismissed">
         <item quantity="one">%d item dismissed</item>

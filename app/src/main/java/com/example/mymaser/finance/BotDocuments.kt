@@ -50,8 +50,18 @@ data class StatementExtras(
     val to: LocalDate? = null,
     val more: List<DocumentDetail> = emptyList(),
     /** Of each row, by its place among the statement's. */
-    val ofRows: Map<Int, List<DocumentDetail>> = emptyMap()
-)
+    val ofRows: Map<Int, List<DocumentDetail>> = emptyMap(),
+    /** What the amounts in [more] are in. */
+    private val currency: String = ""
+) {
+    /** What's kept beside an account of [accountCurrency], with its own currency if that's another. */
+    fun moreIn(accountCurrency: String): List<DocumentDetail> =
+        if (more.isEmpty() || currency == accountCurrency) {
+            more
+        } else {
+            listOf(DocumentDetail(field = "currency", value = currency)) + more
+        }
+}
 
 /** Something saved, as a bot's document tells of it. */
 data class ReadSaving(
@@ -139,7 +149,8 @@ internal fun JsonObject.toStatement(): Pair<ParsedStatement, StatementExtras> {
         to = day("to"),
         more = more(if (isBank) IN_STATEMENT + "closing" else IN_STATEMENT),
         ofRows = items.mapIndexed { index, item -> index to item.more(IN_ROW) }
-            .filter { [_, more] -> more.isNotEmpty() }.toMap()
+            .filter { [_, more] -> more.isNotEmpty() }.toMap(),
+        currency = currency
     )
 }
 
@@ -239,11 +250,15 @@ internal fun JsonObject.toLoans(): Pair<ReadLoans, List<DocumentDetail>> {
     if (schedule == null) return loans to more(used)
     val ofPayments = list("schedule").flatMapIndexed { index, one ->
         // The day tells which payment they're of.
-        val parts = one.asDetails("schedule", index, used = IN_PAYMENT - "date")
+        val used = if (one.owesInterest()) IN_PAYMENT - "interest" else IN_PAYMENT
+        val parts = one.asDetails("schedule", index, used - "date")
         parts.takeIf { it.any { part -> part.field != "date" } }.orEmpty()
     }
     return loans to more(used) + ofPayments
 }
+
+/** Whether a payment is less than its interest, so the rest of that is added to what's owed. */
+private fun JsonObject.owesInterest(): Boolean = (minor("interest") ?: 0) > (minor("payment") ?: 0)
 
 private fun JsonObject.toSchedule(): PrintedSchedule? {
     val items = list("schedule")
@@ -255,6 +270,7 @@ private fun JsonObject.toSchedule(): PrintedSchedule? {
         PrintedPayment(
             day = one.day("date"),
             payment = payment,
+            // More than what's paid can't be a part of it. See [owesInterest].
             interest = (one.minor("interest") ?: 0).coerceIn(0L, payment),
             balance = one.minor("balance") ?: 0,
             number = one.number("number")?.toInt().takeIf { !isDated }
@@ -281,7 +297,8 @@ private fun JsonObject.checkOf(items: List<JsonObject>, opening: Long): Schedule
             listOf(0L, amount("indexation")).any { abs(rest - it - principal) <= ROUNDED_BY }
         val expected = before - (principal ?: rest) + amount("indexation")
         before = amount("balance")
-        !isSum || abs(expected - before) > ROUNDED_BY
+        // The app would show less interest than is printed, so the user looks at it.
+        !isSum || one.owesInterest() || abs(expected - before) > ROUNDED_BY
     }.map { it.index }
     return when {
         off.isEmpty() -> ScheduleCheck.AddsUp

@@ -699,6 +699,8 @@ class StatementImporter internal constructor(
             return StatementImport.Failed(StatementRead.Reason.Unknown, layout, source)
         }
         Log.i(TAG, "Read ${parsed.rows.size} transactions, ${parsed.unread.size} unread")
+        // Before the accounts are read, so that it's never newer than they are.
+        val dataVersion = store.dataVersion
         val accounts = store.ask { it.accounts() }
         val layout = if (parsed.isMostlyUnread) {
             withContext(Dispatchers.Default) { table.describeLayout() }
@@ -713,6 +715,7 @@ class StatementImporter internal constructor(
                 rows = emptyList(),
                 accounts = accounts,
                 account = accountFor(parsed, accounts) ?: newAccount(parsed),
+                dataVersion = dataVersion,
                 columns = columns,
                 hasMinusForOut = hasMinusForOut,
                 importedBefore = null,
@@ -738,8 +741,10 @@ class StatementImporter internal constructor(
     ) = queue.run(meanwhile = shown.copy(isComparing = true)) { compare(change(shown)) }
 
     /** The one to add to is found again, as the accounts are others now, even under the same ids. */
-    private suspend fun inNewData(shown: StatementImport.Review) =
-        shown.withAccountAmong(store.ask { it.accounts() })
+    private suspend fun inNewData(shown: StatementImport.Review): StatementImport.Review {
+        val dataVersion = store.dataVersion
+        return shown.withAccountAmong(store.ask { it.accounts() }).copy(dataVersion = dataVersion)
+    }
 
     /**
      * After something was undone or deleted, which may have been what the review compared with. Work
@@ -825,7 +830,14 @@ class StatementImporter internal constructor(
         val saving = shown.copy(isSaving = true)
         queue.update { saving }
         saveShown(saving, onSaved, giveBack = { isChanged ->
-            if (isChanged) compareAgain(shown) else queue.update { shown }
+            when {
+                // Another window may have replaced the data.
+                shown.dataVersion != store.dataVersion -> compareAgain(shown, ::inNewData)
+
+                isChanged -> compareAgain(shown)
+
+                else -> queue.update { shown }
+            }
         }, shown = shown.copy(account = shown.account.copy(name = accountName)))
     }
 

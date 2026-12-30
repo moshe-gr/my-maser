@@ -366,4 +366,32 @@ class BotDocumentsTest {
         listOf("12500", "12,500.00", "₪12500", "4 years", "2015", "100%", "-3.75", "2026-12-01")
             .forEach { assertEquals(it, extraValue("Anything", it)) }
     }
+
+    @Test
+    fun `interest that a payment doesn't cover is looked at, and kept as it's printed`() {
+        val [loans, more] = document(
+            """{"type":"loan","kind":"loan","name":"Loan","currency":"ILS","balance":"1000",
+                "date":"2026-12-01","scheduleOpening":"1000","schedule":[
+                {"date":"2027-01-01","payment":"100","interest":"200","balance":"1100"},
+                {"date":"2027-02-01","payment":"1200","interest":"100","balance":"0"}]}"""
+        ).toLoans()
+        assertEquals(ScheduleCheck.Off(1, first = 1), loans.loans.single().schedule!!.check)
+        assertEquals(
+            listOf("2027-01-01", "200"),
+            more.filter { it.section == "schedule" }.map { it.value }
+        )
+    }
+
+    @Test
+    fun `amounts of a statement keep their currency beside an account in another`() {
+        val [_, extras] = document(
+            """{"type":"statement","kind":"bank","currency":"USD","creditLimit":"100",
+                "transactions":[{"date":"2026-12-01","amount":"-1","description":"Shop"}]}"""
+        ).toStatement()
+        assertEquals(extras.more, extras.moreIn("USD"))
+        assertEquals(
+            listOf("currency" to "USD", "creditLimit" to "100"),
+            extras.moreIn("ILS").map { it.field to it.value }
+        )
+    }
 }

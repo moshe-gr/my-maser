@@ -5,7 +5,7 @@ import payslip from "../examples/valid/payslip-full.json";
 import sealedExample from "../examples/sealed.json";
 import sealedFile from "../examples/sealed-file.json";
 import statement from "../examples/valid/statement-full.json";
-import { LIMITS } from "../src/mailbox";
+import { type Claim, LIMITS } from "../src/mailbox";
 import { APP_KEY, call, hashOf, mcp, MUSE_KEY, Phone, SETUP_CODE, slowCall, URL_BASE, useTool, waiting } from "./phone";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -298,6 +298,31 @@ describe("sending documents", () => {
     await inside((state) => state.storage.sql.exec("INSERT INTO day VALUES (?, ?)", today, LIMITS.itemsADay));
     const { value } = await useTool("submit_documents", { documents: [PAYSLIP] });
     expect(value.results[0].problems[0].code).toBe("daily-limit");
+  });
+
+  it("counts what's sealed past midnight for the new day", async () => {
+    const today = Math.floor(NOW.getTime() / DAY_MS);
+    await runInDurableObject(mailbox(), async (instance, state) => {
+      const claim = [...state.storage.sql.exec("SELECT publicKey, appKeyHash, museKeyHash FROM claim")][0] as Claim;
+      const sealing = instance.put(new Uint8Array(9), "document", REQUEST_ID, null, claim);
+      vi.setSystemTime((today + 1) * DAY_MS);
+      expect(await sealing).toBe(null);
+      expect(state.storage.sql.exec("SELECT day, items FROM day").toArray()).toEqual([{ day: today + 1, items: 1 }]);
+    });
+  });
+
+  it("deletes in time what was kept of a call that failed", async () => {
+    await runInDurableObject(mailbox(), (instance) => {
+      const put = instance.put.bind(instance);
+      let calls = 0;
+      instance.put = async (...given) => {
+        if (++calls === 2) throw new Error("Overloaded");
+        return put(...given);
+      };
+    });
+    await useTool("submit_documents", { documents: [PAYSLIP, PAYSLIP] }).catch(() => undefined);
+    expect((await waiting()).items).toHaveLength(1);
+    expect(await inside((state) => state.storage.getAlarm())).toBe(NOW.getTime() + LIMITS.itemDays * DAY_MS);
   });
 
   it("deletes after 14 days what nobody collected", async () => {

@@ -29,7 +29,7 @@ sealed interface Notice {
 
     data object SavingSaved : Saved
 
-    /** Of what Muse sent: [saved] together, while [left] weren't ready after all. */
+    /** Of what Muse sent: [saved] together, while [left] weren't, and wait still. */
     data class BatchSaved(val saved: Int, val left: Int) : Saved
 
     /** Of what Muse sent, [count] that the user doesn't want. */

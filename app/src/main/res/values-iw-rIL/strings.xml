@@ -1429,9 +1429,9 @@
         <item quantity="other">%d מסמכים נשמרו</item>
     </plurals>
     <plurals name="inbox_saved_left">
-        <item quantity="one">על אחד צריך לעבור קודם.</item>
-        <item quantity="two">על %d צריך לעבור קודם.</item>
-        <item quantity="other">על %d צריך לעבור קודם.</item>
+        <item quantity="one">אחד לא נשמר.</item>
+        <item quantity="two">%d לא נשמרו.</item>
+        <item quantity="other">%d לא נשמרו.</item>
     </plurals>
     <plurals name="inbox_dismissed">
         <item quantity="one">פריט אחד הוסר</item>

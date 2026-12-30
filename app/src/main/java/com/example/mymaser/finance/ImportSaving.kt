@@ -57,7 +57,8 @@ private suspend fun FinanceDao.saveStatement(
         txns = shown.chosen.map { it.toTxn() },
         layout = layout,
         comparedWith = shown.comparedWith,
-        more = shown.extras?.more.orEmpty(),
+        chosenIn = shown.dataVersion,
+        more = shown.extras?.moreIn(shown.account.currency).orEmpty(),
         moreOfTxns = shown.moreOfChosen,
         dataVersion = dataVersion
     )

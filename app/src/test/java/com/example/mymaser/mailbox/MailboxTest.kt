@@ -6,7 +6,9 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -290,6 +292,23 @@ class MailboxTest {
         assertTrue(connected.isRefused)
         calls.failing.clear()
         mailbox.collect()
+        assertFalse(connected.isRefused)
+    }
+
+    @Test
+    fun `an answer to an earlier connection says nothing of the new one`() = test {
+        send()
+        calls.gate = CompletableDeferred()
+        coroutineScope {
+            val collecting = async { mailbox.collect() }
+            calls.began.await()
+            calls.failing["get"] = MailboxRefusal(401, "wrong-key")
+            assertNull(mailbox.disconnect())
+            assertNull(mailbox.startSetup())
+            calls.gate!!.complete(Unit)
+            assertEquals(MailboxProblem.NotOurs, collecting.await().problem)
+        }
+        assertNull(mailbox.connect(ADDRESS))
         assertFalse(connected.isRefused)
     }
 

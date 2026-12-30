@@ -206,6 +206,8 @@ sealed interface StatementImport {
         val accounts: List<Account>,
         /** One of [accounts], or a new one while its id is 0. */
         val account: Account,
+        /** Which data [account] is of: after a restore the same id may be another's. */
+        val dataVersion: Int,
         /** Columns the user pointed out, to remember once saved. */
         val columns: ColumnMap?,
         /** What the user said a card's minus means, or null while it's only worked out. */

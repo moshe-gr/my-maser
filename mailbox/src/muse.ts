@@ -115,21 +115,25 @@ function museServer(mailbox: Mailbox, origin: string, claim: Claim): McpServer {
       const batchId = crypto.randomUUID();
       const today = new Date().toISOString().slice(0, 10);
       const results: { index: number; accepted: boolean; problems?: unknown[] }[] = [];
-      for (const [index, document] of documents.entries()) {
-        const plain = new TextEncoder().encode(JSON.stringify({ format: "my-maser", version: 1, document }));
-        let problems: unknown[];
-        if (plain.length > MAX_DOCUMENT_BYTES) {
-          problems = [{ at: "", code: "too-big", hint: "It's more than 1 MB. Split it." }];
-        } else {
-          problems = checkDocument(document, today).map((problem) => ({ ...problem, hint: HINTS[problem.code] }));
+      try {
+        for (const [index, document] of documents.entries()) {
+          const plain = new TextEncoder().encode(JSON.stringify({ format: "my-maser", version: 1, document }));
+          let problems: unknown[];
+          if (plain.length > MAX_DOCUMENT_BYTES) {
+            problems = [{ at: "", code: "too-big", hint: "It's more than 1 MB. Split it." }];
+          } else {
+            problems = checkDocument(document, today).map((problem) => ({ ...problem, hint: HINTS[problem.code] }));
+          }
+          if (problems.length === 0) {
+            const why = await mailbox.put(plain, "document", batchId, requestId ?? null, claim);
+            if (why) problems = [{ at: "", code: why, hint: FULL_HINTS[why] }];
+          }
+          results.push(problems.length > 0 ? { index, accepted: false, problems } : { index, accepted: true });
         }
-        if (problems.length === 0) {
-          const why = await mailbox.put(plain, "document", batchId, requestId ?? null, claim);
-          if (why) problems = [{ at: "", code: why, hint: FULL_HINTS[why] }];
-        }
-        results.push(problems.length > 0 ? { index, accepted: false, problems } : { index, accepted: true });
+      } finally {
+        // Those before one that failed were kept, and have to expire too.
+        await mailbox.wakeForExpiry();
       }
-      await mailbox.wakeForExpiry();
       const accepted = results.filter((one) => one.accepted).length;
       return say({ accepted, refused: results.length - accepted, results }, accepted === 0);
     },
