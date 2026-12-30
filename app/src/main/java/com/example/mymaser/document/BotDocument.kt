@@ -333,8 +333,10 @@ private val HIDDEN = Regex(
     "[\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\uFEFF]"
 )
 
-/** What can be seen of a text. */
-fun String.shown(): String = replace(HIDDEN, "").replace('\u00A0', ' ').trim()
+private val BREAKS = Regex("[\\t\\n\\r\\u2028\\u2029\\u00A0]+")
+
+/** What can be seen of a text, on one line. */
+fun String.shown(): String = replace(BREAKS, " ").replace(HIDDEN, "").trim()
 
 /** In Kotlin, `$` also matches before a last line break. A whole match has no need of either. */
 private fun String.exact(): String = removePrefix("^").removeSuffix("$")

@@ -28,6 +28,7 @@ import com.example.mymaser.R
 import com.example.mymaser.finance.DepositDraft
 import com.example.mymaser.finance.PayslipDraft
 import com.example.mymaser.finance.data.DepositKind
+import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.domain.Deposited
 import com.example.mymaser.finance.domain.PayYear
@@ -227,6 +228,8 @@ internal val PayslipEditSaver: Saver<PayslipEdit, Any> = listSaver(
 @Composable
 internal fun PayslipScreen(
     payslip: PayslipWithDeposits,
+    /** What else a document said of it. */
+    more: List<DocumentDetail>,
     onSave: (PayslipWithDeposits) -> Unit,
     onDelete: () -> Unit
 ) {
@@ -240,6 +243,7 @@ internal fun PayslipScreen(
     ScreenColumn {
         SheetTitle(isolated(payslip.payslip.employer))
         PayslipFields(draft) { change -> edit = PayslipEdit(saved, change(edit.over(saved))) }
+        DocumentDetails(more, payslip.payslip.currency)
         Button(
             onClick = { changed?.let(onSave) },
             enabled = changed != null && draft != saved,
@@ -285,5 +289,5 @@ private fun NoPayPreview() {
 @ScreenPreviews
 @Composable
 private fun PayslipPreview() {
-    MaserPreview { PayslipScreen(samplePayslips.first(), {}, {}) }
+    MaserPreview { PayslipScreen(samplePayslips.first(), emptyList(), {}, {}) }
 }

@@ -810,14 +810,17 @@ class StatementImporter internal constructor(
         val saving = shown.copy(isSaving = true)
         queue.update { saving }
         val rows = shown.parsed.rows
+        val today = LocalDate.now()
         val statement = Statement(
             accountId = shown.account.id,
-            firstDay = rows.minOf { it.day },
-            lastDay = rows.maxOf { it.day },
+            firstDay =
+                listOfNotNull(shown.extras?.from, rows.minOfOrNull { it.day }).minOrNull() ?: today,
+            lastDay =
+                listOfNotNull(shown.extras?.to, rows.maxOfOrNull { it.day }).maxOrNull() ?: today,
             closingBalance = shown.parsed.closing,
             closingCurrency = shown.parsed.balanceCurrency,
             documentHash = shown.documentHash,
-            importedOn = LocalDate.now()
+            importedOn = today
         )
         val layout = shown.columns?.let { columns ->
             shown.parsed.layout?.let { StatementLayout(it, shown.parsed.kind, columns.toText()) }
@@ -831,6 +834,8 @@ class StatementImporter internal constructor(
                 txns = shown.chosen.map { it.toTxn() },
                 layout = layout,
                 comparedWith = shown.comparedWith,
+                more = shown.extras?.more.orEmpty(),
+                moreOfTxns = shown.moreOfChosen,
                 dataVersion = store::dataVersion
             )
         }
@@ -873,6 +878,7 @@ class StatementImporter internal constructor(
                     one.deposits,
                     replaces,
                     shown.dataVersion,
+                    shown.more,
                     store::dataVersion
                 )
             }?.also { noteChange() }

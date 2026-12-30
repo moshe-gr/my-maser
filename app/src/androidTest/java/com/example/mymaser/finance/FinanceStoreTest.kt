@@ -27,6 +27,7 @@ import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.Budget
 import com.example.mymaser.finance.data.DecidedTxns
 import com.example.mymaser.finance.data.DepositKind
+import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceDb
@@ -57,6 +58,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -111,6 +113,8 @@ class FinanceStoreTest {
         statement,
         txns(count),
         StatementLayout("key", StatementKind.Bank, "0:Date"),
+        more = listOf(DocumentDetail(field = "creditLimit", value = "5000")),
+        moreOfTxns = mapOf(1 to listOf(DocumentDetail(field = "city", value = SECRET))),
         dataVersion = store::dataVersion
     )!!.also {
         val id = dao.txns().first().id
@@ -134,6 +138,7 @@ class FinanceStoreTest {
             listOf(PayDeposit(0, 0, DepositKind.Pension, "Fund", 54, 58, 74)),
             replaces = null,
             store.dataVersion,
+            listOf(DocumentDetail(field = "jobPercent", value = "100")),
             store::dataVersion
         )
     }
@@ -146,7 +151,12 @@ class FinanceStoreTest {
         payments = List(2) {
             LoanPayment(0, DAY.plusMonths(it.toLong()), balance / 2, 0, balance / 2 * (1 - it))
         },
-        details = LoanDetails(0, borrowed = 100_000_000, isLinked = true)
+        details = LoanDetails(0, borrowed = 100_000_000, isLinked = true),
+        history = listOf(BalancePoint(0, DAY.minusYears(1), balance + 1)),
+        more = listOf(
+            DocumentDetail(field = "arrears", value = "$balance"),
+            DocumentDetail(section = "extra", field = "label", value = "Purpose")
+        )
     )
 
     private suspend fun read(bytes: ByteArray, password: String = PASSWORD) =
@@ -637,8 +647,14 @@ class FinanceStoreTest {
         val account = dao.accounts().single()
         val compared = dao.txnIdsOf(account.id).toSet()
 
-        suspend fun save(account: Account, comparedWith: Set<Long>) =
-            dao.saveStatement(account, statement, txns(1), null, comparedWith, store::dataVersion)
+        suspend fun save(account: Account, comparedWith: Set<Long>) = dao.saveStatement(
+            account,
+            statement,
+            txns(1),
+            null,
+            comparedWith,
+            dataVersion = store::dataVersion
+        )
         assertNull(save(account, emptySet()))
         assertEquals(3, dao.txns().size)
         assertEquals(1, save(account, compared)?.txns)
@@ -710,6 +726,28 @@ class FinanceStoreTest {
     }
 
     @Test
+    fun whatElseADocumentSaysGoesWithWhatItIsOf() = runBlocking {
+        val saved = fill()
+
+        fun values(details: List<DocumentDetail>) = details.map { it.value }
+        val txn = dao.txns()[1]
+        assertEquals(listOf(SECRET), values(dao.observeMoreOfTxn(txn.id).first()))
+        assertEquals(listOf("5000"), values(dao.observeMoreOfAccount(txn.accountId).first()))
+        val loan = dao.holdings().single()
+        val other = DocumentDetail(field = "rateType", value = "prime")
+        val purpose = DocumentDetail(section = "extra", field = "label", value = "New")
+        val later = update(loan, 80_000_000).copy(more = listOf(other, purpose))
+        dao.saveLoans(listOf(later), store.dataVersion, store::dataVersion)
+        // A field that isn't said again stays, and a list is as it was said last.
+        assertEquals(listOf("90000000", "prime", "New"), values(dao.moreOfHolding(loan.id)))
+        dao.deleteHolding(loan.id)
+        dao.deletePayslip(dao.payslips().single().id)
+        assertEquals(listOf("5000", SECRET), values(dao.documentDetails()))
+        assertTrue(dao.undo(saved, store::dataVersion))
+        assertTrue(dao.documentDetails().isEmpty())
+    }
+
+    @Test
     fun loansMatchedWithOtherDataAreNotSaved() = runBlocking {
         fill()
         val before = dao.snapshot()
@@ -738,7 +776,7 @@ class FinanceStoreTest {
             listOf(PayDeposit(0, 0, DepositKind.StudyFund, "", 1, 2, 0)),
             replaces,
             chosenIn,
-            store::dataVersion
+            dataVersion = store::dataVersion
         )
 
         // Chosen in other data, where the same id was another's.
@@ -747,6 +785,8 @@ class FinanceStoreTest {
         val saved = save(old.id)!!
         assertEquals(650L, dao.payslips().single().net)
         assertEquals(DepositKind.StudyFund, dao.payDeposits().single().kind)
+        // The user corrects what the app goes by, and not what else the payslip says.
+        assertEquals(listOf("100"), dao.moreOfPayslip(saved.id).map { it.value })
         assertTrue(dao.undoPayslip(saved, store::dataVersion))
         assertEquals(before, dao.snapshot())
 

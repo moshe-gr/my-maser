@@ -1,6 +1,7 @@
 package com.example.mymaser.finance
 
 import com.example.mymaser.finance.data.BalancePoint
+import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.LoanDetails
@@ -56,7 +57,9 @@ data class LoanDraft(
     val borrowed: String = "",
     val lastDay: LocalDate? = null,
     val nextRateDay: LocalDate? = null,
-    val schedule: PrintedSchedule? = null
+    val schedule: PrintedSchedule? = null,
+    /** What a bot's document says of it that the app only shows. */
+    val more: List<DocumentDetail> = emptyList()
 ) {
     /** A schedule that numbers its payments and doesn't date them. */
     val needsFirstDay: Boolean get() = schedule?.payments?.any { it.day == null } == true
@@ -141,7 +144,8 @@ data class LoanDraft(
                 holding,
                 point,
                 TermsInput(payment, rate).terms,
-                details = details(lent, lastDay)
+                details = details(lent, lastDay),
+                more = more
             )
         }
         val plan = plan(paper) ?: return null
@@ -156,7 +160,8 @@ data class LoanDraft(
                 if (plan.plan.isCalculated) plan.plan.opening else lent,
                 // Of a whole plan it's the day of the last payment.
                 lastDay.takeIf { plan.isCutShort }
-            )
+            ),
+            more = more
         )
     }
 

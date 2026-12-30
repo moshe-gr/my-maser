@@ -4,6 +4,7 @@ import android.database.SQLException
 import android.net.Uri
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
+import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceData
@@ -100,8 +101,16 @@ private class DaoInMemory(private val data: MutableStateFlow<FinanceSnapshot>) :
         return lastId
     }
 
-    override suspend fun insertTxns(txns: List<Txn>) {
-        data.value = now.copy(txns = now.txns + txns.map { it.copy(id = ++lastId) })
+    override suspend fun insertTxns(txns: List<Txn>): List<Long> {
+        val added = txns.map { it.copy(id = ++lastId) }
+        data.value = now.copy(txns = now.txns + added)
+        return added.map { it.id }
+    }
+
+    override suspend fun insertMore(details: List<DocumentDetail>) {
+        data.value = now.copy(
+            documentDetails = now.documentDetails + details.map { it.copy(id = ++lastId) }
+        )
     }
 
     override suspend fun deleteStatement(id: Long, documentHash: String): Int {
@@ -123,8 +132,19 @@ private class DaoInMemory(private val data: MutableStateFlow<FinanceSnapshot>) :
         txns: List<Txn>,
         layout: StatementLayout?,
         comparedWith: Set<Long>,
+        more: List<DocumentDetail>,
+        moreOfTxns: Map<Int, List<DocumentDetail>>,
         dataVersion: () -> Int
-    ) = super.saveStatement(account, statement, txns, layout, comparedWith, dataVersion)
+    ) = super.saveStatement(
+        account,
+        statement,
+        txns,
+        layout,
+        comparedWith,
+        more,
+        moreOfTxns,
+        dataVersion
+    )
 
     override suspend fun undo(saved: SavedStatement, dataVersion: () -> Int) =
         super.undo(saved, dataVersion)

@@ -35,6 +35,7 @@ import com.example.mymaser.finance.ask
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.data.DecidedTxns
+import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceData
@@ -333,6 +334,10 @@ class FinanceViewModel internal constructor(
             notices.post(notice) { keeper.undo(saved, version) }
         }
     }
+
+    /** What a document said beside what the app goes by, of the thing that [query] asks for. */
+    fun more(query: (FinanceDao) -> Flow<List<DocumentDetail>>): Flow<List<DocumentDetail>> =
+        store.observe(query).map { it.orEmpty() }
 
     // Accounts and transactions.
 

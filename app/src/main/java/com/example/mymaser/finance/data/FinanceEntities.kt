@@ -314,6 +314,55 @@ data class PayDeposit(
     val severance: Long
 )
 
+/**
+ * One more thing a document says, which the app only shows: totals go by the other tables. It's of
+ * just one statement, transaction, holding or payslip, and is deleted with it.
+ */
+@Entity(
+    foreignKeys = [
+        ForeignKey(
+            entity = Statement::class,
+            parentColumns = ["id"],
+            childColumns = ["statementId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = Txn::class,
+            parentColumns = ["id"],
+            childColumns = ["txnId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = Holding::class,
+            parentColumns = ["id"],
+            childColumns = ["holdingId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = Payslip::class,
+            parentColumns = ["id"],
+            childColumns = ["payslipId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("statementId"), Index("txnId"), Index("holdingId"), Index("payslipId")]
+)
+data class DocumentDetail(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val statementId: Long? = null,
+    val txnId: Long? = null,
+    val holdingId: Long? = null,
+    val payslipId: Long? = null,
+    /** The list it's in by its name in the format, or empty when it's in none. */
+    val section: String = "",
+    /** Its place in that list, which others of the same thing share. */
+    val item: Int = 0,
+    /** By its name in the format. */
+    val field: String,
+    /** As the format writes it, such as `2026-12-01` or `1000.00`. */
+    val value: String
+)
+
 class FinanceConverters {
     @ColumnTypeConverter
     fun toDay(epochDay: Long?): LocalDate? = epochDay?.let(LocalDate::ofEpochDay)

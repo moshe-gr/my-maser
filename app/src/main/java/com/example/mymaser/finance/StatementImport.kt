@@ -2,6 +2,7 @@ package com.example.mymaser.finance
 
 import com.example.mymaser.ai.gemini.AiError
 import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.LoanUpdate
 import com.example.mymaser.finance.data.PayslipWithDeposits
@@ -219,18 +220,28 @@ sealed interface StatementImport {
         /** [rows] are still of the account chosen before. */
         val isComparing: Boolean = false,
         /** See [LoanReview.isEdited]. */
-        val isEdited: Boolean = false
+        val isEdited: Boolean = false,
+        /** What a bot's document says beside [parsed]. */
+        val extras: StatementExtras? = null
     ) : StatementImport {
         /** Taking purchases for refunds would turn all of the amounts around. */
         val isAskingOfSigns: Boolean get() = parsed.signExample != null && hasMinusForOut == null
         val canSave: Boolean get() = !isSaving && !isComparing && !isAskingOfSigns
         val isNewAccount: Boolean get() = account.id == 0L
 
-        /** What saving adds. */
-        val chosen: List<MergedRow>
-            get() = rows.filterIndexed { index, row ->
+        /** What saving adds, each with its place in [rows]. */
+        private val chosenPlaces: List<IndexedValue<MergedRow>>
+            get() = rows.withIndex().filter { [index, row] ->
                 row.state == RowState.New || (row.state == RowState.Unsure && index in added)
             }
+
+        val chosen: List<MergedRow> get() = chosenPlaces.map { it.value }
+
+        /** What else is said of each of [chosen], by its place among them. */
+        internal val moreOfChosen: Map<Int, List<DocumentDetail>>
+            get() = chosenPlaces.mapIndexedNotNull { place, [index, _] ->
+                extras?.ofRows?.get(index)?.let { place to it }
+            }.toMap()
 
         /** What was ticked was among the rows of the account chosen before. */
         fun addingTo(account: Account) =
@@ -323,7 +334,9 @@ sealed interface StatementImport {
         /** The data [replaces] was chosen in, as in any other the same id is another's. */
         val dataVersion: Int = 0,
         /** See [LoanReview.isEdited]. */
-        val isEdited: Boolean = false
+        val isEdited: Boolean = false,
+        /** What a bot's document says beside [draft]. */
+        val more: List<DocumentDetail> = emptyList()
     ) : StatementImport {
         fun changing(change: (PayslipDraft) -> PayslipDraft) =
             copy(draft = change(draft), isEdited = true)

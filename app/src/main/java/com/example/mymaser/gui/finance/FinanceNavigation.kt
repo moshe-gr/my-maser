@@ -20,6 +20,8 @@ import androidx.navigation.navArgument
 import com.example.mymaser.R
 import com.example.mymaser.finance.FinanceLock
 import com.example.mymaser.finance.StatementImport
+import com.example.mymaser.finance.data.DocumentDetail
+import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.CategoryFlow
 import com.example.mymaser.finance.domain.Money
@@ -30,6 +32,8 @@ import com.example.mymaser.gui.components.EntriesReviewSheet
 import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.preferences.MaserBasis
 import java.time.YearMonth
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 private const val OVERVIEW = "finance/overview"
 private const val IMPORT = "finance/import"
@@ -232,8 +236,10 @@ internal fun NavGraphBuilder.financeGraph(
                     onSetNote = viewModel::setNote,
                     onSetCategory = viewModel::setCategory,
                     onLetAppDecide = viewModel::letAppDecide,
-                    onAddToMaser = { viewModel.reviewForMaser(listOf(it)) }
+                    onAddToMaser = { viewModel.reviewForMaser(listOf(it)) },
+                    moreOfTxn = { id -> viewModel.more { it.observeMoreOfTxn(id) } }
                 ),
+                more = rememberMore(viewModel, accountId) { observeMoreOfAccount(it) },
                 onRename = viewModel::renameAccount,
                 onDelete = {
                     // By name, so a second tap doesn't close the screen under it too.
@@ -333,6 +339,7 @@ private fun NavGraphBuilder.planPages(
                 plans.loanTerms.firstOrNull { it.holdingId == id },
                 plans.schedules.firstOrNull { it.plan.holdingId == id },
                 plans.loanDetails.firstOrNull { it.holdingId == id },
+                rememberMore(viewModel, id) { observeMoreOfHolding(it) },
                 HoldingActions(
                     onSetBalance = planner::setBalance,
                     onDeleteBalance = { planner.deleteBalance(holding, it) },
@@ -374,6 +381,7 @@ private fun NavGraphBuilder.payPages(
             }
             PayslipScreen(
                 payslip,
+                rememberMore(viewModel, id) { observeMoreOfPayslip(it) },
                 onSave = {
                     navController.popBackStack(PAYSLIP, inclusive = true)
                     planner.changePayslip(payslip.payslip.id, it)
@@ -385,6 +393,19 @@ private fun NavGraphBuilder.payPages(
             )
         }
     }
+}
+
+/** What else a document said of the thing with this [id], if it's of one. */
+@Composable
+private fun rememberMore(
+    viewModel: FinanceViewModel,
+    id: Long?,
+    query: FinanceDao.(Long) -> Flow<List<DocumentDetail>>
+): List<DocumentDetail> {
+    val more by remember(id) {
+        if (id == null) emptyFlow() else viewModel.more { it.query(id) }
+    }.collectAsStateWithLifecycle(emptyList())
+    return more
 }
 
 /** Behind the lock, once what's planned was read. */
