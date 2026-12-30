@@ -34,6 +34,7 @@ import com.example.mymaser.finance.data.FinanceStore
 import com.example.mymaser.finance.data.Goal
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanPayment
 import com.example.mymaser.finance.data.LoanPlan
 import com.example.mymaser.finance.data.LoanTerms
@@ -144,7 +145,8 @@ class FinanceStoreTest {
         plan = LoanPlan(0, balance, isCalculated = false, isLinked = true),
         payments = List(2) {
             LoanPayment(0, DAY.plusMonths(it.toLong()), balance / 2, 0, balance / 2 * (1 - it))
-        }
+        },
+        details = LoanDetails(0, borrowed = 100_000_000, isLinked = true)
     )
 
     private suspend fun read(bytes: ByteArray, password: String = PASSWORD) =
@@ -207,16 +209,21 @@ class FinanceStoreTest {
         // The last one stays, or the loan would be on no page.
         dao.deleteBalance(loan.id, DAY.plusDays(1))
         assertEquals(listOf(70L), dao.balances().map { it.amount })
-        dao.changeHolding(loan.id, "Other", LoanTerms(loan.id, 5, 0))
+        dao.changeHolding(loan.id, "Other", LoanTerms(loan.id, 5, 0), details = null)
         assertEquals(
             "Other" to 5L,
             dao.holdings().single().name to dao.loanTerms().single().payment
         )
-        dao.changeHolding(loan.id, "Other", terms = null)
+        // The user cleared what was lent.
+        assertTrue(dao.loanDetails().isEmpty())
+        val details = LoanDetails(loan.id, borrowed = 900, lastDay = DAY)
+        dao.changeHolding(loan.id, "Other", terms = null, details = details)
         assertTrue(dao.loanTerms().isEmpty())
-        dao.changeHolding(loan.id, "Other", LoanTerms(loan.id, 5, 0))
+        assertEquals(listOf(details), dao.loanDetails())
+        dao.changeHolding(loan.id, "Other", LoanTerms(loan.id, 5, 0), details = null)
         dao.deleteHolding(loan.id)
         assertTrue(dao.balances().isEmpty() && dao.loanTerms().isEmpty())
+        assertTrue(dao.loanDetails().isEmpty())
         // One deleted meanwhile isn't brought back by its balance.
         assertThrows(SQLiteException::class.java) {
             runBlocking { dao.saveBalances(listOf(BalancePoint(loan.id, DAY, 80))) }
@@ -488,7 +495,7 @@ class FinanceStoreTest {
         listOf(
             full.accounts, full.statements, full.txns, full.layouts, full.rules, full.budgets,
             full.goals, full.holdings, full.balances, full.loanTerms, full.loanPlans,
-            full.loanPayments, full.payslips, full.payDeposits
+            full.loanPayments, full.payslips, full.payDeposits, full.loanDetails
         ).forEach { assertTrue(it.isNotEmpty()) }
     }
 
@@ -661,9 +668,11 @@ class FinanceStoreTest {
         val before = dao.snapshot()
         val known = before.holdings.single()
         val new = Holding(kind = HoldingKind.Loan, name = "New", currency = "ILS")
+        // Nothing in it is as it was, or it wouldn't show that it's given back.
+        val details = LoanDetails(0, 90_000_000, DAY.plusYears(9), DAY.plusYears(1))
         val saved = dao.saveLoans(
             listOf(
-                update(known, 80_000_000).copy(terms = LoanTerms(0, 7, 7)),
+                update(known, 80_000_000).copy(terms = LoanTerms(0, 7, 7), details = details),
                 update(new, 5_000)
             ),
             store.dataVersion,
@@ -672,6 +681,11 @@ class FinanceStoreTest {
         assertEquals(2, saved.count)
         assertEquals(listOf(80_000_000L, 5_000L), dao.balances().map { it.amount })
         assertEquals(4, dao.loanPayments().size)
+        assertEquals(
+            // What was linked once stays so.
+            details.copy(holdingId = known.id, isLinked = true),
+            dao.loanDetails().single { it.holdingId == known.id }
+        )
         assertTrue(dao.undoLoans(saved, store::dataVersion))
         assertEquals(before, dao.snapshot())
         // One that was deleted meanwhile stops all of them.
@@ -680,6 +694,19 @@ class FinanceStoreTest {
         val both = listOf(update(new, 5_000), update(known, 70_000_000))
         assertNull(dao.saveLoans(both, store.dataVersion, store::dataVersion))
         assertEquals(without, dao.snapshot())
+    }
+
+    @Test
+    fun aPaperKeepsWhatItDoesNotSayOfALoan() = runBlocking {
+        fill()
+        val known = dao.holdings().single()
+        val changes = DAY.plusYears(2)
+        val later = update(known, 80_000_000).copy(details = LoanDetails(0, nextRateDay = changes))
+        dao.saveLoans(listOf(later), store.dataVersion, store::dataVersion)
+        assertEquals(
+            listOf(LoanDetails(known.id, 100_000_000, null, changes, isLinked = true)),
+            dao.loanDetails()
+        )
     }
 
     @Test

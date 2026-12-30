@@ -6,6 +6,7 @@ import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceData
 import com.example.mymaser.finance.data.Goal
 import com.example.mymaser.finance.data.Holding
+import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.domain.Category
@@ -72,20 +73,28 @@ class PlanKeeper internal constructor(
         if (payslips == null || deposits == null) null else withDeposits(payslips, deposits)
     }
 
+    private val loans = combine(
+        store.observe { it.observeLoanTerms() },
+        store.observe { it.observeLoanDetails() }
+    ) { terms, details ->
+        if (terms == null || details == null) null else terms to details
+    }
+
     /** Null until read. */
     internal val plans: Flow<Plans?> = combine(
         store.observe { it.observeBudgets() },
         store.observe { it.observeGoals() },
         worth,
-        store.observe { it.observeLoanTerms() },
+        loans,
         payslips
-    ) { budgets, goals, worth, terms, payslips ->
-        if (budgets == null || goals == null || worth == null || terms == null ||
+    ) { budgets, goals, worth, loans, payslips ->
+        if (budgets == null || goals == null || worth == null || loans == null ||
             payslips == null
         ) {
             null
         } else {
-            Plans(budgets, goals, worth.first, terms, worth.second, payslips)
+            val [terms, details] = loans
+            Plans(budgets, goals, worth.first, terms, worth.second, payslips, details)
         }
     }
 
@@ -104,8 +113,15 @@ class PlanKeeper internal constructor(
     fun addHolding(holding: Holding, balance: BalancePoint, terms: LoanTerms?) =
         change { it.addHolding(holding, balance, terms) }
 
-    fun changeHolding(holding: Holding, name: String, terms: LoanTerms?) =
-        change { it.changeHolding(holding.id, name, terms?.copy(holdingId = holding.id)) }
+    fun changeHolding(holding: Holding, name: String, terms: LoanTerms?, details: LoanDetails?) =
+        change {
+            it.changeHolding(
+                holding.id,
+                name,
+                terms?.copy(holdingId = holding.id),
+                details?.copy(holdingId = holding.id)
+            )
+        }
 
     /** The loan stays, and goes back to the last balance that was imported or typed in. */
     fun deleteLoanPlan(holding: Holding) = change { it.deleteLoanPlan(holding.id) }

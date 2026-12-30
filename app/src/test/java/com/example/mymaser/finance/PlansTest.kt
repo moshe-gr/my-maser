@@ -17,13 +17,11 @@ import com.example.mymaser.finance.domain.BUDGET_CATEGORIES
 import com.example.mymaser.finance.domain.BudgetUse
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.GoalState
-import com.example.mymaser.finance.domain.LoanForecast
 import com.example.mymaser.finance.domain.LoanSchedule
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.TermsInput
-import com.example.mymaser.finance.domain.forecastLoan
 import com.example.mymaser.finance.domain.goalState
 import com.example.mymaser.finance.domain.isAmountTyping
 import com.example.mymaser.finance.domain.isOldBalance
@@ -285,31 +283,6 @@ class PlansTest {
             GoalState.Reached,
             goalState(goal.copy(saved = 100_000, byDay = yesterday), TODAY)
         )
-    }
-
-    @Test
-    fun `a loan ends when its payments cover it and the interest`() {
-        fun forecast(balance: Long, payment: Long, rate: Int) =
-            forecastLoan(balance, TODAY, LoanTerms(1, payment, rate))
-        assertEquals(
-            LoanForecast.Ends(YearMonth.of(2027, 10), 0),
-            forecast(100_000, 10_000, rate = 0)
-        )
-        // The last payment is a smaller one.
-        assertEquals(
-            LoanForecast.Ends(YearMonth.of(2027, 11), 0),
-            forecast(100_001, 10_000, rate = 0)
-        )
-        // 100,000 at 12% a year is 1% a month: the common formula gives 8,884.88 for a year.
-        assertEquals(
-            LoanForecast.Ends(YearMonth.of(2027, 12), 661_853),
-            forecast(10_000_000, 888_488, rate = 12_000)
-        )
-        assertEquals(LoanForecast.Never, forecast(10_000_000, 100_000, rate = 12_000))
-        // Hardly anything over the interest, or a tiny payment, would take over a century.
-        assertEquals(LoanForecast.Never, forecast(10_000_000, 41_700, rate = 5_000))
-        assertEquals(LoanForecast.Never, forecast(1_000_000_000, 10_000, rate = 0))
-        assertEquals(LoanForecast.Ends(YearMonth.of(2026, 12), 0), forecast(0, 10_000, 0))
     }
 
     @Test

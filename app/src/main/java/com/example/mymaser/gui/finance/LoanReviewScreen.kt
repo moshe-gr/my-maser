@@ -5,21 +5,31 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -29,6 +39,7 @@ import com.example.mymaser.R
 import com.example.mymaser.finance.LoanDraft
 import com.example.mymaser.finance.LoanTotal
 import com.example.mymaser.finance.StatementImport
+import com.example.mymaser.finance.checkOf
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.domain.MAX_LOAN_PAYMENTS
@@ -62,6 +73,7 @@ import java.time.LocalDate
 internal class LoanActions(
     val onChoosePaper: (LoanPaperKind) -> Unit,
     val onChange: (index: Int, (LoanDraft) -> LoanDraft) -> Unit,
+    val onAdd: () -> Unit,
     val onSave: () -> Unit
 )
 
@@ -81,16 +93,23 @@ internal fun LoanReviewScreen(
     val hasSchedule = state.loans.any { it.schedule != null }
     ScreenColumn {
         SheetTitle(stringResource(R.string.finance_loan_review_title))
-        LoanFindings(state)
+        LoanFindings(state, today)
         PaperChoice(state.kind, hasSchedule, actions.onChoosePaper)
         state.loans.forEachIndexed { index, loan ->
             LoanCard(
                 loan,
-                state.kind,
+                loan.goesBy(state.kind),
                 holdings.loansIn(loan.currency),
+                state.table,
                 isOneOfMany = state.loans.size > 1,
+                isAtOdds = state.hasOtherBalances,
                 today
             ) { change -> actions.onChange(index, change) }
+        }
+        OutlinedButton(onClick = actions.onAdd, enabled = !state.isSaving) {
+            Icon(Icons.Outlined.Add, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.finance_loan_add_track))
         }
         val targets = state.loans.filter { it.isIncluded }.mapNotNull { it.target }
         if (targets.distinct().size < targets.size) {
@@ -140,7 +159,7 @@ private fun PaperChoice(
 
 /** How well the paper was read, and whether its own numbers agree. */
 @Composable
-private fun LoanFindings(state: StatementImport.LoanReview) {
+private fun LoanFindings(state: StatementImport.LoanReview, today: LocalDate) {
     if (state.layout != null) {
         Finding(Icons.Outlined.Info, stringResource(R.string.finance_loan_unread))
         MissingPages(state.table, isTable = false)
@@ -150,6 +169,24 @@ private fun LoanFindings(state: StatementImport.LoanReview) {
         PictureFindings(state.table, isTable = state.kind == LoanPaperKind.Schedule)
     } else {
         Note(stringResource(R.string.finance_loan_compare))
+        MissingPages(state.table, isTable = false)
+    }
+    if (state.missing > 0) {
+        Finding(
+            Icons.Outlined.ReportProblem,
+            pluralStringResource(R.plurals.finance_loans_missing, state.missing, state.missing),
+            isProblem = true
+        )
+    }
+    if (state.hasOtherBalances) {
+        Finding(
+            Icons.Outlined.ReportProblem,
+            stringResource(R.string.finance_loan_other_balances),
+            isProblem = true
+        )
+    }
+    if (state.hasOtherSchedule) {
+        Finding(Icons.Outlined.Info, stringResource(R.string.finance_schedule_other))
     }
     state.offBy?.let { by ->
         if (by == 0L) {
@@ -166,15 +203,26 @@ private fun LoanFindings(state: StatementImport.LoanReview) {
         }
     }
     if (state.kind == LoanPaperKind.Schedule) {
-        state.loans.firstNotNullOfOrNull { it.schedule }?.let { ScheduleFindings(it) }
+        state.loans.singleOrNull()?.let {
+            ScheduleFindings(it, state.table, isAtOdds = state.hasOtherBalances, today)
+        }
     }
 }
 
 @Composable
-private fun ScheduleFindings(schedule: PrintedSchedule) {
-    when (val check = schedule.check) {
-        ScheduleCheck.AddsUp ->
+private fun ScheduleFindings(
+    loan: LoanDraft,
+    table: StatementTable,
+    isAtOdds: Boolean,
+    today: LocalDate
+) {
+    val schedule = loan.schedule ?: return
+    val hasGap = remember(loan, today) { loan.hasGap(today) }
+    when (val check = remember(table, schedule) { table.checkOf(schedule) }) {
+        // Its payments may add up and still not be what's owed, or all of them.
+        ScheduleCheck.AddsUp -> if (!isAtOdds && !hasGap) {
             Finding(Icons.Outlined.CheckCircle, stringResource(R.string.finance_schedule_adds_up))
+        }
 
         ScheduleCheck.None ->
             Finding(Icons.Outlined.Info, stringResource(R.string.finance_schedule_unchecked))
@@ -201,6 +249,19 @@ private fun ScheduleFindings(schedule: PrintedSchedule) {
             isProblem = true
         )
     }
+    if (hasGap) {
+        Finding(
+            Icons.Outlined.ReportProblem,
+            stringResource(R.string.finance_schedule_gap),
+            isProblem = true
+        )
+    }
+    loan.stopsWith?.let {
+        Finding(
+            Icons.Outlined.Info,
+            stringResource(R.string.finance_schedule_stops, formatMinor(it, loan.currency))
+        )
+    }
 }
 
 @Composable
@@ -208,7 +269,9 @@ private fun LoanCard(
     loan: LoanDraft,
     paper: LoanPaperKind,
     holdings: List<Holding>,
+    table: StatementTable,
     isOneOfMany: Boolean,
+    isAtOdds: Boolean,
     today: LocalDate,
     onChange: ((LoanDraft) -> LoanDraft) -> Unit
 ) = Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
@@ -223,20 +286,63 @@ private fun LoanCard(
         }
         val target = holdings.firstOrNull { it.id == loan.target }
         LoanTarget(loan, target, holdings, onChange)
+        if (isOneOfMany && paper == LoanPaperKind.Schedule) {
+            ScheduleFindings(loan, table, isAtOdds, today)
+        }
         when (paper) {
             LoanPaperKind.Balance -> BalanceDetails(loan, target == null, today, onChange)
             LoanPaperKind.Schedule -> ScheduleDetails(loan, target == null, today, onChange)
             LoanPaperKind.Terms -> TermsDetails(loan, target == null, today, onChange)
         }
-        if (paper != LoanPaperKind.Balance) {
-            SwitchRow(
-                title = stringResource(R.string.finance_loan_linked),
-                checked = loan.isLinked,
-                onCheckedChange = { isLinked -> onChange { it.copy(isLinked = isLinked) } }
-            )
-            PlanResult(loan, paper, today)
-        }
+        SwitchRow(
+            title = stringResource(R.string.finance_loan_linked),
+            checked = loan.isLinked,
+            onCheckedChange = { isLinked -> onChange { it.copy(isLinked = isLinked) } }
+        )
+        MoreDetails(loan, paper, today, onChange)
+        if (paper != LoanPaperKind.Balance) PlanResult(loan, paper, today)
     }
+}
+
+/** What isn't needed to save it: open when the paper says any of it, so it's checked too. */
+@Composable
+private fun ColumnScope.MoreDetails(
+    loan: LoanDraft,
+    paper: LoanPaperKind,
+    today: LocalDate,
+    onChange: ((LoanDraft) -> LoanDraft) -> Unit
+) {
+    // The terms have what was borrowed as their total.
+    val hasBorrowed = paper != LoanPaperKind.Terms
+    var isOpen by rememberSaveable(hasBorrowed) {
+        mutableStateOf(
+            loan.nextRateDay != null || loan.lastDay != null ||
+                (hasBorrowed && loan.borrowed.isNotBlank())
+        )
+    }
+    if (!isOpen) {
+        TextButton(onClick = { isOpen = true }) {
+            Text(stringResource(R.string.finance_loan_more_details))
+        }
+        return
+    }
+    DetailsFields(
+        loan.borrowed,
+        { borrowed -> onChange { it.copy(borrowed = borrowed) } },
+        loan.lastDay,
+        if (paper == LoanPaperKind.Balance ||
+            (paper == LoanPaperKind.Schedule && loan.stopsWith != null)
+        ) {
+            { day -> onChange { it.copy(lastDay = day) } }
+        } else {
+            null
+        },
+        loan.nextRateDay,
+        { day -> onChange { it.copy(nextRateDay = day) } },
+        loan.currency,
+        today,
+        hasBorrowed
+    )
 }
 
 /** Whether it's one that's here already, as adding it again would count it twice. */
@@ -344,6 +450,7 @@ private fun ScheduleDetails(
     if (loan.needsFirstDay) {
         FirstDay(loan, today, onChange, R.string.finance_loan_first_day_numbered)
     }
+    RateField(loan.rate, { rate -> onChange { it.copy(rate = rate) } })
 }
 
 @Composable
@@ -475,11 +582,14 @@ private fun PlanResult(loan: LoanDraft, paper: LoanPaperKind, today: LocalDate) 
         formatMinor(schedule.balanceOn(today), loan.currency),
         style
     )
-    LabelValueRow(
-        stringResource(R.string.finance_schedule_interest),
-        formatMinor(schedule.interestAfter(today), loan.currency),
-        style
-    )
+    // Only of the payments that are here, it would be too little.
+    if (!schedule.isCutShort && !schedule.hasGapAfter(today)) {
+        LabelValueRow(
+            stringResource(R.string.finance_schedule_interest),
+            formatMinor(schedule.interestAfter(today), loan.currency),
+            style
+        )
+    }
     if (schedule.plan.isCalculated || schedule.plan.isLinked) {
         Note(stringResource(R.string.finance_loan_estimate))
     }
@@ -520,7 +630,7 @@ private fun LoanReviewSample(
             layout = layout
         ),
         listOf(Holding(2, HoldingKind.Mortgage, "המשכנתה שלי", "ILS")),
-        LoanActions({}, { _, _ -> }, {}),
+        LoanActions({}, { _, _ -> }, {}, {}),
         ReadAgainActions({}, {})
     )
 }

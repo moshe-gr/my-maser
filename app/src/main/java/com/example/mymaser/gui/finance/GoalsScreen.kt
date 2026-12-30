@@ -129,8 +129,7 @@ private fun GoalCard(goal: Goal, today: LocalDate, onEdit: () -> Unit, onAdd: ()
         ) {
             LabelValueRow(
                 isolated(goal.name),
-                // Rounded up it would say it's reached before it is.
-                formatPercent(if (fraction < 1) minOf(fraction, ALMOST) else 1.0),
+                almostPercent(fraction),
                 MaterialTheme.typography.titleMedium.tabular
             )
             TargetBar(fraction, Modifier.clearAndSetSemantics {})
@@ -159,6 +158,10 @@ private fun GoalCard(goal: Goal, today: LocalDate, onEdit: () -> Unit, onAdd: ()
 }
 
 private const val ALMOST = 0.99
+
+/** Rounded up it would say it's all of it before it is. */
+internal fun almostPercent(fraction: Double): String =
+    formatPercent(if (fraction < 1) minOf(fraction, ALMOST) else 1.0)
 
 @Composable
 private fun GoalState.text(goal: Goal): String {

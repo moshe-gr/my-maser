@@ -36,14 +36,15 @@ sealed interface PdfOpen {
      * [glyphs] say where the text is printed, to read known documents by. With [isPartial], a page or
      * more couldn't be read, and what they say isn't here. With [isCut] there are more pages than
      * are read. [pictured] is what each page that shows a picture or lines says beside them, if
-     * anything.
+     * anything. [unread] are the pages, from 1 on, that couldn't be read, as far as it's known.
      */
     data class Text(
         val text: String,
         val glyphs: List<PdfGlyph> = emptyList(),
         val isPartial: Boolean = false,
         val isCut: Boolean = false,
-        val pictured: List<String> = emptyList()
+        val pictured: List<String> = emptyList(),
+        val unread: List<Int> = emptyList()
     ) : PdfOpen
 }
 
@@ -145,7 +146,9 @@ class PdfBoxUnlocker(context: Context) : PdfUnlocker {
 internal class PdfPage(
     val text: String?,
     val glyphs: List<PdfGlyph>,
-    val isPictured: Boolean = false
+    val isPictured: Boolean = false,
+    /** Which page it is, from 1 on; null for what isn't one of them. */
+    val number: Int? = null
 ) {
     val isReadable get() = text != null && !isGarbled(text)
 }
@@ -168,7 +171,14 @@ internal fun joinPages(
     if (text.isBlank() && !isPartial) return null
     val note = if (isCut && text.isNotBlank()) PDF_TEXT_CUT else ""
     val pictured = readable.filter { it.isPictured }.map { it.text.orEmpty() }
-    return PdfOpen.Text(text + note, readable.flatMap { it.glyphs }, isPartial, isCut, pictured)
+    return PdfOpen.Text(
+        text + note,
+        readable.flatMap { it.glyphs },
+        isPartial,
+        isCut,
+        pictured,
+        unread = best.filterNot { it.isReadable }.mapNotNull { it.number }
+    )
 }
 
 /** What fills or draws lines. Letters may be drawn like that too, and then they aren't text. */
@@ -233,7 +243,7 @@ private class PageStripper : PDFTextStripper() {
         }
         val text = if (isRead) writer.toString() else null
         val isCovered = page.hasNotes && text.isNullOrBlank()
-        pages += PdfPage(text, glyphs, hasPicture || isPainted || isCovered)
+        pages += PdfPage(text, glyphs, hasPicture || isPainted || isCovered, currentPageNo)
     }
 
     /** Pictures and lines are told of here too, though only text is read. */

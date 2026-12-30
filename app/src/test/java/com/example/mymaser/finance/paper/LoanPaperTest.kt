@@ -443,7 +443,21 @@ class LoanPaperTest {
             terms
         )
         assertEquals(500_000L, read("סכום ההלוואה | 9,000.00", "יתרה לסילוק | 5,000.00").balance)
-        assertTrue("סוג הצמדה" in LABELS_PROMPT.replace(Regex("\\s+"), " "))
+        val prompt = LABELS_PROMPT.replace(Regex("\\s+"), " ")
+        assertTrue("סוג הצמדה" in prompt)
+        mapOf(
+            "תאריך תשלום אחרון" to LoanField.LastDay,
+            "מועד שינוי ריבית הבא" to LoanField.NextRate,
+            "מספר מסלולים" to LoanField.Tracks,
+            "הפרשי הצמדה" to LoanField.LinkageAmount,
+            "ריבית צבורה" to LoanField.InterestAmount,
+            "עמלת פירעון מוקדם" to LoanField.Fee,
+            "פיגורים" to LoanField.Arrears,
+            "יתרת קרן" to LoanField.Balance
+        ).forEach { [label, field] ->
+            assertTrue(label, label in prompt)
+            assertEquals(field, LOAN_LABELS.find(label)?.value)
+        }
         val linked = pictured("יתרת הלוואה", "יתרה לסילוק | 5,000.00", "סוג הצמדה | מדד")
         assertTrue(readLoans(linked)!!.loans.single().isLinked)
     }
@@ -779,6 +793,11 @@ class LoanPaperTest {
             listOf(4_250, 4_250, 3_000, 1_125),
             listOf("4.25%", "%4.25", "3", "1.1250%").map(::rateIn)
         )
+        // More digits than are kept.
+        assertEquals(4_253, rateIn("4.2534"))
+        assertEquals(4_667, rateIn("4.66667%"))
+        // It may be a part of one, which isn't so many percent.
+        assertNull(rateIn("0.04253"))
         listOf("P + 1%", "פריים 1.5%", "2,500.00", "450", "").forEach { assertNull(it, rateIn(it)) }
     }
 
@@ -1127,5 +1146,20 @@ class LoanPaperTest {
     fun `the report of a layout doesn't tell which bank it is`() {
         val layout = table("בנק לאומי | ביטוח לאומי | לאומי למשכנתאות").describe()
         assertEquals("xxx xxxxx | ביטוח לאומי | xxxxx xxxxxxxxx", layout)
+    }
+
+    @Test
+    fun `the report of a layout has no name that's also a word of loans, or is spelled out`() {
+        mapOf(
+            "שם הלווה: שולם כהן" to "שם xxxxx: xxxx xxx",
+            "קבוצת עוגן" to "xxxxx xxxx",
+            "ריבית עוגן" to "ריבית xxxx",
+            "י | ש | ר | א | ל" to "x | x | x | x | x",
+            "ישראל כהן" to "xxxxx xxx"
+        ).forEach { [text, layout] -> assertEquals(layout, table(text).describe()) }
+        // With its vowels, each of which would end a word.
+        val pointed = "\u05D9\u05B4\u05E9\u05C2\u05B0\u05E8\u05B8\u05D0\u05B5\u05DC"
+        assertEquals("x".repeat(pointed.length), table(pointed).describe())
+        assertEquals("ריבית | P + 9%", table("ריבית | P + 1%").describe())
     }
 }

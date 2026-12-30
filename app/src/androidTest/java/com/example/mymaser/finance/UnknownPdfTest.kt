@@ -62,16 +62,19 @@ class UnknownPdfTest {
         KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(KEY)
     }
 
-    private fun pdf(rows: List<List<String>>): StatementFile {
+    private fun pdf(rows: List<List<String>>, pages: Int = 1): StatementFile {
         val document = PdfDocument()
-        val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
         val paint = Paint().apply { textSize = 10f }
-        rows.forEachIndexed { row, cells ->
-            cells.forEachIndexed { column, text ->
-                page.canvas.drawText(text, 40f + column * 105, 60f + row * 20, paint)
+        repeat(pages) { index ->
+            val size = PdfDocument.PageInfo.Builder(595, 842, index + 1).create()
+            val page = document.startPage(size)
+            rows.forEachIndexed { row, cells ->
+                cells.forEachIndexed { column, text ->
+                    page.canvas.drawText(text, 40f + column * 105, 60f + row * 20, paint)
+                }
             }
+            document.finishPage(page)
         }
-        document.finishPage(page)
         val bytes = ByteArrayOutputStream().also(document::writeTo).toByteArray()
         document.close()
         return StatementFile(bytes, "file.pdf")
@@ -95,9 +98,10 @@ class UnknownPdfTest {
         }
     }
 
-    private fun letter() = pdf(
+    private fun letter(pages: Int = 1) = pdf(
         listOf(listOf("Your new loan")) +
-            List(6) { listOf("Interest clause ${'A' + it}", "as agreed", "in the branch") }
+            List(6) { listOf("Interest clause ${'A' + it}", "as agreed", "in the branch") },
+        pages
     )
 
     @Test
@@ -132,6 +136,35 @@ class UnknownPdfTest {
         assertTrue(asked.before!!.isForm)
         assertEquals(asked.before, shown { importer.backToPhone() })
     }
+
+    @Test
+    fun ofALongPdfTheUserChoosesThePagesToCover() = runBlocking {
+        withAi(isOn = true) { assertAsksForPages() }
+    }
+
+    private suspend fun assertAsksForPages() {
+        val file = letter(pages = 12)
+        val choice = shown { importer.add(listOf(suspend { file })) } as StatementImport.Choosing
+        assertEquals(12, choice.asked.pagesInAll)
+        // It can be left for the form, and come back to.
+        assertTrue(shown { importer.backToPhone() }.isForm)
+        assertEquals(choice.asked.pagesInAll, asksAgain().asked.pagesInAll)
+        val asked = shown {
+            importer.choosePage(12, true)
+            importer.choosePage(3, true)
+            importer.useChosen()
+        } as StatementImport.Covering
+        assertEquals(listOf(3, 12), asked.numbers)
+        assertEquals(10, asked.leftOut)
+        assertTrue(asked.isPdf && asked.before!!.isForm)
+        // Others may be chosen, and going back from there is to these.
+        val again = shown { importer.chooseAgain() } as StatementImport.Choosing
+        assertEquals(setOf(3, 12), again.chosen)
+        assertEquals(asked, shown { importer.backToPhone() })
+        assertEquals(asked.before, shown { importer.backToPhone() })
+    }
+
+    private suspend fun asksAgain() = shown { importer.useGemini() } as StatementImport.Choosing
 
     @Test
     fun geminiMayReadAPdfThatWasReadAndItsReadingIsKept() = runBlocking {

@@ -24,6 +24,7 @@ class SendPagesTest {
         .covering(0, cover(1f)).covering(2, cover(2f)).covering(2, cover(3f))
 
     private fun read(
+        asked: StatementImport.Covering = this.asked,
         isAiOn: () -> Boolean = { true },
         reply: AiResult<List<List<String>>> = AiResult.Success(TABLE),
         cover: (ScanPage, List<PageCover>, Int) -> ByteArray? = { page, covers, _ ->
@@ -75,6 +76,34 @@ class SendPagesTest {
         val files = sent.single()
         assertEquals(List(3) { listOf<Byte>(100, it.toByte()) }, files.map { it.bytes.toList() })
         assertEquals(setOf("image/jpeg"), files.map { it.mimeType }.toSet())
+    }
+
+    @Test
+    fun `nothing is made of a page that's left out, however it's covered`() {
+        val covered = mutableListOf<Int>()
+        val limits = mutableSetOf<Int>()
+        val part = asked.copy(pagesInAll = 12).skipping(0, isSkipped = true)
+        val table = read(part) { page, _, limit ->
+            covered += page.picture.single().toInt()
+            limits += limit
+            byteArrayOf(100, page.picture.single())
+        }
+        assertEquals(listOf(1, 2), covered)
+        assertEquals(setOf(MAX_FILE_BYTES / 2), limits)
+        assertEquals(listOf<Byte>(1, 2), sent.single().map { it.bytes.last() })
+        // The review says how many of the document's pages it lacks.
+        val some = (table as AiResult.Success).value
+        assertEquals(10 to true, some.leftOut to some.mayOverlap)
+        val one = (read(asked.keepingOnly(1)) as AiResult.Success).value
+        assertEquals(2 to false, one.leftOut to one.mayOverlap)
+        assertEquals(0, (read() as AiResult.Success).value.leftOut)
+    }
+
+    @Test
+    fun `nothing is sent when all of the pages are left out`() {
+        val none = (0..2).fold(asked) { left, page -> left.skipping(page, isSkipped = true) }
+        assertEquals(AiResult.Error(AiError.Failed), read(none) { _, _, _ -> error("Not sent") })
+        assertTrue(sent.isEmpty())
     }
 
     @Test

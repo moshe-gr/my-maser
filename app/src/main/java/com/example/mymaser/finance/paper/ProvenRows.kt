@@ -22,7 +22,13 @@ private val AMOUNTS = 3..10
  * Payments with their columns told by their numbers, and how many lines like a payment aren't like
  * them. Unless it [isClear], what they have for a balance may be what's owed before each payment.
  */
-internal class ProvenRows(val rows: List<ScheduleRow>, val others: Int, val isClear: Boolean)
+internal class ProvenRows(
+    val rows: List<ScheduleRow>,
+    val others: Int,
+    val isClear: Boolean,
+    /** From the first payment to the last. */
+    val lines: Set<Int>
+)
 
 private class DatedLine(val at: Int, val day: String, val amounts: List<PaperCell>) {
     val values = amounts.map { parseMoney(it.text)?.minor ?: 0L }
@@ -81,7 +87,8 @@ internal fun provenPayments(lines: List<PaperLine>): ProvenRows? {
                 (ScheduleColumn.Day to row.day)
         },
         others + lines.missedAround(rows.map { it.at }, dated.map { it.at }.toSet()),
-        isClear = clear.isNotEmpty()
+        isClear = clear.isNotEmpty(),
+        lines = (rows.first().at..rows.last().at).toSet()
     )
 }
 
@@ -96,7 +103,7 @@ private fun isLeftAfter(balances: List<Long>): Boolean {
         !paidOff.zipWithNext().all { [one, next] -> isNear(one, next) }
 }
 
-private fun isNear(one: Long, other: Long) = abs(one - other) <= ROUNDED
+internal fun isNear(one: Long, other: Long) = abs(one - other) <= ROUNDED
 
 /** Each way in which all of [rows] agree. */
 private fun columnsOf(rows: List<List<Long>>): List<Map<ScheduleColumn, Int>> {

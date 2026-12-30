@@ -45,6 +45,8 @@ private const val BUDGETS = "finance/budgets"
 private const val GOALS = "finance/goals"
 private const val NET_WORTH = "finance/worth"
 private const val HOLDING = "$NET_WORTH/{$ACCOUNT}"
+private const val LOANS = "finance/loans"
+private const val SAVINGS = "finance/savings"
 private const val PAY = "finance/pay"
 private const val PAYSLIP = "$PAY/{$ACCOUNT}"
 
@@ -57,12 +59,22 @@ internal fun financePageTitle(route: String?): Int? = when (route) {
     BUDGETS -> R.string.finance_budgets
     GOALS -> R.string.finance_goals
     NET_WORTH, HOLDING -> R.string.finance_net_worth
+    LOANS -> R.string.finance_loans
+    SAVINGS -> R.string.finance_savings
     PAY, PAYSLIP -> R.string.finance_pay_title
     else -> null
 }
 
 /** Opens the tab at the statement being imported. */
 internal fun NavHostController.openStatementImport() = openOnce(IMPORT)
+
+/** Where the loans are that were just saved. Not when the user went elsewhere. */
+internal fun NavHostController.showLoans() {
+    val route = currentDestination?.route
+    if (route != IMPORT && route != OVERVIEW) return
+    popBackStack(IMPORT, inclusive = true)
+    openOnce(LOANS)
+}
 
 /** A second tap before the page is there doesn't open it twice. */
 private fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
@@ -121,7 +133,9 @@ internal fun NavGraphBuilder.financeGraph(
                     onOpenBudgets = { navController.openOnce(BUDGETS) },
                     onOpenGoals = { navController.openOnce(GOALS) },
                     onOpenNetWorth = { navController.openOnce(NET_WORTH) },
-                    onOpenPay = { navController.openOnce(PAY) }
+                    onOpenPay = { navController.openOnce(PAY) },
+                    onOpenLoans = { navController.openOnce(LOANS) },
+                    onOpenSavings = { navController.openOnce(SAVINGS) }
                 ),
                 onRestore = backup.onRestore,
                 onDeleteAll = viewModel::deleteAll
@@ -143,10 +157,19 @@ internal fun NavGraphBuilder.financeGraph(
                 progress = progress,
                 isAiOn = isAiOn,
                 onSkip = importer::skip,
+                choose = ChooseActions(
+                    onChoose = importer::choosePage,
+                    onDone = importer::useChosen,
+                    onBack = importer::backToPhone
+                ),
                 cover = CoverActions(
                     onChooseKind = importer::choosePageKind,
                     onCover = importer::cover,
                     onUncover = importer::uncover,
+                    onShow = importer::showPage,
+                    onLeaveOut = importer::leaveOut,
+                    onLeaveOutOthers = importer::leaveOutOthers,
+                    onChooseAgain = importer::chooseAgain,
                     onSend = importer::sendPages,
                     onOpenSettings = onOpenSettings,
                     onBackToPhone = importer::backToPhone
@@ -163,6 +186,7 @@ internal fun NavGraphBuilder.financeGraph(
                 loans = LoanActions(
                     onChoosePaper = importer::chooseLoanPaper,
                     onChange = importer::changeLoan,
+                    onAdd = importer::addLoan,
                     onSave = { importer.saveLoans(viewModel::importSaved) }
                 ),
                 payslips = plans?.payslips,
@@ -268,6 +292,28 @@ private fun NavGraphBuilder.planPages(
             )
         }
     }
+    composable(LOANS) {
+        Planned(viewModel) { money, plans ->
+            LoansScreen(
+                money,
+                plans,
+                onOpen = { navController.openOnce("$NET_WORTH/$it") },
+                onImport = viewModel::importUris,
+                onScan = viewModel::importScan,
+                onAdd = planner::addHolding
+            )
+        }
+    }
+    composable(SAVINGS) {
+        Planned(viewModel) { money, plans ->
+            SavingsScreen(
+                money,
+                plans,
+                onOpen = { navController.openOnce("$NET_WORTH/$it") },
+                onAdd = planner::addHolding
+            )
+        }
+    }
     composable(
         HOLDING,
         arguments = listOf(navArgument(ACCOUNT) { type = NavType.LongType })
@@ -286,11 +332,14 @@ private fun NavGraphBuilder.planPages(
                 worth,
                 plans.loanTerms.firstOrNull { it.holdingId == id },
                 plans.schedules.firstOrNull { it.plan.holdingId == id },
+                plans.loanDetails.firstOrNull { it.holdingId == id },
                 HoldingActions(
                     onSetBalance = planner::setBalance,
                     onDeleteBalance = { planner.deleteBalance(holding, it) },
                     onRemoveSchedule = { planner.deleteLoanPlan(holding) },
-                    onChange = { name, terms -> planner.changeHolding(holding, name, terms) },
+                    onChange = { name, terms, details ->
+                        planner.changeHolding(holding, name, terms, details)
+                    },
                     onDelete = {
                         navController.popBackStack(HOLDING, inclusive = true)
                         planner.deleteHolding(holding)

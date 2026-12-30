@@ -36,8 +36,8 @@ private const val QUALITY_STEP = 10
 internal sealed interface ScannedPages {
     class Pages(val pages: List<ScanPage>) : ScannedPages
 
-    /** Over [MAX_SCAN_PAGES]. */
-    data object TooMany : ScannedPages
+    /** A PDF with more than [MAX_SCAN_PAGES], which has so many [pages]. */
+    data class TooMany(val pages: Int) : ScannedPages
 
     /** At least one of them can't be opened. */
     data object Unreadable : ScannedPages
@@ -45,15 +45,17 @@ internal sealed interface ScannedPages {
 
 /**
  * The pages of a PDF without text, or of photos of one page each, which may be shrunk already.
- * [checkActive] is called before each, to throw when they aren't needed any more.
+ * With [numbers] they're only the pages of the PDF at those places, from 1 on. [checkActive] is
+ * called before each, to throw when they aren't needed any more.
  */
 internal fun scanPages(
     parts: List<ByteArray>,
     areShrunk: Boolean = false,
+    numbers: List<Int>? = null,
     checkActive: () -> Unit = {}
 ): ScannedPages = try {
     when {
-        isPdf(parts.first()) -> pdfPages(parts.first(), checkActive)
+        isPdf(parts.first()) -> pdfPages(parts.first(), numbers, checkActive)
         areShrunk -> ScannedPages.Pages(parts.map(::ScanPage))
         else -> photoPages(parts, checkActive)
     }
@@ -70,36 +72,39 @@ private fun photoPages(photos: List<ByteArray>, checkActive: () -> Unit): Scanne
     return ScannedPages.Pages(pages)
 }
 
-private fun pdfPages(pdf: ByteArray, checkActive: () -> Unit): ScannedPages = try {
-    inMemoryFile(pdf) { file ->
-        PdfRenderer(file).use { renderer ->
-            when (renderer.pageCount) {
-                0 -> ScannedPages.Unreadable
+private fun pdfPages(pdf: ByteArray, numbers: List<Int>?, checkActive: () -> Unit): ScannedPages =
+    try {
+        inMemoryFile(pdf) { file ->
+            PdfRenderer(file).use { renderer ->
+                val all = 1..renderer.pageCount
+                val wanted = numbers ?: all.toList()
+                when {
+                    wanted.isEmpty() || wanted.any { it !in all } -> ScannedPages.Unreadable
 
-                in 1..MAX_SCAN_PAGES -> ScannedPages.Pages(
-                    List(renderer.pageCount) { index ->
-                        checkActive()
-                        renderer.openPage(index).use { ScanPage(it.toBitmap().toJpeg()) }
-                    }
-                )
+                    wanted.size > MAX_SCAN_PAGES -> ScannedPages.TooMany(renderer.pageCount)
 
-                else -> ScannedPages.TooMany
+                    else -> ScannedPages.Pages(
+                        wanted.map { number ->
+                            checkActive()
+                            renderer.openPage(number - 1).use { ScanPage(it.toBitmap().toJpeg()) }
+                        }
+                    )
+                }
             }
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: IOException) {
+        ScannedPages.Unreadable
+    } catch (_: ErrnoException) {
+        ScannedPages.Unreadable
+    } catch (_: RuntimeException) {
+        // Damaged files make it throw several of these, and locked ones a SecurityException.
+        ScannedPages.Unreadable
     }
-} catch (e: CancellationException) {
-    throw e
-} catch (_: IOException) {
-    ScannedPages.Unreadable
-} catch (_: ErrnoException) {
-    ScannedPages.Unreadable
-} catch (_: RuntimeException) {
-    // Damaged files make it throw several of these, and locked ones a SecurityException.
-    ScannedPages.Unreadable
-}
 
 /** Android draws PDFs only out of a file, and this one is never on the phone's storage. */
-private fun <T> inMemoryFile(bytes: ByteArray, read: (ParcelFileDescriptor) -> T): T {
+internal inline fun <T> inMemoryFile(bytes: ByteArray, read: (ParcelFileDescriptor) -> T): T {
     val memory: FileDescriptor = Os.memfd_create("statement", 0)
     return try {
         // Not closed, as that would close the memory itself before it's read.
@@ -111,8 +116,8 @@ private fun <T> inMemoryFile(bytes: ByteArray, read: (ParcelFileDescriptor) -> T
     }
 }
 
-private fun PdfRenderer.Page.toBitmap(): Bitmap {
-    val scale = LONGEST_SIDE.toFloat() / maxOf(width, height)
+internal fun PdfRenderer.Page.toBitmap(longestSide: Int = LONGEST_SIDE): Bitmap {
+    val scale = longestSide.toFloat() / maxOf(width, height)
     val bitmap = emptyPage((width * scale).roundToInt(), (height * scale).roundToInt())
     render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
     return bitmap

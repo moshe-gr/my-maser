@@ -4,6 +4,8 @@ import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.LoanPayment
 import com.example.mymaser.finance.data.LoanPlan
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
@@ -11,8 +13,87 @@ import kotlin.math.roundToLong
 /** A bank's own balance and the plan's may differ by some interest, but not by more than this. */
 private const val AGREES_WITHIN = 100
 
+/** Rounding may leave this part of a payment owed after the last one, and not more. */
+private const val LEFT_BY_ROUNDING = 100
+
+private const val LONGEST_MONTH = 31
+
+/** Whether so much is owed after the last [payment] that's printed that more of them have to come. */
+fun isStillOwed(balance: Long, payment: Long): Boolean = balance > payment / LEFT_BY_ROUNDING
+
+/**
+ * What each of [payments] takes off a loan of [before]. The rest of it is the interest and maybe
+ * fees, insurance or what an index added, so it's told by what's owed before and after it.
+ */
+internal fun principalsOf(before: Long, payments: List<LoanPayment>): List<Long> {
+    var owed = before
+    return payments.map { one ->
+        val principal = minOf(owed - one.balance, one.payment - one.interest).coerceAtLeast(0L)
+        owed = one.balance
+        principal
+    }
+}
+
 /** The [payments] of a loan's [plan], oldest first. */
 data class LoanSchedule(val plan: LoanPlan, val payments: List<LoanPayment>) {
+
+    /** Its last payments are missing, as when only some of its pages were read. */
+    val isCutShort: Boolean
+        get() = payments.lastOrNull()?.let { isStillOwed(it.balance, it.payment) } == true
+
+    /**
+     * From one payment to the next, as most of them are. Hardly any loan is paid every other month,
+     * so when it's so only once a payment is missing there, and of as many the shorter tells.
+     */
+    val monthsApart: Int by lazy {
+        payments.zipWithNext { one, next ->
+            ChronoUnit.MONTHS.between(YearMonth.from(one.day), YearMonth.from(next.day)).toInt()
+        }.filter { it > 0 }.groupingBy { it }.eachCount()
+            .filterNot { [months, times] -> months == 2 && times == 1 }
+            .maxWithOrNull(compareBy({ it.value }, { -it.key }))?.key ?: 1
+    }
+
+    /**
+     * Each two with others missing from between them: they're too far apart, or more came off the
+     * loan than was paid.
+     */
+    private val gaps: List<Pair<LoanPayment, LoanPayment>> by lazy {
+        val longest = (monthsApart + 0.5) * LONGEST_MONTH
+        payments.zipWithNext().filter { [one, next] ->
+            val rounding = next.payment / LEFT_BY_ROUNDING
+            ChronoUnit.DAYS.between(one.day, next.day) > longest ||
+                one.balance - next.balance > next.payment - next.interest + rounding
+        }
+    }
+
+    /** Whether some of the payments after [day] are missing, not counting those after the last. */
+    fun hasGapAfter(day: LocalDate): Boolean = gaps.any { [_, next] -> next.day > day }
+
+    /** Whether some of those of the year of [today] up to it may be missing. */
+    fun hasGapInYear(today: LocalDate): Boolean = gaps.any { [one, next] ->
+        val missing = daysBetween(one.day, next.day)
+        if (missing.none()) {
+            one.day <= today && next.day.year >= today.year
+        } else {
+            // A misread number may have the next one a million years ahead.
+            missing.takeWhile { it <= today }.any { it.year == today.year }
+        }
+    }
+
+    /** When payments would be between these two, none if there's no room for any. */
+    private fun daysBetween(one: LocalDate, next: LocalDate): Sequence<LocalDate> {
+        // It may be paid some days sooner or later.
+        val last = next.minusDays(monthsApart * LONGEST_MONTH / 2L)
+        return generateSequence(1L) { it + 1 }.map { one.plusMonths(it * monthsApart) }
+            .takeWhile { it < last }
+    }
+
+    /** The next payment after [day], or else the last one, without fees and the like. */
+    fun loanPaymentAfter(day: LocalDate): Long? {
+        val at = payments.indexOfFirst { it.day > day }.takeIf { it >= 0 } ?: payments.lastIndex
+        val principal = principalsOf(plan.opening, payments).getOrNull(at) ?: return null
+        return principal + payments[at].interest
+    }
 
     fun balanceOn(day: LocalDate): Long =
         payments.lastOrNull { it.day <= day }?.balance ?: plan.opening

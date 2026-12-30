@@ -118,7 +118,8 @@ class LockedPdfTest {
     fun `a page that can't be read is noticed, and the others are still read`() {
         fun page(number: Int, text: String?) = PdfPage(
             text,
-            listOf(PdfGlyph(number, 0f, 0f, 5f, "$number"))
+            listOf(PdfGlyph(number, 0f, 0f, 5f, "$number")),
+            number = number
         )
         val garbled = "\u0014\u0015\u000F\u001B\n"
         val pages = listOf(page(1, "Shul 100\n"), page(2, garbled), page(3, null))
@@ -127,9 +128,11 @@ class LockedPdfTest {
         val once = join()
         assertEquals("Shul 100\n" to true, once.text to once.isPartial)
         assertEquals(listOf(1), once.glyphs.map { it.page })
+        assertEquals(listOf(2, 3), once.unread)
         // Read another way, it's better only when that works.
         val fixed = join(listOf(page(1, garbled), page(2, "Kollel 300\n"), page(3, "Gemach\n")))
         assertEquals("Shul 100\nKollel 300\nGemach\n" to false, fixed.text to fixed.isPartial)
+        assertEquals(emptyList<Int>(), fixed.unread)
         assertEquals("Shul 100\n", join(listOf(page(1, null), page(2, null), page(3, null))).text)
 
         // Pages without any text are pictures, which is no failure.

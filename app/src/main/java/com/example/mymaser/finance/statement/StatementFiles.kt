@@ -5,7 +5,11 @@ import com.example.mymaser.document.PdfOpen
 import com.example.mymaser.document.PdfUnlocker
 import com.example.mymaser.document.UNREADABLE_CELL
 import com.example.mymaser.document.cellsOf
+import com.example.mymaser.finance.paper.findLoans
+import com.example.mymaser.finance.paper.isLoanPaper
+import com.example.mymaser.finance.paper.loanPages
 import com.example.mymaser.finance.paper.paperOf
+import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
 
 /**
  * Reads a statement into rows, on the phone alone. What it is goes by its first bytes, as banks name
@@ -72,9 +76,14 @@ private fun readPdf(
     }
     // Some of its transactions would be missing.
     if (content?.isCut == true) return StatementRead.Failed(StatementRead.Reason.TooLarge)
-    val cells = content?.takeUnless { it.isPartial }?.let { cellsOf(it.glyphs) }.orEmpty()
+    val unread = content?.unread.orEmpty()
+    // A loan's report has pages of explanations, so it's still read, saying which page is missing.
+    val cells = content?.takeUnless { it.isPartial && unread.isEmpty() }
+        ?.let { cellsOf(it.glyphs) }.orEmpty()
+    val paper = paperOf(cells)
+    val isUsable = unread.isEmpty() || paper.findLoans() != null
     // With hardly any text, the pages are pictures.
-    if (cells.size < MIN_PDF_CELLS) {
+    if (cells.size < MIN_PDF_CELLS || !isUsable) {
         return StatementRead.Failed(
             if (opened is PdfOpen.NotLocked) {
                 StatementRead.Reason.Picture
@@ -85,7 +94,16 @@ private fun readPdf(
     }
     // Android can't draw one with a password.
     val pages = if (opened is PdfOpen.NotLocked) opened.pages else 0
-    return pdfTable(cells).copy(printed = paperOf(cells), pdfPages = pages).orUnknown()
+    return pdfTable(cells).copy(
+        printed = paper,
+        emptyPages = unread,
+        pdfPages = pages,
+        loanPages = if (pages > MAX_SCAN_PAGES && paper.isLoanPaper()) {
+            loanPages(cells)
+        } else {
+            emptyList()
+        }
+    ).orUnknown()
 }
 
 /** The table that the phone read off [pages] pictures, or null when they hold hardly any text. */

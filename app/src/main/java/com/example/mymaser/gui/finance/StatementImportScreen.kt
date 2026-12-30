@@ -105,6 +105,7 @@ internal fun StatementImportScreen(
     progress: ReadingProgress?,
     isAiOn: Boolean?,
     onSkip: () -> Unit,
+    choose: ChooseActions,
     cover: CoverActions,
     onChooseColumns: (ColumnMap, StatementKind) -> Unit,
     onUseColumns: () -> Unit,
@@ -131,6 +132,8 @@ internal fun StatementImportScreen(
 
             (state as? StatementImport.Covering)?.before != null -> cover.onBackToPhone()
 
+            (state as? StatementImport.Choosing)?.canGoBack == true -> choose.onBack()
+
             else -> isLeaving = true
         }
     }
@@ -139,6 +142,8 @@ internal fun StatementImportScreen(
 
         StatementImport.Reading, StatementImport.ReadingPictures ->
             Working(progress, onStop = { isLeaving = true })
+
+        is StatementImport.Choosing -> ChooseScreen(state, choose)
 
         is StatementImport.Covering -> CoverScreen(state, isAiOn, cover)
 
@@ -689,16 +694,29 @@ private fun SignChoice(
  */
 @Composable
 internal fun PictureFindings(table: StatementTable, isTable: Boolean = true) {
-    if (!table.isFromPictures) return
-    Finding(Icons.Outlined.Info, stringResource(R.string.finance_from_pictures))
+    if (table.isFromPictures) {
+        Finding(Icons.Outlined.Info, stringResource(R.string.finance_from_pictures))
+    }
     MissingPages(table, isTable)
 }
 
-/** The pages of pictures that nothing, or no table, could be read on. */
+/** The pages of pictures that nothing, or no table, could be read on, and those left out. */
 @Composable
 internal fun MissingPages(table: StatementTable, isTable: Boolean) {
+    if (table.leftOut > 0) {
+        // A list may lack transactions, while most of a loan's report is only explanations.
+        Finding(
+            if (isTable) Icons.Outlined.ReportProblem else Icons.Outlined.Info,
+            pluralStringResource(R.plurals.finance_left_out, table.leftOut, table.leftOut),
+            isProblem = isTable
+        )
+    }
     listOf(
-        table.emptyPages to R.plurals.finance_empty_pages,
+        table.emptyPages to if (table.isFromPictures) {
+            R.plurals.finance_empty_pages
+        } else {
+            R.plurals.finance_unread_pages
+        },
         table.pagesApart.filter { isTable } to R.plurals.finance_pages_apart
     ).filter { [pages, _] -> pages.isNotEmpty() }.forEach { [pages, text] ->
         Finding(
@@ -801,7 +819,8 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
             null,
             true,
             {},
-            CoverActions({}, { _, _ -> }, {}, {}, {}, {}),
+            ChooseActions({ _, _ -> }, {}, {}),
+            CoverActions({}, { _, _ -> }, {}, {}, { _, _ -> }, {}, {}, {}, {}, {}),
             { _, _ -> },
             {},
             {},
@@ -811,7 +830,7 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
             { _, _ -> },
             {},
             emptyList(),
-            LoanActions({}, { _, _ -> }, {}),
+            LoanActions({}, { _, _ -> }, {}, {}),
             emptyList(),
             PayslipActions({}, {}, {}),
             ReadAgainActions({}, {})

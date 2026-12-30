@@ -698,12 +698,29 @@
     <string name="finance_failed_old_excel">זה קובץ Excel ישן, או קובץ עם סיסמה. פתח אותו במחשב ושמור אותו כ־‎.xlsx בלי סיסמה, או הורד אותו כ־PDF.</string>
     <string name="finance_failed_picture">לא ניתן היה לפתוח את התמונה או הסריקה. היא לא נשלחה לשום מקום. נסה תמונה אחרת, או הורד את המסמך כ־Excel,‏ CSV או PDF.</string>
     <string name="finance_failed_locked_picture">לקובץ ה־PDF הזה יש סיסמה, והעמודים שלו הם תמונות או שלא ניתן היה לקרוא בהם טקסט. קובץ כזה לא ניתן לפתוח כאן. הוא לא נשלח לשום מקום. שמור עותק שלו בלי סיסמה, או הורד את דף החשבון מהבנק כ־Excel,‏ CSV או PDF.</string>
-    <string name="finance_failed_too_many_pages">יש כאן יותר מדי עמודים: המספר הגדול ביותר שאפשר לקרוא מתמונות בכל פעם הוא %1$d. שום דבר לא נשלח. ייבא בכל פעם חלק מהם.</string>
+    <string name="finance_failed_too_many_pages">יש כאן יותר מדי תמונות: המספר הגדול ביותר שאפשר לקרוא בכל פעם הוא %1$d. שום דבר לא נשלח. ייבא בכל פעם חלק מהן.</string>
     <string name="finance_failed_too_large">הקובץ גדול מדי. נסה תקופה קצרה יותר.</string>
     <string name="finance_failed_unknown">לא נמצא בו מה לייבא, או שהקובץ לא נפתח.</string>
     <string name="finance_choose_file">בחירת קבצים</string>
+    <string name="finance_choose_title">בחר עמודים</string>
+    <string name="finance_choose_text">בקובץ הזה יש יותר מדי עמודים לקריאה מתמונות בבת אחת (%1$d). בחר עד %2$d.</string>
+    <string name="finance_choose_for_phone">הטלפון קורא אותם בעצמו, ושום דבר לא נשלח.</string>
+    <string name="finance_choose_for_gemini">Google Gemini יקרא אותם. קודם תכסה בהם את מה שפרטי, ושום דבר לא נשלח לפני שתאשר.</string>
+    <string name="finance_choose_missing">מה שכתוב בשאר העמודים לא ייקרא. בדף חשבון או כרטיס בחר כל עמוד שיש בו תנועות. בהלוואה מספיק בדרך כלל העמוד שמסכם כמה נשאר לשלם.</string>
+    <string name="finance_choose_suggested">העמודים שנראה שמסכמים כמה נשאר לשלם כבר נבחרו. בדוק שאלה העמודים הנכונים.</string>
+    <string name="finance_choose_unread">הטלפון לא הצליח להבין את הקובץ הזה בעצמו, ושום דבר לא נשלח מכאן.</string>
+    <string name="finance_choose_unreadable">לא ניתן היה לפתוח את אחד העמודים האלה. שום דבר לא נשלח. נסה עמודים אחרים.</string>
+    <string name="finance_choose_count">נבחרו %1$d מתוך %2$d לכל היותר</string>
+    <string name="finance_choose_page">עמוד %1$d</string>
+    <string name="finance_choose_again">בחר עמודים אחרים</string>
+    <string name="finance_scan_leave_out">השמט את העמוד הזה</string>
+    <string name="finance_scan_bring_back">בטל את ההשמטה</string>
+    <string name="finance_scan_leave_out_others">השמט את כל השאר</string>
+    <string name="finance_scan_left_out">לא יישלח</string>
+    <string name="finance_scan_not_seen">עוד לא נבדק</string>
+    <string name="finance_scan_none_left">השמטת את כל העמודים. החזר לפחות אחד.</string>
     <string name="finance_scan_title">כסה את מה שפרטי</string>
-    <string name="finance_scan_text">העבר אצבע על שמות, כתובות ומספרי זהות, חשבון וכרטיס. בשתי אצבעות אפשר להגדיל ולהזיז את העמוד. השאר את התאריכים, התיאורים, הסכומים וכותרות העמודות, שנחוצים לקריאה.</string>
+    <string name="finance_scan_text">העבר אצבע על שמות, כתובות ומספרי זהות, חשבון וכרטיס. בשתי אצבעות אפשר להגדיל ולהזיז את העמוד. עמוד שלא נחוץ אפשר להשמיט. השאר את התאריכים, התיאורים, הסכומים וכותרות העמודות, שנחוצים לקריאה.</string>
     <string name="finance_scan_order">העמודים צריכים להיות לפי הסדר שבמסמך. אם הם לא, חזור וסרוק אותם לפי הסדר.</string>
     <string name="finance_scan_asked">שום דבר לא נשלח בלי לשאול אותך קודם.</string>
     <string name="finance_scan_page">עמוד %1$d מתוך %2$d</string>
@@ -905,14 +922,13 @@
     <string name="finance_balance_delete">מחק את היתרה של %1$s</string>
     <string name="finance_balance_delete_title">למחוק את היתרה של %1$s?</string>
     <string name="finance_balance_delete_text">שאר היתרות יישארו.</string>
-    <string name="finance_loan_edit">ערוך שם, תשלום וריבית</string>
+    <string name="finance_loan_edit">ערוך את פרטי ההלוואה</string>
     <string name="finance_loan_payment">תשלום חודשי</string>
     <string name="finance_loan_rate">ריבית שנתית</string>
     <string name="finance_loan_payment_missing">הקלד כמה אתה משלם בכל חודש</string>
     <string name="finance_loan_rate_missing">הקלד את הריבית, או 0 אם אין</string>
     <string name="finance_loan_terms_hint">לא חובה. לפי זה האפליקציה תעריך מתי ההלוואה תסתיים. אם למשכנתה יש כמה מסלולים, הוסף כל אחד בנפרד.</string>
     <string name="finance_loan_ends">סיום משוער</string>
-    <string name="finance_loan_interest">ריבית עד אז, בערך</string>
     <string name="finance_loan_estimate">זו הערכה, כאילו התשלום והריבית לא ישתנו לעולם. הלוואה צמודה למדד או לריבית הפריים תסתיים אחרת.</string>
     <string name="finance_loan_never">בתשלום הזה אי אפשר להעריך מתי ההלוואה תסתיים. בדוק את התשלום ואת הריבית.</string>
     <string name="finance_paper_statement">דף חשבון</string>
@@ -923,12 +939,61 @@
     <string name="finance_read_again">קרא מחדש</string>
     <string name="finance_scan_kind">מה יש בעמודים?</string>
     <string name="finance_needed">נחוץ כדי לשמור</string>
+    <string name="finance_loans">הלוואות ומשכנתה</string>
+    <string name="finance_loans_hint">כמה נשאר לשלם, ועד מתי</string>
+    <string name="finance_loans_empty">עוד אין הלוואות. ייבא מסמך של הלוואה או משכנתה, או הוסף הלוואה ידנית.</string>
+    <string name="finance_loans_import">ייבא מסמך הלוואה</string>
+    <string name="finance_loans_import_hint">יתרה לסילוק, לוח סילוקין או תנאי ההלוואה. הטלפון קורא אותו בעצמו, ואתה בודק לפני השמירה.</string>
+    <string name="finance_loans_add">הוסף הלוואה ידנית</string>
+    <string name="finance_loans_owed">יתרת החוב</string>
+    <string name="finance_loans_owed_short">חוב של %1$s</string>
+    <string name="finance_loans_monthly">תשלום בכל חודש</string>
+    <string name="finance_loans_trend">החוב בסוף כל חודש</string>
+    <string name="finance_loans_linked">חוב צמוד למדד או לריבית הפריים</string>
+    <string name="finance_loans_estimate">חלק ממה שצפוי הוא הערכה, כאילו התשלומים והריבית לא ישתנו.</string>
+    <string name="finance_loan_rate_short">%1$s לשנה</string>
+    <string name="finance_loan_next_short">התשלום הבא: %2$s, ב־%1$s</string>
+    <string name="finance_loan_monthly_short">%1$s לחודש</string>
+    <string name="finance_loan_paid_off">שולם</string>
+    <string name="finance_loan_split">%1$s על הקרן, %2$s ריבית</string>
+    <string name="finance_loan_split_other">%1$s על הקרן, %2$s ריבית, %3$s עמלות, ביטוח או הצמדה</string>
+    <string name="finance_loan_payments_left">תשלומים שנשארו</string>
+    <string name="finance_loan_interest_year">ריבית ששולמה השנה</string>
+    <string name="finance_loan_next_rate">עדכון הריבית הבא</string>
+    <string name="finance_loan_borrowed">הסכום המקורי</string>
+    <string name="finance_loan_more_details">פרטים נוספים</string>
+    <string name="finance_day_clear">נקה: %1$s</string>
+    <string name="finance_loan_years">מה שצפוי, לפי שנים</string>
+    <string name="finance_loan_year_left">נשאר %1$s</string>
+    <string name="finance_loan_more_title">ומה אם תשלם יותר?</string>
+    <string name="finance_loan_more">כמה יותר בכל חודש</string>
+    <string name="finance_loan_more_payment">כמה יותר בכל תשלום</string>
+    <string name="finance_loan_more_sooner">קיצור התקופה</string>
+    <string name="finance_loan_more_saved">חיסכון בריבית, בערך</string>
+    <string name="finance_loan_more_note">הערכה גסה, כאילו הריבית של היום לא תשתנה. ייתכן שהבנק יגבה עמלת פירעון מוקדם, והיא לא מנוכה כאן. שום דבר מזה לא נשמר.</string>
+    <string name="finance_savings">חסכונות ופנסיה</string>
+    <string name="finance_savings_hint">מעקב אחר הפנסיה, קרן ההשתלמות והחסכונות</string>
+    <string name="finance_savings_empty">עוד אין כאן כלום. הוסף פנסיה, קרן השתלמות, חסכונות או השקעות, עם הסכום מהדוח האחרון.</string>
+    <string name="finance_savings_total">סך הכול</string>
+    <string name="finance_savings_add">הוסף חיסכון או קרן</string>
+    <string name="finance_savings_old">חלק מהיתרות מלפני יותר מ־3 חודשים</string>
+    <string name="finance_changed_since">%1$s מאז %2$s</string>
+    <string name="finance_savings_deposits">הופקד ב־12 החודשים האחרונים</string>
+    <string name="finance_savings_deposits_note">לפי תלושי השכר שייבאת. היתרות כבר כוללות את זה, ולכן זה לא נוסף להן.</string>
     <string name="finance_loan_review_title">בדוק את ההלוואה</string>
     <string name="finance_loan_compare">השווה למסמך, ותקן את מה שנקרא לא נכון.</string>
     <string name="finance_loan_unread">לא ניתן היה לקרוא ממנו כלום, כי האפליקציה עוד לא מכירה את המבנה הזה. אפשר להקליד את מה שכתוב בו.</string>
     <string name="finance_loan_incomplete">השלם את מה שחסר כדי לשמור.</string>
     <string name="finance_loan_adds_up">היתרות מסתכמות לסכום שבמסמך</string>
     <string name="finance_loan_off">יש הפרש של %1$s בין היתרות לסכום שבמסמך. ייתכן שמשהו חסר או נקרא לא נכון.</string>
+    <plurals name="finance_loans_missing">
+        <item quantity="one">במסמך מוזכרת עוד הלוואה אחת (או מסלול) שלא נקראה. הוסף אותה אם נשאר בה חוב.</item>
+        <item quantity="two">במסמך מוזכרים עוד %1$d הלוואות או מסלולים שלא נקראו. הוסף את אלה שנשאר בהם חוב.</item>
+        <item quantity="other">במסמך מוזכרים עוד %1$d הלוואות או מסלולים שלא נקראו. הוסף את אלה שנשאר בהם חוב.</item>
+    </plurals>
+    <string name="finance_loan_other_balances">במסמך יש יותר מיתרה אחת לאותה הלוואה, אולי מתאריכים שונים. בדוק שאלה היתרות העדכניות.</string>
+    <string name="finance_schedule_other">במסמך יש גם לוח סילוקין, אבל לא ברור לאיזו הלוואה הוא שייך, ולכן לא נעשה בו שימוש.</string>
+    <string name="finance_loan_add_track">הוסף עוד הלוואה או מסלול</string>
     <string name="finance_loan_same">שתיים מאלה מוגדרות כאותה הלוואה. בחר הלוואה אחרת, או הלוואה חדשה.</string>
     <string name="finance_loan_paper_balance">כמה נשאר לשלם</string>
     <string name="finance_loan_paper_terms">תנאי ההלוואה</string>
@@ -951,6 +1016,8 @@
     <string name="finance_schedule_period">תשלומים</string>
     <string name="finance_schedule_today">נשאר לשלם היום</string>
     <string name="finance_schedule_next">התשלום הבא, %1$s</string>
+    <string name="finance_schedule_stops">לוח הסילוקין נעצר כשעוד נשאר חוב של %1$s, ולכן חסרים בו התשלומים האחרונים.</string>
+    <string name="finance_schedule_gap">חסרים בלוח הסילוקין חלק מהתשלומים שבאמצע.</string>
     <string name="finance_schedule_last">תשלום אחרון</string>
     <string name="finance_schedule_interest">ריבית שנשארה לשלם</string>
     <string name="finance_schedule_followed">היתרה יורדת מעצמה, לפי לוח הסילוקין.</string>
@@ -1021,6 +1088,11 @@
         <item quantity="two">%d שורות מופיעות פעמיים ברצף. אם שילמת פעמיים, הכול בסדר. אם שתי תמונות מראות את אותן שורות, הן ייספרו פעמיים: אל תשמור, וייבא תמונות שלא חופפות.</item>
         <item quantity="other">%d שורות מופיעות פעמיים ברצף. אם שילמת פעמיים, הכול בסדר. אם שתי תמונות מראות את אותן שורות, הן ייספרו פעמיים: אל תשמור, וייבא תמונות שלא חופפות.</item>
     </plurals>
+    <plurals name="finance_unread_pages">
+        <item quantity="one">לא היה אפשר לקרוא את עמוד %1$s, ולכן חסר כאן מה שכתוב בו.</item>
+        <item quantity="two">לא היה אפשר לקרוא את העמודים %1$s, ולכן חסר כאן מה שכתוב בהם.</item>
+        <item quantity="other">לא היה אפשר לקרוא את העמודים %1$s, ולכן חסר כאן מה שכתוב בהם.</item>
+    </plurals>
     <plurals name="finance_empty_pages">
         <item quantity="one">בעמוד %1$s לא נקרא דבר. אם הוא לא ריק, חסר כאן מה שכתוב בו: ייבא שוב עם תמונה ברורה יותר.</item>
         <item quantity="two">בעמודים %1$s לא נקרא דבר. אם הם לא ריקים, חסר כאן מה שכתוב בהם: ייבא שוב עם תמונות ברורות יותר.</item>
@@ -1030,6 +1102,16 @@
         <item quantity="one">בעמוד %1$s לא ברור איזו עמודה היא איזו, ולכן השורות שלו לא נקראו. נסה תמונות שצולמו ישר מלמעלה, עם כל העמוד בכל אחת.</item>
         <item quantity="two">בעמודים %1$s לא ברור איזו עמודה היא איזו, ולכן השורות שלהם לא נקראו. נסה תמונות שצולמו ישר מלמעלה, עם כל העמוד בכל אחת.</item>
         <item quantity="other">בעמודים %1$s לא ברור איזו עמודה היא איזו, ולכן השורות שלהם לא נקראו. נסה תמונות שצולמו ישר מלמעלה, עם כל העמוד בכל אחת.</item>
+    </plurals>
+    <plurals name="finance_scan_some_sent">
+        <item quantity="one">יישלח רק עמוד אחד מתוך %2$d.</item>
+        <item quantity="two">יישלחו רק %1$d מתוך %2$d העמודים.</item>
+        <item quantity="other">יישלחו רק %1$d מתוך %2$d העמודים.</item>
+    </plurals>
+    <plurals name="finance_left_out">
+        <item quantity="one">השמטת עמוד אחד, ולכן חסר כאן מה שכתוב בו.</item>
+        <item quantity="two">השמטת %d עמודים, ולכן חסר כאן מה שכתוב בהם.</item>
+        <item quantity="other">השמטת %d עמודים, ולכן חסר כאן מה שכתוב בהם.</item>
     </plurals>
     <plurals name="finance_scan_covers">
         <item quantity="one">אזור אחד מכוסה</item>
@@ -1165,6 +1247,16 @@
         <item quantity="one">תקציב אחד במטבע אחר לא נספר, כי אין שער חליפין עבורו.</item>
         <item quantity="two">%d תקציבים במטבע אחר לא נספרו, כי אין שער חליפין עבורם.</item>
         <item quantity="other">%d תקציבים במטבע אחר לא נספרו, כי אין שער חליפין עבורם.</item>
+    </plurals>
+    <plurals name="finance_loans_without_payments">
+        <item quantity="one">הלוואה אחת לא נכללת בתשלומים ובריבית, כי לא כל התשלומים שלה ידועים.</item>
+        <item quantity="two">%d הלוואות לא נכללות בתשלומים ובריבית, כי לא כל התשלומים שלהן ידועים.</item>
+        <item quantity="other">%d הלוואות לא נכללות בתשלומים ובריבית, כי לא כל התשלומים שלהן ידועים.</item>
+    </plurals>
+    <plurals name="finance_months_count">
+        <item quantity="one">חודש אחד</item>
+        <item quantity="two">חודשיים</item>
+        <item quantity="other">%d חודשים</item>
     </plurals>
     <plurals name="finance_without_rate">
         <item quantity="one">אחד בלי שער חליפין</item>

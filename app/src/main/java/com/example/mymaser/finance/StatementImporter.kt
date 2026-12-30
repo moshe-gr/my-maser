@@ -44,6 +44,7 @@ import com.example.mymaser.finance.statement.firstDatedRow
 import com.example.mymaser.finance.statement.headerIn
 import com.example.mymaser.finance.statement.isMostlyUnread
 import com.example.mymaser.finance.statement.layoutKey
+import com.example.mymaser.finance.statement.ofPages
 import com.example.mymaser.finance.statement.parseStatement
 import com.example.mymaser.finance.statement.readStatementFile
 import com.example.mymaser.finance.statement.titles
@@ -224,6 +225,7 @@ class StatementImporter internal constructor(
         // Of a letter that nothing was read from, there's still a form of its kind to fill in.
         val shown = if (paperKind == kind) this else readAs(kind, source)
         return pages.ofUnknownPdf(shown, kind, source, dataVersion)
+            .orChoosing(source.table.loanPages)
     }
 
     /** A letter has no table, and may still say what a loan comes to. */
@@ -231,14 +233,10 @@ class StatementImporter internal constructor(
         source: PaperSource,
         reason: StatementRead.Reason
     ): StatementImport {
-        val [kind, layout] = withContext(Dispatchers.Default) {
-            paperKindOf(source.table) to source.table.paper.describe()
-        }
-        return if (kind == PaperKind.Statement) {
-            StatementImport.Failed(reason, layout, source)
-        } else {
-            readAs(kind, source)
-        }
+        val kind = withContext(Dispatchers.Default) { paperKindOf(source.table) }
+        if (kind != PaperKind.Statement) return readAs(kind, source)
+        val layout = withContext(Dispatchers.Default) { source.table.paper.describe() }
+        return StatementImport.Failed(reason, layout, source)
     }
 
     private suspend fun readAs(kind: PaperKind, source: PaperSource): StatementImport =
@@ -263,16 +261,20 @@ class StatementImporter internal constructor(
         // By the time it's read, the file on screen may be the next one.
         val reading = queue.reading
         return withContext(Dispatchers.Default) {
-            val read = readLoans(source.table.paper)
+            val today = LocalDate.now()
+            val read = readLoans(source.table.paper)?.comparedOn(today)
             Log.i(TAG, "Read ${read?.loans?.size ?: 0} loans")
             reading?.change { it.at(ReadingStep.Compare) }
             StatementImport.LoanReview(
                 table = source.table,
                 documentHash = source.documentHash,
                 kind = read?.kind ?: LoanPaperKind.Balance,
-                loans = read?.toDrafts(currency, holdings, LocalDate.now())
+                loans = read?.toDrafts(currency, holdings, today)
                     ?: listOf(LoanDraft(currency = currency)),
                 total = read?.total,
+                missing = read?.missing ?: 0,
+                hasOtherSchedule = read?.hasOtherSchedule == true,
+                hasOtherBalances = read?.hasOtherBalances == true,
                 layout = if (read == null) source.table.paper.describe() else null,
                 dataVersion = dataVersion
             )
@@ -297,6 +299,8 @@ class StatementImporter internal constructor(
 
     fun changeLoan(index: Int, change: (LoanDraft) -> LoanDraft) =
         updateLoans { it.changing(index, change) }
+
+    fun addLoan() = updateLoans { it.adding() }
 
     private fun updateLoans(change: (StatementImport.LoanReview) -> StatementImport.LoanReview) =
         queue.update { if (it is StatementImport.LoanReview && !it.isSaving) change(it) else it }
@@ -341,25 +345,37 @@ class StatementImporter internal constructor(
         queue.reading?.change { it.adding(ReadingStep.ReadPages) }
         val [pages, table] = phoneReading.of(documentHash) {
             val pages = askToCover(file, documentHash)
-            PhoneRead(pages, (pages as? StatementImport.Covering)?.let { readOnPhone(it.pages) })
+            PhoneRead(pages, readOnPhone(pages))
         }
+        return understood(pages, table)
+    }
+
+    /** What to show for the pages of a picture, which the phone read into [table], if it could. */
+    private suspend fun understood(
+        pages: StatementImport,
+        table: StatementTable?
+    ): StatementImport {
         if (pages !is StatementImport.Covering) return pages
+        if (pages.pages.isEmpty()) return pages.orChoosing()
         if (table == null) return pages.orRead(null)
         at(ReadingStep.FindDetails)
         val kind = withContext(Dispatchers.Default) { paperKindOf(table) }
-        return readOnPhoneAs(pages.copy(kind = kind, source = PaperSource(table, documentHash)))
+        val source = PaperSource(table, pages.documentHash)
+        return readOnPhoneAs(pages.copy(kind = kind, source = source))
     }
 
-    private suspend fun readOnPhone(pages: List<ScanPage>): StatementTable? {
+    /** Null also when there are no pages to read yet, as the user has to choose them. */
+    private suspend fun readOnPhone(asked: StatementImport): StatementTable? {
+        if (asked !is StatementImport.Covering || asked.pages.isEmpty()) return null
         val start = SystemClock.elapsedRealtime()
         // Of this file, also when the next one's turn comes meanwhile.
         val reading = queue.reading
-        val table = readPages(app.assets, pages) { share ->
+        val table = readPages(app.assets, asked.pages) { share ->
             reading?.change { it.reading(ReadingStep.ReadPages, share) }
         }
         val seconds = (SystemClock.elapsedRealtime() - start) / 1000f
-        Log.i(TAG, "Read ${pages.size} pages on the phone in $seconds s")
-        return table
+        Log.i(TAG, "Read ${asked.pages.size} pages on the phone in $seconds s")
+        return table?.ofPages(asked.numbers, asked.pagesInAll)
     }
 
     /** What the phone read off [pages] as their kind, or the pages again when that isn't it. */
@@ -396,23 +412,81 @@ class StatementImporter internal constructor(
             when (asked?.kind) {
                 null -> shown.withoutPages()
 
-                shown.paperKind -> asked
+                shown.paperKind -> asked.orChoosing(source.table.loanPages)
 
                 // As when they're offered at once, there's a form of its kind to fill in.
                 else -> asked.copy(source = source, before = readAs(asked.kind, source))
+                    .orChoosing(source.table.loanPages)
             }
         }
     }
 
-    /** The pages of a PDF, which isn't needed itself after this; null when they can't be drawn. */
+    /**
+     * The pages of a PDF, which isn't needed itself after this, or none of them when there are too
+     * many; null when they can't be drawn.
+     */
     private suspend fun drawn(file: StatementFile, documentHash: String) =
-        (askToCover(file, documentHash) as? StatementImport.Covering).also { shownPdf = null }
+        (askToCover(file, documentHash) as? StatementImport.Covering).also {
+            // While they're being chosen, the user may still go back to what the phone read of it.
+            if (it?.pdf == null) shownPdf = null
+        }
 
-    /** Leaves the pages unsent, for what the phone read off them. */
+    /** One of a PDF with too many pages, by its [number] in it. */
+    fun choosePage(number: Int, isChosen: Boolean) = queue.update {
+        if (it is StatementImport.Choosing) it.choosing(number, isChosen) else it
+    }
+
+    /** Goes on with the pages the user chose. Those of a scan, the phone tries to read first. */
+    fun useChosen() {
+        val choice = state.value as? StatementImport.Choosing ?: return
+        val numbers = choice.chosen.sorted().ifEmpty { return }
+        if (!choice.isForPhone) {
+            queue.run(steps = listOf(ReadingStep.DrawPages)) { drawn(choice, numbers) }
+            return
+        }
+        queue.run(steps = listOf(ReadingStep.ReadPages) + AGAIN_STEPS) {
+            val [pages, table] = phoneReading.of("${choice.asked.documentHash} $numbers") {
+                val pages = drawn(choice, numbers)
+                PhoneRead(pages, readOnPhone(pages))
+            }
+            // Another time it may work.
+            if (pages !is StatementImport.Covering) phoneReading.forget()
+            understood(choice.withCovers(pages, numbers), table)
+        }
+    }
+
+    private suspend fun drawn(
+        choice: StatementImport.Choosing,
+        numbers: List<Int>
+    ): StatementImport {
+        val pages = choice.asked.pagesAt(numbers) { missing ->
+            val scanned = withContext(Dispatchers.Default) {
+                scanPages(listOf(choice.pdf), numbers = missing) { ensureActive() }
+            }
+            (scanned as? ScannedPages.Pages)?.pages
+        } ?: return choice.copy(isUnreadable = true)
+        // The pages hold the PDF from here on.
+        shownPdf = null
+        return choice.asked.having(pages, numbers)
+    }
+
+    /** The user wants other pages of a long PDF than the ones chosen before. */
+    fun chooseAgain() {
+        val choice = (state.value as? StatementImport.Covering)?.choosingAgain() ?: return
+        queue.run(meanwhile = choice) { choice }
+    }
+
+    /** Leaves the pages unsent, for what the phone read off them, or the choice of others. */
     fun backToPhone() {
-        val asked = state.value as? StatementImport.Covering ?: return
+        val now = state.value
+        val asked = (now as? StatementImport.Choosing)?.asked
+            ?: now as? StatementImport.Covering ?: return
+        if (now is StatementImport.Choosing && asked.pages.isNotEmpty()) {
+            queue.run(meanwhile = asked) { asked }
+            return
+        }
         val shown = asked.before ?: return
-        readOnPhone = asked.copy(before = null)
+        readOnPhone = asked.copy(before = null).takeIf { it.pages.isNotEmpty() }
         when (shown) {
             is StatementImport.Review -> compareAgain(shown) {
                 if (asked.dataVersion == store.dataVersion) it else inNewData(it)
@@ -431,16 +505,23 @@ class StatementImporter internal constructor(
     }
 
     private suspend fun askToCover(file: StatementFile, documentHash: String): StatementImport {
-        val scanned = if (file.photos > MAX_SCAN_PAGES) {
-            ScannedPages.TooMany
-        } else {
-            withContext(Dispatchers.Default) {
-                scanPages(file.parts, areShrunk = file.photos > 0) { ensureActive() }
-            }
+        if (file.photos > MAX_SCAN_PAGES) {
+            return StatementImport.Failed(StatementRead.Reason.TooManyPages)
+        }
+        val scanned = withContext(Dispatchers.Default) {
+            scanPages(file.parts, areShrunk = file.photos > 0) { ensureActive() }
         }
         return when (scanned) {
             is ScannedPages.Pages -> StatementImport.Covering(scanned.pages, documentHash)
-            ScannedPages.TooMany -> StatementImport.Failed(StatementRead.Reason.TooManyPages)
+
+            // The user chooses some of them first.
+            is ScannedPages.TooMany -> StatementImport.Covering(
+                emptyList(),
+                documentHash,
+                pagesInAll = scanned.pages,
+                pdf = file.bytes
+            )
+
             ScannedPages.Unreadable -> StatementImport.Failed(StatementRead.Reason.Picture)
         }
     }
@@ -451,6 +532,19 @@ class StatementImporter internal constructor(
 
     fun uncover(page: Int) = queue.update {
         if (it is StatementImport.Covering) it.uncovering(page) else it
+    }
+
+    fun showPage(page: Int) = queue.update {
+        if (it is StatementImport.Covering) it.showing(page) else it
+    }
+
+    /** A page that's left out isn't sent. */
+    fun leaveOut(page: Int, isLeftOut: Boolean) = queue.update {
+        if (it is StatementImport.Covering) it.skipping(page, isLeftOut) else it
+    }
+
+    fun leaveOutOthers(page: Int) = queue.update {
+        if (it is StatementImport.Covering) it.keepingOnly(page) else it
     }
 
     /** The phone may have read it well, and only taken it for something else. */
@@ -464,11 +558,11 @@ class StatementImporter internal constructor(
     }
 
     /**
-     * Sends the covered pages to Gemini, once, after the user said so. Nothing else in Finances is
-     * ever sent.
+     * Sends the covered pages to Gemini, once, after the user said so, but for those they left out.
+     * Nothing else in Finances is ever sent.
      */
     fun sendPages() {
-        val asked = state.value as? StatementImport.Covering ?: return
+        val asked = (state.value as? StatementImport.Covering)?.takeIf { it.canBeSent } ?: return
         forgetPages()
         queue.runOnce(
             meanwhile = StatementImport.ReadingPictures,

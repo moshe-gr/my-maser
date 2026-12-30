@@ -18,6 +18,7 @@ import com.example.mymaser.document.deleteOldScans
 import com.example.mymaser.finance.scan.MAX_SCAN_PAGES
 import com.example.mymaser.finance.scan.PageCover
 import com.example.mymaser.finance.scan.PagePoint
+import com.example.mymaser.finance.scan.PdfThumbnails
 import com.example.mymaser.finance.scan.ScanPage
 import com.example.mymaser.finance.scan.ScannedPages
 import com.example.mymaser.finance.scan.covered
@@ -28,6 +29,10 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -185,7 +190,67 @@ class ScanPagesTest {
     @Test
     fun aPdfOfTooManyPagesIsSaidSoBeforeAnyIsDrawn() {
         val read = scanPages(listOf(pdf(MAX_SCAN_PAGES + 1))) { error("Drawn") }
-        assertEquals(ScannedPages.TooMany, read)
+        assertEquals(ScannedPages.TooMany(MAX_SCAN_PAGES + 1), read)
+    }
+
+    /** With a page of its own color at each place, for telling which were drawn. */
+    private fun coloredPdf(colors: List<Int>): ByteArray {
+        val pdf = PdfDocument()
+        colors.forEachIndexed { index, color ->
+            val page = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, index + 1).create())
+            page.canvas.drawColor(color)
+            pdf.finishPage(page)
+        }
+        val bytes = ByteArrayOutputStream().also(pdf::writeTo).toByteArray()
+        pdf.close()
+        return bytes
+    }
+
+    private val longPdf by lazy {
+        coloredPdf(
+            List(MAX_SCAN_PAGES + 2) {
+                when (it) {
+                    1 -> Color.RED
+                    MAX_SCAN_PAGES + 1 -> Color.BLUE
+                    else -> Color.WHITE
+                }
+            }
+        )
+    }
+
+    @Test
+    fun onlyTheChosenPagesOfALongPdfAreDrawn() {
+        var drawn = 0
+        val read = scanPages(listOf(longPdf), numbers = listOf(2, MAX_SCAN_PAGES + 2)) { drawn++ }
+        assertEquals(2, drawn)
+        val [red, blue] = (read as ScannedPages.Pages).pages
+        assertColor(Color.RED, checkNotNull(red.toBitmap()), 800, 1_200)
+        assertColor(Color.BLUE, checkNotNull(blue.toBitmap()), 800, 1_200)
+        listOf(emptyList(), listOf(0), listOf(MAX_SCAN_PAGES + 3)).forEach {
+            assertEquals(ScannedPages.Unreadable, scanPages(listOf(longPdf), numbers = it))
+        }
+        val tooMany = scanPages(listOf(longPdf), numbers = (1..MAX_SCAN_PAGES + 1).toList())
+        assertEquals(ScannedPages.TooMany(MAX_SCAN_PAGES + 2), tooMany)
+    }
+
+    @Test
+    fun theUserChoosesPagesByAPictureOfEach() = runBlocking {
+        val thumbnails = PdfThumbnails(longPdf)
+        val open = launch { thumbnails.keepOpen() }
+        val [first, second, last] = listOf(1, 2, MAX_SCAN_PAGES + 2).map {
+            async { checkNotNull(thumbnails.draw(it)) }
+        }.awaitAll()
+        assertEquals(700, second.height)
+        assertColor(Color.WHITE, first, 200, 300)
+        assertColor(Color.RED, second, 200, 300)
+        assertColor(Color.BLUE, last, 200, 300)
+        assertNull(thumbnails.draw(MAX_SCAN_PAGES + 3))
+        open.cancelAndJoin()
+        // One that can't be opened leaves the pages without pictures.
+        val damaged = PdfThumbnails("%PDF-1.4 damaged".toByteArray())
+        val asked = async { damaged.draw(1) }
+        damaged.keepOpen()
+        assertNull(asked.await())
     }
 
     @Test

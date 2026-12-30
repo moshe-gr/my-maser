@@ -26,22 +26,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.currency.formatPercent
 import com.example.mymaser.currency.formatSignedCurrency
 import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanPlan
 import com.example.mymaser.finance.data.LoanTerms
-import com.example.mymaser.finance.domain.LoanForecast
+import com.example.mymaser.finance.domain.LoanOutlook
 import com.example.mymaser.finance.domain.LoanSchedule
 import com.example.mymaser.finance.domain.TermsInput
 import com.example.mymaser.finance.domain.Worth
 import com.example.mymaser.finance.domain.WorthPoint
 import com.example.mymaser.finance.domain.equalPayments
-import com.example.mymaser.finance.domain.forecastLoan
+import com.example.mymaser.finance.domain.loanOutlook
 import com.example.mymaser.finance.domain.minorToTyped
 import com.example.mymaser.finance.domain.rateToTyped
+import com.example.mymaser.finance.domain.savingOutlooks
 import com.example.mymaser.finance.domain.typedToMinor
 import com.example.mymaser.finance.statement.minorToAmount
 import com.example.mymaser.gui.components.ControlRow
@@ -50,22 +51,21 @@ import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.ScreenColumn
 import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.SheetTitle
+import com.example.mymaser.gui.components.SwitchRow
 import com.example.mymaser.gui.components.isolated
-import com.example.mymaser.gui.components.monthYearLabel
 import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.gui.components.surfaceCardColors
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.gui.theme.tabular
 import java.time.LocalDate
-import java.time.YearMonth
 import kotlin.math.abs
 
 internal class HoldingActions(
     val onSetBalance: (BalancePoint) -> Unit,
     val onDeleteBalance: (LocalDate) -> Unit,
     val onRemoveSchedule: () -> Unit,
-    val onChange: (name: String, LoanTerms?) -> Unit,
+    val onChange: (name: String, LoanTerms?, LoanDetails?) -> Unit,
     val onDelete: () -> Unit
 )
 
@@ -76,6 +76,7 @@ internal fun HoldingScreen(
     worth: Worth,
     terms: LoanTerms?,
     schedule: LoanSchedule?,
+    details: LoanDetails?,
     actions: HoldingActions
 ) {
     var isRemoving by rememberSaveable { mutableStateOf(false) }
@@ -85,7 +86,11 @@ internal fun HoldingScreen(
     var removed by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val today = rememberToday()
     val balance = abs(worth.latest.amount)
-    val isFollowed = remember(worth, schedule) { schedule?.isFollowed(worth.known) == true }
+    val loan = remember(holding, worth, terms, schedule, details, today) {
+        loanOutlook(holding, worth, terms, schedule, details, today)
+            .takeIf { holding.kind.isOwed }
+    }
+    val isFollowed = loan?.hasSchedule == true
     ScreenColumn {
         SheetTitle(isolated(holding.name))
         Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
@@ -96,7 +101,9 @@ internal fun HoldingScreen(
                     MaterialTheme.typography.titleLarge.tabular
                 )
                 Note(stringResource(R.string.finance_as_of, worth.latest.day.shortLabel()))
-                if (isFollowed) Note(stringResource(R.string.finance_schedule_followed))
+                val goesOn = loan?.isNextDated == true
+                if (goesOn) Note(stringResource(R.string.finance_schedule_followed))
+                if (loan == null) SavingChanges(worth, today)
                 Button(onClick = { isUpdating = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.finance_balance_update))
                 }
@@ -105,17 +112,13 @@ internal fun HoldingScreen(
         if (schedule != null && !isFollowed) {
             Finding(Icons.Outlined.Info, stringResource(R.string.finance_schedule_left))
         }
-        if (schedule != null && isFollowed) {
-            ScheduleCard(schedule, holding.currency, today)
-        } else if (terms != null && balance > 0) {
-            Payback(holding, balance, worth.latest.day, terms)
-        }
+        loan?.let { LoanPart(it) }
         SectionHeader(stringResource(R.string.finance_balances))
         Balances(worth, holding, onRemove = { removed = it })
         TextButton(onClick = { isChanging = true }, modifier = Modifier.fillMaxWidth()) {
             Text(
                 stringResource(
-                    if (holding.kind.hasTerms && !isFollowed) {
+                    if (holding.kind.hasTerms) {
                         R.string.finance_loan_edit
                     } else {
                         R.string.finance_rename
@@ -144,13 +147,20 @@ internal fun HoldingScreen(
         )
     }
     if (isChanging) {
+        val hasLastDay = holding.kind.hasTerms && (!isFollowed || loan.stopsWith != null)
         ChangeDialog(
             holding,
             terms,
-            hasTerms = holding.kind.hasTerms && !isFollowed,
-            onChange = { name, changed ->
+            details,
+            today,
+            // A schedule that goes on to the end knows better, and terms are of a month.
+            hasTerms = hasLastDay && (!isFollowed || loan.isMonthly),
+            hasLastDay = hasLastDay,
+            // One that's linked by its schedule stays so with it.
+            hasLinked = schedule?.plan?.isLinked != true,
+            onChange = { name, changed, about ->
                 isChanging = false
-                actions.onChange(name, changed)
+                actions.onChange(name, changed, about)
             },
             onDismiss = { isChanging = false }
         )
@@ -193,77 +203,39 @@ internal fun HoldingScreen(
     }
 }
 
-/** What a loan's payment schedule says of the payments ahead, if there are any. */
-@Composable
-internal fun ScheduleCard(schedule: LoanSchedule, currency: String, today: LocalDate) {
-    val next = schedule.nextAfter(today) ?: return
-    Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val style = MaterialTheme.typography.titleMedium.tabular
-            LabelValueRow(
-                stringResource(R.string.finance_schedule_next, next.day.shortLabel()),
-                formatMinor(next.payment, currency),
-                style
-            )
-            LabelValueRow(
-                stringResource(R.string.finance_schedule_last),
-                YearMonth.from(schedule.payments.last().day).monthYearLabel(),
-                style
-            )
-            LabelValueRow(
-                stringResource(R.string.finance_schedule_interest),
-                formatMinor(schedule.interestAfter(today), currency),
-                style
-            )
-            if (schedule.plan.isCalculated || schedule.plan.isLinked) {
-                Note(stringResource(R.string.finance_loan_estimate))
-            }
-        }
-    }
-}
-
 /** Only these are paid back in payments that are known ahead. */
 private val HoldingKind.hasTerms get() = this == HoldingKind.Loan || this == HoldingKind.Mortgage
 
+/** What's ahead of a loan. */
 @Composable
-private fun Payback(holding: Holding, balance: Long, day: LocalDate, terms: LoanTerms) {
-    val forecast = remember(balance, day, terms) { forecastLoan(balance, day, terms) }
-    Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val style = MaterialTheme.typography.titleMedium.tabular
-            LabelValueRow(
-                stringResource(R.string.finance_loan_payment),
-                formatMinor(terms.payment, holding.currency),
-                style
+private fun LoanPart(loan: LoanOutlook) {
+    LoanAhead(loan)
+    if (loan.neverEnds) Note(stringResource(R.string.finance_loan_never))
+    loan.stopsWith?.let {
+        Note(
+            stringResource(
+                R.string.finance_schedule_stops,
+                formatMinor(it, loan.holding.currency)
             )
-            LabelValueRow(
-                stringResource(R.string.finance_loan_rate),
-                formatPercent(terms.yearlyRate / RATE_PARTS, maxFractionDigits = 3),
-                style
-            )
-            when (forecast) {
-                is LoanForecast.Ends -> {
-                    LabelValueRow(
-                        stringResource(R.string.finance_loan_ends),
-                        forecast.month.monthYearLabel(),
-                        style
-                    )
-                    LabelValueRow(
-                        stringResource(R.string.finance_loan_interest),
-                        formatMinor(forecast.interest, holding.currency),
-                        style
-                    )
-                    Note(stringResource(R.string.finance_loan_estimate))
-                }
-
-                LoanForecast.Never -> Note(stringResource(R.string.finance_loan_never))
-            }
-        }
+        )
     }
+    if (loan.hasGap) Note(stringResource(R.string.finance_schedule_gap))
+    if (loan.ahead.isEmpty()) return
+    SectionHeader(stringResource(R.string.finance_loan_years))
+    LoanYears(remember(loan) { loan.years() }, loan.holding.currency)
+    if (!loan.isWhole) return
+    SectionHeader(stringResource(R.string.finance_loan_more_title))
+    PayingMore(loan)
 }
 
-/** Thousandths of a percent in the whole. */
-private const val RATE_PARTS = 100_000.0
+/** How a fund or saving did, since the last balance and over a year. */
+@Composable
+private fun SavingChanges(worth: Worth, today: LocalDate) {
+    val changes = remember(worth, today) {
+        savingOutlooks(listOf(worth), today).firstOrNull()?.changes().orEmpty()
+    }
+    changes.forEach { Note(changeText(it, worth.currency)) }
+}
 
 /** Newest first, each with what changed since the one before. */
 @Composable
@@ -328,8 +300,12 @@ private fun BalanceDialog(
 private fun ChangeDialog(
     holding: Holding,
     terms: LoanTerms?,
+    details: LoanDetails?,
+    today: LocalDate,
     hasTerms: Boolean,
-    onChange: (String, LoanTerms?) -> Unit,
+    hasLastDay: Boolean,
+    hasLinked: Boolean,
+    onChange: (String, LoanTerms?, LoanDetails?) -> Unit,
     onDismiss: () -> Unit
 ) {
     var name by rememberSaveable { mutableStateOf(holding.name) }
@@ -337,16 +313,45 @@ private fun ChangeDialog(
         mutableStateOf(terms?.let { minorToTyped(it.payment) } ?: "")
     }
     var rate by rememberSaveable { mutableStateOf(terms?.let { rateToTyped(it.yearlyRate) } ?: "") }
+    var borrowed by rememberSaveable {
+        mutableStateOf(details?.borrowed?.let(::minorToTyped) ?: "")
+    }
+    var lastDay by rememberSaveable { mutableStateOf(details?.lastDay) }
+    var nextRateDay by rememberSaveable { mutableStateOf(details?.nextRateDay) }
+    var isLinked by rememberSaveable { mutableStateOf(details?.isLinked == true) }
     val input = TermsInput(payment, rate)
+    val lent = typedToMinor(borrowed)
     FieldsDialog(
         title = isolated(holding.name),
-        canSave = name.isNotBlank() && input.isValid,
-        onSave = { onChange(name.trim(), input.terms) },
+        canSave = name.isNotBlank() && input.isValid && (borrowed.isBlank() || lent != null),
+        onSave = {
+            val about = LoanDetails(0, lent?.takeIf { it > 0 }, lastDay, nextRateDay, isLinked)
+            onChange(name.trim(), input.terms, about.takeUnless { it.isEmpty })
+        },
         onDismiss = onDismiss
     ) {
         NameField(name) { name = it }
         if (hasTerms) {
             TermsFields(payment, { payment = it }, rate, { rate = it }, holding.currency)
+        }
+        if (holding.kind.hasTerms) {
+            DetailsFields(
+                borrowed,
+                { borrowed = it },
+                lastDay,
+                if (hasLastDay) { day -> lastDay = day } else null,
+                nextRateDay,
+                { nextRateDay = it },
+                holding.currency,
+                today
+            )
+            if (hasLinked) {
+                SwitchRow(
+                    title = stringResource(R.string.finance_loan_linked),
+                    checked = isLinked,
+                    onCheckedChange = { isLinked = it }
+                )
+            }
         }
     }
 }
@@ -356,9 +361,11 @@ internal fun NewHoldingDialog(
     currency: String,
     today: LocalDate,
     onAdd: (Holding, BalancePoint, LoanTerms?) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** The first one is chosen. */
+    kinds: List<HoldingKind> = HoldingKind.entries
 ) {
-    var kind by rememberSaveable { mutableStateOf(HoldingKind.Savings) }
+    var kind by rememberSaveable { mutableStateOf(kinds.first()) }
     var name by rememberSaveable { mutableStateOf("") }
     var typed by rememberSaveable { mutableStateOf("") }
     var unit by rememberSaveable { mutableStateOf(currency) }
@@ -382,7 +389,7 @@ internal fun NewHoldingDialog(
         },
         onDismiss = onDismiss
     ) {
-        KindChoice(kind) { kind = it }
+        KindChoice(kinds, kind) { kind = it }
         NameField(name) { name = it }
         BalanceFields(kind, typed, { typed = it }, unit, day, today, onCurrency = { unit = it }) {
             day = it
@@ -392,10 +399,14 @@ internal fun NewHoldingDialog(
 }
 
 @Composable
-private fun KindChoice(chosen: HoldingKind, onChoose: (HoldingKind) -> Unit) {
-    val [owed, owned] = HoldingKind.entries.partition { it.isOwed }
+private fun KindChoice(
+    all: List<HoldingKind>,
+    chosen: HoldingKind,
+    onChoose: (HoldingKind) -> Unit
+) {
+    val [owed, owned] = all.partition { it.isOwed }
     listOf(R.string.finance_owned to owned, R.string.finance_owed to owed)
-        .forEach { [title, kinds] ->
+        .filter { it.second.isNotEmpty() }.forEach { [title, kinds] ->
             Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 kinds.forEach { kind ->
@@ -419,7 +430,8 @@ private fun HoldingPreview() {
             loan,
             LoanTerms(2, 95_000, 4_250),
             null,
-            HoldingActions({}, {}, {}, { _, _ -> }, {})
+            LoanDetails(2, borrowed = 6_000_000),
+            HoldingActions({}, {}, {}, { _, _, _ -> }, {})
         )
     }
 }
@@ -439,7 +451,8 @@ private fun ScheduledSample(balance: Long) {
             loan.copy(points = listOf(WorthPoint(LocalDate.of(2026, 12, 1), -balance))),
             null,
             sampleSchedule,
-            HoldingActions({}, {}, {}, { _, _ -> }, {})
+            null,
+            HoldingActions({}, {}, {}, { _, _, _ -> }, {})
         )
     }
 }

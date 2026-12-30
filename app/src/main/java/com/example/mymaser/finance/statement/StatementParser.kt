@@ -278,7 +278,7 @@ internal fun TableFacts.parse(
         ?.takeIf { it != SumCheck.None && (areBalancesWhole || it != SumCheck.AddsUp) }
         ?: reader.totals()
     // Without a whole page, that the others add up says nothing, and the last balance may be on it.
-    val isWhole = !reader.hasPageBefore && table.emptyPages.isEmpty() &&
+    val isWhole = !reader.hasPageBefore && table.emptyPages.isEmpty() && table.leftOut == 0 &&
         table.unplaced.none { mayBeTransaction(table.rows[it]) }
     val proven = if (isWhole) reader.proven + balances?.proven.orEmpty() else emptySet()
     return ParsedStatement(

@@ -37,6 +37,7 @@ import com.example.mymaser.gui.finance.UnsavedDialog
 import com.example.mymaser.gui.finance.financeGraph
 import com.example.mymaser.gui.finance.financePageTitle
 import com.example.mymaser.gui.finance.openStatementImport
+import com.example.mymaser.gui.finance.showLoans
 import com.example.mymaser.gui.viewmodels.ChatViewModel
 import com.example.mymaser.gui.viewmodels.EntryFormViewModel
 import com.example.mymaser.gui.viewmodels.HistoryViewModel
@@ -109,6 +110,13 @@ fun MainScreen(
         navigator.openTab(ScreenTypes.Finances)
         navController.openStatementImport()
         financeViewModel.importer.opened()
+    }
+    val openLoans by financeViewModel.openLoans.collectAsStateWithLifecycle()
+    val isPageKnown = destination != null
+    LaunchedEffect(openLoans, isPageKnown) {
+        if (!openLoans || !isPageKnown) return@LaunchedEffect
+        navController.showLoans()
+        financeViewModel.loansOpened()
     }
 
     ImportReview(

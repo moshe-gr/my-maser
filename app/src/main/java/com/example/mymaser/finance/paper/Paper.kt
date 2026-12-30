@@ -36,14 +36,91 @@ data class Paper(
      * In photos, which of [lines] have their columns at the same places. A page of another one may
      * be anywhere in its photo, so titles are only over the lines of their own. Null for the rest.
      */
-    val frames: List<Int>? = null
+    val frames: List<Int>? = null,
+    /** Which page each of [lines] is printed on. Null when that isn't known. */
+    val pages: List<Int>? = null
 ) {
     val texts: List<String> by lazy { lines.map { line -> line.joinToString(" ") { it.text } } }
 
-    /** Looked for by more than one, and finding it goes over all of the lines. */
-    internal val schedule: FoundSchedule? by lazy { findSchedule() }
+    /** The same without what it only gives as an example. */
+    internal val real: Paper by lazy { without(exampleLines()) }
 
-    val hasHebrew: Boolean get() = texts.any { text -> text.any { it in HEBREW } }
+    /** Looked for by more than one, and finding it goes over all of the lines. */
+    internal val schedule: FoundSchedule? by lazy { real.findSchedule() }
+
+    /** Asked for more than once too, to tell what paper it is and then to read it. */
+    internal val loans: ReadLoans? by lazy { real.loansWith(schedule) }
+
+    val hasHebrew: Boolean by lazy { texts.any { text -> text.any { it in HEBREW } } }
+
+    /** The same without the lines at [places]. */
+    internal fun without(places: Set<Int>): Paper {
+        if (places.isEmpty()) return this
+
+        fun <T> List<T>.kept() = filterIndexed { at, _ -> at !in places }
+        return copy(
+            lines = lines.kept(),
+            widths = widths?.kept(),
+            frames = frames?.kept(),
+            pages = pages?.kept()
+        )
+    }
+}
+
+/**
+ * A heading that says that what's under it is only an example. `לדוגמה` begins a sentence too, so
+ * it's one only by itself or before a colon or a dash.
+ */
+private val EXAMPLE = Regex(
+    "^(?:דוגמ(?:ה|א|ת|אות|ות)|להמחשה|המחשה|להדגמה|הדגמה)(?!\\p{L})|" +
+        "^\\p{L}{1,2}דוגמ(?:ה|א|אות|ות) ?(?:[:–-]|$)|" +
+        "^(?:for example|examples?) ?(?:[:–-]|$)|^examples? (?:of|calculation)\\b|" +
+        "^(?:for )?illustration\\b",
+    RegexOption.IGNORE_CASE
+)
+private const val MAX_HEADING_CHARS = 80
+private const val MAX_HEADING_WORDS = 6
+
+/** What a sentence has and a heading doesn't; `1,000` isn't one. */
+private val IN_PROSE = Regex("[;?!]|[,.](?!\\d)")
+
+internal fun PaperLine.isWords(): Boolean = none { cell -> cell.text.any(Char::isDigit) }
+
+private fun PaperLine.isExampleTitle(): Boolean {
+    val text = singleOrNull()?.text?.takeIf { it.length <= MAX_HEADING_CHARS } ?: return false
+    if (!EXAMPLE.containsMatchIn(text)) return false
+    return ':' in text || (
+        !IN_PROSE.containsMatchIn(text) &&
+            text.split(' ').count { it.any(Char::isLetter) } <= MAX_HEADING_WORDS
+        )
+}
+
+/**
+ * The lines under a heading that calls them an example, up to the next heading or titles after its
+ * numbers, or to the end of its page. Its amounts look just like someone's own. Nothing tells where
+ * a page of pictures ends, so there it's up to a label that the example has had already.
+ */
+private fun Paper.exampleLines(): Set<Int> = buildSet {
+    var at = 0
+    while (at < lines.size) {
+        if (!lines[at].isExampleTitle()) {
+            at++
+            continue
+        }
+        val page = pages?.get(at)
+        add(at++)
+        var hasNumbers = false
+        val labels = mutableSetOf<LoanField>()
+        while (at < lines.size && pages?.get(at) == page) {
+            if (hasNumbers && lines[at].isWords()) break
+            if (widths != null && pages == null) {
+                val label = lines[at].first().text.let(LOAN_LABELS::find)?.value
+                if (label != null && !labels.add(label)) break
+            }
+            if (!lines[at].isWords()) hasNumbers = true
+            add(at++)
+        }
+    }
 }
 
 /** Whether [text] is a value of which Gemini couldn't read all, such as `1?0.00`. */
@@ -78,7 +155,8 @@ internal fun paperOf(cells: List<PdfCell>, frames: Map<Int, Int>? = null): Paper
     return Paper(
         lines.map { line -> line.map { PaperCell(it.text.visible(), it.left, it.right) } },
         isPrinted = true,
-        frames = frames?.let { lines.map { line -> it.getValue(line.first().page) } }
+        frames = frames?.let { lines.map { line -> it.getValue(line.first().page) } },
+        pages = lines.map { line -> line.first().page }
     )
 }
 
@@ -230,10 +308,13 @@ internal fun <C> Paper.headerAt(
 
 private fun <C> Paper.titlesOf(at: Int, count: Int, labels: Labels<C>): PaperHeader<C> {
     val titles = lines.subList(at, at + count).reduce { above, below -> above.over(below) }
-    // The same title twice says nothing of which is which, so the first counts.
+    // Of two titles for one field the one listed first counts, and of the same one the first.
+    val found = titles.map { labels.find(it.text) }
+    val best = found.filterNotNull().groupBy { it.value }
+        .mapValues { [_, same] -> same.minOf { it.index } }
     val seen = mutableSetOf<C>()
-    val columns = titles.map { cell ->
-        cell to labels.find(cell.text)?.value?.takeIf { seen.add(it) }
+    val columns = titles.zip(found) { cell, label ->
+        cell to label?.takeIf { it.index == best[it.value] }?.value?.takeIf { seen.add(it) }
     }
     return PaperHeader(
         columns,
@@ -300,31 +381,102 @@ private val KNOWN_WORDS =
     net no number of opening outstanding paid pay payment payments payoff payslip pension period
     plan prime principal rate remaining repayment salary schedule severance start statement
     study tax taxes term to total track variable year yearly years
+    אחוזי בפיגור בפועל בסיסית גובה דוגמה דוגמא הבא הבאה החזרים הלוואות ההחזר החודשי הנוכחי המקורי
+    הפירעון הפרעון הקרן הריבית התשלום חלק יתרות כולל לא לוח לפירעון לפרעון מדדית משוערכת
+    מוקדם מקורי מקורית משתנה מצב מרווח נוכחי נוכחית נספח נקובה סופית סכומים עדכון עמלות עמלת
+    פיגור פיגורים פירוט פירעון פרעון צמודה צמודים קבוע קרנות ריכוז ששולמו שינוי שיעורי
+    תאריכים תיאור תת arrears change current early fee interests margin next penalty
+    sub summary
     """.trim().split(Regex("\\s+")).toSet()
 
 /** Whether [text] is a title of something, rather than a name. */
 internal fun isOnlyTitle(text: String): Boolean =
     labelKey(text).split(" ").all { it in KNOWN_WORDS || it.none(Char::isLetter) }
 
-private val WORD = Regex("[\\p{L}\"״”'׳]+")
-private const val DESCRIBED_LINES = 60
+/** With its vowels, or each letter of a pointed name would be a word. */
+private val WORD = Regex("[\\p{L}\\p{M}\"״”'׳]+")
+private val DIGIT = Regex("\\d")
+
+/** As in `P + 1%`. Any other letter may be of a name that's printed with one to a box. */
+private const val PRIME = "p"
+private const val DESCRIBED_LINES = 120
+
+/** Rows that are built the same say it once more, and so do the first of them. */
+private const val SAME_ROWS = 3
+
+/** A cell so long is a sentence. */
+private const val MAX_CELL_WORDS = 6
+
+/** Whether it's in sentences, of which a paper may have pages, rather than labels and values. */
+private fun PaperLine.isProse(): Boolean =
+    any { cell -> cell.text.split(' ').count { it.any(Char::isLetter) } > MAX_CELL_WORDS }
+
+/** What [text] looks like, with every digit as 9 and every word that may tell something as x. */
+private fun masked(text: String): String = text.replace(WORD) { match ->
+    val word = labelKey(match.value)
+    // By itself it's the name of a bank.
+    val isBank = word == "לאומי" && !text.take(match.range.first).trimEnd().endsWith("ביטוח")
+    if ((word in KNOWN_WORDS && !isBank) || word == PRIME) {
+        match.value
+    } else {
+        "x".repeat(match.value.length)
+    }
+}.replace(DIGIT, "9")
+
+private val VALUE = Regex("[-+]?[₪$€£%]? ?9[9,./:-]*[₪$€£%]?")
+
+/** Whether it's of a table, or a label with its value. */
+private fun PaperLine.isTelling(): Boolean =
+    size > 2 || (size == 2 && any { parseMoney(it.text) != null })
 
 /**
  * How the paper is laid out, to report one that isn't read: every digit as 9, and every word as x
- * unless it's one of [KNOWN_WORDS], which say nothing of anyone.
+ * unless it's one of [KNOWN_WORDS], which say nothing of anyone. Sentences and rows like the ones
+ * before them are only counted, as what matters may come after pages of them.
  */
-fun Paper.describe(): String = lines.take(DESCRIBED_LINES).joinToString("\n") { line ->
-    line.joinToString(" | ") { cell ->
-        cell.text.replace(WORD) { match ->
-            val word = labelKey(match.value)
-            // By itself it's the name of a bank.
-            val isBank = word == "לאומי" &&
-                !cell.text.take(match.range.first).trimEnd().endsWith("ביטוח")
-            if ((word in KNOWN_WORDS && !isBank) || word.length == 1) {
-                match.value
-            } else {
-                "x".repeat(match.value.length)
-            }
-        }.replace(Regex("\\d"), "9")
+fun Paper.describe(): String {
+    val all = describedLines { !it.isProse() }
+    val lines = if (all.size <= DESCRIBED_LINES) {
+        all
+    } else {
+        describedLines { !it.isProse() && it.isTelling() }
     }
+    return lines.take(DESCRIBED_LINES).joinToString("\n")
+}
+
+private fun Paper.describedLines(isShown: (PaperLine) -> Boolean): List<String> {
+    val described = mutableListOf<String>()
+    var skipped = 0
+    var page: Int? = null
+    var shape = ""
+    var same = 0
+
+    fun flush() {
+        if (skipped > 0) described += "($skipped …)"
+        skipped = 0
+    }
+    for ([at, line] in lines.withIndex()) {
+        // Enough to tell that there are too many.
+        if (described.size > DESCRIBED_LINES) return described
+        val on = pages?.get(at)
+        if (on != page) {
+            flush()
+            page = on
+            described += "[$on]"
+            shape = ""
+        }
+        val text = line.joinToString(" | ") { masked(it.text) }
+        // Two rows of a table differ only in their numbers.
+        val now = text.replace(VALUE, "9")
+        same = if (now == shape) same + 1 else 0
+        shape = now
+        if (!isShown(line) || same >= SAME_ROWS) {
+            skipped++
+        } else {
+            flush()
+            described += text
+        }
+    }
+    flush()
+    return described
 }

@@ -671,12 +671,29 @@
     <string name="finance_failed_old_excel">This is an old Excel file, or one with a password. Open it on a computer and save it as .xlsx without a password, or download it as a PDF.</string>
     <string name="finance_failed_picture">This photo or scan couldn\'t be opened. It wasn\'t sent anywhere. Try another photo, or download the document as Excel, CSV or PDF.</string>
     <string name="finance_failed_locked_picture">This PDF has a password, and its pages are pictures or couldn\'t be read as text. Such a file can\'t be opened here. It wasn\'t sent anywhere. Save a copy of it without a password, or download the statement from your bank as Excel, CSV or PDF.</string>
-    <string name="finance_failed_too_many_pages">That\'s too many pages: the most that can be read from pictures at a time is %1$d. Nothing was sent. Import a part of them each time.</string>
+    <string name="finance_failed_too_many_pages">That\'s too many photos: the most that can be read at a time is %1$d. Nothing was sent. Import a part of them each time.</string>
     <string name="finance_failed_too_large">This file is too large. Try a shorter period.</string>
     <string name="finance_failed_unknown">Nothing to import was found in it, or the file couldn\'t be opened.</string>
     <string name="finance_choose_file">Choose files</string>
+    <string name="finance_choose_title">Choose the pages</string>
+    <string name="finance_choose_text">This file has too many pages to read from pictures at once (%1$d). Choose at most %2$d.</string>
+    <string name="finance_choose_for_phone">Your phone reads them by itself, and nothing is sent.</string>
+    <string name="finance_choose_for_gemini">They\'re for Google Gemini to read. Next you cover what\'s private on them, and nothing is sent before you agree.</string>
+    <string name="finance_choose_missing">What\'s on the other pages won\'t be read. Of a bank or card statement, choose every page that lists transactions. Of a loan, the page that sums up what\'s owed is usually enough.</string>
+    <string name="finance_choose_suggested">The pages that seem to sum up what\'s owed are chosen already. Check that they\'re the right ones.</string>
+    <string name="finance_choose_unread">Your phone couldn\'t understand this file by itself, and nothing was sent from here.</string>
+    <string name="finance_choose_unreadable">One of these pages couldn\'t be opened. Nothing was sent. Try other pages.</string>
+    <string name="finance_choose_count">Chosen: %1$d of at most %2$d</string>
+    <string name="finance_choose_page">Page %1$d</string>
+    <string name="finance_choose_again">Choose other pages</string>
+    <string name="finance_scan_leave_out">Leave this page out</string>
+    <string name="finance_scan_bring_back">Don\'t leave it out</string>
+    <string name="finance_scan_leave_out_others">Leave out all the others</string>
+    <string name="finance_scan_left_out">Won\'t be sent</string>
+    <string name="finance_scan_not_seen">Not looked at yet</string>
+    <string name="finance_scan_none_left">You left out all of the pages. Bring at least one back.</string>
     <string name="finance_scan_title">Cover what\'s private</string>
-    <string name="finance_scan_text">Drag a finger over names, addresses and ID, account and card numbers. Zoom in and move the page with two fingers. Leave the dates, descriptions, amounts and column titles, which are needed to read it.</string>
+    <string name="finance_scan_text">Drag a finger over names, addresses and ID, account and card numbers. Zoom in and move the page with two fingers. A page that isn\'t needed can be left out. Leave the dates, descriptions, amounts and column titles, which are needed to read it.</string>
     <string name="finance_scan_order">The pages must be in the document\'s own order. If they aren\'t, go back and scan them in order.</string>
     <string name="finance_scan_asked">Nothing is sent without asking you first.</string>
     <string name="finance_scan_page">Page %1$d of %2$d</string>
@@ -879,14 +896,13 @@
     <string name="finance_balance_delete">Delete the balance of %1$s</string>
     <string name="finance_balance_delete_title">Delete the balance of %1$s?</string>
     <string name="finance_balance_delete_text">The other balances stay.</string>
-    <string name="finance_loan_edit">Edit name, payment and interest</string>
+    <string name="finance_loan_edit">Edit the loan\'s details</string>
     <string name="finance_loan_payment">Monthly payment</string>
     <string name="finance_loan_rate">Yearly interest</string>
     <string name="finance_loan_payment_missing">Type how much you pay each month</string>
     <string name="finance_loan_rate_missing">Type the interest, or 0 if there is none</string>
     <string name="finance_loan_terms_hint">Optional, to estimate when it ends. If a mortgage has several tracks, add each one by itself.</string>
     <string name="finance_loan_ends">Ends around</string>
-    <string name="finance_loan_interest">Interest until then, about</string>
     <string name="finance_loan_estimate">An estimate, as if the payment and interest never change. A loan linked to an index or to the prime rate will end up different.</string>
     <string name="finance_loan_never">With this payment there\'s no end to estimate. Check the payment and the interest.</string>
     <string name="finance_paper_statement">Statement</string>
@@ -897,12 +913,60 @@
     <string name="finance_read_again">Read again</string>
     <string name="finance_scan_kind">What are the pages?</string>
     <string name="finance_needed">Needed to save</string>
+    <string name="finance_loans">Loans and mortgage</string>
+    <string name="finance_loans_hint">See what\'s left to pay, and until when</string>
+    <string name="finance_loans_empty">No loans yet. Import a paper of a loan or mortgage, or add one by hand.</string>
+    <string name="finance_loans_import">Import a loan\'s paper</string>
+    <string name="finance_loans_import_hint">What\'s still owed, a payment schedule, or the loan\'s terms. Your phone reads it by itself, and you check it before it\'s saved.</string>
+    <string name="finance_loans_add">Add a loan by hand</string>
+    <string name="finance_loans_owed">Still owed</string>
+    <string name="finance_loans_owed_short">%1$s owed</string>
+    <string name="finance_loans_monthly">Paid each month</string>
+    <string name="finance_loans_trend">Owed at the end of each month</string>
+    <string name="finance_loans_linked">Linked to an index or the prime rate</string>
+    <string name="finance_loans_estimate">What\'s ahead is partly an estimate, as if payments and interest never change.</string>
+    <string name="finance_loan_rate_short">%1$s a year</string>
+    <string name="finance_loan_next_short">Next payment: %2$s on %1$s</string>
+    <string name="finance_loan_monthly_short">%1$s a month</string>
+    <string name="finance_loan_paid_off">Paid off</string>
+    <string name="finance_loan_split">%1$s off the loan, %2$s interest</string>
+    <string name="finance_loan_split_other">%1$s off the loan, %2$s interest, %3$s fees, insurance or linkage</string>
+    <string name="finance_loan_payments_left">Payments left</string>
+    <string name="finance_loan_interest_year">Interest paid this year</string>
+    <string name="finance_loan_next_rate">Interest is set again on</string>
+    <string name="finance_loan_borrowed">Borrowed at first</string>
+    <string name="finance_loan_more_details">More details</string>
+    <string name="finance_day_clear">Clear: %1$s</string>
+    <string name="finance_loan_years">Still ahead, by year</string>
+    <string name="finance_loan_year_left">%1$s left</string>
+    <string name="finance_loan_more_title">What if you pay more?</string>
+    <string name="finance_loan_more">How much more each month</string>
+    <string name="finance_loan_more_payment">How much more with each payment</string>
+    <string name="finance_loan_more_sooner">Sooner by</string>
+    <string name="finance_loan_more_saved">Interest saved, about</string>
+    <string name="finance_loan_more_note">A rough estimate, as if today\'s interest never changes. A bank may charge a fee for paying early, and that isn\'t taken off. Nothing here is saved.</string>
+    <string name="finance_savings">Savings and pension</string>
+    <string name="finance_savings_hint">Follow your pension, study fund and savings</string>
+    <string name="finance_savings_empty">Nothing here yet. Add your pension, study fund, savings or investments with what they came to on the last report.</string>
+    <string name="finance_savings_total">All together</string>
+    <string name="finance_savings_add">Add a saving or fund</string>
+    <string name="finance_savings_old">some balances are over 3 months old</string>
+    <string name="finance_changed_since">%1$s since %2$s</string>
+    <string name="finance_savings_deposits">Put in over the last 12 months</string>
+    <string name="finance_savings_deposits_note">From the payslips you imported. The balances have it already, so it isn\'t added to them.</string>
     <string name="finance_loan_review_title">Check the loan</string>
     <string name="finance_loan_compare">Compare it with the paper, and correct whatever was read wrong.</string>
     <string name="finance_loan_unread">Nothing could be read from it, as the app doesn\'t know this layout yet. You can type in what it says.</string>
     <string name="finance_loan_incomplete">Fill in what\'s missing to save.</string>
     <string name="finance_loan_adds_up">The balances add up to the paper\'s own total</string>
     <string name="finance_loan_off">The balances are off by %1$s from the paper\'s own total. Something may be missing or misread.</string>
+    <plurals name="finance_loans_missing">
+        <item quantity="one">The paper speaks of %1$d more loan or track that wasn\'t read. Add it if it\'s still owed.</item>
+        <item quantity="other">The paper speaks of %1$d more loans or tracks that weren\'t read. Add those that are still owed.</item>
+    </plurals>
+    <string name="finance_loan_other_balances">The paper gives more than one balance for the same loan, maybe of different days. Check that these are the current ones.</string>
+    <string name="finance_schedule_other">The paper has a payment schedule too, but it isn\'t clear which loan it\'s of, so it isn\'t used.</string>
+    <string name="finance_loan_add_track">Add another loan or track</string>
     <string name="finance_loan_same">Two of these are set to the same loan. Choose another one, or a new loan.</string>
     <string name="finance_loan_paper_balance">What\'s still owed</string>
     <string name="finance_loan_paper_terms">The loan\'s terms</string>
@@ -925,6 +989,8 @@
     <string name="finance_schedule_period">Payments</string>
     <string name="finance_schedule_today">Owed today</string>
     <string name="finance_schedule_next">Next payment, %1$s</string>
+    <string name="finance_schedule_stops">The schedule stops with %1$s still owed, so its last payments are missing.</string>
+    <string name="finance_schedule_gap">Some of the payments in between are missing from the schedule.</string>
     <string name="finance_schedule_last">Last payment</string>
     <string name="finance_schedule_interest">Interest still to pay</string>
     <string name="finance_schedule_followed">It goes down by itself, by the payment schedule.</string>
@@ -994,6 +1060,10 @@
         <item quantity="one">%d line comes twice in a row. That\'s fine if you paid twice. If two pictures show the same line, it\'s counted twice: then don\'t save it, and import pictures that don\'t overlap.</item>
         <item quantity="other">%d lines come twice in a row. That\'s fine if you paid twice. If two pictures show the same lines, they\'re counted twice: then don\'t save it, and import pictures that don\'t overlap.</item>
     </plurals>
+    <plurals name="finance_unread_pages">
+        <item quantity="one">Page %1$s couldn\'t be read, so what it says is missing here.</item>
+        <item quantity="other">Pages %1$s couldn\'t be read, so what they say is missing here.</item>
+    </plurals>
     <plurals name="finance_empty_pages">
         <item quantity="one">Nothing was read on page %1$s. Unless it\'s blank, what it says is missing here: import it again with a clearer picture.</item>
         <item quantity="other">Nothing was read on pages %1$s. Unless they\'re blank, what they say is missing here: import them again with clearer pictures.</item>
@@ -1001,6 +1071,14 @@
     <plurals name="finance_pages_apart">
         <item quantity="one">On page %1$s it isn\'t clear which column is which, so its lines weren\'t read. Try pictures taken straight from above, with the whole page in each.</item>
         <item quantity="other">On pages %1$s it isn\'t clear which column is which, so their lines weren\'t read. Try pictures taken straight from above, with the whole page in each.</item>
+    </plurals>
+    <plurals name="finance_scan_some_sent">
+        <item quantity="one">Only %1$d of the %2$d pages is sent.</item>
+        <item quantity="other">Only %1$d of the %2$d pages are sent.</item>
+    </plurals>
+    <plurals name="finance_left_out">
+        <item quantity="one">You left out %d page, so what it says is missing here.</item>
+        <item quantity="other">You left out %d pages, so what they say is missing here.</item>
     </plurals>
     <plurals name="finance_scan_covers">
         <item quantity="one">%d area covered</item>
@@ -1109,6 +1187,14 @@
     <plurals name="finance_budgets_unconverted">
         <item quantity="one">%d budget in another currency isn\'t counted, as there\'s no exchange rate for it.</item>
         <item quantity="other">%d budgets in other currencies aren\'t counted, as there\'s no exchange rate for them.</item>
+    </plurals>
+    <plurals name="finance_loans_without_payments">
+        <item quantity="one">%d loan isn\'t in the payments and interest, as not all of its payments are known.</item>
+        <item quantity="other">%d loans aren\'t in the payments and interest, as not all of their payments are known.</item>
+    </plurals>
+    <plurals name="finance_months_count">
+        <item quantity="one">%d month</item>
+        <item quantity="other">%d months</item>
     </plurals>
     <plurals name="finance_without_rate">
         <item quantity="one">%d without an exchange rate</item>

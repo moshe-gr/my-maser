@@ -19,6 +19,7 @@ import com.example.mymaser.finance.statement.StatementRow
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.finance.statement.SumCheck
 import com.example.mymaser.finance.statement.mergeStatement
+import com.example.mymaser.finance.statement.ofPages
 import com.example.mymaser.finance.statement.parseStatement
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -435,6 +436,157 @@ class StatementImportTest {
         val covered = listOf(0, 1, 10, 11).map {
             StatementTable(emptyList(), pdfPages = it).canBeCovered
         }
-        assertEquals(listOf(false, true, true, false), covered)
+        // Of more than ten, the user chooses which.
+        assertEquals(listOf(false, true, true, true), covered)
+    }
+
+    private val four = StatementImport.Covering(List(4) { ScanPage(byteArrayOf(it.toByte())) }, "")
+
+    @Test
+    fun `a page may be sent only after the user looked at it`() {
+        assertEquals(1 to false, four.nextToSee to four.canBeSent)
+        // From one they went to first, on to those after it and then to those before.
+        val there = four.showing(2)
+        assertEquals(3, there.nextToSee)
+        assertEquals(1, there.showing(3).nextToSee)
+        val all = there.showing(3).showing(1)
+        assertEquals(null to true, all.nextToSee to all.canBeSent)
+        assertEquals(four, four.showing(4))
+        // One that's left out needn't be, until it's brought back.
+        val left = four.skipping(1, isSkipped = true).showing(2).showing(3)
+        assertTrue(left.canBeSent)
+        assertFalse(left.skipping(1, isSkipped = false).canBeSent)
+        assertTrue(four.keepingOnly(0).canBeSent)
+        assertFalse(four.keepingOnly(2).canBeSent)
+        assertFalse(four.keepingOnly(0).skipping(0, isSkipped = true).canBeSent)
+        // A problem with Gemini isn't a reason to go over them again.
+        assertTrue(all.afterProblem(AiError.Network).canBeSent)
+    }
+
+    @Test
+    fun `a page that's left out keeps its covers for when it's brought back`() {
+        val left = pages.skipping(1, isSkipped = true)
+        assertEquals(listOf(pages.pages[0]), left.toSend.map { it.first })
+        assertEquals(1, left.leftOut)
+        assertEquals(pages, left.skipping(1, isSkipped = false))
+    }
+
+    /** What's asked of a PDF of 34 pages, before the user chose any. */
+    private val long = StatementImport.Covering(
+        emptyList(),
+        "hash",
+        kind = PaperKind.Loan,
+        isPdf = true,
+        pagesInAll = 34,
+        pdf = byteArrayOf(1)
+    )
+
+    @Test
+    fun `of a long PDF the user chooses the pages, and a loan's likely ones are chosen already`() {
+        assertEquals(pages, pages.orChoosing(listOf(1)))
+        val choice = long.orChoosing(listOf(4, 2)) as StatementImport.Choosing
+        assertEquals(setOf(2, 4) to true, choice.chosen to choice.isSuggested)
+        assertEquals(PaperKind.Loan, choice.paperKind)
+        val other = choice.choosing(2, isChosen = false).choosing(9, isChosen = true)
+        assertEquals(setOf(4, 9) to false, other.chosen to other.isSuggested)
+        // For an account, every page with transactions counts, so none is suggested.
+        val account = long.copy(kind = PaperKind.Statement).orChoosing(listOf(4, 2))
+        account as StatementImport.Choosing
+        assertEquals(emptySet<Int>() to false, account.chosen to account.isSuggested)
+        // No more than can be covered.
+        val most = (1..34).fold(account) { some, page -> some.choosing(page, isChosen = true) }
+        assertEquals((1..10).toSet() to false, most.chosen to most.canChooseMore)
+        assertEquals(9, most.choosing(10, isChosen = false).chosen.size)
+        val all = long.orChoosing((1..34).toList()) as StatementImport.Choosing
+        assertEquals(10, all.chosen.size)
+    }
+
+    @Test
+    fun `chosen pages keep their place in the document, and their covers when others are chosen`() {
+        fun page(number: Int) = ScanPage(byteArrayOf(number.toByte()))
+        val cover = PageCover(listOf(PagePoint(0f, 0f)), 0.1f)
+        val first = long.having(listOf(page(2), page(9)), listOf(2, 9))
+            .showing(1).covering(1, cover)
+        assertEquals(32, first.leftOut)
+        val again = first.skipping(0, isSkipped = true).choosingAgain()!!
+        assertEquals(setOf(9), again.chosen)
+        val other = again.asked.having(listOf(page(5), page(9)), listOf(5, 9))
+        assertEquals(listOf(emptyList(), listOf(cover)), other.covers)
+        assertEquals(listOf(5, 9) to emptySet<Int>(), other.numbers to other.skipped)
+        // The user looks at them again.
+        assertEquals(1, other.nextToSee)
+        assertNull(pages.choosingAgain())
+    }
+
+    @Test
+    fun `what was covered since the pages were first read stays when they're chosen again`() {
+        val scan = long.copy(isPdf = false)
+        val drawn = listOf(ScanPage(byteArrayOf(2)), ScanPage(byteArrayOf(9)))
+        // It's what is kept, with nothing covered yet.
+        val before = scan.having(drawn, listOf(2, 9))
+        val cover = PageCover(listOf(PagePoint(0f, 0f)), 0.1f)
+        val again = before.covering(0, cover).choosingAgain()!!
+        assertTrue(again.isForPhone)
+        val kept = again.withCovers(before, listOf(2, 9)) as StatementImport.Covering
+        assertEquals(listOf(listOf(cover), emptyList()), kept.covers)
+        assertEquals(drawn to listOf(2, 9), kept.pages to kept.numbers)
+        // Pages that couldn't be drawn are said so as before.
+        val failed = again.copy(isUnreadable = true)
+        assertEquals(failed, again.withCovers(failed, listOf(2, 9)))
+    }
+
+    @Test
+    fun `only pages that aren't here yet are drawn when others are chosen`() {
+        fun page(number: Int) = ScanPage(byteArrayOf(number.toByte()))
+        val asked = long.having(listOf(page(2), page(9)), listOf(2, 9))
+        val drawn = mutableListOf<Int>()
+
+        fun choose(vararg numbers: Int) = asked.pagesAt(numbers.toList()) { missing ->
+            drawn += missing
+            missing.map(::page)
+        }?.map { it.picture.single().toInt() }
+        assertEquals(listOf(2, 5, 9), choose(2, 5, 9))
+        assertEquals(listOf(5), drawn)
+        assertEquals(listOf(9), choose(9))
+        assertEquals(listOf(5), drawn)
+        assertNull(asked.pagesAt(listOf(2, 5)) { null })
+    }
+
+    @Test
+    fun `the phone reads the chosen pages of a scan first, unless the user turned to Gemini`() {
+        fun isForPhone(asked: StatementImport.Covering) =
+            (asked.orChoosing() as StatementImport.Choosing).isForPhone
+        val scan = long.copy(isPdf = false)
+        assertTrue(isForPhone(scan))
+        assertFalse(isForPhone(long))
+        assertFalse(isForPhone(scan.copy(before = review(listOf(row("Shop"))))))
+        assertFalse(isForPhone(scan.afterProblem(AiError.Failed)))
+        // What it read is of the pages there were before.
+        val source = PaperSource(StatementTable(emptyList()), "hash")
+        val page = listOf(ScanPage(byteArrayOf(1)))
+        assertNull(scan.copy(source = source).having(page, listOf(3)).source)
+        assertEquals(source, long.copy(source = source).having(page, listOf(3)).source)
+    }
+
+    @Test
+    fun `that the amounts of some of the pages agree says nothing of the whole statement`() {
+        val rows = listOf(
+            listOf("Date", "Description", "Debit", "Credit", "Balance"),
+            listOf("01/12/2026", "Shop", "40.00", "", "960.00"),
+            listOf("02/12/2026", "Salary", "", "500.00", "1,460.00"),
+            listOf("03/12/2026", "Shop", "60.00", "", "1,400.00")
+        )
+        val whole = StatementTable(rows, isFromPictures = true)
+        assertEquals(SumCheck.AddsUp, parseStatement(whole, DAY.plusDays(20), "ILS")!!.sums)
+        val part = parseStatement(whole.copy(leftOut = 2), DAY.plusDays(20), "ILS")!!
+        assertEquals(SumCheck.None to null, part.sums to part.closing)
+    }
+
+    @Test
+    fun `pages with nothing on them are named by their place in the document`() {
+        val read = StatementTable(emptyList(), emptyPages = listOf(1), pagesApart = listOf(2, 3))
+            .ofPages(listOf(4, 7, 30), inAll = 34)
+        assertEquals(listOf(4) to listOf(7, 30), read.emptyPages to read.pagesApart)
+        assertEquals(31, read.leftOut)
     }
 }
