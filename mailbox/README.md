@@ -3,7 +3,30 @@
 A small server **of your own** between Muse and the My Maser app. Muse leaves documents here, the app
 collects them, and you review them on your phone. It runs on Cloudflare, and nobody else shares it.
 
-**Not to be used yet:** the app can't connect to it so far. `../mailbox-trial` shows what Muse can do.
+## Setting it up
+
+You need a free Cloudflare account and Muse. It takes about ten minutes, once.
+
+1. In the app: **Settings → Muse → Connect Muse**. It shows a setup code. Copy it.
+2. Tap **Open Cloudflare**. Sign in, paste the code where it asks for `SETUP_CODE`, and deploy.
+3. Copy the address that Cloudflare gives, which ends in `workers.dev`, into the app and tap **Connect**. The
+   code stops working at once.
+4. Copy the message the app shows, and send it to Muse in its chat.
+5. When Muse opens its secure prompt, paste the key there. **Never paste it in the chat.**
+
+Then ask for something under **Finances → From Muse → Ask Muse**, and tell Muse "check My Maser". What it
+sends waits under **From Muse**. Nothing is saved before you say so.
+
+**If something goes wrong**
+
+- *Muse's key may be known to someone:* tap **New key for Muse**. The old one stops working at once.
+- *A new or lost phone:* in Cloudflare open the Worker, then **Settings → Variables and Secrets**, and set
+  `SETUP_CODE` to the code the new phone shows. Connecting it deletes whatever waited for the old one.
+- *You don't want it any more:* disconnect in the app, then delete the Worker in Cloudflare.
+
+**Who sees what.** Meta sees all that you give Muse, and what you ask for. Cloudflare handles each document
+for a moment while it's encrypted. A bank file that you already have stays more private if you import it in
+Finances yourself.
 
 ## Who can do what
 

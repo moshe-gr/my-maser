@@ -146,12 +146,45 @@ jobs:
           reporter: github-pr-review
           level: warning
 
+  # The server between Muse and the app. The app's own tests read its format and examples too.
+  mailbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: mailbox
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mailbox/package-lock.json
+
+      # No package gets to run a script of its own while it's installed.
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Check types
+        run: npm run check
+
+      - name: Run tests
+        run: npm test
+
   # Every merge to main goes to the testers through Firebase App Distribution,
   # once the tests above pass. The three secrets it needs are in the repository's
   # settings. This repository is public: the app is never kept as an artifact here.
   distribute:
     if: github.event_name == 'push' && github.repository == 'moshe-gr/my-maser'
-    needs: [device-tests, verify]
+    needs: [device-tests, verify, mailbox]
     runs-on: ubuntu-latest
     # One upload at a time; the others wait, and none is dropped.
     concurrency:

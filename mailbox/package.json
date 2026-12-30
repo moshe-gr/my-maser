@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "wrangler types && tsc",
+    "check": "wrangler types --env-file .dev.vars.example && tsc",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "test": "vitest run"
