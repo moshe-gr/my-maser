@@ -554,59 +554,81 @@ private fun Paper.tablesOfTracksBesideEachOther(order: DateOrder): Map<Int, Pair
         }
     }
 
-/** A track that's beside others, with what's owed as it's printed, in all and of the principal. */
-private class SideTrack(val loan: ReadLoan, val inAll: Long?, val ofPrincipal: Long?) {
+/**
+ * A track that's beside others, by all that's printed of it. [unread] is how well the label of a
+ * balance that can't be read is known.
+ */
+private class SideTrack(
+    private val found: List<Labeled<LoanField>>,
+    private val unread: Int?,
+    private val order: DateOrder
+) {
+    private val balances = found.filter { it.field == LoanField.Balance }.sortedBy { it.rank }
+    val hasBalance = unread != null || balances.isNotEmpty()
+
+    val inAll: Long? = balances.firstOrNull { !isOfPrincipal(it.rank) }?.let { debtIn(it.text) }
+    private val ofPrincipal: Long? =
+        balances.firstOrNull { isOfPrincipal(it.rank) }?.let { debtIn(it.text) }
+
+    val loan: ReadLoan = loanOf(found, order).let { loan ->
+        val best = balances.firstOrNull()?.rank
+        // Another one that can be read may be less, as of the principal alone.
+        val isUnread = unread != null && (best == null || unread < best)
+        if (isUnread) loan.copy(balance = null, principal = null) else loan
+    }
+
     /** Whether [other] owes just as much, or about that much, or null when it can't be told. */
     fun isSameAs(other: SideTrack): Boolean? {
         val same = listOf(inAll to other.inAll, ofPrincipal to other.ofPrincipal)
             .mapNotNull { [one, two] -> if (one == null || two == null) null else isNear(one, two) }
         if (same.isNotEmpty()) return same.all { it }
+        // As the rest is less sure, nothing else may tell them apart.
+        val hasOtherDetails =
+            listOf(ReadLoan::yearlyRate, ReadLoan::borrowed, ReadLoan::lastDay).any { detail ->
+                !isSame(detail(loan), detail(other.loan))
+            }
+        if (hasOtherDetails) return false
         val [all, principal] = listOf(inAll to other.ofPrincipal, other.inAll to ofPrincipal)
             .firstOrNull { [one, two] -> one != null && two != null } ?: return null
         if (all == null || principal == null) return null
-        // As that's less sure, nothing else may tell them apart.
-        return abs(all - principal) <= maxOf(all, principal) / ADDED_WITHIN &&
-            listOf(ReadLoan::yearlyRate, ReadLoan::borrowed, ReadLoan::lastDay).all { detail ->
-                isSame(detail(loan), detail(other.loan))
-            }
+        return abs(all - principal) <= maxOf(all, principal) / ADDED_WITHIN
     }
 
-    fun withoutBalance() =
-        SideTrack(loan.copy(balance = null, principal = null), inAll, ofPrincipal)
-
+    /** What an index added may be printed with the one and what it was added to with the other. */
     fun with(other: SideTrack) =
-        SideTrack(loan.with(other.loan), inAll ?: other.inAll, ofPrincipal ?: other.ofPrincipal)
+        SideTrack(found + other.found, listOfNotNull(unread, other.unread).minOrNull(), order)
 }
 
 /** A table with a track in each column, which [naming] says the names or the numbers of. */
 private class SideTable(
     val tracks: List<SideTrack>,
-    val total: Long?,
+    val total: SideTrack?,
     val day: LocalDate?,
-    val naming: Set<LoanField>,
-    val isOfPrincipal: Boolean
+    val naming: Set<LoanField>
 ) {
     /** Both in one when [other] has the numbers of the same tracks and this their names, or so. */
     fun with(other: SideTable): SideTable? {
         if (naming.any { it in other.naming } || tracks.size != other.tracks.size) return null
         val same = tracks.zip(other.tracks) { one, two -> one.isSameAs(two) }
         if (false in same || true !in same) return null
-        val [first, second] = if (isOfPrincipal) other to this else this to other
-        val isAlike = isOfPrincipal == other.isOfPrincipal
         return SideTable(
-            // The principal alone doesn't stand for what's owed in all, even if that's unread.
-            first.tracks.zip(second.tracks) { one, two ->
-                one.with(if (isAlike) two else two.withoutBalance())
+            tracks.zip(other.tracks) { one, two -> one.with(two) },
+            if (total != null && other.total != null) {
+                total.with(other.total)
+            } else {
+                total ?: other.total
             },
-            first.total ?: second.total.takeIf { isAlike },
             day ?: other.day,
-            naming + other.naming,
-            first.isOfPrincipal
+            naming + other.naming
         )
     }
 
-    fun toTable() =
-        TrackTable(TableKind.Balances, listOf(TablePart(tracks.map { it.loan }, total, 0L)), day)
+    fun toTable(): TrackTable {
+        // One of the principal alone isn't what they come to in all.
+        val sum = total?.takeIf { it.inAll != null || tracks.all { one -> one.inAll == null } }
+        val part = TablePart(tracks.map { it.loan }, sum?.loan?.balance, 0L)
+        return TrackTable(TableKind.Balances, listOf(part), day)
+    }
 }
 
 /** Whether these are the titles of a table with a track in each row. */
@@ -677,36 +699,18 @@ private fun Paper.tracksBesideEachOther(at: Int, rows: Int, order: DateOrder): S
             }
         }
     }
-    val loans = names.indices.map { track ->
-        val balance = found[track].filter { it.field == LoanField.Balance }.minOfOrNull { it.rank }
-        // Another one that can be read may be less, as of the principal alone.
-        val isUnread = unread[track]?.let { balance == null || it < balance } == true
-        val loan = loanOf(found[track], order)
-
-        fun printed(isPrincipal: Boolean) = found[track]
-            .filter { it.field == LoanField.Balance && isOfPrincipal(it.rank) == isPrincipal }
-            .minByOrNull { it.rank }?.let { debtIn(it.text) }
-        names[track] to SideTrack(
-            if (isUnread) loan.copy(balance = null, principal = null) else loan,
-            inAll = printed(isPrincipal = false),
-            ofPrincipal = printed(isPrincipal = true)
-        )
-    }
-    val [totals, tracks] = loans.partition { [name, _] -> name.isTotalTitle() }
-    val areLoans = tracks.size >= MIN_SIDE_TRACKS && names.indices.all { track ->
-        names[track].isTotalTitle() || unread[track] != null ||
-            found[track].any { it.field == LoanField.Balance }
-    }
-    if (!areLoans) return null
+    val [totals, tracks] = names.indices
+        .map { names[it] to SideTrack(found[it], unread[it], order) }
+        .partition { [name, _] -> name.isTotalTitle() }
+    if (tracks.size < MIN_SIDE_TRACKS || tracks.any { [_, one] -> !one.hasBalance }) return null
     // In Hebrew the first track is the one on the right.
     val inOrder = if (isPrinted && hasHebrew) tracks.asReversed() else tracks
-    val labels = (at until at + rows).mapNotNull(::sideLabelOn)
     return SideTable(
         inOrder.map { it.second },
-        total = totals.singleOrNull()?.second?.loan?.balance,
+        total = totals.singleOrNull()?.second,
         day = headingsOver(at).firstNotNullOfOrNull { onlyDayIn(it, order) },
-        naming = labels.map { it.value }.filter { it in NAMING }.toSet(),
-        isOfPrincipal = labels.none { it.value == LoanField.Balance && !isOfPrincipal(it.index) }
+        naming = (at until at + rows).mapNotNull { sideLabelOn(it)?.value }
+            .filter { it in NAMING }.toSet()
     )
 }
 

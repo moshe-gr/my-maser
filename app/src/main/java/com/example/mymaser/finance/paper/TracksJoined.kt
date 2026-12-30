@@ -103,7 +103,7 @@ internal fun isSame(one: Any?, other: Any?) = one == null || other == null || on
 private fun isOtherDay(one: LocalDate?, other: LocalDate?) = !isSame(one, other)
 
 /** What [this] doesn't say and [other] does, when nothing they both say differs but the balance. */
-internal fun ReadLoan.with(other: ReadLoan) = copy(
+private fun ReadLoan.with(other: ReadLoan) = copy(
     name = name ?: other.name,
     lastDigits = lastDigits ?: other.lastDigits,
     balance = balance ?: other.balance,

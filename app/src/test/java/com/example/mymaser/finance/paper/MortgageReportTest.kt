@@ -431,6 +431,42 @@ class MortgageReportTest {
     }
 
     @Test
+    fun `what an index added to the principal counts wherever it's printed`() {
+        val principal = "יתרת קרן | 400,000.00 | 200,000.00"
+        val added = "הפרשי הצמדה | 30,000.00 | 0.00"
+        val named = arrayOf("מסלול | קבועה צמודה | פריים", principal)
+        val byNumber = arrayOf("מספר הלוואה | 11-221111 | 11-222222", principal)
+        val rates = "ריבית | 4.25% | 5.5%"
+        listOf(
+            arrayOf(*named, added, rates, *byNumber, rates),
+            arrayOf(*byNumber, rates, *named, added, rates),
+            arrayOf(*named, rates, *byNumber, added, rates),
+            arrayOf(*byNumber, added, rates, *named, rates)
+        ).forEach { tables ->
+            read("דוח יתרות משכנתא", *tables) { read ->
+                assertEquals(listOf(430_000L, 200_000L), read.balances())
+                assertEquals(listOf("1111", "2222"), read.loans.map { it.lastDigits })
+                assertFalse(read.hasOtherBalances)
+            }
+        }
+    }
+
+    @Test
+    fun `a balance that can't be read doesn't make loans of other rates the same`() {
+        fun byNumber(rate: String) = arrayOf(
+            "מספר הלוואה | 11-221111 | 11-222222",
+            "יתרה לסילוק | 400,000.00 | 2??,000.00",
+            "ריבית | 4.25% | $rate"
+        )
+        val others = readLoans(table("דוח יתרות משכנתא", *twoBeside, *byNumber("2%")))!!
+        assertEquals(listOf(400_000L, 200_000L, 400_000L, null), others.balances())
+        assertEquals(listOf(4_250, 5_500, 4_250, 2_000), others.loans.map { it.yearlyRate })
+        val same = readLoans(table("דוח יתרות משכנתא", *twoBeside, *byNumber("5.5%")))!!
+        assertEquals(listOf(400_000L, 200_000L), same.balances())
+        assertEquals(listOf("1111", "2222"), same.loans.map { it.lastDigits })
+    }
+
+    @Test
     fun `two lines under another table are one too`() {
         val more = arrayOf("מסלול | משתנה | זכאות", "יתרה לסילוק | 100,000.00 | 80,000.00")
         read("דוח יתרות משכנתא", *twoBeside, *more) { read ->
