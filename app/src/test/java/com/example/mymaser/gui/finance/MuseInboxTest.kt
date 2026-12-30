@@ -8,6 +8,7 @@ import com.example.mymaser.document.DocumentFormat
 import com.example.mymaser.finance.BatchState
 import com.example.mymaser.finance.ChangeKeeper
 import com.example.mymaser.finance.FakeFinance
+import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.LookAt
 import com.example.mymaser.finance.NO_FINANCES
 import com.example.mymaser.finance.StatementImport
@@ -248,6 +249,38 @@ class MuseInboxTest {
         assertTrue(finance.stored.payslips.size == 2)
 
         notices.undo(saved)
+        muse.items.first { it!!.size == 1 }
+        assertEquals(KNOWN, finance.stored)
+    }
+
+    @Test
+    fun `one that was reviewed still waits when a restore takes it away`() = test { model ->
+        finance.restore(KNOWN)
+        val id = muse.add(payslip(2))
+
+        suspend fun save(): ImportSaved {
+            model.inbox.review(id)
+            model.importer.state.first { it is StatementImport.PayslipReview }
+            val done = CompletableDeferred<ImportSaved>()
+            model.importer.savePayslip { done.complete(it) }
+            return done.await()
+        }
+        // Before it's settled.
+        val early = save()
+        finance.restore(KNOWN)
+        model.importSaved(early)
+        assertEquals(Notice.StatementNotSaved, awaitNotice().notice)
+        assertEquals(listOf(id), muse.items.value!!.map { it.id })
+
+        // While it's settled.
+        val late = save()
+        val restored = CompletableDeferred<Unit>()
+        muse.meanwhile = {
+            finance.restore(KNOWN)
+            restored.complete(Unit)
+        }
+        model.importSaved(late)
+        restored.await()
         muse.items.first { it!!.size == 1 }
         assertEquals(KNOWN, finance.stored)
     }

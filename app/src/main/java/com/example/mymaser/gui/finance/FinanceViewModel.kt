@@ -351,29 +351,36 @@ class FinanceViewModel internal constructor(
 
         ImportSaved.Failed -> notices.post(Notice.StatementNotSaved)
 
-        is ImportSaved.Done -> {
-            val saved = result.saved
-            val notice = when (saved) {
-                is SavedStatement -> Notice.StatementSaved(saved.txns)
+        is ImportSaved.Done -> if (result.saved.dataVersion == store.dataVersion) {
+            saidAsSaved(result)
+        } else {
+            // A backup restored since, in another window, took its place.
+            notices.post(Notice.StatementNotSaved)
+        }
+    }
 
-                is SavedLoans ->
-                    if (saved.areOwned) Notice.SavingSaved else Notice.LoansSaved(saved.count)
+    private fun saidAsSaved(result: ImportSaved.Done) {
+        val saved = result.saved
+        val notice = when (saved) {
+            is SavedStatement -> Notice.StatementSaved(saved.txns)
 
-                is SavedPayslip -> Notice.PayslipSaved
+            is SavedLoans ->
+                if (saved.areOwned) Notice.SavingSaved else Notice.LoansSaved(saved.count)
 
-                is SavedBatch -> Notice.BatchSaved(saved.imports.size, left = 0)
-            }
-            // From the inbox, the rest of it is what's next.
-            val isLoan = saved is SavedLoans && !saved.areOwned && result.itemId == null
-            if (isLoan && importer.state.value == StatementImport.Idle) _openLoans.value = true
-            val bringBack = result.itemId?.let(inbox::reviewed)
-            val keeper = keeper
-            val version = store::dataVersion
-            notices.post(notice) {
-                // Does nothing once a backup was restored, which may have a statement of the same id.
-                keeper.keep(affectsImports = true) { it.undoImport(saved, version) }
-                bringBack?.invoke()
-            }
+            is SavedPayslip -> Notice.PayslipSaved
+
+            is SavedBatch -> Notice.BatchSaved(saved.imports.size, left = 0)
+        }
+        // From the inbox, the rest of it is what's next.
+        val isLoan = saved is SavedLoans && !saved.areOwned && result.itemId == null
+        if (isLoan && importer.state.value == StatementImport.Idle) _openLoans.value = true
+        val bringBack = result.itemId?.let { inbox.reviewed(it, saved.dataVersion) }
+        val keeper = keeper
+        val version = store::dataVersion
+        notices.post(notice) {
+            // Does nothing once a backup was restored, which may have a statement of the same id.
+            keeper.keep(affectsImports = true) { it.undoImport(saved, version) }
+            bringBack?.invoke()
         }
     }
 

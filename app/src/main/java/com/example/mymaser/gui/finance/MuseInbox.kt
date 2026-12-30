@@ -388,11 +388,19 @@ class MuseInbox internal constructor(
         }
     }
 
-    /** One that was opened in its review was [saved], so it's settled. Returns its part of an undo. */
-    internal fun reviewed(id: String): () -> Unit {
+    /**
+     * One that was opened in its review was saved in the data of version [savedIn], so it's
+     * settled. Returns its part of an undo.
+     */
+    internal fun reviewed(id: String, savedIn: Int): () -> Unit {
         // This may be gone by the time a long one is saved.
         val mailbox = mailbox
-        changes.start { mailbox.settle(listOf(id)) }
+        val store = store
+        changes.start {
+            mailbox.settle(listOf(id))
+            // Restored just now, so it isn't in the data and still waits.
+            if (store.dataVersion != savedIn) mailbox.bringBack(listOf(id))
+        }
         return bringingBack(listOf(id))
     }
 
