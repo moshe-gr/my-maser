@@ -211,6 +211,7 @@ class FinanceStoreTest {
         assertEquals(100_000L, dao.budgets().single().amount)
 
         val loan = dao.holdings().single()
+        dao.deleteBalance(loan.id, DAY.minusYears(1))
         dao.saveBalances(
             listOf(BalancePoint(loan.id, DAY, 80), BalancePoint(loan.id, DAY.plusDays(1), 70))
         )
@@ -696,7 +697,11 @@ class FinanceStoreTest {
             store::dataVersion
         )!!
         assertEquals(2, saved.count)
-        assertEquals(listOf(80_000_000L, 5_000L), dao.balances().map { it.amount })
+        // Each has its earlier balance first, and the known one keeps what it had for that day.
+        assertEquals(
+            listOf(90_000_001L, 80_000_000L, 5_001L, 5_000L),
+            dao.balances().map { it.amount }
+        )
         assertEquals(4, dao.loanPayments().size)
         assertEquals(
             // What was linked once stays so.
