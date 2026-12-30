@@ -52,6 +52,7 @@ import com.example.mymaser.preferences.SettingsKeys
 import com.example.mymaser.preferences.aiEnabledFlow
 import com.example.mymaser.preferences.displayCurrencyFlow
 import com.example.mymaser.preferences.pdfPasswords
+import com.example.mymaser.records.SaveOrigin
 import java.security.MessageDigest
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
@@ -101,14 +102,14 @@ private val SENDING_STEPS = listOf(
 
 /**
  * Takes files through to the database, one after the other: reading, asking about columns when they
- * aren't known, and a review. [isWaiting] tells whether what Muse sent as an id is still to be
- * decided on. [runChange] runs what must not stop halfway.
+ * aren't known, and a review. [originOf] is what Muse sent as an id, to save it once. [runChange]
+ * runs what must not stop halfway.
  */
 class StatementImporter internal constructor(
     private val app: Application,
     private val store: FinanceData,
     scope: CoroutineScope,
-    private val isWaiting: (itemId: String) -> Boolean = { true },
+    private val originOf: (itemId: String) -> SaveOrigin? = { null },
     private val runChange: (suspend () -> Unit) -> Unit
 ) {
     private val unlocker by lazy { PdfBoxUnlocker(app) }
@@ -917,15 +918,23 @@ class StatementImporter internal constructor(
         shown: StatementImport = saving
     ) = runChange {
         val itemId = queue.itemId
-        val result = if (itemId != null && !isWaiting(itemId)) {
-            ImportSaved.NoLongerWaiting
-        } else {
+        val origin = itemId?.let(originOf)
+        val save: suspend () -> ImportSaved = {
             store.save { dao ->
                 dao.saveShown(shown, LocalDate.now(), store::dataVersion)
                     ?.let { ImportSaved.Done(it, itemId) } ?: ImportSaved.Changed
             } ?: ImportSaved.Failed
         }
-        if (result is ImportSaved.Done && result.saved.hasNoDay) noteChange()
+        val result = if (origin == null) {
+            save()
+        } else {
+            origin.saveOnce({ it is ImportSaved.Done }, save) ?: ImportSaved.NoLongerWaiting
+        }
+        if (result is ImportSaved.Done) {
+            if (result.saved.hasNoDay) noteChange()
+            // A backup restored meanwhile, in another window, took its place, so it still waits.
+            if (result.saved.dataVersion != store.dataVersion) origin?.bringBack()
+        }
         // Everything may have been deleted meanwhile, with the import.
         if (state.value === saving) {
             if (result is ImportSaved.Done || result == ImportSaved.NoLongerWaiting) {

@@ -1,6 +1,7 @@
 package com.example.mymaser.gui.finance
 
 import com.example.mymaser.FakeApp
+import com.example.mymaser.ai.review.nameAliasesFlow
 import com.example.mymaser.currency.RateTable
 import com.example.mymaser.data.HistoryRepository
 import com.example.mymaser.document.BotDocumentType
@@ -8,7 +9,6 @@ import com.example.mymaser.document.DocumentFormat
 import com.example.mymaser.finance.BatchState
 import com.example.mymaser.finance.ChangeKeeper
 import com.example.mymaser.finance.FakeFinance
-import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.LookAt
 import com.example.mymaser.finance.NO_FINANCES
 import com.example.mymaser.finance.StatementImport
@@ -36,14 +36,12 @@ import com.example.mymaser.onOneThread
 import com.example.mymaser.records.FakeRecords
 import com.example.mymaser.records.Notice
 import com.example.mymaser.records.Notices
-import com.example.mymaser.records.SaveOrigin
-import com.example.mymaser.records.save
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.job
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -110,24 +108,24 @@ class MuseInboxTest {
     private fun test(today: LocalDate = TODAY, test: suspend (FinanceViewModel) -> Unit) =
         onOneThread { scope ->
             FakeApp.reset(isAiOn = false)
-            test(
-                FinanceViewModel(
-                    FakeApp,
-                    finance,
-                    HistoryRepository(records.historyDao),
-                    records.source(scope),
-                    records.changes(scope),
-                    ChangeKeeper(scope, finance::saveChange, finance::dataVersion, onSaved = {}),
-                    notices,
-                    flowOf(RateTable.EMPTY),
-                    ensureRates = { _, _ -> },
-                    muse,
-                    loadFormat = { DocumentFormat(FORMAT) },
-                    scope,
-                    today = { today }
-                )
-            )
+            test(windowOf(scope, today))
         }
+
+    private fun windowOf(scope: CoroutineScope, today: LocalDate) = FinanceViewModel(
+        FakeApp,
+        finance,
+        HistoryRepository(records.historyDao),
+        records.source(scope),
+        records.changes(scope),
+        ChangeKeeper(scope, finance::saveChange, finance::dataVersion, onSaved = {}),
+        notices,
+        flowOf(RateTable.EMPTY),
+        ensureRates = { _, _ -> },
+        muse,
+        loadFormat = { DocumentFormat(FORMAT) },
+        scope,
+        today = { today }
+    )
 
     private suspend fun MuseInbox.await(isRight: (InboxState) -> Boolean = { true }) =
         state.first { it != null && isRight(it) }!!
@@ -262,30 +260,12 @@ class MuseInboxTest {
         finance.restore(KNOWN)
         val id = muse.add(payslip(2))
 
-        suspend fun save(): ImportSaved {
-            model.inbox.review(id)
-            model.importer.state.first { it is StatementImport.PayslipReview }
-            val done = CompletableDeferred<ImportSaved>()
-            model.importer.savePayslip { done.complete(it) }
-            return done.await()
-        }
-        // Before it's settled.
-        val early = save()
-        finance.restore(KNOWN)
-        model.importSaved(early)
+        model.inbox.review(id)
+        model.importer.state.first { it is StatementImport.PayslipReview }
+        muse.meanwhile = { finance.restore(KNOWN) }
+        model.importer.savePayslip(model::importSaved)
         assertEquals(Notice.StatementChanged, awaitNotice().notice)
         assertEquals(listOf(id), muse.items.value!!.map { it.id })
-
-        // While it's settled.
-        val late = save()
-        val restored = CompletableDeferred<Unit>()
-        muse.meanwhile = {
-            finance.restore(KNOWN)
-            restored.complete(Unit)
-        }
-        model.importSaved(late)
-        restored.await()
-        muse.items.first { it!!.size == 1 }
         assertEquals(KNOWN, finance.stored)
     }
 
@@ -315,27 +295,59 @@ class MuseInboxTest {
         assertEquals(entries.drop(1), muse.items.value!!.map { it.id })
     }
 
-    @Test
-    fun `entries saved in two windows at the same moment are added once`() = onOneThread { scope ->
-        val changes = records.changes(scope)
+    /** Has [ids] settled only once both windows have begun to save them, by [save]. */
+    private suspend fun saveInBoth(ids: List<String>, save: () -> Unit) {
         val settling = CompletableDeferred<Unit>()
-        var waits = true
-        val origin = SaveOrigin(
-            isWaiting = { waits },
-            onSaved = {
-                settling.await()
-                waits = false
-            },
-            onUndone = {}
-        )
-        val entries = listOf(NewEntry("Charity", 36.0, "USD", isDonation = true))
-        repeat(2) { changes.save(entries, notices, Notice.EntriesSaved(1), origin = origin) }
-        // Both have begun by now.
-        yield()
+        muse.settling = settling
+        save()
+        repeat(20) { yield() }
         settling.complete(Unit)
-        scope.coroutineContext.job.children.forEach { it.join() }
-        assertEquals(1, records.entries.size)
-        assertEquals(Notice.NoLongerWaiting, awaitNotice().notice)
+        awaitNotice { it == Notice.NoLongerWaiting }
+        assertEquals(emptyList<String>(), muse.items.value!!.map { it.id }.filter { it in ids })
+        notices.close(notices.current.value!!)
+        muse.settling = null
+    }
+
+    @Test
+    fun `what's saved in two windows at the same moment is saved once`() = onOneThread { scope ->
+        FakeApp.reset(isAiOn = false)
+        val windows = List(2) { windowOf(scope, TODAY) }
+
+        val saving = muse.add(example("saving-full"))
+        windows.forEach { window ->
+            window.inbox.await()
+            window.inbox.review(saving)
+            window.importer.state.first { it is StatementImport.SavingReview }
+            window.importer.changeSaving { it.copy(name = "My pension") }
+        }
+        saveInBoth(listOf(saving)) {
+            windows.forEach { it.importer.saveSaving(it::importSaved) }
+        }
+        assertEquals(1, finance.stored.holdings.size)
+
+        val entries = muse.add(example("entries-minimal"))
+        windows.forEach { window ->
+            window.inbox.await { it.entries?.count == 1 }
+            window.inbox.reviewEntries()
+            window.inbox.entriesReview.first { it != null }
+        }
+        saveInBoth(listOf(entries)) {
+            windows.forEachIndexed { i, window ->
+                val named =
+                    NewEntry("Name $i", 36.0, "USD", isDonation = true, documentName = "Shul")
+                window.inbox.saveEntries(listOf(named))
+            }
+        }
+        assertEquals(listOf("Name 0"), records.entries.map { it.name })
+        // Nor is a name learned from the one that wasn't saved.
+        val names = FakeApp.nameAliasesFlow().first { it.isNotEmpty() }
+        assertEquals(listOf("Name 0"), names.values.toList())
+
+        finance.restore(KNOWN)
+        val batch = (2..3).map { muse.add(payslip(it)) }
+        windows.forEach { window -> window.inbox.await { it.ready == 2 } }
+        saveInBoth(batch) { windows.forEach { it.inbox.saveReady() } }
+        assertEquals(3, finance.stored.payslips.size)
     }
 
     @Test

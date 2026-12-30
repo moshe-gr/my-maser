@@ -131,6 +131,9 @@ interface MuseItems {
     /** Null when it isn't here any more, or the phone's keystore doesn't answer. */
     suspend fun open(item: WaitingItem): OpenedItem?
 
+    /** Held from looking whether something still waits until it's settled, so it's saved once. */
+    val deciding: Mutex
+
     /** The user decided on them, so they aren't shown again. */
     suspend fun settle(ids: Collection<String>)
 
@@ -144,14 +147,15 @@ interface MuseItems {
 }
 
 /** Whether all of [ids] are still to be decided on, as far as it's known. */
-fun MuseItems.areWaiting(ids: List<String>): Boolean =
+private fun MuseItems.areWaiting(ids: List<String>): Boolean =
     items.value?.mapTo(HashSet()) { it.id }?.containsAll(ids) ?: true
 
 /** To settle [ids] once entries from them are saved, and to bring them back when that's undone. */
 fun MuseItems.originOf(ids: List<String>) = SaveOrigin(
+    deciding,
     isWaiting = { areWaiting(ids) },
-    onSaved = { settle(ids) },
-    onUndone = { bringBack(ids) }
+    settle = { settle(ids) },
+    bringBack = { bringBack(ids) }
 )
 
 /**
@@ -171,6 +175,9 @@ class Mailbox internal constructor(
 
     /** For changes of the connection, which take several steps. It's taken before [turn]. */
     private val changing = Mutex()
+
+    /** It's taken before [turn]. */
+    override val deciding = Mutex()
 
     /** One at a time, or both would fetch the same. */
     private val collecting = Mutex()

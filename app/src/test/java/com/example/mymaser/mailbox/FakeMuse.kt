@@ -4,6 +4,7 @@ import com.example.mymaser.document.string
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.JsonObject
 
 /** The user's mailbox in memory, with what a test puts in it. */
@@ -24,6 +25,9 @@ internal class FakeMuse : MuseItems {
 
     /** Asking for something takes until this is completed. */
     var answer: CompletableDeferred<Unit>? = null
+
+    /** Settling something takes until this is completed. */
+    var settling: CompletableDeferred<Unit>? = null
 
     /** What happens elsewhere while something is settled, once. */
     var meanwhile: (suspend () -> Unit)? = null
@@ -62,7 +66,10 @@ internal class FakeMuse : MuseItems {
         }
     }
 
+    override val deciding = Mutex()
+
     override suspend fun settle(ids: Collection<String>) {
+        settling?.await()
         settled += items.value!!.filter { it.id in ids }.associateBy { it.id }
         items.value = items.value!!.filterNot { it.id in ids }
         meanwhile?.let {

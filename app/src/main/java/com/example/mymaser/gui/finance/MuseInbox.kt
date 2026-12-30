@@ -64,6 +64,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val TAG = "MyMaserInbox"
@@ -338,7 +339,7 @@ class MuseInbox internal constructor(
         _isSaving.value = true
         runChange {
             try {
-                saveAll(ids)
+                mailbox.deciding.withLock { saveAll(ids) }
             } finally {
                 _isSaving.value = false
             }
@@ -364,7 +365,8 @@ class MuseInbox internal constructor(
         val saved = all.filter { it.second.dataVersion == store.dataVersion }
         Log.i(TAG, "Saved ${saved.size} of ${ids.size}")
         if (saved.isEmpty()) {
-            notices.post(Notice.StatementNotSaved)
+            val isDecided = ids.stillWaiting().isEmpty()
+            notices.post(if (isDecided) Notice.NoLongerWaiting else Notice.StatementNotSaved)
             return
         }
         val settled = saved.map { it.first }
@@ -378,7 +380,7 @@ class MuseInbox internal constructor(
         }
         if (saved.any { it.second.hasNoDay }) noteChange()
         val batch = SavedBatch(saved.map { it.second }, savedIn)
-        val notice = Notice.BatchSaved(saved.size, left = ids.size - saved.size)
+        val notice = Notice.BatchSaved(saved.size, left = ids.stillWaiting().size)
         val keeper = keeper
         val version = store::dataVersion
         val back = bringingBack(settled)
@@ -388,24 +390,8 @@ class MuseInbox internal constructor(
         }
     }
 
-    /**
-     * One that was opened in its review was saved in the data of version [savedIn], so it's
-     * settled. Returns its part of an undo.
-     */
-    internal fun reviewed(id: String, savedIn: Int): () -> Unit {
-        // This may be gone by the time a long one is saved.
-        val mailbox = mailbox
-        val store = store
-        changes.start {
-            mailbox.settle(listOf(id))
-            // Restored just now, so it isn't in the data and still waits.
-            if (store.dataVersion != savedIn) mailbox.bringBack(listOf(id))
-        }
-        return bringingBack(listOf(id))
-    }
-
-    /** An undo may come once this is gone, so it holds on to nothing of it. */
-    private fun bringingBack(ids: List<String>): () -> Unit {
+    /** For an undo, which may come once this is gone, so it holds on to nothing of it. */
+    internal fun bringingBack(ids: List<String>): () -> Unit {
         val changes = changes
         val mailbox = mailbox
         return { changes.start { mailbox.bringBack(ids) } }
@@ -413,12 +399,13 @@ class MuseInbox internal constructor(
 
     /** The user doesn't want those that were [shown]. */
     fun dismiss(shown: List<String>) {
-        val ids = shown.stillWaiting()
-        if (ids.isEmpty()) return
-        val back = bringingBack(ids)
         runChange {
-            mailbox.settle(ids)
-            notices.post(Notice.Dismissed(ids.size), back)
+            mailbox.deciding.withLock {
+                val ids = shown.stillWaiting()
+                if (ids.isEmpty()) return@withLock
+                mailbox.settle(ids)
+                notices.post(Notice.Dismissed(ids.size), bringingBack(ids))
+            }
         }
     }
 
@@ -463,11 +450,10 @@ class MuseInbox internal constructor(
         val ids = underReview?.ids ?: return
         closeEntries()
         val app = app
-        changes.start {
+        val notice = Notice.EntriesSaved(entries.size)
+        changes.save(entries, notices, notice, origin = mailbox.originOf(ids)) {
             app.rememberNameAliases(aliasesFrom(entries, app.nameAliasesFlow().first()))
         }
-        val notice = Notice.EntriesSaved(entries.size)
-        changes.save(entries, notices, notice, origin = mailbox.originOf(ids))
     }
 
     // What Muse is asked for.

@@ -76,7 +76,7 @@ import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.mailbox.Mailbox
 import com.example.mymaser.mailbox.MuseItems
-import com.example.mymaser.mailbox.areWaiting
+import com.example.mymaser.mailbox.originOf
 import com.example.mymaser.preferences.MaserBasis
 import com.example.mymaser.preferences.SettingsKeys
 import com.example.mymaser.preferences.aiEnabledFlow
@@ -269,7 +269,7 @@ class FinanceViewModel internal constructor(
         app,
         store,
         viewModelScope,
-        isWaiting = { mailbox.areWaiting(listOf(it)) },
+        originOf = { mailbox.originOf(listOf(it)) },
         runChange = ::runChange
     )
 
@@ -383,7 +383,7 @@ class FinanceViewModel internal constructor(
         // From the inbox, the rest of it is what's next.
         val isLoan = saved is SavedLoans && !saved.areOwned && result.itemId == null
         if (isLoan && importer.state.value == StatementImport.Idle) _openLoans.value = true
-        val bringBack = result.itemId?.let { inbox.reviewed(it, saved.dataVersion) }
+        val bringBack = result.itemId?.let { inbox.bringingBack(listOf(it)) }
         val keeper = keeper
         val version = store::dataVersion
         notices.post(notice) {

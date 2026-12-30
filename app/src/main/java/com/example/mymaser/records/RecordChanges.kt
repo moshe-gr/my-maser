@@ -21,7 +21,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 
 /** Stores all that's done in it, or none; a transaction of the database in the app. */
 interface AllOrNone {
@@ -38,9 +37,6 @@ class RecordChanges internal constructor(
     private val percentage: suspend () -> Float,
     private val names: NameMemory
 ) {
-    /** Held from looking whether something still waits until it's settled, so it's added once. */
-    internal val settling = Mutex()
-
     /**
      * Runs [change] to its end even if the screen it was made on is closed meanwhile. An undo may
      * also be asked for once that screen is gone, so it has to be started here too.

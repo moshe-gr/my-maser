@@ -476,10 +476,19 @@ class ImportViewModel internal constructor(
     fun saveReview(entries: List<NewEntry>): List<ForFinances> {
         val review = _state.value as? ImportState.Review ?: return emptyList()
         val origin = museItem?.let { muse.originOf(listOf(it)) }
-        changes.save(entries, notices, Notice.EntriesSaved(entries.size), review.emailIds, origin)
+        val app = app
+        val lessons = entries.mapNotNull { it.lesson }
+        changes.save(
+            entries,
+            notices,
+            Notice.EntriesSaved(entries.size),
+            review.emailIds,
+            origin
+        ) {
+            app.rememberNameAliases(aliasesFrom(entries, app.nameAliasesFlow().first()))
+            if (lessons.isNotEmpty()) app.updateLearnedLayouts { it.after(lessons) }
+        }
         museItem = null
-        runChange { app.rememberNameAliases(aliasesFrom(entries, app.nameAliasesFlow().first())) }
-        learn(entries.mapNotNull { it.lesson })
         return closeReview()
     }
 
