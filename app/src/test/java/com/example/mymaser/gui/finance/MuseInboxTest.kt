@@ -36,11 +36,15 @@ import com.example.mymaser.onOneThread
 import com.example.mymaser.records.FakeRecords
 import com.example.mymaser.records.Notice
 import com.example.mymaser.records.Notices
+import com.example.mymaser.records.SaveOrigin
+import com.example.mymaser.records.save
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -309,6 +313,29 @@ class MuseInboxTest {
         assertEquals(Notice.NoLongerWaiting, awaitNotice().notice)
         assertEquals(emptyList<Any>(), records.entries)
         assertEquals(entries.drop(1), muse.items.value!!.map { it.id })
+    }
+
+    @Test
+    fun `entries saved in two windows at the same moment are added once`() = onOneThread { scope ->
+        val changes = records.changes(scope)
+        val settling = CompletableDeferred<Unit>()
+        var waits = true
+        val origin = SaveOrigin(
+            isWaiting = { waits },
+            onSaved = {
+                settling.await()
+                waits = false
+            },
+            onUndone = {}
+        )
+        val entries = listOf(NewEntry("Charity", 36.0, "USD", isDonation = true))
+        repeat(2) { changes.save(entries, notices, Notice.EntriesSaved(1), origin = origin) }
+        // Both have begun by now.
+        yield()
+        settling.complete(Unit)
+        scope.coroutineContext.job.children.forEach { it.join() }
+        assertEquals(1, records.entries.size)
+        assertEquals(Notice.NoLongerWaiting, awaitNotice().notice)
     }
 
     @Test

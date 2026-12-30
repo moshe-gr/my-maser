@@ -6,6 +6,7 @@ import com.example.mymaser.history.NewEntry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.withLock
 
 /** Undoing what was done longer ago, after the app was closed, isn't expected any more. */
 internal const val NOTICE_KEPT_MS = 60_000L
@@ -143,12 +144,21 @@ internal fun RecordChanges.save(
     emailIds: List<String> = emptyList(),
     origin: SaveOrigin? = null
 ) = start {
-    if (origin?.isWaiting() == false) {
+    val saved = if (origin == null) {
+        addEntries(entries, emailIds)
+    } else {
+        settling.withLock {
+            if (origin.isWaiting()) {
+                addEntries(entries, emailIds).also { origin.onSaved() }
+            } else {
+                null
+            }
+        }
+    }
+    if (saved == null) {
         notices.post(Notice.NoLongerWaiting)
         return@start
     }
-    val saved = addEntries(entries, emailIds)
-    origin?.onSaved()
     notices.post(notice) {
         start {
             val kept = undoSave(saved, emailIds, entries)
