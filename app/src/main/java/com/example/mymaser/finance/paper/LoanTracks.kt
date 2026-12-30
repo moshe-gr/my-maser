@@ -1,5 +1,6 @@
 package com.example.mymaser.finance.paper
 
+import com.example.mymaser.document.UNREADABLE_CELL
 import com.example.mymaser.finance.statement.DateOrder
 import com.example.mymaser.finance.statement.MINOR_DIGITS
 import com.example.mymaser.finance.statement.datesIn
@@ -557,26 +558,27 @@ private fun Paper.tablesOfTracksBesideEachOther(order: DateOrder): Map<Int, Pair
 /**
  * What's printed of each track of a table, with what's owed as a plus, also when it's printed with a
  * minus. Another table may do otherwise, and by the sign a part of what's owed adds to it or is
- * taken off it. For a balance that can't be read the others of the table tell.
+ * taken off it. For a balance that can't be read the others of the table tell, and when they don't,
+ * a part with a minus can't be read either.
  */
 private fun List<List<Labeled<LoanField>>>.withOwedAsPlus(): List<List<Labeled<LoanField>>> {
     val signs = map { it.best(LoanField.Balance)?.let(::parseMoney)?.minor?.sign ?: 0 }
     val ofTable = signs.sum().sign
     return zip(signs) { track, sign ->
-        val isMinus = (if (sign != 0) sign else ofTable) < 0
-        track.map { it.asOwed(isMinus) }
+        track.map { it.asOwed(if (sign != 0) sign else ofTable) }
     }
 }
 
-private fun Labeled<LoanField>.asOwed(isMinus: Boolean): Labeled<LoanField> {
-    val minor = parseMoney(text)?.minor
+private fun Labeled<LoanField>.asOwed(sign: Int): Labeled<LoanField> {
+    val minor = parseMoney(text)?.minor ?: return this
+    val isPart = field in PARTS || field == LoanField.Total
     val owed = when {
-        minor == null -> null
         field == LoanField.Balance -> abs(minor)
-        isMinus && (field in PARTS || field == LoanField.Total) -> -minor
-        else -> null
+        isPart && sign < 0 -> -minor
+        isPart && sign == 0 && minor < 0 -> return copy(text = UNREADABLE_CELL)
+        else -> return this
     }
-    return if (owed == null) this else copy(text = "${BigDecimal.valueOf(owed, MINOR_DIGITS)}")
+    return copy(text = "${BigDecimal.valueOf(owed, MINOR_DIGITS)}")
 }
 
 /**

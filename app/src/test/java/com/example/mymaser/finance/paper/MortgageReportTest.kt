@@ -513,6 +513,20 @@ class MortgageReportTest {
             val read = readLoans(table("דוח יתרות משכנתא", *tables))!!
             assertEquals(listOf(430_000L, 200_000L), read.balances())
         }
+
+        // Nothing doesn't tell, and then only a plus is surely owed too.
+        fun besideNothing(added: String) = readLoans(
+            table(
+                "דוח יתרות משכנתא",
+                *byName,
+                "יתרת קרן | 400,000.00 | 0.00",
+                *byNumber,
+                "יתרת קרן | 4?0,000.00 | 0.00",
+                "הפרשי הצמדה | $added | 0.00"
+            )
+        )!!.balances()
+        assertEquals(listOf(null, 0L), besideNothing("-30,000.00"))
+        assertEquals(listOf(430_000L, 0L), besideNothing("30,000.00"))
     }
 
     @Test
