@@ -81,6 +81,9 @@ sealed interface ImportSaved {
     data object Changed : ImportSaved
 
     data object Failed : ImportSaved
+
+    /** What Muse sent was saved or dismissed in another window. Nothing was saved. */
+    data object NoLongerWaiting : ImportSaved
 }
 
 /** The [pages] of a picture, or why there are none, and the [table] the phone read off them. */
@@ -98,12 +101,14 @@ private val SENDING_STEPS = listOf(
 
 /**
  * Takes files through to the database, one after the other: reading, asking about columns when they
- * aren't known, and a review. [runChange] runs what must not stop halfway.
+ * aren't known, and a review. [isWaiting] tells whether what Muse sent as an id is still to be
+ * decided on. [runChange] runs what must not stop halfway.
  */
 class StatementImporter internal constructor(
     private val app: Application,
     private val store: FinanceData,
     scope: CoroutineScope,
+    private val isWaiting: (itemId: String) -> Boolean = { true },
     private val runChange: (suspend () -> Unit) -> Unit
 ) {
     private val unlocker by lazy { PdfBoxUnlocker(app) }
@@ -912,14 +917,18 @@ class StatementImporter internal constructor(
         shown: StatementImport = saving
     ) = runChange {
         val itemId = queue.itemId
-        val result = store.save { dao ->
-            dao.saveShown(shown, LocalDate.now(), store::dataVersion)
-                ?.let { ImportSaved.Done(it, itemId) } ?: ImportSaved.Changed
-        } ?: ImportSaved.Failed
+        val result = if (itemId != null && !isWaiting(itemId)) {
+            ImportSaved.NoLongerWaiting
+        } else {
+            store.save { dao ->
+                dao.saveShown(shown, LocalDate.now(), store::dataVersion)
+                    ?.let { ImportSaved.Done(it, itemId) } ?: ImportSaved.Changed
+            } ?: ImportSaved.Failed
+        }
         if (result is ImportSaved.Done && result.saved.hasNoDay) noteChange()
         // Everything may have been deleted meanwhile, with the import.
         if (state.value === saving) {
-            if (result is ImportSaved.Done) {
+            if (result is ImportSaved.Done || result == ImportSaved.NoLongerWaiting) {
                 next()
             } else {
                 giveBack(result == ImportSaved.Changed)

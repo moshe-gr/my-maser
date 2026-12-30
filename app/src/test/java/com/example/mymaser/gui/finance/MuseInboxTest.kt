@@ -269,7 +269,7 @@ class MuseInboxTest {
         val early = save()
         finance.restore(KNOWN)
         model.importSaved(early)
-        assertEquals(Notice.StatementNotSaved, awaitNotice().notice)
+        assertEquals(Notice.StatementChanged, awaitNotice().notice)
         assertEquals(listOf(id), muse.items.value!!.map { it.id })
 
         // While it's settled.
@@ -283,6 +283,32 @@ class MuseInboxTest {
         restored.await()
         muse.items.first { it!!.size == 1 }
         assertEquals(KNOWN, finance.stored)
+    }
+
+    @Test
+    fun `what was decided on in another window isn't saved again`() = test { model ->
+        finance.restore(KNOWN)
+        val payslip = muse.add(payslip(2))
+        model.inbox.review(payslip)
+        model.importer.state.first { it is StatementImport.PayslipReview }
+        muse.settle(listOf(payslip))
+        model.importer.savePayslip(model::importSaved)
+        val first = awaitNotice()
+        assertEquals(Notice.NoLongerWaiting, first.notice)
+        assertEquals(StatementImport.Idle, model.importer.state.value)
+        assertEquals(KNOWN, finance.stored)
+        notices.close(first)
+
+        // Of several reviewed together, one is enough: it can't be told which entries are its.
+        val entries = List(2) { muse.add(example("entries-minimal")) }
+        model.inbox.await { it.entries?.count == 2 }
+        model.inbox.reviewEntries()
+        model.inbox.entriesReview.first { it != null }
+        muse.settle(entries.take(1))
+        model.inbox.saveEntries(listOf(NewEntry("Charity", 36.0, "USD", isDonation = true)))
+        assertEquals(Notice.NoLongerWaiting, awaitNotice().notice)
+        assertEquals(emptyList<Any>(), records.entries)
+        assertEquals(entries.drop(1), muse.items.value!!.map { it.id })
     }
 
     @Test
@@ -728,7 +754,7 @@ class MuseInboxTest {
             model.inbox.await()
             muse.meanwhile = { finance.restore(KNOWN) }
             model.inbox.saveReady()
-            assertEquals(Notice.StatementNotSaved, awaitNotice().notice)
+            assertEquals(Notice.StatementChanged, awaitNotice().notice)
             assertEquals(listOf(id), muse.items.value!!.map { it.id })
             assertEquals(KNOWN, finance.stored)
         }

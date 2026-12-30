@@ -47,6 +47,9 @@ sealed interface Notice {
     data object StatementNotSaved : Notice
 
     data object StatementChanged : Notice
+
+    /** What Muse sent was saved or dismissed elsewhere, so it wasn't saved a second time. */
+    data object NoLongerWaiting : Notice
 }
 
 /** A [notice] with the way to take back what it's about, if there is one. */
@@ -121,10 +124,18 @@ class Notices internal constructor(private val now: () -> Long) {
     }
 }
 
-/** Who gave what was saved, to be told of it. Neither may hold on to a screen. */
-class SaveOrigin(val onSaved: suspend () -> Unit, val onUndone: suspend () -> Unit)
+/** Who gave what was saved, to be told of it. None of these may hold on to a screen. */
+class SaveOrigin(
+    /** Not once it was saved or dismissed, as it may be open in two windows. */
+    val isWaiting: () -> Boolean,
+    val onSaved: suspend () -> Unit,
+    val onUndone: suspend () -> Unit
+)
 
-/** Saves [entries], says so with [notice], and offers to undo it. See [RecordChanges.addEntries]. */
+/**
+ * Saves [entries], says so with [notice], and offers to undo it. Nothing is saved when its [origin]
+ * doesn't wait any more. See [RecordChanges.addEntries].
+ */
 internal fun RecordChanges.save(
     entries: List<NewEntry>,
     notices: Notices,
@@ -132,6 +143,10 @@ internal fun RecordChanges.save(
     emailIds: List<String> = emptyList(),
     origin: SaveOrigin? = null
 ) = start {
+    if (origin?.isWaiting() == false) {
+        notices.post(Notice.NoLongerWaiting)
+        return@start
+    }
     val saved = addEntries(entries, emailIds)
     origin?.onSaved()
     notices.post(notice) {

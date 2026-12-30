@@ -143,8 +143,13 @@ interface MuseItems {
     suspend fun cancel(request: MuseRequest): MailboxProblem?
 }
 
+/** Whether all of [ids] are still to be decided on, as far as it's known. */
+fun MuseItems.areWaiting(ids: List<String>): Boolean =
+    items.value?.mapTo(HashSet()) { it.id }?.containsAll(ids) ?: true
+
 /** To settle [ids] once entries from them are saved, and to bring them back when that's undone. */
 fun MuseItems.originOf(ids: List<String>) = SaveOrigin(
+    isWaiting = { areWaiting(ids) },
     onSaved = { settle(ids) },
     onUndone = { bringBack(ids) }
 )

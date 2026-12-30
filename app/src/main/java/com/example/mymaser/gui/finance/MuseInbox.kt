@@ -373,7 +373,7 @@ class MuseInbox internal constructor(
         if (store.dataVersion != savedIn) {
             // Restored just now, so they aren't in the data and still wait.
             mailbox.bringBack(settled)
-            notices.post(Notice.StatementNotSaved)
+            notices.post(Notice.StatementChanged)
             return
         }
         if (saved.any { it.second.hasNoDay }) noteChange()

@@ -1456,6 +1456,7 @@
     <string name="notify_mailbox_text">פתח את האפליקציה כדי לעבור על מה שהגיע.</string>
     <string name="inbox_title">מ־Muse</string>
     <string name="inbox_empty">אין כרגע דבר מ־Muse.</string>
+    <string name="inbox_no_longer_waiting">לא נשמר דבר. זה כבר נשמר או הוסר בחלון אחר.</string>
     <string name="inbox_not_connected">Muse לא מחובר.</string>
     <string name="inbox_ready_hint">מוכן פירושו שהסכומים מסתדרים, שום דבר לא נראה כפול, וזה שייך לחשבון, מעסיק, הלוואה או חיסכון שכבר קיימים אצלך.</string>
     <string name="inbox_ready">מוכן</string>

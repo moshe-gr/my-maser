@@ -76,6 +76,7 @@ import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.mailbox.Mailbox
 import com.example.mymaser.mailbox.MuseItems
+import com.example.mymaser.mailbox.areWaiting
 import com.example.mymaser.preferences.MaserBasis
 import com.example.mymaser.preferences.SettingsKeys
 import com.example.mymaser.preferences.aiEnabledFlow
@@ -264,7 +265,13 @@ class FinanceViewModel internal constructor(
         .stateIn(viewModelScope, WhileShown, null)
 
     /** The statements being imported. */
-    val importer = StatementImporter(app, store, viewModelScope, ::runChange)
+    val importer = StatementImporter(
+        app,
+        store,
+        viewModelScope,
+        isWaiting = { mailbox.areWaiting(listOf(it)) },
+        runChange = ::runChange
+    )
 
     /** What Muse sent. */
     val inbox = MuseInbox(
@@ -351,11 +358,13 @@ class FinanceViewModel internal constructor(
 
         ImportSaved.Failed -> notices.post(Notice.StatementNotSaved)
 
+        ImportSaved.NoLongerWaiting -> notices.post(Notice.NoLongerWaiting)
+
         is ImportSaved.Done -> if (result.saved.dataVersion == store.dataVersion) {
             saidAsSaved(result)
         } else {
             // A backup restored since, in another window, took its place.
-            notices.post(Notice.StatementNotSaved)
+            notices.post(Notice.StatementChanged)
         }
     }
 

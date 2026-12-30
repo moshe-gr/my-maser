@@ -1386,6 +1386,7 @@
     <string name="notify_mailbox_text">Open the app to review what came.</string>
     <string name="inbox_title">From Muse</string>
     <string name="inbox_empty">Nothing from Muse is waiting.</string>
+    <string name="inbox_no_longer_waiting">Nothing was saved. This was already saved or dismissed in another window.</string>
     <string name="inbox_not_connected">Muse isn\'t connected.</string>
     <string name="inbox_ready_hint">Ready means that it adds up, nothing looks repeated, and it\'s of an account, employer, loan or savings you already have.</string>
     <string name="inbox_ready">Ready</string>

@@ -98,4 +98,6 @@ private fun Notice.words(resources: Resources): String = when (this) {
     Notice.StatementNotSaved -> resources.getString(R.string.finance_not_saved)
 
     Notice.StatementChanged -> resources.getString(R.string.finance_changed_meanwhile)
+
+    Notice.NoLongerWaiting -> resources.getString(R.string.inbox_no_longer_waiting)
 }
