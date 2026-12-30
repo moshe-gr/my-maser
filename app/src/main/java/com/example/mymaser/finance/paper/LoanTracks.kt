@@ -9,6 +9,7 @@ import com.example.mymaser.finance.statement.readDate
 import java.math.BigDecimal
 import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.sign
 
 /** The loans of a paper's tables, and what it says they come to. */
 internal class Tracks(
@@ -554,21 +555,28 @@ private fun Paper.tablesOfTracksBesideEachOther(order: DateOrder): Map<Int, Pair
     }
 
 /**
- * With what's owed as a plus, also when it's printed with a minus. Another table may do otherwise,
- * and by the sign a part of what's owed adds to it or is taken off it.
+ * What's printed of each track of a table, with what's owed as a plus, also when it's printed with a
+ * minus. Another table may do otherwise, and by the sign a part of what's owed adds to it or is
+ * taken off it. For a balance that can't be read the others of the table tell.
  */
-private fun List<Labeled<LoanField>>.withOwedAsPlus(): List<Labeled<LoanField>> {
-    val balance = best(LoanField.Balance)?.let(::parseMoney)?.minor ?: return this
-    return map { one ->
-        val minor = parseMoney(one.text)?.minor
-        val owed = when {
-            minor == null -> null
-            one.field == LoanField.Balance -> abs(minor)
-            balance < 0 && (one.field in PARTS || one.field == LoanField.Total) -> -minor
-            else -> null
-        }
-        if (owed == null) one else one.copy(text = "${BigDecimal.valueOf(owed, MINOR_DIGITS)}")
+private fun List<List<Labeled<LoanField>>>.withOwedAsPlus(): List<List<Labeled<LoanField>>> {
+    val signs = map { it.best(LoanField.Balance)?.let(::parseMoney)?.minor?.sign ?: 0 }
+    val ofTable = signs.sum().sign
+    return zip(signs) { track, sign ->
+        val isMinus = (if (sign != 0) sign else ofTable) < 0
+        track.map { it.asOwed(isMinus) }
     }
+}
+
+private fun Labeled<LoanField>.asOwed(isMinus: Boolean): Labeled<LoanField> {
+    val minor = parseMoney(text)?.minor
+    val owed = when {
+        minor == null -> null
+        field == LoanField.Balance -> abs(minor)
+        isMinus && (field in PARTS || field == LoanField.Total) -> -minor
+        else -> null
+    }
+    return if (owed == null) this else copy(text = "${BigDecimal.valueOf(owed, MINOR_DIGITS)}")
 }
 
 /**
@@ -576,11 +584,10 @@ private fun List<Labeled<LoanField>>.withOwedAsPlus(): List<Labeled<LoanField>> 
  * balance that can't be read is known.
  */
 private class SideTrack(
-    printed: List<Labeled<LoanField>>,
+    private val found: List<Labeled<LoanField>>,
     private val unread: Int?,
     private val order: DateOrder
 ) {
-    private val found = printed.withOwedAsPlus()
     private val balances = found.filter { it.field == LoanField.Balance }.sortedBy { it.rank }
     val hasBalance = unread != null || balances.isNotEmpty()
 
@@ -717,8 +724,9 @@ private fun Paper.tracksBesideEachOther(at: Int, rows: Int, order: DateOrder): S
             }
         }
     }
+    val owed = found.withOwedAsPlus()
     val [totals, tracks] = names.indices
-        .map { names[it] to SideTrack(found[it], unread[it], order) }
+        .map { names[it] to SideTrack(owed[it], unread[it], order) }
         .partition { [name, _] -> name.isTotalTitle() }
     if (tracks.size < MIN_SIDE_TRACKS || tracks.any { [_, one] -> !one.hasBalance }) return null
     // In Hebrew the first track is the one on the right.

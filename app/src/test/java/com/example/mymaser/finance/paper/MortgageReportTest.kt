@@ -502,6 +502,17 @@ class MortgageReportTest {
                 assertFalse(read.hasOtherBalances)
             }
         }
+        // For a balance that can't be read, the others of its table tell.
+        val unread = "יתרת קרן | -4?0,000.00 | -200,000.00"
+        val added = "הפרשי הצמדה | -30,000.00 | 0.00"
+        listOf(
+            arrayOf(*byName, minus, *byNumber, unread, added),
+            arrayOf(*byName, plus, *byNumber, unread, added),
+            arrayOf(*byNumber, unread, added, *byName, plus)
+        ).forEach { tables ->
+            val read = readLoans(table("דוח יתרות משכנתא", *tables))!!
+            assertEquals(listOf(430_000L, 200_000L), read.balances())
+        }
     }
 
     @Test
