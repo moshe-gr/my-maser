@@ -558,11 +558,14 @@ private fun Paper.tablesOfTracksBesideEachOther(order: DateOrder): Map<Int, Pair
 /**
  * What's printed of each track of a table, with what's owed as a plus, also when it's printed with a
  * minus. Another table may do otherwise, and by the sign a part of what's owed adds to it or is
- * taken off it. For a balance that can't be read the others of the table tell, and when they don't,
- * a part with a minus can't be read either.
+ * taken off it. For a balance that can't be read its total tells, or the others of the table. When
+ * they don't, what an index added can't be read either if it has a minus.
  */
 private fun List<List<Labeled<LoanField>>>.withOwedAsPlus(): List<List<Labeled<LoanField>>> {
-    val signs = map { it.best(LoanField.Balance)?.let(::parseMoney)?.minor?.sign ?: 0 }
+    fun signOf(track: List<Labeled<LoanField>>) = listOf(LoanField.Balance, LoanField.Total)
+        .mapNotNull { field -> track.best(field)?.let(::parseMoney)?.minor?.sign }
+        .firstOrNull { it != 0 } ?: 0
+    val signs = map(::signOf)
     val ofTable = signs.sum().sign
     return zip(signs) { track, sign ->
         track.map { it.asOwed(if (sign != 0) sign else ofTable) }
@@ -574,8 +577,13 @@ private fun Labeled<LoanField>.asOwed(sign: Int): Labeled<LoanField> {
     val isPart = field in PARTS || field == LoanField.Total
     val owed = when {
         field == LoanField.Balance -> abs(minor)
+
         isPart && sign < 0 -> -minor
-        isPart && sign == 0 && minor < 0 -> return copy(text = UNREADABLE_CELL)
+
+        // Only this one counts without a total that it adds up to.
+        field == LoanField.LinkageAmount && sign == 0 && minor < 0 ->
+            return copy(text = UNREADABLE_CELL)
+
         else -> return this
     }
     return copy(text = "${BigDecimal.valueOf(owed, MINOR_DIGITS)}")

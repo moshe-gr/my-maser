@@ -515,18 +515,27 @@ class MortgageReportTest {
         }
 
         // Nothing doesn't tell, and then only a plus is surely owed too.
-        fun besideNothing(added: String) = readLoans(
+        fun besideNothing(vararg more: String) = readLoans(
             table(
                 "דוח יתרות משכנתא",
                 *byName,
                 "יתרת קרן | 400,000.00 | 0.00",
                 *byNumber,
                 "יתרת קרן | 4?0,000.00 | 0.00",
-                "הפרשי הצמדה | $added | 0.00"
+                *more
             )
         )!!.balances()
-        assertEquals(listOf(null, 0L), besideNothing("-30,000.00"))
-        assertEquals(listOf(430_000L, 0L), besideNothing("30,000.00"))
+        assertEquals(listOf(null, 0L), besideNothing(added))
+        assertEquals(listOf(430_000L, 0L), besideNothing("הפרשי הצמדה | 30,000.00 | 0.00"))
+        // A total does too.
+        listOf(
+            arrayOf(added, "סה\"כ | -430,000.00 | 0.00") to 430_000L,
+            arrayOf(added, "סה\"כ | 370,000.00 | 0.00") to 370_000L,
+            arrayOf("עמלת פירעון מוקדם | -500.00 | 0.00", "סה\"כ | -400,500.00 | 0.00") to 400_500L,
+            arrayOf("עמלת פירעון מוקדם | -500.00 | 0.00", "סה\"כ | 399,500.00 | 0.00") to 399_500L
+        ).forEach { [more, owed] ->
+            assertEquals(listOf(owed, 0L), besideNothing(*more))
+        }
     }
 
     @Test
