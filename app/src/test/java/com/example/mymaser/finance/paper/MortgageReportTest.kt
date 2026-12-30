@@ -452,6 +452,59 @@ class MortgageReportTest {
     }
 
     @Test
+    fun `beside a balance of all that's owed, the principal alone isn't it`() {
+        val principal = "יתרת קרן | 400,000.00 | 200,000.00"
+        val all = "יתרה | 430,000.00 | 200,000.00"
+        val rates = "ריבית | 4.25% | 5.5%"
+        val byName = "מסלול | קבועה צמודה | פריים"
+        val byNumber = "מספר הלוואה | 11-221111 | 11-222222"
+        listOf(
+            arrayOf(byName, all, rates, byNumber, principal, rates),
+            arrayOf(byName, principal, rates, byNumber, all, rates),
+            arrayOf(byName, principal, all, rates),
+            arrayOf(
+                "מסלול | יתרת קרן | יתרה | ריבית",
+                "קבועה צמודה | 400,000.00 | 430,000.00 | 4.25%",
+                "פריים | 200,000.00 | 200,000.00 | 5.5%"
+            )
+        ).forEach { tables ->
+            read("דוח יתרות משכנתא", *tables) { read ->
+                assertEquals(listOf(430_000L, 200_000L), read.balances())
+                assertFalse(read.hasOtherBalances)
+            }
+        }
+
+        fun list(balance: String) = arrayOf(
+            "דוח יתרות משכנתא",
+            "יתרה | $balance",
+            "יתרת קרן | 400,000.00",
+            "שיעור ריבית | 4%"
+        )
+        read(*list("430,000.00")) { assertEquals(listOf(430_000L), it.balances()) }
+        // It may be of the account that the loan is paid from.
+        read(*list("5,000.00")) { assertEquals(listOf(400_000L), it.balances()) }
+    }
+
+    @Test
+    fun `what an index added keeps the sign of its own table`() {
+        val byName = arrayOf("מסלול | קבועה צמודה | פריים", "ריבית | 4.25% | 5.5%")
+        val byNumber = arrayOf("מספר הלוואה | 11-221111 | 11-222222", "ריבית | 4.25% | 5.5%")
+        val plus = "יתרת קרן | 400,000.00 | 200,000.00"
+        val minus = "יתרת קרן | -400,000.00 | -200,000.00"
+        listOf(
+            arrayOf(*byName, minus, *byNumber, plus, "הפרשי הצמדה | 30,000.00 | 0.00"),
+            arrayOf(*byName, plus, "הפרשי הצמדה | 30,000.00 | 0.00", *byNumber, minus),
+            arrayOf(*byName, plus, *byNumber, minus, "הפרשי הצמדה | -30,000.00 | 0.00"),
+            arrayOf(*byName, minus, "הפרשי הצמדה | -30,000.00 | 0.00", *byNumber, plus)
+        ).forEach { tables ->
+            read("דוח יתרות משכנתא", *tables) { read ->
+                assertEquals(listOf(430_000L, 200_000L), read.balances())
+                assertFalse(read.hasOtherBalances)
+            }
+        }
+    }
+
+    @Test
     fun `a balance that can't be read doesn't make loans of other rates the same`() {
         fun byNumber(rate: String) = arrayOf(
             "מספר הלוואה | 11-221111 | 11-222222",

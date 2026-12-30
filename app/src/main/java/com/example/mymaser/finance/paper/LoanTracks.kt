@@ -1,10 +1,12 @@
 package com.example.mymaser.finance.paper
 
 import com.example.mymaser.finance.statement.DateOrder
+import com.example.mymaser.finance.statement.MINOR_DIGITS
 import com.example.mymaser.finance.statement.datesIn
 import com.example.mymaser.finance.statement.mayBeTransaction
 import com.example.mymaser.finance.statement.parseMoney
 import com.example.mymaser.finance.statement.readDate
+import java.math.BigDecimal
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -515,9 +517,6 @@ private fun totalOf(tables: List<TrackTable>, joined: JoinedTracks, printed: Lis
 private const val MIN_SIDE_LINES = 2
 private const val MIN_SIDE_TRACKS = 2
 
-/** One part in so many of what's owed may be interest and what an index added. */
-private const val ADDED_WITHIN = 4
-
 /** In points, on a printed page: how far a value may be from the name of its track. */
 private const val MAX_SIDE_DISTANCE = 20f
 
@@ -555,14 +554,33 @@ private fun Paper.tablesOfTracksBesideEachOther(order: DateOrder): Map<Int, Pair
     }
 
 /**
+ * With what's owed as a plus, also when it's printed with a minus. Another table may do otherwise,
+ * and by the sign a part of what's owed adds to it or is taken off it.
+ */
+private fun List<Labeled<LoanField>>.withOwedAsPlus(): List<Labeled<LoanField>> {
+    val balance = best(LoanField.Balance)?.let(::parseMoney)?.minor ?: return this
+    return map { one ->
+        val minor = parseMoney(one.text)?.minor
+        val owed = when {
+            minor == null -> null
+            one.field == LoanField.Balance -> abs(minor)
+            balance < 0 && (one.field in PARTS || one.field == LoanField.Total) -> -minor
+            else -> null
+        }
+        if (owed == null) one else one.copy(text = "${BigDecimal.valueOf(owed, MINOR_DIGITS)}")
+    }
+}
+
+/**
  * A track that's beside others, by all that's printed of it. [unread] is how well the label of a
  * balance that can't be read is known.
  */
 private class SideTrack(
-    private val found: List<Labeled<LoanField>>,
+    printed: List<Labeled<LoanField>>,
     private val unread: Int?,
     private val order: DateOrder
 ) {
+    private val found = printed.withOwedAsPlus()
     private val balances = found.filter { it.field == LoanField.Balance }.sortedBy { it.rank }
     val hasBalance = unread != null || balances.isNotEmpty()
 
@@ -591,7 +609,7 @@ private class SideTrack(
         val [all, principal] = listOf(inAll to other.ofPrincipal, other.inAll to ofPrincipal)
             .firstOrNull { [one, two] -> one != null && two != null } ?: return null
         if (all == null || principal == null) return null
-        return abs(all - principal) <= maxOf(all, principal) / ADDED_WITHIN
+        return isAboutAsMuch(all, principal)
     }
 
     /** What an index added may be printed with the one and what it was added to with the other. */

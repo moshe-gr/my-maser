@@ -162,12 +162,15 @@ private val LOAN_BALANCES = labels(
     payoff balance, loan balance, mortgage balance, outstanding balance, remaining balance,
     balance outstanding
     """
-) + PRINCIPAL_BALANCES
-private val BALANCES = LOAN_BALANCES + labels(
+)
+private val ANY_BALANCES = labels(
     """
     יתרה משוערכת, יתרה, היתרה, יתרה נוכחית, balance, current balance
     """
 )
+
+/** Beside any other balance, the principal isn't all that's owed. */
+private val BALANCES = LOAN_BALANCES + ANY_BALANCES + PRINCIPAL_BALANCES
 private val RATES = labels(
     """
     ריבית, שיעור ריבית, שיעור הריבית, ריבית שנתית, ריבית נומינלית, ריבית נומינלית שנתית,
@@ -327,6 +330,7 @@ private fun ranksOf(labels: List<String>): Set<Int> =
     labels.mapNotNull { LOAN_LABELS.find(it)?.index }.toSet()
 
 private val PRINCIPAL_RANKS = ranksOf(PRINCIPAL_BALANCES)
+private val ANY_BALANCE_RANKS = ranksOf(ANY_BALANCES)
 private val MORTGAGE_NUMBER_RANKS = ranksOf(MORTGAGE_NUMBERS)
 
 /** Whether the balance of [rank] is of the principal alone. */
@@ -983,6 +987,23 @@ internal fun loanOf(found: List<LabeledLoan>, order: DateOrder): ReadLoan {
     )
 }
 
+/** One part in so many of what's owed may be interest and what an index added. */
+private const val ADDED_WITHIN = 4
+
+/** Whether one of them may be the principal of what's owed in all, which is the other. */
+internal fun isAboutAsMuch(one: Long, other: Long): Boolean =
+    abs(one - other) <= maxOf(one, other) / ADDED_WITHIN
+
+/** In a list, a balance far from the principal that doesn't say what it's of may be an account's. */
+private fun List<LabeledLoan>.withoutAccounts(): List<LabeledLoan> {
+    fun amount(one: LabeledLoan) = parseMoney(one.text)?.minor?.let(::abs)
+    val balances = filter { it.field == LoanField.Balance }
+    val principal = balances.firstOrNull { isOfPrincipal(it.rank) }?.let(::amount) ?: return this
+    return this - balances.filter { one ->
+        one.rank in ANY_BALANCE_RANKS && amount(one)?.let { isAboutAsMuch(it, principal) } != true
+    }.toSet()
+}
+
 private val TOTAL_LINE =
     Regex("^(?:סה[\"״”'׳]{0,2}כ|סך הכל|סך הכול|total)(?!\\p{L})", RegexOption.IGNORE_CASE)
 
@@ -1195,7 +1216,7 @@ internal fun Paper.loansWith(payments: FoundSchedule?): ReadLoans? {
             loanOf(found, order).copy(balance = null, principal = null, schedule = schedule)
         )
 
-        else -> blocks(found).map { loanOf(it, order) }.filter { it.isEnough }
+        else -> blocks(found).map { loanOf(it.withoutAccounts(), order) }.filter { it.isEnough }
     }
     if (loans.isEmpty()) return null
     val isLinked = payments?.isLinked == true ||
