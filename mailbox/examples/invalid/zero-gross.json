@@ -1,0 +1,16 @@
+{
+  "document": {
+    "type": "payslip",
+    "employer": "Example Ltd",
+    "month": "2026-11",
+    "currency": "ILS",
+    "gross": "0.00",
+    "net": "8000"
+  },
+  "problems": [
+    {
+      "at": "gross",
+      "code": "must-be-positive"
+    }
+  ]
+}

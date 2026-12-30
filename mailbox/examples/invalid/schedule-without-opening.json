@@ -1,0 +1,24 @@
+{
+  "document": {
+    "type": "loan",
+    "kind": "loan",
+    "name": "Example loan",
+    "currency": "ILS",
+    "balance": "5000",
+    "date": "2026-12-15",
+    "schedule": [
+      {
+        "payment": "100",
+        "interest": "10",
+        "balance": "4910",
+        "number": 1
+      }
+    ]
+  },
+  "problems": [
+    {
+      "at": "schedule",
+      "code": "goes-with-another"
+    }
+  ]
+}

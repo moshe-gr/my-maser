@@ -1,0 +1,8 @@
+{
+  "type": "loan",
+  "kind": "loan",
+  "name": "Example loan",
+  "currency": "ILS",
+  "balance": "5000",
+  "date": "2026-12-15"
+}

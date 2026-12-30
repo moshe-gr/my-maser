@@ -1,0 +1,16 @@
+{
+  "document": {
+    "type": "payslip",
+    "employer": "Example Ltd",
+    "month": "2026-11",
+    "currency": "BTC",
+    "gross": "10000",
+    "net": "8000"
+  },
+  "problems": [
+    {
+      "at": "currency",
+      "code": "not-allowed"
+    }
+  ]
+}

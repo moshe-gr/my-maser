@@ -1,0 +1,40 @@
+{
+  "type": "entries",
+  "entries": [
+    {
+      "kind": "income",
+      "name": "Example Ltd",
+      "amount": "8000.00",
+      "grossAmount": "10000.00",
+      "netAmount": "8000.00",
+      "currency": "ILS",
+      "date": "2026-12-01",
+      "payMonth": "2026-11",
+      "paymentMethod": "Bank transfer",
+      "extra": [
+        {
+          "label": "Payslip number",
+          "value": "11"
+        }
+      ]
+    },
+    {
+      "kind": "donation",
+      "name": "עמותה לדוגמה",
+      "amount": "180",
+      "currency": "ILS",
+      "date": "2026-12-03",
+      "taxCredit": true,
+      "receiptNumber": "R-1001",
+      "paymentMethod": "Standing order",
+      "purpose": "Food parcels",
+      "organisationNumber": "580000000",
+      "extra": [
+        {
+          "label": "Campaign",
+          "value": "Winter"
+        }
+      ]
+    }
+  ]
+}

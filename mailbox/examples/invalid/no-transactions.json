@@ -1,0 +1,15 @@
+{
+  "document": {
+    "type": "statement",
+    "kind": "card",
+    "institution": "Example Card",
+    "currency": "ILS",
+    "transactions": []
+  },
+  "problems": [
+    {
+      "at": "transactions",
+      "code": "too-few"
+    }
+  ]
+}

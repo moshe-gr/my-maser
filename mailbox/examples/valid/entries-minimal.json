@@ -1,0 +1,12 @@
+{
+  "type": "entries",
+  "entries": [
+    {
+      "kind": "donation",
+      "name": "Example Charity",
+      "amount": "18",
+      "currency": "USD",
+      "date": "2026-12-03"
+    }
+  ]
+}

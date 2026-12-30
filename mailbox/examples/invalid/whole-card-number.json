@@ -1,0 +1,22 @@
+{
+  "document": {
+    "type": "statement",
+    "kind": "card",
+    "institution": "Example Card",
+    "currency": "ILS",
+    "transactions": [
+      {
+        "date": "2026-12-01",
+        "amount": "-40.50",
+        "description": "Shop"
+      }
+    ],
+    "lastDigits": "4580000000001234"
+  },
+  "problems": [
+    {
+      "at": "lastDigits",
+      "code": "bad-format"
+    }
+  ]
+}

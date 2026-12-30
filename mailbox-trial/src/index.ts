@@ -13,7 +13,10 @@ const MAX_NOTES = 200;
 
 type Note = { at: string; what: string; count: number; bytes: number };
 
-/** What came and when, without what it said. */
+/**
+ * What came and when, without what it said. It answers the calls itself, as the real mailbox does:
+ * Cloudflare gives it more time than the Worker in front of it.
+ */
 export class TrialNotes extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -29,14 +32,43 @@ export class TrialNotes extends DurableObject<Env> {
     sql.exec("DELETE FROM note WHERE id <= (SELECT MAX(id) FROM note) - ?", MAX_NOTES);
   }
 
+  override async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    // Tells afterwards whether Muse looked for a sign-in page instead of using the key.
+    if (url.pathname.startsWith("/.well-known/oauth")) {
+      this.add("looked for OAuth", 1, 0);
+      return answer(404, { error: "This server uses a key, not OAuth." });
+    }
+    if (url.pathname !== "/mcp" && url.pathname !== "/files") {
+      return answer(404, { error: "Not found" });
+    }
+    if ((this.env.TRIAL_KEY ?? "").length < MIN_KEY_LENGTH) {
+      return answer(503, { error: `Set the TRIAL_KEY secret, of at least ${MIN_KEY_LENGTH} characters.` });
+    }
+    if (!(await hasKey(request, this.env.TRIAL_KEY))) {
+      return answer(401, { error: "Wrong or missing key" }, { "WWW-Authenticate": "Bearer" });
+    }
+    if (url.pathname === "/files") {
+      if (request.method !== "POST") return answer(405, { error: "Use POST" }, { Allow: "POST" });
+      const file = await readAtMost(request, MAX_FILE_BYTES);
+      if (file === null) return answer(413, { error: "More than 14 MB" });
+      if (file.length === 0) return answer(400, { error: "Empty" });
+      this.add("POST /files", 1, file.length);
+      return answer(200, await describeFile(file));
+    }
+    if (request.method !== "POST") return createMcpHandler(() => trialServer(this, url.origin)).fetch(request);
+    const body = await readAtMost(request, MAX_CALL_BYTES);
+    if (body === null) return answer(413, { error: "More than 20 MB" });
+    const read = new Request(request.url, { method: "POST", headers: request.headers, body });
+    return createMcpHandler(() => trialServer(this, url.origin)).fetch(read);
+  }
+
   all(): Note[] {
     return this.ctx.storage.sql
       .exec<Note>("SELECT at, what, count, bytes FROM note ORDER BY id")
       .toArray();
   }
 }
-
-const notes = (env: Env) => env.NOTES.get(env.NOTES.idFromName("trial"));
 
 async function hasKey(request: Request, key: string): Promise<boolean> {
   const given = request.headers.get("Authorization")?.replace(/^Bearer /i, "") ?? "";
@@ -83,7 +115,7 @@ const say = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
 });
 
-function trialServer(env: Env, origin: string): McpServer {
+function trialServer(notes: TrialNotes, origin: string): McpServer {
   const server = new McpServer({ name: "my-maser-trial", version: "1.0.0" });
 
   server.registerTool(
@@ -94,7 +126,7 @@ function trialServer(env: Env, origin: string): McpServer {
       annotations: { readOnlyHint: true },
     },
     async () => {
-      await notes(env).add("list_requests", 1, 0);
+      notes.add("list_requests", 1, 0);
       return say([{ id: "trial-1", types: ["payslip"], from: "2026-09", to: "2026-11", name: "Example Ltd" }]);
     },
   );
@@ -113,7 +145,7 @@ function trialServer(env: Env, origin: string): McpServer {
       const bytes = new TextEncoder().encode(JSON.stringify(documents)).length;
       const types: Record<string, number> = {};
       for (const { type } of documents) types[type] = (types[type] ?? 0) + 1;
-      await notes(env).add("submit_documents", documents.length, bytes);
+      notes.add("submit_documents", documents.length, bytes);
       return say({ arrived: documents.length, bytes, types });
     },
   );
@@ -128,7 +160,7 @@ function trialServer(env: Env, origin: string): McpServer {
     },
     async ({ base64 }) => {
       const file = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-      await notes(env).add("submit_file", 1, file.length);
+      notes.add("submit_file", 1, file.length);
       return say(await describeFile(file));
     },
   );
@@ -140,7 +172,7 @@ function trialServer(env: Env, origin: string): McpServer {
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
-    async () => say(await notes(env).all()),
+    async () => say(notes.all()),
   );
 
   return server;
@@ -150,34 +182,5 @@ const answer = (status: number, value: unknown, headers?: HeadersInit) =>
   Response.json(value, { status, headers: { "Cache-Control": "no-store", ...headers } });
 
 export default {
-  async fetch(request, env): Promise<Response> {
-    const url = new URL(request.url);
-    // Tells afterwards whether Muse looked for a sign-in page instead of using the key.
-    if (url.pathname.startsWith("/.well-known/oauth")) {
-      await notes(env).add("looked for OAuth", 1, 0);
-      return answer(404, { error: "This server uses a key, not OAuth." });
-    }
-    if (url.pathname !== "/mcp" && url.pathname !== "/files") {
-      return answer(404, { error: "Not found" });
-    }
-    if ((env.TRIAL_KEY ?? "").length < MIN_KEY_LENGTH) {
-      return answer(503, { error: `Set the TRIAL_KEY secret, of at least ${MIN_KEY_LENGTH} characters.` });
-    }
-    if (!(await hasKey(request, env.TRIAL_KEY))) {
-      return answer(401, { error: "Wrong or missing key" }, { "WWW-Authenticate": "Bearer" });
-    }
-    if (url.pathname === "/files") {
-      if (request.method !== "POST") return answer(405, { error: "Use POST" }, { Allow: "POST" });
-      const file = await readAtMost(request, MAX_FILE_BYTES);
-      if (file === null) return answer(413, { error: "More than 14 MB" });
-      if (file.length === 0) return answer(400, { error: "Empty" });
-      await notes(env).add("POST /files", 1, file.length);
-      return answer(200, await describeFile(file));
-    }
-    if (request.method !== "POST") return createMcpHandler(() => trialServer(env, url.origin)).fetch(request);
-    const body = await readAtMost(request, MAX_CALL_BYTES);
-    if (body === null) return answer(413, { error: "More than 20 MB" });
-    const read = new Request(request.url, { method: "POST", headers: request.headers, body });
-    return createMcpHandler(() => trialServer(env, url.origin)).fetch(read);
-  },
+  fetch: (request, env) => env.NOTES.get(env.NOTES.idFromName("trial")).fetch(request),
 } satisfies ExportedHandler<Env>;

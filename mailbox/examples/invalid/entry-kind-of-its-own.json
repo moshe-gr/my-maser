@@ -1,0 +1,20 @@
+{
+  "document": {
+    "type": "entries",
+    "entries": [
+      {
+        "kind": "expense",
+        "name": "Example Charity",
+        "amount": "18",
+        "currency": "USD",
+        "date": "2026-12-03"
+      }
+    ]
+  },
+  "problems": [
+    {
+      "at": "entries[0].kind",
+      "code": "not-allowed"
+    }
+  ]
+}

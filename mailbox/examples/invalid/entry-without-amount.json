@@ -1,0 +1,19 @@
+{
+  "document": {
+    "type": "entries",
+    "entries": [
+      {
+        "kind": "donation",
+        "name": "Example Charity",
+        "currency": "USD",
+        "date": "2026-12-03"
+      }
+    ]
+  },
+  "problems": [
+    {
+      "at": "entries[0].amount",
+      "code": "missing"
+    }
+  ]
+}

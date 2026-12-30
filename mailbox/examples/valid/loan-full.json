@@ -1,0 +1,54 @@
+{
+  "type": "loan",
+  "kind": "mortgage",
+  "name": "Track 1",
+  "institution": "Example Bank",
+  "mortgage": "Example mortgage",
+  "lastDigits": "4321",
+  "currency": "ILS",
+  "balance": "100000.00",
+  "date": "2026-12-15",
+  "payment": "1000.00",
+  "yearlyRate": "4.8",
+  "rateType": "prime",
+  "rateMargin": "-0.7",
+  "linked": true,
+  "linkedTo": "Prime rate",
+  "borrowed": "120000.00",
+  "paidBack": "150000.00",
+  "paymentCount": 150,
+  "paymentsLeft": 120,
+  "monthsBetweenPayments": 1,
+  "firstDate": "2024-07-01",
+  "lastDate": "2036-12-01",
+  "nextRateDate": "2027-01-01",
+  "arrears": "0",
+  "earlyRepaymentFee": "250.00",
+  "scheduleOpening": "100000.00",
+  "schedule": [
+    {
+      "number": 31,
+      "date": "2027-01-01",
+      "payment": "1000.00",
+      "principal": "600.00",
+      "interest": "400.00",
+      "indexation": "0.00",
+      "fee": "0",
+      "balance": "99400.00"
+    },
+    {
+      "number": 32,
+      "date": "2027-02-01",
+      "payment": "1000.00",
+      "principal": "602.40",
+      "interest": "397.60",
+      "balance": "98797.60"
+    }
+  ],
+  "extra": [
+    {
+      "label": "Purpose",
+      "value": "Home"
+    }
+  ]
+}
