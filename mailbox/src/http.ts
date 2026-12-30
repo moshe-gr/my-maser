@@ -17,8 +17,12 @@ export class Refusal extends Error {
   }
 }
 
-/** The body, unless it's more than [limit], whatever its headers say. */
-export async function readAtMost(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer>> {
+/** The body after [head], unless it's more than [limit] by itself, whatever its headers say. */
+export async function readAtMost(
+  request: Request,
+  limit: number,
+  head: Uint8Array = new Uint8Array(0),
+): Promise<Uint8Array<ArrayBuffer>> {
   const parts: Uint8Array[] = [];
   let size = 0;
   for await (const part of request.body ?? []) {
@@ -26,8 +30,9 @@ export async function readAtMost(request: Request, limit: number): Promise<Uint8
     if (size > limit) throw new Refusal(413, "too-big");
     parts.push(part);
   }
-  const all = new Uint8Array(size);
-  let at = 0;
+  const all = new Uint8Array(head.length + size);
+  all.set(head);
+  let at = head.length;
   for (const part of parts) {
     all.set(part, at);
     at += part.length;

@@ -87,6 +87,10 @@ fun postMailboxItems(context: Context, items: Int) = postWaiting(
     context.getString(R.string.notify_mailbox_text)
 )
 
+/** Nothing from Muse waits any more. */
+fun cancelMailboxItems(context: Context) =
+    NotificationManagerCompat.from(context).cancel(MAILBOX_NOTIFICATION_ID)
+
 /** Leads to Home, where the same is said with a way to it. */
 private fun postWaiting(context: Context, id: Int, title: String, text: String) {
     if (!canPostNotifications(context)) return

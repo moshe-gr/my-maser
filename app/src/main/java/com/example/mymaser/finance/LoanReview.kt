@@ -59,7 +59,9 @@ data class LoanDraft(
     val nextRateDay: LocalDate? = null,
     val schedule: PrintedSchedule? = null,
     /** What a bot's document says of it that the app only shows. */
-    val more: List<DocumentDetail> = emptyList()
+    val more: List<DocumentDetail> = emptyList(),
+    /** See [LoanUpdate.said]. */
+    val said: Set<String> = emptySet()
 ) {
     /** A schedule that numbers its payments and doesn't date them. */
     val needsFirstDay: Boolean get() = schedule?.payments?.any { it.day == null } == true
@@ -90,7 +92,7 @@ data class LoanDraft(
         val printed = schedule ?: return null
         val payments = printed.payments.map { one ->
             // The paper may begin later than the loan, or lack one that couldn't be read.
-            val day = one.day ?: one.number?.let { firstDay?.plusMonths(it - 1L) }
+            val day = printed.dayOf(one, firstDay)
             LoanPayment(0, day ?: return null, one.payment, one.interest, one.balance)
         }
         return LoanSchedule(
@@ -145,7 +147,8 @@ data class LoanDraft(
                 point,
                 TermsInput(payment, rate).terms,
                 details = details(lent, lastDay),
-                more = more
+                more = more,
+                said = said
             )
         }
         val plan = plan(paper) ?: return null
@@ -161,7 +164,8 @@ data class LoanDraft(
                 // Of a whole plan it's the day of the last payment.
                 lastDay.takeIf { plan.isCutShort }
             ),
-            more = more
+            more = more,
+            said = said
         )
     }
 
@@ -208,12 +212,20 @@ private fun loanFor(draft: LoanDraft, holdings: List<Holding>): Holding? {
         }
 }
 
-/** Each with the one of [holdings] it surely is of, as two tracks can't both be one loan. */
-internal fun List<LoanDraft>.matchedWith(holdings: List<Holding>): List<LoanDraft> {
+/**
+ * Each with the one of [holdings] it surely is of, as two tracks can't both be one loan. When each
+ * [comesAlone], nothing tells tracks with their mortgage's number apart but their names.
+ */
+internal fun List<LoanDraft>.matchedWith(
+    holdings: List<Holding>,
+    comesAlone: Boolean = false
+): List<LoanDraft> {
     val found = map { loanFor(it, holdings) }
     return mapIndexed { index, draft ->
         val one = found[index]
-        val isSure = one != null && (one.name == draft.name || found.count { it == one } == 1)
+        val isByNumber = found.count { it == one } == 1 &&
+            !(comesAlone && draft.kind == HoldingKind.Mortgage)
+        val isSure = one != null && (one.name == draft.name || isByNumber)
         draft.copy(target = one?.id?.takeIf { isSure })
     }
 }
@@ -228,13 +240,14 @@ private const val AGREES_WITHIN = 100
 private fun ReadLoan.isAtOdds(day: LocalDate): Boolean {
     val owed = listOfNotNull(balance ?: return false, principal)
     val payments = schedule?.payments ?: return false
+    val days = payments.map { schedule.dayOf(it, firstDay) }
     // Each with the interest until the next payment, which is more when it's for a quarter.
     val left = (listOf(schedule.opening) + payments.map { it.balance })
         .zip(payments.map { it.interest } + 0L)
-    val near = if (payments.any { it.day == null }) {
+    val near = if (null in days) {
         left
     } else {
-        val paid = payments.count { it.day != null && it.day <= day }
+        val paid = days.count { it != null && it <= day }
         left.subList(maxOf(paid - 1, 0), minOf(paid + 2, left.size))
     }
     return near.none { [balance, interest] ->

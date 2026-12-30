@@ -51,8 +51,11 @@ private val NOTHING_ELSE = Proxy.newProxyInstance(
 ) { _, method, _ -> error("Not used: ${method.name}") } as FinanceDao
 
 /** Accounts and what's in them, in memory. What's done in several steps is the real one's. */
-private class DaoInMemory(private val data: MutableStateFlow<FinanceSnapshot>) :
-    FinanceDao by NOTHING_ELSE {
+private class DaoInMemory(
+    private val data: MutableStateFlow<FinanceSnapshot>,
+    private val refuses: (FinanceSnapshot) -> Boolean,
+    private val refusesPayslip: (Payslip) -> Boolean
+) : FinanceDao by NOTHING_ELSE {
     private var lastId = 0L
 
     private val now get() = data.value
@@ -261,14 +264,23 @@ private class DaoInMemory(private val data: MutableStateFlow<FinanceSnapshot>) :
 
     override suspend fun loanState(id: Long) = super.loanState(id)
 
-    override suspend fun saveMoreOfHolding(id: Long, more: List<DocumentDetail>) =
-        super.saveMoreOfHolding(id, more)
+    override suspend fun saveMoreOfHolding(
+        id: Long,
+        more: List<DocumentDetail>,
+        said: Set<String>
+    ) = super.saveMoreOfHolding(id, more, said)
 
     override suspend fun saveLoans(
         loans: List<LoanUpdate>,
         matchedIn: Int,
         dataVersion: () -> Int
-    ) = super.saveLoans(loans, matchedIn, dataVersion)
+    ): SavedLoans? {
+        val before = now
+        val saved = super.saveLoans(loans, matchedIn, dataVersion)
+        if (!refuses(now)) return saved
+        data.value = before
+        throw SQLException()
+    }
 
     override suspend fun undoLoans(saved: SavedLoans, dataVersion: () -> Int) =
         super.undoLoans(saved, dataVersion)
@@ -311,7 +323,10 @@ private class DaoInMemory(private val data: MutableStateFlow<FinanceSnapshot>) :
         chosenIn: Int,
         more: List<DocumentDetail>?,
         dataVersion: () -> Int
-    ) = super.savePayslip(payslip, deposits, replaces, chosenIn, more, dataVersion)
+    ): SavedPayslip? {
+        if (refusesPayslip(payslip)) throw SQLException()
+        return super.savePayslip(payslip, deposits, replaces, chosenIn, more, dataVersion)
+    }
 
     override suspend fun undoPayslip(saved: SavedPayslip, dataVersion: () -> Int) =
         super.undoPayslip(saved, dataVersion)
@@ -328,7 +343,13 @@ private class DaoInMemory(private val data: MutableStateFlow<FinanceSnapshot>) :
 /** Finances in memory, open from the start. */
 internal class FakeFinance : FinanceData {
     private val data = MutableStateFlow(NO_FINANCES)
-    private val dao = DaoInMemory(data)
+
+    /** Loans and savings that break a rule of the database, so nothing of them is saved. */
+    var refuses: (FinanceSnapshot) -> Boolean = { false }
+
+    /** The same for a payslip. */
+    var refusesPayslip: (Payslip) -> Boolean = { false }
+    private val dao = DaoInMemory(data, { refuses(it) }, { refusesPayslip(it) })
 
     /** What's stored now. */
     val stored get() = data.value

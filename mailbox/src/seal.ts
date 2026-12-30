@@ -22,11 +22,12 @@ const boundTo = ({ id, batchId, at, kind }: Envelope) => utf8(["my-maser", 1, ki
 /** Throws unless it's a real point on the curve. */
 export const readPublicKey = (raw: Uint8Array<ArrayBuffer>) => crypto.subtle.importKey("raw", raw, P256, false, []);
 
+/** In its two parts, as a file is too big to have in memory once more to join them. */
 export async function seal(
   plain: Uint8Array<ArrayBuffer>,
   envelope: Envelope,
   phone: Uint8Array<ArrayBuffer>,
-): Promise<Uint8Array<ArrayBuffer>> {
+): Promise<[ownPublic: ArrayBuffer, cipher: ArrayBuffer]> {
   const own = (await crypto.subtle.generateKey(P256, false, ["deriveBits"])) as CryptoKeyPair;
   const ownPublic = new Uint8Array((await crypto.subtle.exportKey("raw", own.publicKey)) as ArrayBuffer);
   const shared = await crypto.subtle.deriveBits(
@@ -49,8 +50,5 @@ export async function seal(
     key,
     plain,
   );
-  const sealed = new Uint8Array(PUBLIC_KEY_BYTES + cipher.byteLength);
-  sealed.set(ownPublic);
-  sealed.set(new Uint8Array(cipher), PUBLIC_KEY_BYTES);
-  return sealed;
+  return [ownPublic.buffer, cipher];
 }

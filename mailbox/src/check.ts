@@ -43,7 +43,7 @@ export const HINTS: Record<ProblemCode, string> = {
   "must-be-positive": "It has to be more than zero.",
   "wrong-sign": "It has to have the same sign as amount.",
   "goes-with-another": "It needs the field that goes with it: see the format.",
-  "out-of-order": "Days have to go up, each one once.",
+  "out-of-order": "Days and payment numbers have to go up, each one once. A saving's history ends before its date.",
   "does-not-add-up":
     "opening and the transactions don't come to closing. Read them again. If that's really what's printed, put opening in extra instead.",
 };
@@ -78,8 +78,9 @@ export const TYPES = ["entries", "statement", "payslip", "loan", "saving"] as co
 const isFields = (value: unknown): value is Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Characters that don't show, or that turn the text around them. */
-const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g;
+/** Characters that don't show, which could hide a text from the user, or that turn the text around them. */
+const HIDDEN =
+  /[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u2028-\u202E\u2060-\u206F\u2800\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB\u{E0000}-\u{E0FFF}]/gu;
 const isBlank = (text: string) => text.replace(HIDDEN, "").replace(/\u00A0/g, " ").trim() === "";
 
 const patterns = new Map<string, RegExp>();
@@ -186,11 +187,13 @@ function checkTogether(document: Fields, checker: Checker): void {
       checker.add(at + (item[one] === undefined ? other : one), "goes-with-another");
     }
   };
-  const goUp = (items: Fields[], at: string) => {
+  /** Days or numbers, each after the last one, and all [before] a day if one is given. */
+  const goUp = (items: Fields[], at: string, by: "date" | "number", before?: string) => {
     items.forEach((item, index) => {
-      const before = items[index - 1]?.date as string | undefined;
-      if (before !== undefined && (item.date as string) <= before) {
-        checker.add(`${at}[${index}].date`, "out-of-order");
+      const one = item[by] as string | number;
+      const last = items[index - 1]?.[by] as string | number | undefined;
+      if ((last !== undefined && one <= last) || (before !== undefined && one >= before)) {
+        checker.add(`${at}[${index}].${by}`, "out-of-order");
       }
     });
   };
@@ -238,11 +241,11 @@ function checkTogether(document: Fields, checker: Checker): void {
       const by = hasDates ? "date" : "number";
       const lacking = schedule.findIndex((one) => one[by] === undefined);
       if (lacking >= 0) checker.add(`schedule[${lacking}].${by}`, "missing");
-      if (hasDates && lacking < 0) goUp(schedule, "schedule");
+      if (lacking < 0) goUp(schedule, "schedule", by);
       break;
     }
     case "saving":
-      goUp(list(document.history), "history");
+      goUp(list(document.history), "history", "date", document.date as string);
       break;
   }
 }

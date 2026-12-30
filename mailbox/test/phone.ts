@@ -28,6 +28,16 @@ export function call(method: string, path: string, key?: string, body?: unknown,
   );
 }
 
+/** A call whose body comes as the test sends it, and what to send it by. */
+export function slowCall(method: string, path: string, key: string) {
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const headers = { Authorization: `Bearer ${key}` };
+  const response = exports.default.fetch(new Request(URL_BASE + path, { method, headers, body: readable }));
+  const writer = writable.getWriter();
+  const send = (text: string) => writer.write(utf8(text));
+  return { response, send, end: () => writer.close() };
+}
+
 export class Phone {
   private constructor(
     private readonly keys: CryptoKeyPair,

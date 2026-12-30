@@ -1,8 +1,12 @@
 package com.example.mymaser.settings.gui
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.os.Build
 import android.os.PersistableBundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
@@ -23,14 +27,17 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -38,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.res.stringResource
@@ -47,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.gui.components.Note
@@ -57,7 +66,10 @@ import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
 import com.example.mymaser.mailbox.MailboxProblem
 import com.example.mymaser.mailbox.MailboxStatus
+import com.example.mymaser.reminders.needsNotificationPermission
 import com.example.mymaser.settings.MailboxWork
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The code is easier to copy by eye in pieces. The mailbox does without the dashes. */
@@ -65,6 +77,8 @@ private const val CODE_PIECE = 5
 
 /** `ClipDescription.EXTRA_IS_SENSITIVE`, written out as only Android 13 and on have that. */
 private const val IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+
+private val COPIED_SHOWN = 2.seconds
 
 /** What the user can do about the mailbox. */
 data class MailboxActions(
@@ -91,7 +105,12 @@ fun MailboxSetting(status: MailboxStatus?, work: MailboxWork, actions: MailboxAc
             when (current) {
                 null -> Unit
 
-                MailboxStatus.Unavailable -> Note(stringResource(R.string.mailbox_unavailable))
+                MailboxStatus.Unavailable -> {
+                    Note(stringResource(R.string.mailbox_unavailable))
+                    // It may never answer again. The mailbox can't be told without its key.
+                    Note(stringResource(R.string.mailbox_not_told))
+                    LeaveButton(work.isBusy) { actions.onDisconnect(true) }
+                }
 
                 MailboxStatus.Disconnected ->
                     Button(onClick = actions.onStart, enabled = !work.isBusy) {
@@ -111,7 +130,8 @@ fun MailboxSetting(status: MailboxStatus?, work: MailboxWork, actions: MailboxAc
             color = MaterialTheme.colorScheme.error
         )
     }
-    if (work.canLeaveAnyway) {
+    // Without the key that's all there is, and it's offered above.
+    if (work.canLeaveAnyway && status != MailboxStatus.Unavailable) {
         Note(stringResource(R.string.mailbox_not_told))
         TextButton(onClick = { actions.onDisconnect(true) }) {
             Text(stringResource(R.string.mailbox_disconnect_anyway))
@@ -134,8 +154,13 @@ private fun Setup(setupCode: String, isBusy: Boolean, actions: MailboxActions) {
         stringResource(R.string.mailbox_setup_step_cloudflare),
         style = MaterialTheme.typography.bodyMedium
     )
+    // Whatever keeps it in order here must not be copied with it, so it's the style that does.
     SelectionContainer {
-        Text(isolated(code), fontFamily = FontFamily.Monospace)
+        Text(
+            code,
+            style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+            fontFamily = FontFamily.Monospace
+        )
     }
     Buttons {
         CopyButton(R.string.mailbox_copy_code) { code }
@@ -162,6 +187,7 @@ private fun Setup(setupCode: String, isBusy: Boolean, actions: MailboxActions) {
         label = { Text(stringResource(R.string.mailbox_address)) },
         supportingText = { Text(stringResource(R.string.mailbox_address_hint)) },
         singleLine = true,
+        textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Uri,
             imeAction = ImeAction.Done
@@ -182,8 +208,15 @@ private fun Setup(setupCode: String, isBusy: Boolean, actions: MailboxActions) {
 
 @Composable
 private fun Connected(status: MailboxStatus.Connected, work: MailboxWork, actions: MailboxActions) {
-    var isLeaving by rememberSaveable { mutableStateOf(false) }
-    if (status.hasNewMuseKey) {
+    val context = LocalContext.current
+    // What Muse sends is announced with a notification; collecting works without it.
+    val notifications =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    if (status.isRefused) {
+        Problem(R.string.mailbox_problem_not_ours)
+    } else if (status.isMuseKeyUnsure) {
+        Problem(R.string.mailbox_key_unsure)
+    } else if (status.hasNewMuseKey) {
         val message = stringResource(R.string.mailbox_muse_message, status.address)
         Text(
             stringResource(R.string.mailbox_muse_step_message),
@@ -196,7 +229,15 @@ private fun Connected(status: MailboxStatus.Connected, work: MailboxWork, action
         )
         Buttons {
             CopyButton(R.string.mailbox_copy_key, isSecret = true) { actions.museKey() }
-            Button(onClick = actions.onKeyGiven, enabled = !work.isBusy) {
+            Button(
+                onClick = {
+                    actions.onKeyGiven()
+                    if (needsNotificationPermission(context)) {
+                        notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                enabled = !work.isBusy
+            ) {
                 Text(stringResource(R.string.mailbox_key_given))
             }
         }
@@ -205,14 +246,25 @@ private fun Connected(status: MailboxStatus.Connected, work: MailboxWork, action
     }
     Note(isolated(status.address))
     Buttons {
-        if (!status.hasNewMuseKey) {
+        if (!status.hasNewMuseKey || status.isMuseKeyUnsure) {
             OutlinedButton(onClick = actions.onNewKey, enabled = !work.isBusy) {
                 Text(stringResource(R.string.mailbox_new_key))
             }
         }
-        TextButton(onClick = { isLeaving = true }, enabled = !work.isBusy) {
-            Text(stringResource(R.string.gmail_disconnect))
-        }
+        LeaveButton(work.isBusy) { actions.onDisconnect(false) }
+    }
+}
+
+@Composable
+private fun Problem(@StringRes text: Int) =
+    Note(stringResource(text), color = MaterialTheme.colorScheme.error)
+
+/** Disconnects once the user has read what that deletes. */
+@Composable
+private fun LeaveButton(isBusy: Boolean, onLeave: () -> Unit) {
+    var isLeaving by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { isLeaving = true }, enabled = !isBusy) {
+        Text(stringResource(R.string.gmail_disconnect))
     }
     if (isLeaving) {
         AlertDialog(
@@ -223,7 +275,7 @@ private fun Connected(status: MailboxStatus.Connected, work: MailboxWork, action
                 TextButton(
                     onClick = {
                         isLeaving = false
-                        actions.onDisconnect(false)
+                        onLeave()
                     }
                 ) { Text(stringResource(R.string.gmail_disconnect)) }
             },
@@ -244,7 +296,10 @@ private fun Buttons(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** Copies [text]. A secret one isn't shown on the screen, by this app or by the keyboard. */
+/**
+ * Copies [text], and says so where Android doesn't. A secret one isn't shown on the screen, by this
+ * app or by the keyboard.
+ */
 @Composable
 private fun CopyButton(
     @StringRes label: Int,
@@ -253,11 +308,28 @@ private fun CopyButton(
 ) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
+    var isCopied by remember { mutableStateOf(false) }
+    LaunchedEffect(isCopied) {
+        if (isCopied) {
+            delay(COPIED_SHOWN)
+            isCopied = false
+        }
+    }
     OutlinedButton(
         onClick = {
-            scope.launch { text()?.let { clipboard.setClipEntry(clipOf(it, isSecret)) } }
+            scope.launch {
+                text()?.let {
+                    clipboard.setClipEntry(clipOf(it, isSecret))
+                    isCopied = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                }
+            }
         }
-    ) { Text(stringResource(label)) }
+    ) {
+        Text(
+            stringResource(if (isCopied) R.string.mailbox_copied else label),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        )
+    }
 }
 
 private fun clipOf(text: String, isSecret: Boolean): ClipEntry =
@@ -336,8 +408,11 @@ private fun MailboxProblem.messageRes(): Int = when (this) {
 
     MailboxProblem.NotSaved -> R.string.mailbox_problem_not_saved
 
-    // Nothing is asked for here.
-    MailboxProblem.TooManyRequests, MailboxProblem.Other -> R.string.mailbox_problem_other
+    MailboxProblem.NoKey -> R.string.mailbox_unavailable
+
+    // Nothing is asked for or collected here.
+    MailboxProblem.TooManyRequests, MailboxProblem.PhoneFull, MailboxProblem.InboxFull,
+    MailboxProblem.Other -> R.string.mailbox_problem_other
 }
 
 @ScreenPreviews

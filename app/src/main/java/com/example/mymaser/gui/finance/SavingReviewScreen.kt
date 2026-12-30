@@ -4,12 +4,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -17,11 +25,13 @@ import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.finance.SavingDraft
 import com.example.mymaser.finance.StatementImport
+import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.savingsIn
 import com.example.mymaser.gui.components.ChipRow
+import com.example.mymaser.gui.components.LabelValueRow
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.ScreenColumn
 import com.example.mymaser.gui.components.SheetTitle
@@ -30,6 +40,7 @@ import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.gui.components.surfaceCardColors
 import com.example.mymaser.gui.theme.MaserPreview
 import com.example.mymaser.gui.theme.ScreenPreviews
+import com.example.mymaser.gui.theme.tabular
 import java.time.LocalDate
 
 /** What the user does with something saved that Muse told of. */
@@ -64,8 +75,7 @@ internal fun SavingReviewScreen(
                     draft.day ?: today,
                     today
                 ) { day -> onChange { it.copy(day = day) } }
-                val days = draft.history.size
-                if (days > 0) Note(pluralStringResource(R.plurals.inbox_saving_history, days, days))
+                EarlierBalances(draft)
                 DocumentDetails(draft.more, draft.currency)
             }
         }
@@ -76,6 +86,42 @@ internal fun SavingReviewScreen(
         ) { Text(stringResource(R.string.inbox_saving_save)) }
         if (update == null) Note(stringResource(R.string.finance_loan_incomplete))
     }
+}
+
+/** The balances of other days, which are saved too. */
+@Composable
+private fun EarlierBalances(draft: SavingDraft) {
+    val days = draft.history.size
+    if (days == 0) return
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    Note(pluralStringResource(R.plurals.inbox_saving_history, days, days))
+    if (draft.target != null) Note(stringResource(R.string.inbox_saving_history_kept))
+    TextButton(onClick = { isOpen = !isOpen }) {
+        Text(
+            stringResource(
+                if (isOpen) {
+                    R.string.inbox_saving_history_hide
+                } else {
+                    R.string.inbox_saving_history_show
+                }
+            )
+        )
+    }
+    if (!isOpen) return
+    InParts(draft.history) { [_, day, amount] ->
+        LabelValueRow(
+            day.shortLabel(),
+            formatMinor(amount, draft.currency),
+            MaterialTheme.typography.bodyLarge.tabular
+        )
+    }
+}
+
+/** What the document calls it, as only the name of the one that was chosen is shown otherwise. */
+@Composable
+internal fun NamedOtherwise(name: String, target: Holding) {
+    if (name.isBlank() || name == target.name) return
+    Finding(Icons.Outlined.Info, stringResource(R.string.inbox_named, isolated(name)))
 }
 
 /** Whether it's one that's here already, as adding it again would count it twice. */
@@ -103,7 +149,10 @@ private fun SavingTarget(
             }
         }
     }
-    if (target != null) return
+    if (target != null) {
+        NamedOtherwise(draft.name, target)
+        return
+    }
     ChipRow {
         HoldingKind.entries.filter { !it.isOwed }.forEach { kind ->
             FilterChip(
@@ -134,6 +183,7 @@ private fun SavingReviewPreview() {
                     "1234",
                     balance = "250000",
                     day = LocalDate.of(2026, 12, 1),
+                    history = listOf(BalancePoint(0, LocalDate.of(2026, 11, 1), 24_500_000)),
                     more = listOf(DocumentDetail(field = "track", value = "Shares"))
                 )
             ),

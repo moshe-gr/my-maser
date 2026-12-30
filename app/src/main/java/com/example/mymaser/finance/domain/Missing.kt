@@ -3,6 +3,7 @@ package com.example.mymaser.finance.domain
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.data.Statement
+import com.example.mymaser.finance.paper.labelKey
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -38,7 +39,8 @@ sealed interface Missing {
  */
 fun missingPayslips(payslips: List<PayslipWithDeposits>, today: LocalDate): List<Missing.Payslips> {
     val latest = payslips.maxByOrNull { it.payslip.month }?.payslip ?: return emptyList()
-    val have = payslips.map { it.payslip }.filter { it.employer == latest.employer }
+    val employer = labelKey(latest.employer)
+    val have = payslips.map { it.payslip }.filter { labelKey(it.employer) == employer }
         .map { YearMonth.from(it.month) }.toSet()
     val thisMonth = YearMonth.from(today)
     val last = thisMonth.minusMonths(if (today.dayOfMonth > MID_MONTH) 1 else 2)

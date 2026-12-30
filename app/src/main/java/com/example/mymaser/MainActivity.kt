@@ -21,6 +21,7 @@ import com.example.mymaser.gui.viewmodels.ImportViewModel
 import com.example.mymaser.mailbox.Mailbox
 import com.example.mymaser.mailbox.MailboxScheduler
 import com.example.mymaser.reminders.ReminderScheduler
+import com.example.mymaser.reminders.cancelMailboxItems
 import com.example.mymaser.reminders.createNotificationChannels
 import com.example.mymaser.reminders.toDeepLink
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,11 @@ class MainActivity : AppCompatActivity() {
         }
         // One whose result never came, as when the app was closed meanwhile, would stay for good.
         lifecycleScope.launch(Dispatchers.IO) { deleteOldScans(applicationContext) }
+        lifecycleScope.launch {
+            Mailbox.getInstance(applicationContext).items.collect {
+                if (it?.isEmpty() == true) cancelMailboxItems(applicationContext)
+            }
+        }
         if (savedInstanceState == null) handleLink(intent)
         setContent {
             MaserAppTheme(onLoaded = { appearanceLoaded = true }) {

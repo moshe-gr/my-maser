@@ -14,6 +14,11 @@ export default {
     if (protocol !== "https:" && !isLocal(hostname)) return answer(403, { error: "https-only" });
     const isKnown = pathname === "/mcp" || pathname === "/files" || pathname.startsWith("/app/");
     if (!isKnown) return answer(404, { error: "not-found" });
-    return env.MAILBOX.get(env.MAILBOX.idFromName("mailbox")).fetch(request);
+    try {
+      return await env.MAILBOX.get(env.MAILBOX.idFromName("mailbox")).fetch(request);
+    } catch {
+      // Overloaded or started anew. Cloudflare's own page wouldn't tell the app that this passes.
+      return answer(503, { error: "failed" });
+    }
   },
 } satisfies ExportedHandler<Env>;

@@ -5,7 +5,9 @@ collects them, and you review them on your phone. It runs on Cloudflare, and nob
 
 ## Setting it up
 
-You need a free Cloudflare account and Muse. It takes about ten minutes, once.
+You need Muse, a free Cloudflare account, and a free GitHub or GitLab account. Cloudflare puts a copy of
+this folder in a repository of yours there, and builds the mailbox from it. Whoever can change that
+repository can change your mailbox, so keep it yours alone. It takes about ten minutes, once.
 
 1. In the app: **Settings → Muse → Connect Muse**. It shows a setup code. Copy it.
 2. Tap **Open Cloudflare**. Sign in, paste the code where it asks for `SETUP_CODE`, and deploy.
@@ -22,7 +24,12 @@ sends waits under **From Muse**. Nothing is saved before you say so.
 - *Muse's key may be known to someone:* tap **New key for Muse**. The old one stops working at once.
 - *A new or lost phone:* in Cloudflare open the Worker, then **Settings → Variables and Secrets**, and set
   `SETUP_CODE` to the code the new phone shows. Connecting it deletes whatever waited for the old one.
-- *You don't want it any more:* disconnect in the app, then delete the Worker in Cloudflare.
+- *You don't want it any more:* disconnect in the app, then delete the Worker in Cloudflare, and the
+  repository that was made for it.
+
+**Updating it.** Your repository is a copy, so it doesn't change when this folder does. To update it,
+replace its files with this folder's, but leave the name in its `wrangler.jsonc` as it is. Cloudflare then
+builds it again. What waits stays, and so do the keys.
 
 **Who sees what.** Meta sees all that you give Muse, and what you ask for. Cloudflare handles each document
 for a moment while it's encrypted. A bank file that you already have stays more private if you import it in
@@ -51,11 +58,11 @@ app's own check.
 ## The app's side
 
 Every call has `Authorization: Bearer <the app's key>`, but for the claim. Bytes are in base64. An error
-is `{"error": "code"}`.
+is `{"error": "code"}`: `failed` with 503 if the mailbox itself couldn't do it, so it's worth another try.
 
 | Call | Does |
 |---|---|
-| `POST /app/claim` | `{setupCode, publicKey, appKeyHash, museKeyHash}`: a P-256 point, uncompressed, and SHA-256 hashes of the keys as text |
+| `POST /app/claim` | `{setupCode, publicKey, appKeyHash, museKeyHash}`: a P-256 point, uncompressed, and SHA-256 hashes of the keys as text. The answer is `{claimed: "my-maser"}`, by which the app knows a mailbox |
 | `GET /app/waiting` | `{items: [{id, batchId, at, kind, bytes, requestId}], requests: [{id, types, from, to, name, isForFile, at, received, outcome}]}` |
 | `GET /app/items/{id}` | The sealed bytes |
 | `DELETE /app/items/{id}` | Deletes it |

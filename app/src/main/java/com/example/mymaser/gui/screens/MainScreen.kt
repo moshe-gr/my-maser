@@ -134,7 +134,12 @@ fun MainScreen(
             financeViewModel.importFiles(
                 files.map {
                     val sent = if (it.wasSent) SentToGemini.Documents else SentToGemini.Nothing
-                    StatementFile(it.file.bytes, name = null, sent = sent)
+                    StatementFile(
+                        listOf(it.file.bytes),
+                        name = null,
+                        sent = sent,
+                        itemId = it.museItem
+                    )
                 }
             )
         },

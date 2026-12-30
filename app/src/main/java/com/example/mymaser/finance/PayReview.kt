@@ -90,7 +90,7 @@ data class PayslipDraft(
         if (pay != null && paid != null && totals.deductions != null) {
             put(PayCheck.Net, abs(pay - totals.deductions - paid))
         }
-        val funds = deposits.sumOf { typedToMinor(it.employee) ?: 0L }
+        val funds = deposits.sumOf { typedToMinor(it.employee) ?: 0L } + totals.otherFunds
         val known = taxes.map(::typedToMinor)
         if (totals.taxes != null && known.all { it != null }) {
             val sum = known.sumOf { it ?: 0L }

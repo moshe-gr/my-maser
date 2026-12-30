@@ -64,7 +64,8 @@ private fun JsonObject.toNote(organisationNumber: (String) -> String): String {
             ?.let(organisationNumber)
     ) + list("extra").map { extra ->
         val label = extra.string("label").orEmpty().shown()
-        "$label: ${extraValue(label, extra.string("value").orEmpty().shown())}"
+        val value = extraValue(label, extra.string("value").orEmpty().shown())
+        "${withoutLongNumbers(label)}: $value"
     }
     return lines.joinToString("\n").take(MAX_NOTE)
 }

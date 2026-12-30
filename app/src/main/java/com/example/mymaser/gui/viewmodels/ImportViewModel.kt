@@ -64,7 +64,6 @@ import com.example.mymaser.records.Notice
 import com.example.mymaser.records.Notices
 import com.example.mymaser.records.RecordChanges
 import com.example.mymaser.records.RecordsSource
-import com.example.mymaser.records.SaveOrigin
 import com.example.mymaser.records.save
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -121,8 +120,15 @@ sealed interface ImportState {
     data class Unchecked(val count: Int) : ImportState
 }
 
-/** A document to go on with in Finances, and whether Gemini was already given it here. */
-data class ForFinances(val file: AiInput.File, val wasSent: Boolean = false)
+/**
+ * A document to go on with in Finances, and whether Gemini was already given it here. [museItem] is
+ * what Muse sent it as, while that isn't settled.
+ */
+data class ForFinances(
+    val file: AiInput.File,
+    val wasSent: Boolean = false,
+    val museItem: String? = null
+)
 
 /**
  * [count] of the documents under review are payslips, whose other details can be kept in Finances.
@@ -231,8 +237,8 @@ class ImportViewModel internal constructor(
         val payslips: List<AiInput.File>
     )
 
-    /** Of the documents on screen, if anyone asked to be told. */
-    private var origin: SaveOrigin? = null
+    /** What Muse sent the document on screen as, to be settled once anything of it is saved. */
+    private var museItem: String? = null
 
     /** Kept only while a retryable failure is on screen. */
     private var pendingRetry: Retry? = null
@@ -259,7 +265,8 @@ class ImportViewModel internal constructor(
     /** What's added to those once the next request goes out. */
     private var filesToSend: Set<AiInput.File> = emptySet()
 
-    private fun List<AiInput.File>.forFinances() = map { ForFinances(it, it in sentFiles) }
+    private fun List<AiInput.File>.forFinances() =
+        map { ForFinances(it, it in sentFiles, museItem) }
 
     /** The payslips among what was read, kept while their review is open. */
     private var payslips: List<AiInput.File> = emptyList()
@@ -304,7 +311,7 @@ class ImportViewModel internal constructor(
                 name = file?.name
             )
         }
-        origin = muse.originOf(listOf(id))
+        museItem = id
     }
 
     /** Reads a typed or spoken note offline when possible or its wording is known, else with the model. */
@@ -341,7 +348,7 @@ class ImportViewModel internal constructor(
     private fun review(prefill: Prefill, date: LocalDate) {
         val amount = prefill.amount ?: return
         clear()
-        origin = null
+        museItem = null
         job = viewModelScope.launch {
             val entry = ExtractedEntry(
                 isDonation = prefill.isDonation,
@@ -439,7 +446,7 @@ class ImportViewModel internal constructor(
         val emails = pendingEmails.value
         if (emails.isEmpty()) return
         clear()
-        origin = null
+        museItem = null
         job = viewModelScope.launch {
             val read = emails.flatMap { email ->
                 entriesFromJson(email.entriesJson).map { it to email.messageId }
@@ -468,7 +475,9 @@ class ImportViewModel internal constructor(
      */
     fun saveReview(entries: List<NewEntry>): List<ForFinances> {
         val review = _state.value as? ImportState.Review ?: return emptyList()
+        val origin = museItem?.let { muse.originOf(listOf(it)) }
         changes.save(entries, notices, Notice.EntriesSaved(entries.size), review.emailIds, origin)
+        museItem = null
         runChange { app.rememberNameAliases(aliasesFrom(entries, app.nameAliasesFlow().first())) }
         learn(entries.mapNotNull { it.lesson })
         return closeReview()
@@ -479,7 +488,7 @@ class ImportViewModel internal constructor(
 
     fun dismiss() {
         clear()
-        origin = null
+        museItem = null
         board.stop()
         _state.value = ImportState.Idle
     }
@@ -518,7 +527,7 @@ class ImportViewModel internal constructor(
         load: suspend () -> ReadDocuments
     ) {
         val offered = if (isAgain) payslips else emptyList()
-        if (!isAgain) origin = null
+        if (!isAgain) museItem = null
         val sentBefore = if (isAgain) sentFiles else emptySet()
         val sent = board.progress.value?.sent?.takeIf { isAgain } ?: SentToGemini.Nothing
         clear()

@@ -63,8 +63,14 @@ data class PrintedSchedule(
     val payments: List<PrintedPayment>,
     val check: ScheduleCheck,
     /** Rows that look like payments and couldn't be read. */
-    val unread: Int
-)
+    val unread: Int,
+    /** From one number of a payment to the next, where they have no days. */
+    val monthsApart: Int = 1
+) {
+    /** When [payment] is, where [first] is the day of number 1; null when it can't be told. */
+    fun dayOf(payment: PrintedPayment, first: LocalDate?): LocalDate? = payment.day
+        ?: payment.number?.let { first?.plusMonths((it - 1L) * monthsApart) }
+}
 
 /** A loan, or one track of it, as a paper tells of it. What it doesn't say is null. */
 data class ReadLoan(

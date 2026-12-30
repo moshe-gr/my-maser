@@ -771,7 +771,8 @@
           "maximum": 12
         },
         "firstDate": {
-          "$ref": "#/$defs/date"
+          "$ref": "#/$defs/date",
+          "description": "The day of payment number 1, also when the schedule begins later."
         },
         "lastDate": {
           "$ref": "#/$defs/date"

@@ -9,7 +9,7 @@ const MAX_FILE_BYTES = 14 * 1024 * 1024;
 const MAX_APP_BYTES = 10 * 1024;
 const MAX_FILE_NAME = 200;
 
-/** A row holds 8 MB at most, and a sealed file can be more. */
+/** A row holds 8 MB at most, and a sealed file can be more. The first piece is only its key. */
 const PIECE_BYTES = 1024 * 1024;
 
 /** So that a stolen key can't fill the mailbox, or the phone. */
@@ -40,7 +40,7 @@ export type DataRequest = {
 export type OpenRequest = DataRequest & { at: number; received: number; outcome: Outcome | null };
 
 type Item = { id: string; batchId: string; at: number; kind: Kind; bytes: number; requestId: string | null };
-type Claim = { publicKey: ArrayBuffer; appKeyHash: ArrayBuffer; museKeyHash: ArrayBuffer };
+export type Claim = { publicKey: ArrayBuffer; appKeyHash: ArrayBuffer; museKeyHash: ArrayBuffer };
 
 const TABLES = `
   CREATE TABLE IF NOT EXISTS usedCode (hash BLOB PRIMARY KEY);
@@ -63,7 +63,8 @@ const DAY = /^(19|20)\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const SETUP_CODE = /^[0-9A-Z]{26}$/;
 
 const hash = (text: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-const plainCode = (code: string) => code.replace(/[\s-]/g, "").toUpperCase();
+/** Without dashes, spaces, and the marks of direction that come along when it's copied. */
+const plainCode = (code: string) => code.replace(/[^0-9A-Za-z]/g, "").toUpperCase();
 
 function fromBase64(text: unknown, size: number): Uint8Array<ArrayBuffer> {
   if (typeof text !== "string") throw new Refusal(400, "bad-body");
@@ -120,12 +121,11 @@ export class Mailbox extends DurableObject<Env> {
       const route = `${request.method} ${pathname}`;
       if (route === "POST /app/claim") return await this.claim(request);
       if (pathname.startsWith("/app/")) {
-        await this.checkKey(request, "appKeyHash");
-        return await this.answerApp(route, request);
+        return await this.answerApp(route, request, await this.checkKey(request, "appKeyHash"));
       }
-      await this.checkKey(request, "museKeyHash");
-      if (pathname === "/mcp") return await answerMuse(request, this);
-      if (route === "POST /files") return await this.takeFile(request);
+      const claim = await this.checkKey(request, "museKeyHash");
+      if (pathname === "/mcp") return await answerMuse(request, this, claim);
+      if (route === "POST /files") return await this.takeFile(request, claim);
       return answer(405, { error: "use-post" }, { Allow: "POST" });
     } catch (error) {
       if (!(error instanceof Refusal)) {
@@ -162,29 +162,37 @@ export class Mailbox extends DurableObject<Env> {
     this.sql.exec("UPDATE request SET outcome = ? WHERE id = ?", outcome, id);
   }
 
-  /** Seals [plain] and keeps it. Says why not, when the mailbox takes no more. */
+  /** What's being sealed. Files are done in turns, as many at once could take all the memory. */
+  private sealing: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Seals [plain] and keeps it, for the one whose key was right by [claim]. Says why not, when the
+   * mailbox takes no more.
+   */
   async put(
     plain: Uint8Array<ArrayBuffer>,
     kind: Kind,
     batchId: string,
     requestId: string | null,
+    claim: Claim,
   ): Promise<"mailbox-full" | "daily-limit" | null> {
     const envelope: Envelope = { id: crypto.randomUUID(), batchId, at: Date.now(), kind };
-    const phone = new Uint8Array(this.claimed()!.publicKey);
     const full = this.whyFull(plain.length);
     if (full) return full;
-    const sealed = await seal(plain, envelope, phone);
+    const turn = this.sealing.then(() => seal(plain, envelope, new Uint8Array(claim.publicKey)));
+    this.sealing = turn.catch(() => undefined);
+    const [ownPublic, cipher] = await turn;
+    const bytes = ownPublic.byteLength + cipher.byteLength;
     return this.ctx.storage.transactionSync(() => {
-      // Meanwhile others may have come, or another phone may have claimed the mailbox.
-      const now = this.claimed();
-      if (!now || !isSame(now.publicKey, phone.buffer)) throw new Refusal(401, "wrong-key");
-      const isFull = this.whyFull(sealed.length);
+      // Meanwhile others may have come.
+      this.checkStill(claim);
+      const isFull = this.whyFull(bytes);
       if (isFull) return isFull;
       const { id, at } = envelope;
-      this.sql.exec("INSERT INTO item VALUES (?, ?, ?, ?, ?, ?)", id, batchId, at, kind, sealed.length, requestId);
-      for (let number = 0; number * PIECE_BYTES < sealed.length; number++) {
-        const piece = sealed.slice(number * PIECE_BYTES, (number + 1) * PIECE_BYTES);
-        this.sql.exec("INSERT INTO piece VALUES (?, ?, ?)", id, number, piece.buffer);
+      this.sql.exec("INSERT INTO item VALUES (?, ?, ?, ?, ?, ?)", id, batchId, at, kind, bytes, requestId);
+      this.sql.exec("INSERT INTO piece VALUES (?, 0, ?)", id, ownPublic);
+      for (let from = 0, number = 1; from < cipher.byteLength; from += PIECE_BYTES, number++) {
+        this.sql.exec("INSERT INTO piece VALUES (?, ?, ?)", id, number, cipher.slice(from, from + PIECE_BYTES));
       }
       const day = Math.floor(at / DAY_MS);
       this.sql.exec("INSERT INTO day VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET items = items + 1", day);
@@ -203,41 +211,40 @@ export class Mailbox extends DurableObject<Env> {
     return (day?.items ?? 0) >= LIMITS.itemsADay ? "daily-limit" : null;
   }
 
-  /** A file's name comes before it, sealed with it: a name can say a lot too. */
+  /** A file is the body of [request]. Its name comes before it, sealed with it: a name can say a lot too. */
   async putFile(
-    file: Uint8Array<ArrayBuffer>,
+    request: Request,
     name: string,
     requestId: string | null,
+    claim: Claim,
   ): Promise<{ accepted: true; bytes: number; sha256: string }> {
-    if (file.length === 0) throw new Refusal(400, "empty");
-    if (file.length > MAX_FILE_BYTES) throw new Refusal(413, "too-big");
     if (name.length > MAX_FILE_NAME) throw new Refusal(400, "name-too-long");
-    if (requestId !== null && !this.hasRequest(requestId)) throw new Refusal(404, "no-such-request");
     const head = new TextEncoder().encode(`${JSON.stringify({ format: "my-maser-file", version: 1, name })}\n`);
-    const plain = new Uint8Array(head.length + file.length);
-    plain.set(head);
-    plain.set(file, head.length);
-    const why = await this.put(plain, "file", crypto.randomUUID(), requestId);
+    const plain = await readAtMost(request, MAX_FILE_BYTES, head);
+    const file = plain.subarray(head.length);
+    if (file.length === 0) throw new Refusal(400, "empty");
+    this.checkStill(claim);
+    if (requestId !== null && !this.hasRequest(requestId)) throw new Refusal(404, "no-such-request");
+    const sha256 = new Uint8Array(await crypto.subtle.digest("SHA-256", file)).toHex();
+    const why = await this.put(plain, "file", crypto.randomUUID(), requestId, claim);
     if (why) throw new Refusal(429, why);
     await this.wakeForExpiry();
-    const sha256 = new Uint8Array(await crypto.subtle.digest("SHA-256", file)).toHex();
     return { accepted: true, bytes: file.length, sha256 };
   }
 
-  private async takeFile(request: Request): Promise<Response> {
+  private async takeFile(request: Request, claim: Claim): Promise<Response> {
     let name: string;
     try {
       name = decodeURIComponent(request.headers.get("My-Maser-File-Name") ?? "");
     } catch {
       throw new Refusal(400, "bad-file-name");
     }
-    const file = await readAtMost(request, MAX_FILE_BYTES);
-    return answer(200, await this.putFile(file, name, request.headers.get("My-Maser-Request")));
+    return answer(200, await this.putFile(request, name, request.headers.get("My-Maser-Request"), claim));
   }
 
   // The app's side
 
-  private async answerApp(route: string, request: Request): Promise<Response> {
+  private async answerApp(route: string, request: Request, claim: Claim): Promise<Response> {
     const [place, id = ""] = route.replace("/app/", "").split("/");
     if (id !== "" && !UUID.test(id)) throw new Refusal(404, "not-found");
     switch (id === "" ? place : `${place}/id`) {
@@ -249,13 +256,14 @@ export class Mailbox extends DurableObject<Env> {
         this.deleteItem(id);
         return answer(200, {});
       case "PUT requests/id":
-        await this.ask(id, request);
+        await this.ask(id, request, claim);
         return answer(200, {});
       case "DELETE requests/id":
         this.sql.exec("DELETE FROM request WHERE id = ?", id);
         return answer(200, {});
       case "PUT muse-key": {
         const { museKeyHash } = await readFields(request);
+        this.checkStill(claim);
         this.sql.exec("UPDATE claim SET museKeyHash = ?", fromBase64(museKeyHash, 32).buffer);
         return answer(200, {});
       }
@@ -278,13 +286,15 @@ export class Mailbox extends DurableObject<Env> {
     if (numbers.length === 0) throw new Refusal(404, "not-found");
     const [item] = this.sql.exec<{ bytes: number }>("SELECT bytes FROM item WHERE id = ?", id);
     const sealed = new Uint8Array(item!.bytes);
+    let at = 0;
     for (const { number } of numbers) {
       const [piece] = this.sql.exec<{ sealed: ArrayBuffer }>(
         "SELECT sealed FROM piece WHERE itemId = ? AND number = ?",
         id,
         number,
       );
-      sealed.set(new Uint8Array(piece!.sealed), number * PIECE_BYTES);
+      sealed.set(new Uint8Array(piece!.sealed), at);
+      at += piece!.sealed.byteLength;
     }
     return answerBytes(sealed);
   }
@@ -297,8 +307,9 @@ export class Mailbox extends DurableObject<Env> {
   }
 
   /** The app names the request, so that sending it again after a lost answer doesn't ask twice. */
-  private async ask(id: string, request: Request): Promise<void> {
+  private async ask(id: string, request: Request, claim: Claim): Promise<void> {
     const asked = readRequest(id, await readFields(request));
+    this.checkStill(claim);
     if (this.hasRequest(id)) return;
     if (this.requests().length >= LIMITS.requests) throw new Refusal(429, "too-many-requests");
     this.sql.exec("INSERT INTO request VALUES (?, ?, ?, 0, NULL)", id, Date.now(), JSON.stringify(asked));
@@ -348,18 +359,35 @@ export class Mailbox extends DurableObject<Env> {
         museKeyHash.buffer,
       );
     });
-    return answer(200, {});
+    // By this the app knows that it isn't some other server, which could answer anything with 200.
+    return answer(200, { claimed: "my-maser" });
   }
 
   private claimed(): Claim | undefined {
     return this.sql.exec<Claim>("SELECT publicKey, appKeyHash, museKeyHash FROM claim").toArray()[0];
   }
 
-  private async checkKey(request: Request, whose: "appKeyHash" | "museKeyHash"): Promise<void> {
+  /** Returns the claim that the key is right by, for [checkStill]. */
+  private async checkKey(request: Request, whose: "appKeyHash" | "museKeyHash"): Promise<Claim> {
     const key = request.headers.get("Authorization")?.replace(/^Bearer +/i, "") ?? "";
     const given = await hash(key);
     const claim = this.claimed();
     if (!claim || !isSame(claim[whose], given)) throw new Refusal(401, "wrong-key");
+    return claim;
+  }
+
+  /**
+   * Refuses when a key was replaced, or another phone claimed the mailbox, since [was]. A body can
+   * take as long as its sender likes, so this comes right before anything is changed by it.
+   */
+  checkStill(was: Claim): void {
+    const now = this.claimed();
+    const isStill =
+      now !== undefined &&
+      isSame(now.publicKey, was.publicKey) &&
+      isSame(now.appKeyHash, was.appKeyHash) &&
+      isSame(now.museKeyHash, was.museKeyHash);
+    if (!isStill) throw new Refusal(401, "wrong-key");
   }
 
   // What's deleted when

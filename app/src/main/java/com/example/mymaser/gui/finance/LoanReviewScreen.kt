@@ -40,6 +40,7 @@ import com.example.mymaser.finance.LoanDraft
 import com.example.mymaser.finance.LoanTotal
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.checkOf
+import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.domain.MAX_LOAN_PAYMENTS
@@ -101,7 +102,7 @@ internal fun LoanReviewScreen(
                 loan,
                 loan.goesBy(state.kind),
                 holdings.loansIn(loan.currency),
-                state.table,
+                state,
                 isOneOfMany = state.loans.size > 1,
                 isAtOdds = state.hasOtherBalances,
                 today
@@ -274,7 +275,7 @@ private fun LoanCard(
     loan: LoanDraft,
     paper: LoanPaperKind,
     holdings: List<Holding>,
-    table: StatementTable,
+    review: StatementImport.LoanReview,
     isOneOfMany: Boolean,
     isAtOdds: Boolean,
     today: LocalDate,
@@ -291,8 +292,10 @@ private fun LoanCard(
         }
         val target = holdings.firstOrNull { it.id == loan.target }
         LoanTarget(loan, target, holdings, onChange)
+        // Of other papers, one is chosen by name among all that they tell of.
+        if (review.isData && target != null) NamedOtherwise(loan.name, target)
         if (isOneOfMany && paper == LoanPaperKind.Schedule) {
-            ScheduleFindings(loan, table, isAtOdds, today)
+            ScheduleFindings(loan, review.table, isAtOdds, today)
         }
         when (paper) {
             LoanPaperKind.Balance -> BalanceDetails(loan, target == null, today, onChange)
@@ -306,6 +309,8 @@ private fun LoanCard(
         )
         MoreDetails(loan, paper, today, onChange)
         if (paper != LoanPaperKind.Balance) PlanResult(loan, paper, today)
+        // Above it are more details already, which can be corrected.
+        DocumentDetails(loan.more, loan.currency, R.string.finance_more_list_extra)
     }
 }
 
@@ -615,7 +620,8 @@ private val sampleLoan = LoanDraft(
     balance = "412345.67",
     day = LocalDate.of(2026, 12, 1),
     payment = "2150",
-    rate = "4.25"
+    rate = "4.25",
+    more = listOf(DocumentDetail(field = "earlyRepaymentFee", value = "250.00"))
 )
 
 @Composable

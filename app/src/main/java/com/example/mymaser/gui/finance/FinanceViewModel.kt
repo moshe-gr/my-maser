@@ -156,7 +156,9 @@ class FinanceViewModel internal constructor(
     private val ensureRates: suspend (Set<String>, LocalDate) -> Unit,
     mailbox: MuseItems,
     loadFormat: () -> DocumentFormat,
-    scope: CoroutineScope
+    scope: CoroutineScope,
+    /** For what Muse sent. */
+    today: () -> LocalDate = LocalDate::now
 ) : ViewModel(scope) {
 
     val access: StateFlow<FinanceAccess?> = store.access
@@ -274,14 +276,18 @@ class FinanceViewModel internal constructor(
         keeper,
         notices,
         viewModelScope,
-        import = ::add,
+        import = { itemId, load ->
+            _openLoans.value = false
+            importer.add(itemId, load)
+        },
         noteChange = {
             app.dataStore.noteDays {
                 it[SettingsKeys.FINANCE_CHANGED_DAY] = LocalDate.now().toEpochDay()
             }
         },
         runChange = ::runChange,
-        loadFormat = loadFormat
+        loadFormat = loadFormat,
+        today = today
     )
 
     init {
@@ -508,7 +514,9 @@ class FinanceViewModel internal constructor(
 
     /** An import that waits stays, and one being saved is let finish first. */
     fun restore(backup: BackupRead.Read) = backUp {
-        if (importer.isSaving) return@backUp BackupWork.Restored(isDone = false)
+        if (importer.isSaving || inbox.isSaving.value) {
+            return@backUp BackupWork.Restored(isDone = false)
+        }
         val history = records.getAll()
         val snapshot = withContext(Dispatchers.Default) {
             withoutLostEntries(backup.snapshot, history, ZoneId.systemDefault())

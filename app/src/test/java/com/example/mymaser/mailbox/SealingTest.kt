@@ -121,9 +121,52 @@ class SealingTest {
             assertNull(it, errorCode(it.encodeToByteArray()))
         }
 
-        fun problem(code: String?) = MailboxRefusal(400, code).claimProblem()
-        assertEquals(MailboxProblem.UsedCode, problem("used-code"))
-        assertEquals(MailboxProblem.NotAMailbox, problem(null))
-        assertEquals(MailboxProblem.Other, problem("failed"))
+        fun claim(status: Int, code: String?) = MailboxRefusal(status, code).claimProblem()
+        assertEquals(MailboxProblem.UsedCode, claim(409, "used-code"))
+        assertEquals(MailboxProblem.WrongCode, claim(401, "wrong-code"))
+        assertEquals(MailboxProblem.NoSetupCode, claim(503, "no-setup-code"))
+        assertEquals(MailboxProblem.NotAMailbox, claim(404, "not-found"))
+        assertEquals(MailboxProblem.Other, claim(500, "failed"))
+
+        fun other(status: Int, code: String?) = MailboxRefusal(status, code).problem()
+        assertEquals(MailboxProblem.NotOurs, other(401, "wrong-key"))
+        assertEquals(MailboxProblem.TooManyRequests, other(429, "too-many-requests"))
+        assertEquals(MailboxProblem.Other, other(500, "failed"))
+
+        // Cloudflare's own pages have no code: some mean that it's busy, the others that it's wrong.
+        listOf(200, 400, 403, 404).forEach {
+            assertEquals(MailboxProblem.NotAMailbox, claim(it, null))
+            assertEquals(MailboxProblem.NotAMailbox, other(it, null))
+        }
+        listOf(429, 500, 503, 522).forEach {
+            assertEquals(MailboxProblem.Other, claim(it, null))
+            assertEquals(MailboxProblem.Other, other(it, null))
+        }
+    }
+
+    @Test
+    fun `an item opens as what it was sealed as`() {
+        fun opened(envelope: Envelope, sealed: ByteArray) =
+            keys.openItem(WaitingItem(envelope, sealed.size, requestId = null), sealed)
+
+        val document = opened(envelope, sealed) as OpenedItem.Document
+        assertEquals(example.string("plain"), document.bytes.decodeToString())
+
+        val example =
+            Json.parseToJsonElement(File("../mailbox/examples/sealed-file.json").readText())
+                .jsonObject
+        val sealedFile = bytes(example.string("sealed"))
+        val at = example.getValue("envelope").jsonObject
+        val ofFile = Envelope(
+            at.string("id")!!,
+            at.string("batchId")!!,
+            at.number("at")!!,
+            ItemKind.File
+        )
+        val file = opened(ofFile, sealedFile) as OpenedItem.File
+        assertEquals(example.string("name"), file.name)
+        assertEquals(example.string("content"), file.bytes.decodeToString())
+        assertEquals("application/pdf", file.mimeType)
+        assertEquals(OpenedItem.Broken, opened(ofFile.copy(kind = ItemKind.Document), sealedFile))
     }
 }

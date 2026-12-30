@@ -28,10 +28,15 @@ class Connection(
     val keys: PhoneKeys,
     val appKey: String,
     /** Kept only until the user says that Muse has it. */
-    val museKey: String?
+    val museKey: String?,
+    /** One that the mailbox was given, and never said that it has. */
+    val nextMuseKey: String? = null
 ) {
-    fun with(address: String? = this.address, museKey: String? = this.museKey): Connection =
-        Connection(address, setupCode, keys, appKey, museKey)
+    fun with(
+        address: String? = this.address,
+        museKey: String? = this.museKey,
+        nextMuseKey: String? = this.nextMuseKey
+    ): Connection = Connection(address, setupCode, keys, appKey, museKey, nextMuseKey)
 
     internal fun toJson(): String = JSONObject()
         .put("address", address)
@@ -40,6 +45,7 @@ class Connection(
         .put("publicKey", keys.publicKey.toBase64())
         .put("appKey", appKey)
         .put("museKey", museKey)
+        .put("nextMuseKey", nextMuseKey)
         .toString()
 
     companion object {
@@ -57,7 +63,8 @@ class Connection(
                 setupCode = root.getString("setupCode"),
                 keys = PhoneKeys.of(bytes("privateKey"), bytes("publicKey")),
                 appKey = root.getString("appKey"),
-                museKey = textOrNull("museKey")
+                museKey = textOrNull("museKey"),
+                nextMuseKey = textOrNull("nextMuseKey")
             )
         }
     }
@@ -75,15 +82,25 @@ internal sealed interface VaultRead {
     data object Unavailable : VaultRead
 }
 
+/** Where the [Connection] is kept, which is in memory in tests. */
+internal interface ConnectionVault {
+    fun read(): VaultRead
+
+    /** It's safely stored once this returns, or it throws. */
+    fun write(connection: Connection)
+
+    fun clear()
+}
+
 /**
  * Keeps the [Connection] in [directory], encrypted. That's a place no backup takes from, as another
  * phone needs a connection of its own.
  */
-internal class MailboxVault(directory: File, keyAlias: String = "mailbox") {
+internal class MailboxVault(directory: File, keyAlias: String = "mailbox") : ConnectionVault {
     private val key = SealedKey(File(directory, "mailbox.key"), keyAlias)
     private val file = AtomicFile(File(directory, "mailbox.connection"))
 
-    fun read(): VaultRead {
+    override fun read(): VaultRead {
         if (!file.baseFile.exists()) return VaultRead.Empty
         val secret = when (val read = key.read()) {
             is KeyRead.Found -> read.key
@@ -111,8 +128,7 @@ internal class MailboxVault(directory: File, keyAlias: String = "mailbox") {
         }
     }
 
-    /** It's safely stored once this returns, or it throws. */
-    fun write(connection: Connection) {
+    override fun write(connection: Connection) {
         val secret = when (val read = key.read()) {
             is KeyRead.Found -> read.key
             KeyRead.Missing, KeyRead.Lost -> key.create()
@@ -135,7 +151,7 @@ internal class MailboxVault(directory: File, keyAlias: String = "mailbox") {
     }
 
     /** Without the file nothing is left to open, so a keystore that doesn't answer doesn't matter. */
-    fun clear() {
+    override fun clear() {
         file.delete()
         try {
             key.destroy()

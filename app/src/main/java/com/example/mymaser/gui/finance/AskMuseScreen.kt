@@ -140,7 +140,7 @@ internal fun AskMuseScreen(missing: List<Missing>, work: AskWork, onSend: (MuseQ
             onCheckedChange = { question = question.copy(isForFile = it) }
         )
         if (question.types.isNotEmpty()) Seen(question)
-        work.problem?.let { Note(stringResource(it.messageRes())) }
+        work.problem?.let { ProblemNote(it) }
         Button(
             onClick = { onSend(question) },
             enabled = question.canBeSent && !work.isSending,
@@ -187,7 +187,11 @@ private fun Missing.toQuestion() = MuseQuestion(
 @Composable
 private fun Missing.words(): String {
     val months = listOf(from, to).map { YearMonth.from(it) }.distinct().map { it.monthYearLabel() }
-    return "${isolated(name)} · ${months.joinToString("–")}"
+    val label = when (this) {
+        is Missing.Payslips -> R.string.ask_missing_payslip
+        is Missing.Statements -> R.string.ask_missing_statement
+    }
+    return stringResource(label, "${isolated(name)} · ${months.joinToString("–")}")
 }
 
 @ScreenPreviews

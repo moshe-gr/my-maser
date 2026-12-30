@@ -114,8 +114,20 @@ class InboxTest {
             listOf(MuseRequest(id, question, 5, 2, RequestOutcome.OnlySome)),
             waiting.requests
         )
-        listOf("", "[]", "<html>", "{}", """{"items":{},"requests":[]}""").forEach {
-            assertNull(it, waitingIn(it.encodeToByteArray()))
+        val deep = "[".repeat(50_000) + "]".repeat(50_000)
+        listOf(
+            "",
+            "[]",
+            "<html>",
+            "{}",
+            """{"items":{},"requests":[]}""",
+            """{"items":$deep,"requests":[]}""",
+            """{"items":[],"requests":[[[[[[[[1]]]]]]]]}""",
+            // A reader that takes comments would go down where nobody looked.
+            """{"items":[/*"*/$deep/*"*/],"requests":[]}""",
+            """{'items':[],'requests':[]}"""
+        ).forEach {
+            assertNull(it.take(60), waitingIn(it.encodeToByteArray()))
         }
     }
 
@@ -150,6 +162,13 @@ class InboxTest {
             assertNull(it, fileIn(plain(it)))
         }
         assertNull(fileIn(ByteArray(0)))
+
+        fun type(vararg first: Int) =
+            OpenedItem.File("a", first.map { it.toByte() }.toByteArray() + 1).mimeType
+        assertEquals("image/jpeg", type(0xFF, 0xD8, 0xFF))
+        assertEquals("image/png", type(0x89, 0x50, 0x4E, 0x47))
+        assertNull(type(0x50, 0x4B, 3, 4))
+        assertNull(type(0x89, 0x50, 0x4E))
     }
 
     @Test

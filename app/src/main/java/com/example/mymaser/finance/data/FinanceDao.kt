@@ -73,7 +73,12 @@ data class LoanUpdate(
     /** What it came to on other days. */
     val history: List<BalancePoint> = emptyList(),
     /** Those of the same kind take the place of what it had. */
-    val more: List<DocumentDetail> = emptyList()
+    val more: List<DocumentDetail> = emptyList(),
+    /**
+     * All the fields and lists a bot's document has. Those not in [more] are in the other tables
+     * now, so what was only shown of them before is out of date.
+     */
+    val said: Set<String> = emptySet()
 )
 
 /** [before] is how the loans that were there already were. */
@@ -370,15 +375,16 @@ interface FinanceDao {
         )
     }
 
-    /** What isn't a list is replaced one by one, and a list as a whole. */
+    /** What isn't a list is replaced one by one, and a list as a whole. See [LoanUpdate.said]. */
     @Transaction
-    suspend fun saveMoreOfHolding(id: Long, more: List<DocumentDetail>) {
-        if (more.isEmpty()) return
-        val replaced = more.map { it.section to it.field.takeIf { _ -> it.section.isEmpty() } }
-            .toSet()
-        val kept = moreOfHolding(id).filterNot {
-            (it.section to it.field.takeIf { _ -> it.section.isEmpty() }) in replaced
-        }
+    suspend fun saveMoreOfHolding(
+        id: Long,
+        more: List<DocumentDetail>,
+        said: Set<String> = emptySet()
+    ) {
+        if (more.isEmpty() && said.isEmpty()) return
+        val replaced = said + more.map { it.section.ifEmpty { it.field } }
+        val kept = moreOfHolding(id).filterNot { it.section.ifEmpty { it.field } in replaced }
         deleteMoreOfHolding(id)
         insertMore(kept + more.map { it.copy(id = 0, holdingId = id) })
     }
@@ -405,8 +411,11 @@ interface FinanceDao {
                 updateHolding(loan.holding)
                 loan.holding.id
             }
+            // Of other days only what isn't known is added: nobody was shown what it would replace.
+            val known = balancesOf(id).map { it.day }.toSet()
+            val history = loan.history.filter { it.day !in known }
             // The balance it's all about comes last, so it's the one that counts for its day.
-            saveBalances((loan.history + loan.balance).map { it.copy(holdingId = id) })
+            saveBalances((history + loan.balance).map { it.copy(holdingId = id) })
             loan.terms?.let { saveLoanTerms(listOf(it.copy(holdingId = id))) }
             loan.plan?.let { plan ->
                 deleteLoanPlan(id)
@@ -416,7 +425,7 @@ interface FinanceDao {
             loan.details?.let {
                 saveLoanDetails(listOf(it.copy(holdingId = id).over(loanDetailsOf(id))))
             }
-            saveMoreOfHolding(id, loan.more)
+            saveMoreOfHolding(id, loan.more, loan.said)
         }
         return SavedLoans(
             newIds,

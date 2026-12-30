@@ -27,7 +27,9 @@ import com.example.mymaser.finance.statement.RowState
 import com.example.mymaser.finance.statement.StatementColumn
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementRead
+import com.example.mymaser.finance.statement.StatementRow
 import com.example.mymaser.finance.statement.StatementTable
+import com.example.mymaser.finance.statement.SumCheck
 import com.example.mymaser.finance.statement.firstDatedRow
 import com.example.mymaser.finance.statement.isMostlyUnread
 import com.example.mymaser.finance.statement.mergeStatement
@@ -602,6 +604,18 @@ internal val StatementImport.isBeingSaved: Boolean
 internal fun ParsedStatement.minusForOutIf(isPurchase: Boolean): Boolean {
     val isReadAsPurchase = signExample != null && signExample.amount < 0
     return if (isPurchase == isReadAsPurchase) hasMinusForOut else !hasMinusForOut
+}
+
+/** With all that was money out as money in, where a bot had a card's signs the other way. */
+internal fun ParsedStatement.turnedAround(): ParsedStatement {
+    fun StatementRow.turned() = copy(amount = -amount, originalAmount = originalAmount?.let { -it })
+    return copy(
+        rows = rows.map { it.turned() },
+        // Its totals went by the signs it had.
+        sums = SumCheck.None,
+        hasMinusForOut = !hasMinusForOut,
+        signExample = signExample?.turned()
+    )
 }
 
 internal fun newAccount(parsed: ParsedStatement) = Account(

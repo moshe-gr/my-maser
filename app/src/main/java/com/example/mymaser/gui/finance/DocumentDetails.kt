@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +32,7 @@ import java.util.Locale
 
 /** The format allows no more decimals than these. */
 private const val MAX_DECIMALS = 8
+private const val LINES_AT_ONCE = 20
 
 internal enum class DetailType { Amount, Day, Percent, Number, Text, Word }
 
@@ -166,12 +168,16 @@ private val RESULTS = listOf("amount", "value", "left")
 
 /** What else a document said, folded until it's asked for. Nothing when there's none. */
 @Composable
-internal fun DocumentDetails(details: List<DocumentDetail>, currency: String) {
+internal fun DocumentDetails(
+    details: List<DocumentDetail>,
+    currency: String,
+    @StringRes title: Int = R.string.finance_more
+) {
     if (details.isEmpty()) return
     var isOpen by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { isOpen = !isOpen }) {
         Text(
-            stringResource(if (isOpen) R.string.finance_more_hide else R.string.finance_more)
+            stringResource(if (isOpen) R.string.finance_more_hide else title)
         )
     }
     if (!isOpen) return
@@ -182,10 +188,24 @@ internal fun DocumentDetails(details: List<DocumentDetail>, currency: String) {
         }
         DetailList.entries.forEach { list ->
             val items = lists[list.key] ?: return@forEach
-            SectionHeader(stringResource(list.label))
-            items.groupBy { it.item }.values.forEach { one ->
-                ListedDetail(one.associate { it.field to it.value }, list, currency)
+            val ofEach = remember(items) {
+                items.groupBy { it.item }.values
+                    .map { one -> one.associate { it.field to it.value } }
             }
+            SectionHeader(stringResource(list.label))
+            InParts(ofEach) { ListedDetail(it, list, currency) }
+        }
+    }
+}
+
+/** A long list, a part of it at a time: hundreds of lines at once would hold up the screen. */
+@Composable
+internal fun <T> InParts(items: List<T>, line: @Composable (T) -> Unit) {
+    var shown by remember(items) { mutableIntStateOf(LINES_AT_ONCE) }
+    items.take(shown).forEach { line(it) }
+    if (shown < items.size) {
+        TextButton(onClick = { shown += LINES_AT_ONCE }) {
+            Text(stringResource(R.string.finance_more_rest))
         }
     }
 }
@@ -200,23 +220,25 @@ private fun ListedDetail(one: Map<String, String>, list: DetailList, currency: S
     val result = RESULTS.firstOrNull { it in one }
     // An investment may be in another currency than what it's in.
     val own = one["currency"] ?: currency
-    Detail(
-        label = title?.let { shown(it, one.getValue(it), own) }.orEmpty(),
-        value = when {
-            result == null -> ""
+    val label = title?.let { shown(it, one.getValue(it), own) }.orEmpty()
+    when {
+        result == null -> Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
-            // Of any other thing the document says, as it's written there.
-            list == DetailList.Extra -> isolated(one.getValue(result))
+        // Of any other thing the document says, as it's written there.
+        list == DetailList.Extra -> Detail(label, isolated(one.getValue(result)))
 
-            else -> shown(result, one.getValue(result), own)
-        }
-    )
+        else -> Detail(label, shown(result, one.getValue(result), own))
+    }
     val rest = one.filterKeys { it != title && it != result }
     if (rest.isEmpty()) return
     Note(
         rest.map { [field, value] ->
             stringResource(
-                R.string.finance_more_part,
+                R.string.labelled_value,
                 fieldLabel(field),
                 shown(field, value, own)
             )
@@ -247,9 +269,10 @@ private fun dayOrNull(value: String): LocalDate? = try {
     null
 }
 
+/** With the minus that amounts have. */
 private fun formatted(number: BigDecimal): String =
-    NumberFormat.getNumberInstance(Locale.getDefault())
-        .apply { maximumFractionDigits = MAX_DECIMALS }.format(number)
+    (if (number.signum() < 0) "−" else "") + NumberFormat.getNumberInstance(Locale.getDefault())
+        .apply { maximumFractionDigits = MAX_DECIMALS }.format(number.abs())
 
 @ScreenPreviews
 @Composable

@@ -2,9 +2,12 @@ package com.example.mymaser.finance
 
 import com.example.mymaser.document.BotDocumentRead
 import com.example.mymaser.document.BotDocumentType
+import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.FinanceData
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.domain.accountFor
+import com.example.mymaser.finance.statement.ParsedStatement
+import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementTable
 import java.security.MessageDigest
 import java.time.LocalDate
@@ -43,7 +46,7 @@ internal suspend fun FinanceData.reviewOf(
                     parsed = parsed,
                     rows = emptyList(),
                     accounts = accounts,
-                    account = accountFor(parsed, accounts) ?: newAccount(parsed),
+                    account = parsed.surelyOf(accounts) ?: newAccount(parsed),
                     columns = null,
                     importedBefore = null,
                     extras = extras
@@ -52,43 +55,59 @@ internal suspend fun FinanceData.reviewOf(
         }
 
         BotDocumentType.Payslip -> {
-            val [read, more] = document.fields.toPayslip()
-            StatementImport.PayslipReview(
-                table = SENT,
-                documentHash = documentHash,
-                draft = read.toDraft(read.currency.orEmpty(), today),
-                totals = read.totals,
-                more = more,
-                dataVersion = dataVersion
-            )
+            withContext(Dispatchers.Default) {
+                val [read, more] = document.fields.toPayslip()
+                StatementImport.PayslipReview(
+                    table = SENT,
+                    documentHash = documentHash,
+                    draft = read.toDraft(read.currency.orEmpty(), today),
+                    totals = read.totals,
+                    more = more,
+                    dataVersion = dataVersion
+                )
+            }
         }
 
         BotDocumentType.Loan -> {
             val holdings = ask { it.holdings() }
-            val [read, more] = document.fields.toLoans()
-            val compared = read.comparedOn(today)
-            StatementImport.LoanReview(
-                table = SENT,
-                documentHash = documentHash,
-                kind = read.kind,
-                loans = compared.toDrafts(read.currency.orEmpty(), holdings, today)
-                    .map { it.copy(more = more) },
-                hasOtherBalances = compared.hasOtherBalances,
-                dataVersion = dataVersion
-            )
+            withContext(Dispatchers.Default) {
+                val [read, more] = document.fields.toLoans()
+                val compared = read.comparedOn(today)
+                StatementImport.LoanReview(
+                    table = SENT,
+                    documentHash = documentHash,
+                    kind = read.kind,
+                    loans = compared.toDrafts(read.currency.orEmpty(), holdings, today)
+                        .map { it.copy(more = more, said = document.fields.keys) }
+                        .matchedWith(holdings, comesAlone = true),
+                    hasOtherBalances = compared.hasOtherBalances,
+                    dataVersion = dataVersion
+                )
+            }
         }
 
         BotDocumentType.Saving -> {
             val holdings = ask { it.holdings() }
-            StatementImport.SavingReview(
-                documentHash = documentHash,
-                draft = document.fields.toSaving().toDraft(holdings),
-                dataVersion = dataVersion
-            )
+            withContext(Dispatchers.Default) {
+                StatementImport.SavingReview(
+                    documentHash = documentHash,
+                    draft = document.fields.toSaving().toDraft(holdings),
+                    dataVersion = dataVersion
+                )
+            }
         }
 
         BotDocumentType.Entries -> error("Entries are reviewed for the maser records")
     }
+}
+
+/** A bank's accounts in other currencies often have the same number, and a card's has all of them. */
+private fun ParsedStatement.surelyOf(accounts: List<Account>): Account? {
+    val currency = balanceCurrency ?: newAccount(this).currency
+    return accountFor(
+        this,
+        accounts.filter { kind == StatementKind.Card || it.currency == currency }
+    )
 }
 
 /** [shown] beside what the data holds now. */

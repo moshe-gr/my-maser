@@ -2,8 +2,16 @@ package com.example.mymaser.gui.finance
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -32,17 +40,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.document.BotDocumentType
 import com.example.mymaser.finance.BatchState
 import com.example.mymaser.finance.BotSummary
 import com.example.mymaser.finance.LookAt
+import com.example.mymaser.gui.components.ContentMaxWidth
 import com.example.mymaser.gui.components.EmptyState
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.ScreenColumn
@@ -61,6 +74,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 private const val BYTES_PER_MB = 1024 * 1024.0
+private val SPACE = 12.dp
 
 /** What the user does with what Muse sent. */
 internal class InboxActions(
@@ -88,55 +102,41 @@ internal class MailboxView(
 /** All that Muse sent and the user hasn't decided on. Nothing is saved before they say so. */
 @Composable
 internal fun InboxScreen(state: InboxState?, mailbox: MailboxView, actions: InboxActions) {
-    // The file whose kind the user is asked for, and whether they want to be rid of everything.
+    // The file whose kind the user is asked for.
     var asked by rememberSaveable { mutableStateOf<String?>(null) }
-    var isDismissingAll by rememberSaveable { mutableStateOf(false) }
-    val isConnected = mailbox.status is MailboxStatus.Connected
-    ScreenColumn {
-        if (state == null || mailbox.isSaving) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (state != null && !state.isEmpty) {
-            if (state.ready > 0) {
-                Button(
-                    onClick = actions.onSaveReady,
-                    enabled = !mailbox.isSaving,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(pluralStringResource(R.plurals.inbox_save_ready, state.ready, state.ready))
-                }
-                Note(stringResource(R.string.inbox_ready_hint))
-            }
-            Lines(
-                state,
-                canChange = !mailbox.isSaving,
-                actions,
-                onAskKind = { asked = it }
-            )
-            if (state.ids.size > 1) {
-                TextButton(onClick = { isDismissingAll = true }, enabled = !mailbox.isSaving) {
-                    Text(stringResource(R.string.inbox_dismiss_all))
+    // What was here when they asked to be rid of everything. More may come while they're asked.
+    var dismissing by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
+        ) {
+            if (state == null || mailbox.isSaving) {
+                item(key = "progress") {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = SPACE))
                 }
             }
-        }
-        if (state?.isEmpty == true) {
-            EmptyState(
-                Icons.Outlined.Inbox,
-                stringResource(
-                    when (mailbox.status) {
-                        is MailboxStatus.Connected -> R.string.inbox_empty
-                        MailboxStatus.Unavailable -> R.string.mailbox_unavailable
-                        else -> R.string.inbox_not_connected
-                    }
-                ),
-                Modifier.fillMaxWidth()
-            )
-        }
-        if (isConnected) {
-            Checking(mailbox, actions)
-            Requests(mailbox.requests, actions)
-        } else if (mailbox.status != null && mailbox.status != MailboxStatus.Unavailable) {
-            OutlinedButton(onClick = actions.onOpenSettings, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.mailbox_connect))
+            if (state != null && state.ready > 0) {
+                item(key = "ready") {
+                    SaveReady(state.ready, mailbox.isSaving, actions.onSaveReady)
+                }
             }
+            if (state != null) {
+                lines(state, canChange = !mailbox.isSaving, actions, onAskKind = { asked = it })
+            }
+            if (state != null && state.ids.size > 1) {
+                item(key = "dismiss") {
+                    TextButton(
+                        onClick = { dismissing = ArrayList(state.ids) },
+                        enabled = !mailbox.isSaving
+                    ) { Text(stringResource(R.string.inbox_dismiss_all)) }
+                }
+            }
+            if (state?.isEmpty == true) {
+                item(key = "empty") { NothingHere(mailbox.status, state.unopened.isNotEmpty()) }
+            }
+            item(key = "mailbox") { MailboxPart(mailbox, actions) }
         }
     }
     asked?.let { id ->
@@ -156,30 +156,70 @@ internal fun InboxScreen(state: InboxState?, mailbox: MailboxView, actions: Inbo
             }
         )
     }
-    if (isDismissingAll) {
+    dismissing?.let { ids ->
         MessageDialog(
             title = stringResource(R.string.inbox_dismiss_all_title),
             text = stringResource(R.string.inbox_dismiss_all_text),
             confirm = stringResource(R.string.inbox_dismiss_all),
             onConfirm = {
-                isDismissingAll = false
-                actions.onDismiss(state?.ids.orEmpty())
+                dismissing = null
+                actions.onDismiss(ids)
             },
-            onDismiss = { isDismissingAll = false }
+            onDismiss = { dismissing = null }
         )
     }
 }
 
 @Composable
-private fun Lines(
+private fun SaveReady(count: Int, isSaving: Boolean, onSave: () -> Unit) = Column(
+    Modifier.padding(bottom = SPACE),
+    verticalArrangement = Arrangement.spacedBy(SPACE)
+) {
+    Button(onClick = onSave, enabled = !isSaving, modifier = Modifier.fillMaxWidth()) {
+        Text(pluralStringResource(R.plurals.inbox_save_ready, count, count))
+    }
+    Note(stringResource(R.string.inbox_ready_hint))
+}
+
+@Composable
+private fun NothingHere(status: MailboxStatus?, hasUnopened: Boolean) = EmptyState(
+    Icons.Outlined.Inbox,
+    stringResource(
+        when {
+            status == MailboxStatus.Unavailable || hasUnopened -> R.string.mailbox_unavailable
+            status is MailboxStatus.Connected -> R.string.inbox_empty
+            else -> R.string.inbox_not_connected
+        }
+    ),
+    Modifier.fillMaxWidth()
+)
+
+/** Asking for more, or connecting it first. */
+@Composable
+private fun MailboxPart(mailbox: MailboxView, actions: InboxActions) = Column(
+    Modifier.padding(top = SPACE),
+    verticalArrangement = Arrangement.spacedBy(SPACE)
+) {
+    if (mailbox.status is MailboxStatus.Connected) {
+        Checking(mailbox, mailbox.status.isRefused, actions)
+        Requests(mailbox.requests, actions)
+    } else if (mailbox.status != null && mailbox.status != MailboxStatus.Unavailable) {
+        OutlinedButton(onClick = actions.onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.mailbox_connect))
+        }
+    }
+}
+
+private fun LazyListScope.lines(
     state: InboxState,
     canChange: Boolean,
     actions: InboxActions,
     onAskKind: (String) -> Unit
 ) {
-    val count = state.lines.size + if (state.entries == null) 0 else 1
-    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-        state.entries?.let { entries ->
+    val before = if (state.entries == null) 0 else 1
+    val count = state.lines.size + before
+    state.entries?.let { entries ->
+        item(key = "entries") {
             Line(
                 0,
                 count,
@@ -187,41 +227,44 @@ private fun Lines(
                 pluralStringResource(R.plurals.inbox_entries, entries.count, entries.count),
                 stringResource(R.string.inbox_entries_text),
                 isReady = false,
-                onOpen = actions.onReviewEntries.takeIf { canChange },
-                onDismiss = { if (canChange) actions.onDismiss(entries.ids) }
+                onOpen = actions.onReviewEntries,
+                onDismiss = { actions.onDismiss(entries.ids) },
+                isEnabled = canChange
             )
         }
-        state.lines.forEachIndexed { index, line ->
-            val content = line.content
-            Line(
-                index + count - state.lines.size,
-                count,
-                content.icon(),
-                content.title(),
-                content.text(),
-                line.isReady,
-                onOpen = when {
-                    !canChange -> null
+    }
+    itemsIndexed(state.lines, key = { _, line -> line.id }) { index, line ->
+        val content = line.content
+        val title = content.title()
+        Line(
+            index + before,
+            count,
+            content.icon(),
+            title,
+            content.text(),
+            line.isReady,
+            onOpen = when (content) {
+                is LineContent.Document -> {
+                    { actions.onReview(line.id) }
+                }
 
-                    content is LineContent.Document -> {
-                        { actions.onReview(line.id) }
-                    }
+                is LineContent.File -> {
+                    { if (content.canBeEntries) onAskKind(line.id) else actions.onReview(line.id) }
+                }
 
-                    content is LineContent.File -> {
-                        {
-                            if (content.canBeEntries) {
-                                onAskKind(line.id)
-                            } else {
-                                actions.onReview(line.id)
-                            }
-                        }
-                    }
+                LineContent.Newer, LineContent.Unusable -> null
+            },
+            onDismiss = { actions.onDismiss(listOf(line.id)) },
+            isEnabled = canChange,
+            // The title of the others is what's wrong with them.
+            dismissLabel = when (content) {
+                is LineContent.Document, is LineContent.File ->
+                    stringResource(R.string.inbox_dismiss, title)
 
-                    else -> null
-                },
-                onDismiss = { if (canChange) actions.onDismiss(listOf(line.id)) }
-            )
-        }
+                LineContent.Newer, LineContent.Unusable ->
+                    stringResource(R.string.inbox_dismiss_this)
+            }
+        )
     }
 }
 
@@ -236,6 +279,7 @@ private fun Line(
     isReady: Boolean,
     onOpen: (() -> Unit)?,
     onDismiss: () -> Unit,
+    isEnabled: Boolean = true,
     dismissLabel: String = stringResource(R.string.inbox_dismiss, title)
 ) {
     val shapes = ListItemDefaults.segmentedShapes(index, count)
@@ -252,7 +296,9 @@ private fun Line(
         }
     }
     val dismiss = @Composable {
-        IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, dismissLabel) }
+        IconButton(onClick = onDismiss, enabled = isEnabled) {
+            Icon(Icons.Outlined.Close, dismissLabel)
+        }
     }
     val content = @Composable { Text(title, style = MaterialTheme.typography.titleMedium) }
     if (onOpen == null) {
@@ -268,6 +314,7 @@ private fun Line(
         SegmentedListItem(
             onClick = onOpen,
             shapes = shapes,
+            enabled = isEnabled,
             colors = ListItemDefaults.segmentedColors(containerColor = surface),
             leadingContent = leading,
             supportingContent = { Text(text) },
@@ -340,6 +387,7 @@ private fun LookAt.labelRes(): Int = when (this) {
     LookAt.NewEmployer -> R.string.inbox_look_new_employer
     LookAt.NewLoan -> R.string.inbox_look_new_loan
     LookAt.NewSaving -> R.string.inbox_look_new_saving
+    LookAt.OtherName -> R.string.inbox_look_other_name
     LookAt.DoesNotAddUp -> R.string.inbox_look_off
     LookAt.Unchecked -> R.string.inbox_look_unchecked
     LookAt.MayRepeat -> R.string.inbox_look_repeats
@@ -359,7 +407,7 @@ internal fun BotDocumentType.labelRes(): Int = when (this) {
 }
 
 @Composable
-private fun Checking(mailbox: MailboxView, actions: InboxActions) {
+private fun Checking(mailbox: MailboxView, isRefused: Boolean, actions: InboxActions) {
     Button(onClick = actions.onAsk, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.inbox_ask))
     }
@@ -374,12 +422,24 @@ private fun Checking(mailbox: MailboxView, actions: InboxActions) {
             )
         )
     }
-    val check = mailbox.check ?: return
+    val problem = mailbox.check?.problem ?: MailboxProblem.NotOurs.takeIf { isRefused }
     when {
-        check.problem != null -> Note(stringResource(check.problem.messageRes()))
-        check.added == 0 -> Note(stringResource(R.string.inbox_nothing_came))
+        problem != null -> ProblemNote(problem)
+
+        mailbox.check?.added == 0 -> Note(
+            stringResource(R.string.inbox_nothing_came),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        )
     }
 }
+
+/** It appears on its own, so it's read out too. */
+@Composable
+internal fun ProblemNote(problem: MailboxProblem) = Note(
+    stringResource(problem.messageRes()),
+    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    MaterialTheme.colorScheme.error
+)
 
 @Composable
 private fun Requests(requests: List<MuseRequest>, actions: InboxActions) {
@@ -426,6 +486,12 @@ internal fun MailboxProblem.messageRes(): Int = when (this) {
 
     MailboxProblem.TooManyRequests -> R.string.inbox_problem_requests
 
+    MailboxProblem.PhoneFull -> R.string.mailbox_problem_phone_full
+
+    MailboxProblem.InboxFull -> R.string.inbox_problem_full
+
+    MailboxProblem.NoKey -> R.string.mailbox_unavailable
+
     MailboxProblem.BadAddress, MailboxProblem.NoSetupCode, MailboxProblem.WrongCode,
     MailboxProblem.UsedCode, MailboxProblem.NotSaved, MailboxProblem.Other ->
         R.string.mailbox_problem_other
@@ -454,7 +520,7 @@ private fun InboxPreview() {
     MaserPreview {
         InboxScreen(
             InboxState(
-                InboxEntries(3, listOf("a")),
+                InboxEntries(mapOf("a" to 3)),
                 listOf(
                     InboxLine("b", LineContent.Document(payslip, BatchState.Ready)),
                     InboxLine(

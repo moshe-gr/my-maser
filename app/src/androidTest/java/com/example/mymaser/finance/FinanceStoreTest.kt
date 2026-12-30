@@ -749,6 +749,28 @@ class FinanceStoreTest {
     }
 
     @Test
+    fun earlierBalancesAndOldDetailsGiveWay() = runBlocking {
+        fill()
+        val loan = dao.holdings().single()
+        val yearBefore = DAY.minusYears(1)
+        val before = dao.balances().single { it.day == yearBefore }
+        val twoYearsBefore = BalancePoint(0, DAY.minusYears(2), 7)
+        val later = update(loan, 80_000_000)
+            .copy(more = emptyList(), said = setOf("arrears", "schedule"))
+        dao.saveLoans(
+            listOf(later.copy(history = later.history + twoYearsBefore)),
+            store.dataVersion,
+            store::dataVersion
+        )
+        // The day that had one keeps it, and the other is new.
+        assertEquals(
+            listOf(7L, before.amount, 80_000_000L),
+            dao.balances().sortedBy { it.day }.map { it.amount }
+        )
+        assertEquals(listOf("extra"), dao.moreOfHolding(loan.id).map { it.section })
+    }
+
+    @Test
     fun loansMatchedWithOtherDataAreNotSaved() = runBlocking {
         fill()
         val before = dao.snapshot()

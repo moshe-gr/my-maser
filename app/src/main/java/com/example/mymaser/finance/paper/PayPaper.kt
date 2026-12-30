@@ -28,7 +28,9 @@ data class PayTotals(
     val deductions: Long? = null,
     val taxes: Long? = null,
     /** The employee's part in the funds. */
-    val funds: Long? = null
+    val funds: Long? = null,
+    /** What of it went to funds that aren't among the deposits, as they're of another kind. */
+    val otherFunds: Long = 0
 )
 
 /** What a payslip says. What it doesn't, or what couldn't be read, is null. */

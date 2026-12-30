@@ -1,0 +1,34 @@
+{
+  "document": {
+    "type": "saving",
+    "kind": "pension",
+    "name": "Example Pension",
+    "currency": "ILS",
+    "balance": "1000",
+    "date": "2026-11-01",
+    "history": [
+      {
+        "date": "2026-10-01",
+        "balance": "900"
+      },
+      {
+        "date": "2026-11-01",
+        "balance": "1000"
+      },
+      {
+        "date": "2026-12-01",
+        "balance": "5000"
+      }
+    ]
+  },
+  "problems": [
+    {
+      "at": "history[1].date",
+      "code": "out-of-order"
+    },
+    {
+      "at": "history[2].date",
+      "code": "out-of-order"
+    }
+  ]
+}

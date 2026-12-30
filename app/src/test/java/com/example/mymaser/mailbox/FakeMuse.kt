@@ -2,6 +2,7 @@ package com.example.mymaser.mailbox
 
 import com.example.mymaser.document.string
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 
@@ -15,8 +16,17 @@ internal class FakeMuse : MuseItems {
     private val opened = mutableMapOf<String, OpenedItem>()
     private val settled = mutableMapOf<String, WaitingItem>()
 
-    /** What asking for something comes to, once each. */
+    /** Those the keystore doesn't open now. */
+    val locked = mutableSetOf<String>()
+
+    /** What asking for something, collecting or cancelling comes to, once each. */
     val problems = ArrayDeque<MailboxProblem>()
+
+    /** Asking for something takes until this is completed. */
+    var answer: CompletableDeferred<Unit>? = null
+
+    /** How often each was opened. */
+    val opens = mutableMapOf<String, Int>()
     val asked = mutableListOf<Pair<String, MuseQuestion>>()
 
     fun add(item: OpenedItem): String {
@@ -40,10 +50,14 @@ internal class FakeMuse : MuseItems {
         return add(document.toString())
     }
 
-    override suspend fun collect() = Collected(0)
+    override suspend fun collect() = Collected(0, problems.removeFirstOrNull())
 
-    override suspend fun open(item: WaitingItem): OpenedItem? =
-        opened[item.id].takeIf { items.value.orEmpty().any { it.id == item.id } }
+    override suspend fun open(item: WaitingItem): OpenedItem? {
+        opens.merge(item.id, 1, Int::plus)
+        return opened[item.id].takeIf {
+            item.id !in locked && items.value.orEmpty().any { it.id == item.id }
+        }
+    }
 
     override suspend fun settle(ids: Collection<String>) {
         settled += items.value!!.filter { it.id in ids }.associateBy { it.id }
@@ -57,12 +71,14 @@ internal class FakeMuse : MuseItems {
 
     override suspend fun ask(id: String, question: MuseQuestion): MailboxProblem? {
         asked += id to question
+        answer?.await()
         problems.removeFirstOrNull()?.let { return it }
         requests.value = requests.value!! + MuseRequest(id, question, at = 1)
         return null
     }
 
     override suspend fun cancel(request: MuseRequest): MailboxProblem? {
+        problems.removeFirstOrNull()?.let { return it }
         requests.value = requests.value!! - request
         return null
     }

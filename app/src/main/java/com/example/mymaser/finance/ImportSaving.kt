@@ -67,7 +67,9 @@ private suspend fun FinanceDao.savePayslip(
     shown: StatementImport.PayslipReview,
     dataVersion: () -> Int
 ): SavedPayslip? = shown.toSave(withDeposits(payslips(), emptyList()))?.let { [one, replaces] ->
-    savePayslip(one.payslip, one.deposits, replaces, shown.dataVersion, shown.more, dataVersion)
+    // A file says nothing of what a bot's document gave the one it replaces, so that stays.
+    val more = shown.more.takeIf { shown.isData }
+    savePayslip(one.payslip, one.deposits, replaces, shown.dataVersion, more, dataVersion)
 }
 
 /** A statement tells by its own day that there's something to back up. */

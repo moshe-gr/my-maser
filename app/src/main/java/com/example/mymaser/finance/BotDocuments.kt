@@ -20,6 +20,7 @@ import com.example.mymaser.finance.paper.ReadLoan
 import com.example.mymaser.finance.paper.ReadLoans
 import com.example.mymaser.finance.paper.ReadPayslip
 import com.example.mymaser.finance.paper.ScheduleCheck
+import com.example.mymaser.finance.statement.ACCOUNT_WORD
 import com.example.mymaser.finance.statement.Installment
 import com.example.mymaser.finance.statement.MASK
 import com.example.mymaser.finance.statement.ParsedStatement
@@ -90,12 +91,28 @@ internal fun JsonObject.toStatement(): Pair<ParsedStatement, StatementExtras> {
     val balances = checkBalances(rows)
     val opening = minor("opening")
     val closing = minor("closing")
+    val isOneCurrency = rows.all { it.currency == currency }
     val sums = when {
         balances?.check is SumCheck.Off -> balances.check
 
+        // It's the closing balance that's kept, so the ones beside the rows have to lead to it.
+        balances != null && balances.currency == currency -> {
+            val by = listOf(opening to balances.opening, closing to balances.closing)
+                .firstNotNullOfOrNull { [said, followed] ->
+                    said?.let { abs(it - followed) }?.takeIf { it != 0L }
+                }
+            when {
+                by != null -> SumCheck.Off(by, rows.maxOf { it.day })
+                opening != null && closing != null && isOneCurrency -> SumCheck.AddsUp
+                else -> balances.check
+            }
+        }
+
         // The format's check has them agree, unless some are in another currency.
-        opening != null && closing != null && rows.all { it.currency == currency } ->
-            SumCheck.AddsUp
+        opening != null && closing != null && isOneCurrency -> SumCheck.AddsUp
+
+        // Nothing was compared with it.
+        closing != null -> SumCheck.None
 
         else -> balances?.check ?: SumCheck.None
     }
@@ -110,7 +127,12 @@ internal fun JsonObject.toStatement(): Pair<ParsedStatement, StatementExtras> {
         closing = ownClosing ?: balances?.closing?.takeIf { isBank },
         balanceCurrency = if (ownClosing != null) currency else balances?.currency,
         lastDigits = string("lastDigits"),
-        institution = names("institution", "accountName")
+        institution = names("institution", "accountName"),
+        // As the format has it, for cards too.
+        hasMinusForOut = true,
+        // Cards print purchases without a minus, so a bot that copied them would send refunds.
+        signExample = rows.takeIf { !isBank && it.count { row -> row.amount > 0 } * 2 >= it.size }
+            ?.firstOrNull { it.amount > 0 }
     )
     return parsed to StatementExtras(
         from = day("from"),
@@ -160,7 +182,12 @@ internal fun JsonObject.toPayslip(): Pair<ReadPayslip, List<DocumentDetail>> {
                 one.minor("severance")
             )
         },
-        totals = PayTotals(minor("totalDeductions"), minor("totalTaxes"), minor("totalFunds"))
+        totals = PayTotals(
+            minor("totalDeductions"),
+            minor("totalTaxes"),
+            minor("totalFunds"),
+            otherFunds = others.sumOf { [_, one] -> one.minor("employee") ?: 0 }
+        )
     )
     return read to more(IN_PAYSLIP) +
         others.flatMap { [at, one] -> one.asDetails("deposits", at) }
@@ -233,19 +260,28 @@ private fun JsonObject.toSchedule(): PrintedSchedule? {
             number = one.number("number")?.toInt().takeIf { !isDated }
         )
     }
-    return PrintedSchedule(opening, payments, checkOf(items, opening), unread = 0)
+    return PrintedSchedule(
+        opening,
+        payments,
+        checkOf(items, opening),
+        unread = 0,
+        monthsApart = number("monthsBetweenPayments")?.toInt() ?: 1
+    )
 }
 
-/** Whether each payment takes off the loan what it says. */
+/** Whether each payment is what its parts come to, and takes off the loan what it says. */
 private fun JsonObject.checkOf(items: List<JsonObject>, opening: Long): ScheduleCheck {
     var before = opening
     val off = items.withIndex().filter { [_, one] ->
         fun amount(field: String) = one.minor(field) ?: 0
-        val paidOff = one.minor("principal")
-            ?: (amount("payment") - amount("interest") - amount("fee"))
-        val expected = before - paidOff + amount("indexation")
+        val rest = amount("payment") - amount("interest") - amount("fee")
+        val principal = one.minor("principal")
+        // What an index added may be in the payment, or only in what's owed.
+        val isSum = principal == null ||
+            listOf(0L, amount("indexation")).any { abs(rest - it - principal) <= ROUNDED_BY }
+        val expected = before - (principal ?: rest) + amount("indexation")
         before = amount("balance")
-        abs(expected - before) > ROUNDED_BY
+        !isSum || abs(expected - before) > ROUNDED_BY
     }.map { it.index }
     return when {
         off.isEmpty() -> ScheduleCheck.AddsUp
@@ -331,8 +367,8 @@ private val SECRET =
 
 /** What a number that tells who someone is goes under. */
 private val IDENTITY = Regex(
-    "ת[.\"״']{0,2}ז|זהות|דרכון|חשבון|כרטיס|טלפון|נייד|" +
-        "\\b(?:id|identity|passport|account|card|iban|phone|mobile|social security)\\b",
+    "ת[.\"״']{0,2}ז|זהות|דרכון|$ACCOUNT_WORD|כרטיס|טלפון|נייד|" +
+        "\\b(?:id|identity|passport|card|iban|phone|mobile|social security)\\b",
     RegexOption.IGNORE_CASE
 )
 

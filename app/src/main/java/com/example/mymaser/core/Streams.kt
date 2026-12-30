@@ -15,9 +15,12 @@ internal inline fun <T> fromOtherApp(use: () -> T): T = try {
     throw IOException(e)
 }
 
-/** The stream's bytes, or null when it holds more than [limit]. */
-fun readAtMost(stream: InputStream, limit: Int): ByteArray? {
-    val out = ByteArrayOutputStream()
+/**
+ * The stream's bytes, or null when it holds more than [limit]. How many are [expected] saves copying
+ * them time and again as they come.
+ */
+fun readAtMost(stream: InputStream, limit: Int, expected: Int = 0): ByteArray? {
+    val out = ByteArrayOutputStream(maxOf(expected, DEFAULT_BUFFER_SIZE))
     return if (copyAtMost(stream, out, limit)) out.toByteArray() else null
 }
 

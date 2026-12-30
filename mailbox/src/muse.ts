@@ -5,7 +5,7 @@ import schema from "../format/format.schema.json";
 import { checkDocument, HINTS, TYPES } from "./check";
 import { EXAMPLES } from "./examples";
 import { readAtMost, Refusal } from "./http";
-import { type Mailbox, OUTCOMES } from "./mailbox";
+import { type Claim, type Mailbox, OUTCOMES } from "./mailbox";
 
 const MAX_DOCUMENTS = 20;
 const MAX_DOCUMENT_BYTES = 1024 * 1024;
@@ -23,7 +23,7 @@ What to send
 
 How to send it
 - Up to ${MAX_DOCUMENTS} documents in a call to submit_documents, of the same or different types, and as many calls as you need. Split a long statement by month.
-- Each document is taken or refused by itself. Mend the refused ones by their problems and send only those again. Never send again what was accepted: it would be there twice.
+- Each document is taken or refused by itself. Mend the refused ones by their problems and send only those again. Never send again what was accepted: it would be there twice. If no answer came at all, tell the user that it may be there already before you send it again.
 - Send data by default. Send the original file instead when the user or the request asks for it, or when you can't read it reliably. Never both.
 - When it's for a request, give its id as requestId, and call close_request once you're finished with it.
 
@@ -51,7 +51,7 @@ export function schemaOf(type: (typeof TYPES)[number]): unknown {
   return { $schema: schema.$schema, $ref: `#/$defs/${type}`, $defs: needed };
 }
 
-function museServer(mailbox: Mailbox, origin: string): McpServer {
+function museServer(mailbox: Mailbox, origin: string, claim: Claim): McpServer {
   const server = new McpServer({ name: "my-maser", version: "1.0.0" }, { instructions: RULES });
 
   server.registerTool(
@@ -124,7 +124,7 @@ function museServer(mailbox: Mailbox, origin: string): McpServer {
           problems = checkDocument(document, today).map((problem) => ({ ...problem, hint: HINTS[problem.code] }));
         }
         if (problems.length === 0) {
-          const why = await mailbox.put(plain, "document", batchId, requestId ?? null);
+          const why = await mailbox.put(plain, "document", batchId, requestId ?? null, claim);
           if (why) problems = [{ at: "", code: why, hint: FULL_HINTS[why] }];
         }
         results.push(problems.length > 0 ? { index, accepted: false, problems } : { index, accepted: true });
@@ -153,8 +153,8 @@ function museServer(mailbox: Mailbox, origin: string): McpServer {
     },
     async ({ name, base64, requestId }) => {
       try {
-        const file = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-        return say(await mailbox.putFile(file, name, requestId ?? null));
+        const file = new Request(origin, { method: "POST", body: Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)) });
+        return say(await mailbox.putFile(file, name, requestId ?? null, claim));
       } catch (error) {
         if (error instanceof Refusal) return say({ error: error.code }, true);
         throw error;
@@ -187,10 +187,12 @@ const FULL_HINTS = {
   "daily-limit": "No more today. Send this one tomorrow.",
 };
 
-export async function answerMuse(request: Request, mailbox: Mailbox): Promise<Response> {
+export async function answerMuse(request: Request, mailbox: Mailbox, claim: Claim): Promise<Response> {
   const { origin } = new URL(request.url);
-  const handler = createMcpHandler(() => museServer(mailbox, origin));
+  // Its own limit is less than 20 documents may take.
+  const handler = createMcpHandler(() => museServer(mailbox, origin, claim), { maxRequestBodySize: MAX_CALL_BYTES });
   if (request.method !== "POST") return handler.fetch(request);
   const body = await readAtMost(request, MAX_CALL_BYTES);
+  mailbox.checkStill(claim);
   return handler.fetch(new Request(request.url, { method: "POST", headers: request.headers, body }));
 }

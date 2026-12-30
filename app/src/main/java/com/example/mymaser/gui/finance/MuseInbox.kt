@@ -68,6 +68,9 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "MyMaserInbox"
 
+/** Of entries, whole documents of them. The others come in the next review. */
+private const val MAX_REVIEWED = 400
+
 /** What one thing from Muse is, once it's opened. */
 internal sealed interface LineContent {
     data class Document(val summary: BotSummary, val state: BatchState) : LineContent
@@ -87,13 +90,29 @@ internal data class InboxLine(val id: String, val content: LineContent) {
         get() = content is LineContent.Document && content.state == BatchState.Ready
 }
 
-/** Income and donations, all of them together as they're reviewed that way. */
-internal data class InboxEntries(val count: Int, val ids: List<String>)
+/** Income and donations, together as they're reviewed that way: how many each item has. */
+internal data class InboxEntries(val counts: Map<String, Int>) {
+    val count: Int get() = counts.values.sum()
+    val ids: List<String> get() = counts.keys.toList()
+}
 
-internal data class InboxState(val entries: InboxEntries?, val lines: List<InboxLine>) {
+/** [unopened] wait too, but the phone couldn't open them now. */
+internal data class InboxState(
+    val entries: InboxEntries?,
+    val lines: List<InboxLine>,
+    val unopened: Set<String> = emptySet()
+) {
     val ready: Int get() = lines.count { it.isReady }
     val isEmpty: Boolean get() = entries == null && lines.isEmpty()
     val ids: List<String> get() = entries?.ids.orEmpty() + lines.map { it.id }
+
+    /** Only what of it is still [waiting], as all of it takes a while to be looked at again. */
+    fun of(waiting: Set<String>) = InboxState(
+        entries?.counts?.filterKeys { it in waiting }?.takeIf { it.isNotEmpty() }
+            ?.let(::InboxEntries),
+        lines.filter { it.id in waiting },
+        unopened intersect waiting
+    )
 }
 
 /** One opened and checked: what it says is let go of again once its line is made. */
@@ -123,11 +142,12 @@ class MuseInbox internal constructor(
     private val keeper: ChangeKeeper,
     private val notices: Notices,
     private val scope: CoroutineScope,
-    /** Null for what isn't there to open any more. */
-    private val import: (List<suspend () -> StatementFile?>) -> Unit,
+    /** Opens the item with that id. Null for what isn't there to open any more. */
+    private val import: (String, suspend () -> StatementFile?) -> Unit,
     private val noteChange: suspend () -> Unit,
     private val runChange: (suspend () -> Unit) -> Unit,
-    loadFormat: () -> DocumentFormat
+    loadFormat: () -> DocumentFormat,
+    private val today: () -> LocalDate = LocalDate::now
 ) {
     private val format by lazy(loadFormat)
 
@@ -142,21 +162,33 @@ class MuseInbox internal constructor(
         ) { _ -> }
     }
 
-    /** Null until everything was opened and compared. */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    internal val state: StateFlow<InboxState?> =
-        combine(mailbox.items.filterNotNull(), dataChanges.filterNotNull()) { items, _ -> items }
-            .mapLatest(::look)
-            .stateIn(scope, WhileShown, null)
-
     private val _isSaving = MutableStateFlow(false)
 
     /** Those that are ready are being saved. */
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
 
+    /** By item. A file says the same each time, and it's big to open again whenever data changes. */
+    private val fileLines = mutableMapOf<String, LineContent.File>()
+
+    /** Not while saving, as each one that's saved would have it start anew. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val looked: Flow<InboxState> = combine(
+        mailbox.items.filterNotNull(),
+        dataChanges.filterNotNull(),
+        _isSaving
+    ) { items, _, isSaving -> items.takeUnless { isSaving } }
+        .mapLatest { items -> items?.let { look(it) } }
+        .filterNotNull()
+
+    /** Null until everything was opened and compared. */
+    internal val state: StateFlow<InboxState?> =
+        combine(looked, mailbox.items.filterNotNull()) { state, items ->
+            state.of(items.mapTo(HashSet()) { it.id })
+        }.stateIn(scope, WhileShown, null)
+
     private val _check = MutableStateFlow<Collected?>(null)
 
-    /** How asking the mailbox went, since the screen was opened. */
+    /** How asking the mailbox went, while the screen is open. */
     internal val check: StateFlow<Collected?> = _check.asStateFlow()
     private val _isChecking = MutableStateFlow(false)
     val isChecking: StateFlow<Boolean> = _isChecking.asStateFlow()
@@ -169,6 +201,11 @@ class MuseInbox internal constructor(
 
     /** Income and donations the user is looking over before any is added to the records. */
     val entriesReview: StateFlow<List<ReviewEntry>?> = _entriesReview.asStateFlow()
+
+    /** What was told is old by the time the screen is opened again. */
+    fun closed() {
+        _check.value = null
+    }
 
     fun checkNow() {
         if (_isChecking.value) return
@@ -184,15 +221,16 @@ class MuseInbox internal constructor(
     }
 
     private suspend fun look(items: List<WaitingItem>): InboxState {
-        val today = LocalDate.now()
+        val today = today()
         val kept = kept()
-        val entryIds = mutableListOf<String>()
-        var entries = 0
+        val entries = mutableMapOf<String, Int>()
+        val unopened = mutableSetOf<String>()
+        fileLines.keys.retainAll(items.mapTo(HashSet()) { it.id })
         val lines = items.mapNotNull { item ->
+            fileLines[item.id]?.let { return@mapNotNull InboxLine(item.id, it) }
             val content = when (val opened = opened(item, today)) {
                 is Opened.Document -> if (opened.read.type == BotDocumentType.Entries) {
-                    entryIds += item.id
-                    entries += entriesOf(opened.read, today).size
+                    entries[item.id] = entriesOf(opened.read, today).size
                     null
                 } else {
                     lineOf(opened, kept, today)
@@ -200,23 +238,32 @@ class MuseInbox internal constructor(
 
                 is Opened.File -> with(opened.file) {
                     LineContent.File(name, bytes.size, canBeEntries = mimeType != null)
-                }
+                }.also { fileLines[item.id] = it }
 
                 Opened.Newer -> LineContent.Newer
 
                 Opened.Unusable -> LineContent.Unusable
 
-                Opened.Gone -> null
+                Opened.Gone -> {
+                    unopened += item.id
+                    null
+                }
             }
             content?.let { InboxLine(item.id, it) }
         }
-        return InboxState(InboxEntries(entries, entryIds).takeIf { entryIds.isNotEmpty() }, lines)
+        return InboxState(
+            InboxEntries(entries).takeIf { entries.isNotEmpty() },
+            lines,
+            unopened
+        )
     }
 
     private suspend fun lineOf(opened: Opened.Document, kept: Kept, today: LocalDate): LineContent {
         val review = reviewOf(opened, today)
-        val summary = review.summary() ?: return LineContent.Unusable
-        return LineContent.Document(summary, review.batchState(kept, today))
+        return withContext(Dispatchers.Default) {
+            review.summary()?.let { LineContent.Document(it, review.batchState(kept, today)) }
+                ?: LineContent.Unusable
+        }
     }
 
     private suspend fun reviewOf(opened: Opened.Document, today: LocalDate): StatementImport =
@@ -257,23 +304,27 @@ class MuseInbox internal constructor(
     /** Opens one in the review for its kind, the same as for a file. */
     fun review(id: String) {
         val item = itemOf(id) ?: return
-        import(
-            listOf {
-                when (val opened = opened(item, LocalDate.now())) {
-                    is Opened.Document -> StatementFile(
-                        listOf(opened.bytes),
-                        name = null,
-                        itemId = id,
-                        document = opened.read
-                    )
+        import(id) {
+            when (val opened = opened(item, today())) {
+                is Opened.Document -> StatementFile(
+                    listOf(opened.bytes),
+                    name = null,
+                    itemId = id,
+                    document = opened.read
+                )
 
-                    is Opened.File ->
-                        StatementFile(listOf(opened.file.bytes), opened.file.name, itemId = id)
+                is Opened.File ->
+                    StatementFile(listOf(opened.file.bytes), opened.file.name, itemId = id)
 
-                    else -> null
-                }
+                else -> null
             }
-        )
+        }
+    }
+
+    /** Without those that were settled since they were shown, as after a second tap. */
+    private fun List<String>.stillWaiting(): List<String> {
+        val waiting = mailbox.items.value.orEmpty().mapTo(HashSet()) { it.id }
+        return filter { it in waiting }
     }
 
     /**
@@ -281,7 +332,8 @@ class MuseInbox internal constructor(
      * changed what it's compared with. One undo takes back all of them.
      */
     fun saveReady() {
-        val ids = state.value?.lines.orEmpty().filter { it.isReady }.map { it.id }
+        val ids =
+            state.value?.lines.orEmpty().filter { it.isReady }.map { it.id }.stillWaiting()
         if (ids.isEmpty() || _isSaving.value) return
         _isSaving.value = true
         runChange {
@@ -294,18 +346,22 @@ class MuseInbox internal constructor(
     }
 
     private suspend fun saveAll(ids: List<String>) {
-        val today = LocalDate.now()
-        val saved = mutableListOf<Pair<String, SavedImport>>()
+        val today = today()
+        val all = mutableListOf<Pair<String, SavedImport>>()
         for (id in ids) {
             val opened = itemOf(id)?.let { opened(it, today) } as? Opened.Document ?: continue
             val review = reviewOf(opened, today)
-            if (review.batchState(kept(), today) != BatchState.Ready) continue
-            // A full phone would refuse the rest too.
-            val result = store.save { dao ->
-                listOfNotNull(dao.saveShown(review, today, store::dataVersion))
-            } ?: break
-            result.singleOrNull()?.let { saved += id to it }
+            val kept = kept()
+            val isReady = withContext(Dispatchers.Default) {
+                review.batchState(kept, today) == BatchState.Ready
+            }
+            if (!isReady) continue
+            // One that the database refuses doesn't hold up those after it.
+            store.save { dao -> listOfNotNull(dao.saveShown(review, today, store::dataVersion)) }
+                ?.singleOrNull()?.let { all += id to it }
         }
+        // A backup restored meanwhile, in another window, took the place of those before it.
+        val saved = all.filter { it.second.dataVersion == store.dataVersion }
         Log.i(TAG, "Saved ${saved.size} of ${ids.size}")
         if (saved.isEmpty()) {
             notices.post(Notice.StatementNotSaved)
@@ -327,7 +383,9 @@ class MuseInbox internal constructor(
 
     /** One that was opened in its review was [saved], so it's settled. Returns its part of an undo. */
     internal fun reviewed(id: String): () -> Unit {
-        runChange { mailbox.settle(listOf(id)) }
+        // This may be gone by the time a long one is saved.
+        val mailbox = mailbox
+        changes.start { mailbox.settle(listOf(id)) }
         return bringingBack(listOf(id))
     }
 
@@ -338,8 +396,9 @@ class MuseInbox internal constructor(
         return { changes.start { mailbox.bringBack(ids) } }
     }
 
-    /** The user doesn't want [ids]. */
-    fun dismiss(ids: List<String>) {
+    /** The user doesn't want those that were [shown]. */
+    fun dismiss(shown: List<String>) {
+        val ids = shown.stillWaiting()
         if (ids.isEmpty()) return
         val back = bringingBack(ids)
         runChange {
@@ -351,21 +410,29 @@ class MuseInbox internal constructor(
     // The maser records, which only the user adds to.
 
     fun reviewEntries() {
-        val ids = state.value?.entries?.ids ?: return
+        val ids = state.value?.entries?.ids.orEmpty().stillWaiting()
+        if (ids.isEmpty()) return
         closeEntries()
         preparing = scope.launch {
-            val today = LocalDate.now()
-            val found = ids.mapNotNull(::itemOf).flatMap { item ->
-                (opened(item, today) as? Opened.Document)?.let { entriesOf(it.read, today) }
-                    .orEmpty()
+            val today = today()
+            // One that can't be opened now isn't settled with those the user is shown.
+            val opened = mutableListOf<Pair<String, List<BotEntry>>>()
+            var count = 0
+            for (item in ids.mapNotNull(::itemOf)) {
+                val document = opened(item, today) as? Opened.Document ?: continue
+                val entries = entriesOf(document.read, today)
+                count += entries.size
+                if (opened.isNotEmpty() && count > MAX_REVIEWED) break
+                opened += item.id to entries
             }
+            val found = opened.flatMap { it.second }
             val aliases = app.nameAliasesFlow().first()
             val stored = records.getAll()
             val review = withContext(Dispatchers.Default) {
                 prepareReview(found.map { it.entry }, stored, aliases, ZonedDateTime.now())
                     .zip(found) { entry, from -> entry.copy(note = from.note) }
             }
-            underReview = EntriesReview(review, ids)
+            underReview = EntriesReview(review, opened.map { it.first })
             _entriesReview.value = review
         }
     }
@@ -396,25 +463,35 @@ class MuseInbox internal constructor(
     /** Of the question being sent, so that sending it again after a failure isn't another one. */
     private var asked: Pair<MuseQuestion, String>? = null
 
+    /** The opening of the page that the last question was sent from. */
+    private var page = Any()
+
     fun ask(question: MuseQuestion) {
         if (_asking.value.isSending || !question.canBeSent) return
         val id = asked?.takeIf { it.first == question }?.second ?: UUID.randomUUID().toString()
         asked = question to id
         _asking.value = AskWork(isSending = true)
+        val page = page
         runChange {
             val problem = mailbox.ask(id, question)
-            if (problem == null) asked = null
-            _asking.value = AskWork(problem = problem, isSent = problem == null)
+            if (problem == null && asked?.second == id) asked = null
+            if (page === this.page) {
+                _asking.value = AskWork(problem = problem, isSent = problem == null)
+            } else if (problem != null) {
+                // Its page was left, so the inbox tells.
+                _check.value = Collected(0, problem)
+            }
         }
     }
 
-    /** The page is opened, or closed after its question was sent. */
+    /** The page is opened, or closed after its question was sent. It isn't told of an earlier one. */
     fun askAnew() {
-        if (!_asking.value.isSending) _asking.value = AskWork()
+        page = Any()
+        _asking.value = AskWork()
     }
 
     fun cancel(request: MuseRequest) = runChange {
-        mailbox.cancel(request)?.let { _check.value = Collected(0, it) }
+        _check.value = mailbox.cancel(request)?.let { Collected(0, it) }
     }
 
     val status = mailbox.status
@@ -425,8 +502,10 @@ class MuseInbox internal constructor(
 
     private suspend fun entriesOf(read: BotDocumentRead.Read, today: LocalDate): List<BotEntry> {
         val basis = app.maserBasisFlow().first()
-        return read.fields.toEntries(basis, today) {
-            app.getString(R.string.inbox_organisation_number, it)
+        return withContext(Dispatchers.Default) {
+            read.fields.toEntries(basis, today) {
+                app.getString(R.string.inbox_organisation_number, it)
+            }
         }
     }
 }

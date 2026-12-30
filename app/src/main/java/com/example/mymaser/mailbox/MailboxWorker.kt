@@ -17,12 +17,24 @@ class MailboxWorker(context: Context, params: WorkerParameters) :
 
     override suspend fun doWork(): Result {
         val mailbox = Mailbox.getInstance(applicationContext)
-        val collected = mailbox.collect()
-        val waiting = mailbox.items.value.orEmpty().size
-        if (collected.added > 0 && waiting > 0) postMailboxItems(applicationContext, waiting)
+        mailbox.load()
+        val before = mailbox.items.value.orEmpty()
+        try {
+            mailbox.collect()
+        } finally {
+            // Also when it was stopped: what came is known the next time, and never told again.
+            newlyWaiting(before, mailbox.items.value.orEmpty())
+                ?.let { postMailboxItems(applicationContext, it) }
+        }
         // What failed is as good to ask again in an hour.
         return Result.success()
     }
+}
+
+/** How many wait [now], or null when none came since [before]. */
+internal fun newlyWaiting(before: List<WaitingItem>, now: List<WaitingItem>): Int? {
+    val known = before.mapTo(HashSet()) { it.id }
+    return now.size.takeIf { now.any { item -> item.id !in known } }
 }
 
 object MailboxScheduler {

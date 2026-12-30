@@ -3,19 +3,26 @@ import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import payslip from "../examples/valid/payslip-full.json";
 import sealedExample from "../examples/sealed.json";
+import sealedFile from "../examples/sealed-file.json";
 import statement from "../examples/valid/statement-full.json";
 import { LIMITS } from "../src/mailbox";
-import { APP_KEY, call, hashOf, mcp, MUSE_KEY, Phone, URL_BASE, useTool, waiting } from "./phone";
+import { APP_KEY, call, hashOf, mcp, MUSE_KEY, Phone, SETUP_CODE, slowCall, URL_BASE, useTool, waiting } from "./phone";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-12-31T10:00:00Z");
-const PAYSLIP = { type: "payslip", employer: "Example Ltd", month: "2026-11", currency: "ILS", gross: "10000", net: "8000" };
+const PAYSLIP = { type: "payslip", employer: "Example Ltd", month: "2026-11", currency: "ILS", gross: "9876.54", net: "8765.43" };
 const REQUEST_ID = "11111111-2222-4333-8444-555555555555";
 const ASKED = { types: ["payslip"], from: "2026-01-01", to: "2026-12-31", name: "Example Ltd", isForFile: false };
 
 const mailbox = () => env.MAILBOX.get(env.MAILBOX.idFromName("mailbox"));
 const inside = <R>(what: (state: DurableObjectState) => R) => runInDurableObject(mailbox(), (_, state) => what(state));
 const statusOf = async (response: Promise<Response>) => (await response).status;
+/** What the app or Muse goes by when it's refused. */
+const refusal = async (response: Promise<Response>) => [(await response).status, ((await (await response).json()) as any).error];
+/** As if the owner had set another code since. */
+const forgetCode = () => inside((state) => state.storage.sql.exec("UPDATE usedCode SET hash = x'00'"));
+/** Until the mailbox has read the first part of a body and waits for more. */
+const underWay = () => new Promise((done) => setTimeout(done, 200));
 
 let phone: Phone;
 
@@ -31,8 +38,9 @@ afterEach(async () => {
 
 describe("claiming", () => {
   it("takes the setup code once", async () => {
-    expect(await statusOf(phone.claim())).toBe(200);
-    expect(await statusOf((await Phone.create()).claim())).toBe(409);
+    const response = await phone.claim();
+    expect([response.status, await response.json()]).toEqual([200, { claimed: "my-maser" }]);
+    expect(await refusal((await Phone.create()).claim())).toEqual([409, "used-code"]);
     expect((await waiting()).items).toEqual([]);
   });
 
@@ -44,19 +52,31 @@ describe("claiming", () => {
   });
 
   it("refuses a wrong code, a bad key and one key for both", async () => {
-    expect(await statusOf(phone.claim("TESTTESTTESTTESTTESTTESTTX"))).toBe(401);
-    expect(await statusOf(phone.claim(""))).toBe(401);
+    expect(await refusal(phone.claim("TESTTESTTESTTESTTESTTESTTX"))).toEqual([401, "wrong-code"]);
+    expect(await refusal(phone.claim(""))).toEqual([401, "wrong-code"]);
+
     expect(await statusOf(phone.claim(undefined, APP_KEY, APP_KEY))).toBe(400);
     phone.publicKey.fill(7, 1);
     expect(await statusOf(phone.claim())).toBe(400);
     expect(await statusOf(call("GET", "/app/waiting", APP_KEY))).toBe(401);
   });
 
+  it("takes a code that was copied with marks of direction around it", async () => {
+    expect(await statusOf(phone.claim(`\u2066${SETUP_CODE.toUpperCase()}\u2069 `))).toBe(200);
+  });
+
+  it("says so while it has no setup code", async () => {
+    await runInDurableObject(mailbox(), (instance) => {
+      Object.assign(instance, { env: { SETUP_CODE: "" } });
+    });
+    expect(await refusal(phone.claim())).toEqual([503, "no-setup-code"]);
+    expect(await refusal(phone.claim(""))).toEqual([503, "no-setup-code"]);
+  });
+
   it("gives itself to a new phone only with a new code, and deletes what waited", async () => {
     await phone.claim();
     await useTool("submit_documents", { documents: [PAYSLIP] });
-    // As if the owner had set another code since.
-    await inside((state) => state.storage.sql.exec("UPDATE usedCode SET hash = x'00'"));
+    await forgetCode();
     expect(await statusOf((await Phone.create()).claim(undefined, "new app key", "new muse key"))).toBe(200);
     expect(await statusOf(call("GET", "/app/waiting", APP_KEY))).toBe(401);
     expect(await statusOf(call("POST", "/mcp", MUSE_KEY, {}))).toBe(401);
@@ -113,6 +133,32 @@ describe("keys", () => {
     expect((await mcp("tools/list", {}, "another")).result.tools).toHaveLength(5);
   });
 
+  it("that were replaced don't finish what they began", async () => {
+    await phone.claim();
+    const upload = slowCall("POST", "/files", MUSE_KEY);
+    void upload.send("abc");
+    await underWay();
+    await call("PUT", "/app/muse-key", APP_KEY, { museKeyHash: await hashOf("another") });
+    void upload.send("def");
+    void upload.end();
+    expect(await refusal(upload.response)).toEqual([401, "wrong-key"]);
+    expect((await waiting()).items).toEqual([]);
+  });
+
+  it("of an old phone don't change what's the new one's", async () => {
+    await phone.claim();
+    const body = JSON.stringify({ museKeyHash: await hashOf("chosen by the old phone") });
+    const change = slowCall("PUT", "/app/muse-key", APP_KEY);
+    void change.send(body.slice(0, 5));
+    await underWay();
+    await forgetCode();
+    await (await Phone.create()).claim(undefined, "new app key", "new muse key");
+    void change.send(body.slice(5));
+    void change.end();
+    expect(await refusal(change.response)).toEqual([401, "wrong-key"]);
+    expect((await mcp("tools/list", {}, "new muse key")).result.tools).toHaveLength(5);
+  });
+
   it("are kept only as hashes", async () => {
     await phone.claim();
     const [row] = await inside((state) => state.storage.sql.exec("SELECT * FROM claim").toArray());
@@ -137,6 +183,15 @@ describe("the sealed example", () => {
     const bytes = Uint8Array.from(atob(sealed), (char) => char.charCodeAt(0));
     const opened = await phone.open(bytes, { ...envelope, kind: "document" });
     expect(new TextDecoder().decode(opened)).toBe(plain);
+  });
+
+  it("of a file does too", async () => {
+    const phone = await Phone.of(sealedExample.phone.publicKey, sealedExample.phone.privateKey);
+    const { sealed, envelope, name, content } = sealedFile;
+    const bytes = Uint8Array.from(atob(sealed), (char) => char.charCodeAt(0));
+    const [head, ...rest] = new TextDecoder().decode(await phone.open(bytes, { ...envelope, kind: "file" })).split("\n");
+    expect(JSON.parse(head!)).toEqual({ format: "my-maser-file", version: 1, name });
+    expect(rest.join("\n")).toBe(content);
   });
 });
 
@@ -178,7 +233,8 @@ describe("sending documents", () => {
     const rows = await inside((state) => ["item", "piece", "day", "request"].flatMap((table) =>
       state.storage.sql.exec(`SELECT * FROM ${table}`).toArray().flatMap(Object.values)));
     const text = rows.map((one) => (one instanceof ArrayBuffer ? new TextDecoder().decode(one) : String(one))).join();
-    expect(text).not.toMatch(/Example|payslip|10000|8000/);
+    // With a point, which no random id has.
+    expect(text).not.toMatch(/Example|payslip|9876\.54|8765\.43/);
   });
 
   it("takes 19 of 20 when one is bad, and says what's wrong with it", async () => {
@@ -208,6 +264,13 @@ describe("sending documents", () => {
     expect((await waiting()).items).toEqual([]);
   });
 
+  it("reads a call of 20 documents that are nearly as big as they may be", async () => {
+    const documents = Array(20).fill({ ...PAYSLIP, employer: "x".repeat(1000 * 1000) });
+    const { value } = await useTool("submit_documents", { documents });
+    expect(value).toMatchObject({ accepted: 0, refused: 20 });
+    expect(value.results[19].problems).toMatchObject([{ at: "employer", code: "too-long" }]);
+  });
+
   it("stops at what the mailbox holds, and goes on once the app has collected", async () => {
     await inside((state) => {
       for (let number = 1; number < LIMITS.items; number++) {
@@ -221,6 +284,13 @@ describe("sending documents", () => {
     expect(await statusOf(call("DELETE", `/app/items/${last.id}`, APP_KEY))).toBe(200);
     expect(await statusOf(call("GET", `/app/items/${last.id}`, APP_KEY))).toBe(404);
     expect((await useTool("submit_documents", { documents: [PAYSLIP] })).value.accepted).toBe(1);
+  });
+
+  it("stops at how much it holds", async () => {
+    await inside((state) => state.storage.sql.exec("INSERT INTO item VALUES ('x', 'b', ?, 'file', ?, NULL)", NOW.getTime(), LIMITS.bytes - 10));
+    const { value } = await useTool("submit_documents", { documents: [PAYSLIP] });
+    expect(value.results[0].problems[0].code).toBe("mailbox-full");
+    expect(await refusal(call("POST", "/files", MUSE_KEY, new Uint8Array(20)))).toEqual([429, "mailbox-full"]);
   });
 
   it("stops at what it takes in a day", async () => {
@@ -274,10 +344,28 @@ describe("sending files", () => {
     expect(await statusOf(call("GET", "/files", MUSE_KEY))).toBe(405);
   });
 
+  it("are all taken when big ones come at once", async () => {
+    const sent = Array.from({ length: 3 }, () => call("POST", "/files", MUSE_KEY, new Uint8Array(14 * 1024 * 1024)));
+    expect(await Promise.all(sent.map(statusOf))).toEqual([200, 200, 200]);
+    expect((await waiting()).items).toHaveLength(3);
+  });
+
   it("can come through the tool when they're small", async () => {
     const { value } = await useTool("submit_file", { name: "a.csv", base64: btoa("a,b") });
     expect(value).toMatchObject({ accepted: true, bytes: 3 });
-    expect((await useTool("submit_file", { name: "a.csv", base64: "", requestId: REQUEST_ID })).isError).toBe(true);
+    const empty = await useTool("submit_file", { name: "a.csv", base64: "" });
+    expect([empty.value.error, empty.isError]).toEqual(["empty", true]);
+  });
+
+  it("are only taken for a request there is", async () => {
+    const lost = await useTool("submit_file", { name: "a.csv", base64: btoa("a"), requestId: REQUEST_ID });
+    expect([lost.value.error, lost.isError]).toEqual(["no-such-request", true]);
+    const headers = { "My-Maser-Request": REQUEST_ID };
+    expect(await refusal(call("POST", "/files", MUSE_KEY, file(5), headers))).toEqual([404, "no-such-request"]);
+    expect((await waiting()).items).toEqual([]);
+    await call("PUT", `/app/requests/${REQUEST_ID}`, APP_KEY, ASKED);
+    expect(await statusOf(call("POST", "/files", MUSE_KEY, file(5), headers))).toBe(200);
+    expect(await waiting()).toMatchObject({ items: [{ requestId: REQUEST_ID }], requests: [{ received: 1 }] });
   });
 });
 
@@ -333,7 +421,8 @@ describe("requests", () => {
     for (let number = 1; number <= LIMITS.requests; number++) {
       const id = REQUEST_ID.replace("11111111", String(20000000 + number));
       const isLast = number === LIMITS.requests;
-      expect(await statusOf(call("PUT", `/app/requests/${id}`, APP_KEY, ASKED))).toBe(isLast ? 429 : 200);
+      const answered = await refusal(call("PUT", `/app/requests/${id}`, APP_KEY, ASKED));
+      expect(answered).toEqual(isLast ? [429, "too-many-requests"] : [200, undefined]);
     }
   });
 });

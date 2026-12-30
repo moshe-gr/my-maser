@@ -21,6 +21,7 @@ import com.example.mymaser.document.ProblemCode.WrongType
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -40,6 +41,9 @@ private const val MAX_DEPTH = 8
 /** Enough to tell what's wrong. */
 private const val MAX_PROBLEMS = 50
 private const val MAX_NAME_SHOWN = 40
+
+/** Longer than any number the format allows. */
+private const val NUMBER_LENGTH = 18
 
 /** What can be wrong with a document. The mailbox has the same, by their [code]s. */
 enum class ProblemCode {
@@ -95,7 +99,9 @@ sealed interface BotDocumentRead {
  */
 class DocumentFormat(schema: String) {
     private val rules = Json.parseToJsonElement(schema).fields()["\$defs"].fields()
-    private val patterns = mutableMapOf<String, Regex>()
+
+    /** The inbox and an import may read at the same time. */
+    private val patterns = ConcurrentHashMap<String, Regex>()
 
     /** Reads what was sealed for the phone. [today] is where the user is. */
     fun read(bytes: ByteArray, today: LocalDate): BotDocumentRead {
@@ -245,11 +251,12 @@ class DocumentFormat(schema: String) {
                 val by = if (schedule.any { "date" in it }) "date" else "number"
                 val lacking = schedule.indexOfFirst { by !in it }
                 if (lacking >= 0) add("schedule[$lacking].$by", Missing)
-                if (lacking < 0 && by == "date") goUp(schedule, "schedule")
+                if (lacking < 0) goUp(schedule, "schedule", by)
                 Unit
             }
 
-            BotDocumentType.Saving -> goUp(document.list("history"), "history")
+            BotDocumentType.Saving ->
+                goUp(document.list("history"), "history", "date", before = document.string("date"))
         }
 
         private fun statement(document: JsonObject) {
@@ -291,12 +298,16 @@ class DocumentFormat(schema: String) {
             }
         }
 
-        /** As text, days are in order when they are. */
-        private fun goUp(items: List<JsonObject>, at: String) {
-            items.map { it.string("date").orEmpty() }.zipWithNext()
-                .forEachIndexed { index, [before, after] ->
-                    if (after <= before) add("$at[${index + 1}].date", OutOfOrder)
-                }
+        /** Days or numbers, each after the last one, and all [before] a day if one is given. */
+        private fun goUp(items: List<JsonObject>, at: String, by: String, before: String? = null) {
+            var last: String? = null
+            items.forEachIndexed { index, item ->
+                // As text, days are in order when they are, and so are numbers of one length.
+                val one = item.string(by) ?: item.number(by).toString().padStart(NUMBER_LENGTH, '0')
+                val isLate = before != null && one >= before
+                if (isLate || last?.let { one <= it } == true) add("$at[$index].$by", OutOfOrder)
+                last = one
+            }
         }
     }
 }
@@ -328,9 +339,14 @@ private val BOOLEANS = setOf("true", "false")
 private val INTEGER = Regex("-?[0-9]{1,18}")
 private val ODD_IN_NAME = Regex("[^A-Za-z0-9_-]")
 
-/** Characters that don't show, or that turn the text around them. */
+/**
+ * Characters that don't show, which could hide a text from the user that a model reads later, or
+ * that turn the text around them. The same as the mailbox has.
+ */
 private val HIDDEN = Regex(
-    "[\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\uFEFF]"
+    "[\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5" +
+        "\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164" +
+        "\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFFB\\x{E0000}-\\x{E0FFF}]"
 )
 
 private val BREAKS = Regex("[\\t\\n\\r\\u2028\\u2029\\u00A0]+")

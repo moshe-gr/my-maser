@@ -1,15 +1,18 @@
 package com.example.mymaser.gui.finance
 
 import android.os.Bundle
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -297,10 +300,14 @@ private fun NavGraphBuilder.musePages(
             val check by inbox.check.collectAsStateWithLifecycle()
             val isChecking by inbox.isChecking.collectAsStateWithLifecycle()
             val isSaving by inbox.isSaving.collectAsStateWithLifecycle()
-            EntriesOfMuse(viewModel)
-            InboxScreen(
-                state,
-                MailboxView(status, requests.orEmpty(), check, isChecking, isSaving),
+            val activity = LocalActivity.current
+            LifecycleStartEffect(inbox) {
+                onStopOrDispose { if (activity?.isChangingConfigurations != true) inbox.closed() }
+            }
+            val openSettings by rememberUpdatedState(onOpenSettings)
+            val readForRecords by rememberUpdatedState(onReadForRecords)
+            // The same ones each time, or every line would be drawn anew with whatever changes.
+            val actions = remember(inbox, navController) {
                 InboxActions(
                     onCheck = inbox::checkNow,
                     onAsk = {
@@ -310,11 +317,23 @@ private fun NavGraphBuilder.musePages(
                     onCancelRequest = inbox::cancel,
                     onReviewEntries = inbox::reviewEntries,
                     onReview = inbox::review,
-                    onReadForRecords = onReadForRecords,
+                    onReadForRecords = { readForRecords(it) },
                     onDismiss = inbox::dismiss,
                     onSaveReady = inbox::saveReady,
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = { openSettings() }
                 )
+            }
+            EntriesOfMuse(viewModel)
+            InboxScreen(
+                state,
+                MailboxView(
+                    status,
+                    requests.orEmpty(),
+                    check,
+                    isChecking,
+                    isSaving
+                ),
+                actions
             )
         }
     }

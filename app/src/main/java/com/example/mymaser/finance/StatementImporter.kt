@@ -150,6 +150,12 @@ class StatementImporter internal constructor(
         queue.add(loads)
     }
 
+    /** Opens what Muse sent as [itemId], which is only shown again if it's here already. */
+    internal fun add(itemId: String, load: suspend () -> StatementFile?) {
+        _openImport.value = true
+        queue.add(listOf(load), itemId)
+    }
+
     /** Leaves this statement, and goes on to the next one if there is one. */
     fun skip() {
         // Saving goes on to the next by itself.
@@ -290,7 +296,7 @@ class StatementImporter internal constructor(
         // it goes by the data that's gone, and only what's on screen then is given back.
         val now = state.value as? StatementImport.LoanReview ?: shown
         return now.copy(
-            loans = now.loans.matchedWith(holdings),
+            loans = now.loans.matchedWith(holdings, comesAlone = now.isData),
             dataVersion = dataVersion,
             isSaving = false
         )
@@ -773,15 +779,20 @@ class StatementImporter internal constructor(
         }
         compareAgain(shown) {
             val currency = app.displayCurrencyFlow().first()
-            val parsed = withContext(Dispatchers.Default) {
-                parseStatement(
-                    it.table,
-                    LocalDate.now(),
-                    currency,
-                    it.parsed.kind,
-                    it.columns,
-                    hasMinusForOut
-                )
+            // There's nothing behind data to read again.
+            val parsed = if (it.isData) {
+                it.parsed.turnedAround()
+            } else {
+                withContext(Dispatchers.Default) {
+                    parseStatement(
+                        it.table,
+                        LocalDate.now(),
+                        currency,
+                        it.parsed.kind,
+                        it.columns,
+                        hasMinusForOut
+                    )
+                }
             }
             // The rows are others now, so what was ticked among them isn't.
             if (parsed == null) {

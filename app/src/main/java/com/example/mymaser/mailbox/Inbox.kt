@@ -1,5 +1,6 @@
 package com.example.mymaser.mailbox
 
+import android.annotation.SuppressLint
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -11,6 +12,9 @@ import org.json.JSONObject
 /** What the mailbox lets wait too. Over these the rest stays there, and is collected later. */
 private const val MAX_WAITING = 200
 private const val MAX_WAITING_BYTES = 200L * 1024 * 1024
+
+/** What's left free for the phone itself. */
+private const val SPARE_BYTES = 10L * 1024 * 1024
 
 /** Its first line, which holds a few ids and numbers. */
 private const val MAX_HEAD_BYTES = 1024
@@ -39,7 +43,7 @@ data class WaitingItem(
  * Keeps what was collected as it came, sealed, one file for each in [directory], which no backup
  * takes from. What's settled stays for a while, for an undo. Not for two threads at once.
  */
-internal class Inbox(directory: File) {
+internal class Inbox(private val directory: File) {
     private val folder = File(directory, "inbox")
 
     /** Names of those that were here, empty files, whose time is when they came. */
@@ -55,6 +59,13 @@ internal class Inbox(directory: File) {
         val files = files(WAITING)
         return files.size < MAX_WAITING && files.sumOf { it.length() } + bytes <= MAX_WAITING_BYTES
     }
+
+    /**
+     * Whether the phone has storage for it, so it isn't downloaded each hour for nothing. What
+     * other apps' caches take doesn't count, as writing a file here doesn't clear them.
+     */
+    @SuppressLint("UsableSpace")
+    fun hasStorageFor(bytes: Int): Boolean = directory.usableSpace > bytes + SPARE_BYTES
 
     /** It's safely stored once this returns, or it throws. */
     fun put(item: WaitingItem, sealed: ByteArray, now: Long) {

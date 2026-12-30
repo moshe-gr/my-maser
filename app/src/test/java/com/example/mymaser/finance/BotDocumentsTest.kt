@@ -20,9 +20,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+private val TODAY = LocalDate.of(2026, 12, 30)
 
 /** What becomes of the same examples that the mailbox checks documents by. */
 class BotDocumentsTest {
@@ -230,6 +233,107 @@ class BotDocumentsTest {
     }
 
     @Test
+    fun `a payment whose parts don't come to it is found`() {
+        fun loan(interest: String, more: String = "") = document(
+            """{"type":"loan","kind":"loan","name":"Car","currency":"ILS","balance":"1200",
+                "date":"2026-12-01","scheduleOpening":"1200","schedule":[
+                {"date":"2027-01-01","payment":"1000","principal":"600","interest":"$interest",
+                "balance":"600"$more},
+                {"date":"2027-02-01","payment":"1000","principal":"600","interest":"400",
+                "balance":"0"}]}"""
+        ).toLoans().first.loans.single().schedule!!.check
+        assertEquals(ScheduleCheck.AddsUp, loan("400"))
+        assertEquals(ScheduleCheck.Off(1, 1), loan("40"))
+        assertEquals(ScheduleCheck.Off(1, 1), loan("4000"))
+        assertEquals(ScheduleCheck.AddsUp, loan("390", ""","fee":"10""""))
+    }
+
+    @Test
+    fun `numbered payments are as far apart as the document says`() {
+        fun loan(more: String, firstDate: String = "2024-01-01") = document(
+            (1..40).joinToString(
+                ",",
+                """{"type":"loan","kind":"loan","name":"Car","currency":"ILS","balance":"28000",
+                    "date":"2026-12-15","firstDate":"$firstDate","scheduleOpening":"40000"$more,
+                    "schedule":[""",
+                "]}"
+            ) {
+                """{"number":$it,"payment":"1000","interest":"0","balance":"${40_000 - it * 1000}"}"""
+            }
+        ).toLoans().first.comparedOn(TODAY)
+
+        val quarterly = loan(""","monthsBetweenPayments":3""")
+        val draft = quarterly.toDrafts("ILS", emptyList(), TODAY).single()
+        val plan = draft.plan(quarterly.kind)!!
+        assertEquals(2_800_000L to 3, plan.balanceOn(TODAY) to plan.monthsApart)
+        assertFalse(quarterly.hasOtherBalances)
+        // By months it would be nearly paid back, which isn't what the document says is owed.
+        assertTrue(loan("").hasOtherBalances)
+        assertTrue(loan(""","monthsBetweenPayments":3""", "2026-01-01").hasOtherBalances)
+    }
+
+    @Test
+    fun `an opening or closing balance other than the rows' own doesn't add up`() {
+        fun sums(totals: String) = document(
+            """{"type":"statement","kind":"bank","institution":"Bank","currency":"ILS",$totals
+                "transactions":[
+                {"date":"2026-12-01","amount":"-10","description":"A","balance":"990"},
+                {"date":"2026-12-02","amount":"-20","description":"B","balance":"970"}]}"""
+        ).toStatement().first.sums
+        assertEquals(SumCheck.AddsUp, sums(""))
+        assertEquals(SumCheck.AddsUp, sums(""""closing":"970","""))
+        assertEquals(SumCheck.AddsUp, sums(""""opening":"1000","closing":"970","""))
+        val day = LocalDate.of(2026, 12, 2)
+        assertEquals(SumCheck.Off(1_403_000, day), sums(""""closing":"15000","""))
+        assertEquals(SumCheck.Off(100_000, day), sums(""""opening":"2000","""))
+        // These two agree with each other, and not with what's beside the rows.
+        assertEquals(SumCheck.Off(400_000, day), sums(""""opening":"5000","closing":"4970","""))
+    }
+
+    @Test
+    fun `a closing balance that's in another currency than the rows proves nothing`() {
+        val [parsed, _] = document(
+            """{"type":"statement","kind":"bank","institution":"Bank","currency":"ILS",
+                "closing":"5","transactions":[
+                {"date":"2026-12-01","amount":"-10","currency":"USD","description":"A",
+                "balance":"990"},
+                {"date":"2026-12-02","amount":"-20","currency":"USD","description":"B",
+                "balance":"970"}]}"""
+        ).toStatement()
+        assertEquals(SumCheck.None, parsed.sums)
+    }
+
+    @Test
+    fun `a card whose purchases have no minus is asked about, and can be turned around`() {
+        fun card(vararg amounts: String) = document(
+            amounts.joinToString(
+                ",",
+                """{"type":"statement","kind":"card","institution":"Card","currency":"ILS",
+                    "transactions":[""",
+                "]}"
+            ) { """{"date":"2026-12-01","amount":"$it","description":"Shop"}""" }
+        ).toStatement().first
+        assertEquals(null, card("-40", "-50", "20").signExample)
+        val asked = card("40", "50", "-20")
+        assertEquals(4_000L, asked.signExample?.amount)
+        // The user says it's a purchase.
+        val turned = asked.turnedAround()
+        assertEquals(asked.minusForOutIf(isPurchase = true), turned.hasMinusForOut)
+        assertEquals(listOf(-4_000L, -5_000L, 2_000L), turned.rows.map { it.amount })
+        assertEquals(asked.rows, turned.turnedAround().rows)
+    }
+
+    @Test
+    fun `a payslip's total of the funds is also of those of another kind`() {
+        val [read, _] = document(
+            """{"type":"payslip","gross":"10000","net":"8000","totalFunds":"800","deposits":[
+                {"kind":"pension","employee":"600"},{"kind":"other","employee":"200"}]}"""
+        ).toPayslip()
+        val checked = read.toDraft("ILS", TODAY).checkedBy(read.totals)
+        assertEquals(mapOf(PayCheck.Funds to 0L), checked)
+    }
+
+    @Test
     fun `a card's balance is only shown, and another currency isn't added up`() {
         val [card, extras] = document(
             """{"type":"statement","kind":"card","institution":"Card","currency":"ILS",
@@ -250,6 +354,10 @@ class BotDocumentsTest {
             ("Policy" to "0012345678") to "•••5678",
             ("Member" to "IL62 0108 0000 0009 9999 999") to "•••9999",
             ("Account" to "12-345-67890") to "•••7890",
+            ("מס' ח-ן" to "123456") to "•••3456",
+            ("ח\"ן" to "123456") to "•••3456",
+            ("Acct no." to "123456") to "•••3456",
+            ("Accounts" to "123456") to "•••3456",
             ("PIN" to "1234") to "•••"
         )
         masked.forEach { [said, shown] ->

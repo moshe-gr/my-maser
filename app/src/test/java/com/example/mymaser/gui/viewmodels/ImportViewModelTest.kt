@@ -86,6 +86,9 @@ private class Opening(
 /** Holds back what's said to be a statement or unreadable, until the user allows it. */
 private class FakeOpener : DocumentOpener {
     var statements = emptySet<AiInput.File>()
+
+    /** For files that only the import itself has. */
+    var areAllStatements = false
     var unchecked = emptySet<AiInput.File>()
     var locked = emptySet<AiInput.File>()
 
@@ -115,7 +118,7 @@ private class FakeOpener : DocumentOpener {
             stops.watch { it.await() }
         }
         val given = inputs.toSet()
-        val held = given intersect (statements - allowed)
+        val held = given intersect ((if (areAllStatements) given else statements) - allowed)
         val unread = given intersect (unchecked - sendWhole)
         val onPhone =
             if (readHere) known.filter { it in given && it !in held }.toSet() else emptySet()
@@ -226,6 +229,21 @@ class ImportViewModelTest {
             muse.items.first { it!!.size == 1 }
             assertEquals(listOf("Shul"), records.entries.map { it.name })
         }
+
+    @Test
+    fun `a file from Muse that's taken to Finances is settled there`() = test { model ->
+        val id = muse.add(OpenedItem.File("a.pdf", "%PDF-1.7".encodeToByteArray()))
+        opener.areAllStatements = true
+        model.readFromMuse(id)
+        model.await<ImportState.Statement>()
+        assertEquals(listOf(id), model.takeStatements().map { it.museItem })
+        assertEquals(1, muse.items.value!!.size)
+
+        // What's shared by the user is none of Muse's.
+        model.readFiles(first)
+        model.await<ImportState.Statement>()
+        assertEquals(listOf(null), model.takeStatements().map { it.museItem })
+    }
 
     @Test
     fun `an entry edited after an import outlives its undo`() = test { model ->
