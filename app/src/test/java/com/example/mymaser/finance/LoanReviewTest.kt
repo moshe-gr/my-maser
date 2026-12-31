@@ -173,6 +173,28 @@ class LoanReviewTest {
     }
 
     @Test
+    fun `a paper tells the bank, but never over what the user said`() {
+        val draft = LoanDraft(
+            name = "Bank · Loan",
+            currency = "ILS",
+            institution = "Bank",
+            balance = "5000",
+            day = TODAY
+        )
+
+        fun saved(vararg known: Holding, target: Long? = null) =
+            draft.copy(target = target).toUpdate(LoanPaperKind.Balance, known.toList(), TODAY)!!
+                .holding
+        assertEquals("Bank", saved().institution)
+        val known = Holding(1, HoldingKind.Mortgage, "Loan", "ILS", null, "Dana", null, "Home")
+        assertEquals(known.copy(institution = "Bank"), saved(known, target = 1))
+        val said = known.copy(institution = "Other")
+        assertEquals(said, saved(said, target = 1))
+        val none = known.copy(institution = "")
+        assertEquals(none, saved(none, target = 1))
+    }
+
+    @Test
     fun `what isn't on the screen doesn't keep a loan from being saved`() {
         // Typed while it went by what's owed, and hidden once it goes by its terms.
         val draft = LoanDraft(

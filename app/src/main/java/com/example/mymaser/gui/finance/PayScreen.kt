@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
@@ -31,15 +32,18 @@ import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.domain.Deposited
+import com.example.mymaser.finance.domain.DivideBy
 import com.example.mymaser.finance.domain.PayYear
 import com.example.mymaser.finance.domain.payYears
 import com.example.mymaser.finance.toDraft
 import com.example.mymaser.gui.components.ChipRow
+import com.example.mymaser.gui.components.ControlRow
 import com.example.mymaser.gui.components.LabelValueRow
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.ScreenColumn
 import com.example.mymaser.gui.components.SectionHeader
 import com.example.mymaser.gui.components.SheetTitle
+import com.example.mymaser.gui.components.SwitchRow
 import com.example.mymaser.gui.components.isolated
 import com.example.mymaser.gui.components.monthYearLabel
 import com.example.mymaser.gui.components.surfaceCardColors
@@ -77,7 +81,11 @@ internal fun PayScreen(
         } else {
             SheetTitle(shown.label(years))
         }
+        var by by rememberSaveable { mutableStateOf<DivideBy?>(null) }
+        val isDividable = shown.payslips.size > 1
+        if (isDividable) DivideRow(PAY_BY, by, { by = it })
         PayOf(shown)
+        by?.takeIf { isDividable }?.let { PayDivided(shown, it) }
         DepositKind.entries.forEach { kind ->
             shown.deposited(kind)?.let { DepositsCard(kind, it, shown.currency) }
         }
@@ -91,6 +99,23 @@ internal fun PayScreen(
                 PayslipItem(one, index, shown.payslips.size) { onOpen(one.payslip.id) }
             }
         }
+    }
+}
+
+private val PAY_BY = listOf(DivideBy.Owner, DivideBy.Employer)
+
+/** The same of each person or employer. */
+@Composable
+private fun PayDivided(year: PayYear, by: DivideBy) {
+    val divisions = remember(year, by) {
+        year.dividedBy { if (by == DivideBy.Owner) it.owner else it.employer }
+    }
+    divisions.forEach { one ->
+        DivisionHeader(one.title(by), one, year.currency)
+        PayOf(year.copy(payslips = one.items))
+    }
+    if (by == DivideBy.Owner && divisions.any { it.name == null }) {
+        Note(stringResource(R.string.finance_divide_owner_hint))
     }
 }
 
@@ -156,7 +181,10 @@ private fun PayslipItem(one: PayslipWithDeposits, index: Int, count: Int, onClic
         ),
         supportingContent = {
             Column {
-                Text(isolated(payslip.employer))
+                Text(
+                    listOfNotNull(payslip.employer, payslip.owner)
+                        .joinToString(" · ") { isolated(it) }
+                )
                 Text(
                     stringResource(
                         R.string.finance_pay_gross_and_net,
@@ -237,6 +265,11 @@ internal fun PayslipScreen(
     payslip: PayslipWithDeposits,
     /** What else a document said of it. */
     more: List<DocumentDetail>,
+    /** Names used before. */
+    people: List<String>,
+    /** How many others are of the same employer and person. */
+    others: Int,
+    onSetOwner: (owner: String, onlyThis: Boolean) -> Unit,
     onSave: (PayslipWithDeposits) -> Unit,
     onDelete: () -> Unit
 ) {
@@ -249,6 +282,7 @@ internal fun PayslipScreen(
     val changed = draft.toPayslip()
     ScreenColumn {
         SheetTitle(isolated(payslip.payslip.employer))
+        PayOwner(payslip.payslip.owner, people, others, onSetOwner)
         PayslipFields(draft) { change -> edit = PayslipEdit(saved, change(edit.over(saved))) }
         DocumentDetails(more, draft.currency)
         Button(
@@ -275,6 +309,46 @@ internal fun PayslipScreen(
     }
 }
 
+/** Whose pay it is. It's saved by itself, as it's of the other payslips too. */
+@Composable
+private fun PayOwner(
+    owner: String?,
+    people: List<String>,
+    others: Int,
+    onSet: (owner: String, onlyThis: Boolean) -> Unit
+) {
+    var isChanging by rememberSaveable { mutableStateOf(false) }
+    ControlRow(
+        title = stringResource(R.string.finance_pay_owner),
+        subtitle = owner?.let(::isolated) ?: stringResource(R.string.finance_divide_unset)
+    ) {
+        TextButton(onClick = { isChanging = true }) {
+            Text(stringResource(R.string.finance_choose))
+        }
+    }
+    if (!isChanging) return
+    var typed by rememberSaveable { mutableStateOf(owner.orEmpty()) }
+    var isOfAll by rememberSaveable { mutableStateOf(true) }
+    FieldsDialog(
+        title = stringResource(R.string.finance_pay_owner),
+        canSave = true,
+        onSave = {
+            isChanging = false
+            onSet(typed.trim(), !isOfAll)
+        },
+        onDismiss = { isChanging = false }
+    ) {
+        ChoiceField(typed, stringResource(R.string.finance_about_owner), people) { typed = it }
+        if (others > 0) {
+            SwitchRow(
+                title = pluralStringResource(R.plurals.finance_pay_owner_all, others, others),
+                checked = isOfAll,
+                onCheckedChange = { isOfAll = it }
+            )
+        }
+    }
+}
+
 internal val samplePayslips: List<PayslipWithDeposits> = listOfNotNull(
     sampleDraft.toPayslip(),
     sampleDraft.copy(month = YearMonth.of(2026, 10), healthTax = "").toPayslip(),
@@ -296,5 +370,7 @@ private fun NoPayPreview() {
 @ScreenPreviews
 @Composable
 private fun PayslipPreview() {
-    MaserPreview { PayslipScreen(samplePayslips.first(), emptyList(), {}, {}) }
+    MaserPreview {
+        PayslipScreen(samplePayslips.first(), emptyList(), listOf("דנה"), 2, { _, _ -> }, {}, {})
+    }
 }

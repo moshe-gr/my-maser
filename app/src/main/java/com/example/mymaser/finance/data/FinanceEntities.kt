@@ -158,7 +158,16 @@ data class Holding(
     val name: String,
     val currency: String,
     /** Of a loan's own number, to know it when another paper of it comes. */
-    val lastDigits: String? = null
+    val lastDigits: String? = null,
+    /**
+     * The person whose it is, as only the user can tell. This and the others below are null when
+     * nothing said them, and empty when the user says there's none.
+     */
+    val owner: String? = null,
+    /** The bank or fund company. */
+    val institution: String? = null,
+    /** The mortgage a track is of, or a group of the user's own. */
+    val partOf: String? = null
 )
 
 /** What a [Holding] came to on a day, never negative: its kind says whether it's owed. */
@@ -283,7 +292,9 @@ data class Payslip(
     val net: Long,
     val incomeTax: Long? = null,
     val nationalInsurance: Long? = null,
-    val healthTax: Long? = null
+    val healthTax: Long? = null,
+    /** The person whose pay it is, as only the user can tell; as [Holding.owner]. */
+    val owner: String? = null
 )
 
 /** Stored by name, so a rename needs a migration. */
@@ -312,6 +323,31 @@ data class PayDeposit(
     /** Paid by the employer on top of it. */
     val employer: Long,
     val severance: Long
+)
+
+/**
+ * Which fund a payslip's deposits go into, by the user: a payslip hardly says it. The names are by
+ * their `labelKey`, as each payslip may write them a little differently, and empty for none.
+ */
+@Entity(
+    primaryKeys = ["kind", "fund", "employer", "owner"],
+    foreignKeys = [
+        ForeignKey(
+            entity = Holding::class,
+            parentColumns = ["id"],
+            childColumns = ["holdingId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("holdingId")]
+)
+data class FundLink(
+    val kind: DepositKind,
+    val fund: String,
+    val employer: String,
+    val owner: String,
+    /** Null for one that's in none of those there are. */
+    val holdingId: Long?
 )
 
 /**

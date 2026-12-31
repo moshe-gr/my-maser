@@ -92,6 +92,18 @@ private class DaoInMemory(
 
     override fun observePayDeposits() = observe { it.payDeposits }
 
+    override fun observeFundLinks() = observe { it.fundLinks }
+
+    override fun observeMortgages() = observe { all ->
+        all.documentDetails.filter { it.holdingId != null && it.field == "mortgage" }
+    }
+
+    override suspend fun setPayslipOwner(ids: Set<Long>, owner: String) {
+        data.value = now.copy(
+            payslips = now.payslips.map { if (it.id in ids) it.copy(owner = owner) else it }
+        )
+    }
+
     override suspend fun accounts() = now.accounts
 
     override suspend fun statements() = now.statements

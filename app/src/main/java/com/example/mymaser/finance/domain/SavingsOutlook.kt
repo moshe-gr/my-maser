@@ -3,6 +3,7 @@ package com.example.mymaser.finance.domain
 import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.data.PayDeposit
 import com.example.mymaser.finance.data.PayslipWithDeposits
 import java.time.LocalDate
 import kotlin.math.abs
@@ -69,17 +70,29 @@ fun depositedInYear(
     payslips: List<PayslipWithDeposits>,
     kind: DepositKind,
     today: LocalDate
-): Map<String, Deposited> {
+): Map<String, Deposited> = payslips.ofLastYear(today)
+    .groupBy { it.payslip.currency }
+    .mapValues { [_, all] -> all.flatMap { it.deposits }.filter { it.kind == kind } }
+    .filterValues { it.isNotEmpty() }
+    .mapValues { [_, all] -> all.deposited() }
+
+private fun List<PayslipWithDeposits>.ofLastYear(today: LocalDate): List<PayslipWithDeposits> {
     val from = today.withDayOfMonth(1).minusMonths(DEPOSIT_MONTHS - 1)
-    return payslips.filter { it.payslip.month in from..today }
-        .groupBy { it.payslip.currency }
-        .mapValues { [_, all] -> all.flatMap { it.deposits }.filter { it.kind == kind } }
-        .filterValues { it.isNotEmpty() }
-        .mapValues { [_, all] ->
-            Deposited(
-                all.sumOf { it.employee },
-                all.sumOf { it.employer },
-                all.sumOf { it.severance }
-            )
-        }
+    return filter { it.payslip.month in from..today }
 }
+
+/**
+ * The payslips that [depositedInYear] is of, by their employer: a balance can't be divided so, as
+ * several may put into one fund. [convert] gives an amount in one currency, or null.
+ */
+fun depositsByEmployer(
+    payslips: List<PayslipWithDeposits>,
+    today: LocalDate,
+    convert: (amount: Long, from: String, day: LocalDate) -> Long?
+): List<Division<PayslipWithDeposits>> = divide(
+    payslips.ofLastYear(today).filter { it.deposits.isNotEmpty() },
+    { it.payslip.employer }
+) { [payslip, deposits] -> convert(deposits.deposited().total, payslip.currency, today) }
+
+internal fun List<PayDeposit>.deposited() =
+    Deposited(sumOf { it.employee }, sumOf { it.employer }, sumOf { it.severance })

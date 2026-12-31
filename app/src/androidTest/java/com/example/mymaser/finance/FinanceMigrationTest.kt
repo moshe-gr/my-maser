@@ -190,6 +190,40 @@ class FinanceMigrationTest {
     }
 
     @Test
+    fun loansAndPayslipsStayWhenItIsSaidWhoseTheyAre() = runBlocking {
+        helper.createDatabase(6).use { db ->
+            db.execSQL(
+                "INSERT INTO Holding(id, kind, name, currency, lastDigits) " +
+                    "VALUES (1, 'Mortgage', 'Bank · Prime', 'ILS', '1234')"
+            )
+            db.execSQL(
+                "INSERT INTO DocumentDetail(id, holdingId, section, item, field, value) " +
+                    "VALUES (1, 1, '', 0, 'mortgage', 'Home')"
+            )
+            db.execSQL(
+                "INSERT INTO Payslip(id, employer, month, currency, gross, net) " +
+                    "VALUES (1, 'Work', 20000, 'ILS', 900, 700)"
+            )
+        }
+        helper.runMigrationsAndValidate(7).use { db ->
+            db.prepare(
+                "SELECT name, lastDigits, Holding.owner, institution, partOf, employer, " +
+                    "Payslip.owner FROM Holding JOIN Payslip"
+            ).use { row ->
+                assertTrue(row.step())
+                assertEquals("Bank · Prime", row.getText(0))
+                assertEquals("1234", row.getText(1))
+                (2..4).forEach { assertTrue(row.isNull(it)) }
+                assertEquals("Work", row.getText(5))
+                assertTrue(row.isNull(6))
+                assertFalse(row.step())
+            }
+            assertEquals(1, db.count("DocumentDetail"))
+            assertEquals(0, db.count("FundLink"))
+        }
+    }
+
+    @Test
     fun dataOfTheFirstVersionStaysThroughEveryUpgrade() = runBlocking {
         helper.createDatabase(1).use { db ->
             db.execSQL(
@@ -209,7 +243,7 @@ class FinanceMigrationTest {
                 "INSERT INTO StatementLayout(`key`, kind, columns) VALUES ('key', 'Card', 'Day')"
             )
         }
-        helper.runMigrationsAndValidate(6).use { db ->
+        helper.runMigrationsAndValidate(7).use { db ->
             val values = db.prepare(
                 "SELECT Account.name, lastDigits, closingBalance, documentHash, day, chargeDay, " +
                     "amount, description, reference, installment, installments, note, " +

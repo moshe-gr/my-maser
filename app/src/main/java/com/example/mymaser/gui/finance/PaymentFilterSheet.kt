@@ -16,11 +16,11 @@ import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.PaymentFilter
 import com.example.mymaser.finance.domain.PaymentKind
+import com.example.mymaser.finance.domain.PaymentLabel
 import com.example.mymaser.finance.domain.PaymentTime
 import com.example.mymaser.finance.domain.PeriodKind
 import com.example.mymaser.finance.domain.TxnOrder
 import com.example.mymaser.finance.domain.TxnPeriod
-import com.example.mymaser.finance.domain.employerKey
 import com.example.mymaser.gui.components.isolated
 import com.example.mymaser.gui.components.rememberSheetState
 import com.example.mymaser.gui.components.rememberToday
@@ -48,8 +48,8 @@ internal class PaymentOptions(
     val kinds: List<PaymentKind>,
     /** One payment of each loan and fund, by [Payment.source]. */
     val sources: Map<String, Payment>,
-    /** As the latest payslip has it, by [Payment.employerKey]. */
-    val employers: Map<String, String>,
+    /** As the latest payment has it, by [PaymentLabel.keyOf]. Only those with something in them. */
+    val labels: Map<PaymentLabel, Map<String, String>>,
     /** Latest first. */
     val years: List<Int>,
     val until: LocalDate
@@ -59,16 +59,16 @@ internal class PaymentOptions(
 internal fun paymentOptions(payments: List<Payment>, today: LocalDate): PaymentOptions {
     val kinds = payments.map { it.kind }.distinct().sorted()
     val sources = payments.associateBy { it.source }
-    val employers = buildMap {
-        payments.forEach { one ->
-            val key = one.employerKey ?: return@forEach
-            put(key, one.employer.orEmpty())
-        }
+    val labels = PaymentLabel.entries.associateWith { label ->
+        payments.associate { label.keyOf(it) to label.of(it).orEmpty() }
     }
     return PaymentOptions(
         kinds.takeIf { it.size > 1 }.orEmpty(),
         sources.takeIf { it.size > 1 }.orEmpty(),
-        employers.takeIf { it.size > 1 }.orEmpty(),
+        // One name is something to choose too, when some payments have none.
+        labels.filterValues { it.size > 1 }.mapValues { [_, names] ->
+            buildMap { names.forEach { [key, name] -> if (!key.isNullOrEmpty()) put(key, name) } }
+        },
         payments.map { it.day.year }.distinct().sortedDescending(),
         until = maxOf(today, payments.lastOrNull()?.day ?: today)
     )
@@ -89,15 +89,24 @@ internal fun PaymentFilter.active(
         val label = options.sources[it]?.title() ?: stringResource(R.string.finance_payments_which)
         add(Active(label, copy(sources = sources - it)))
     }
-    employers.forEach {
-        val label = isolated(options.employers[it] ?: it)
-        add(Active(label, copy(employers = employers - it)))
+    labels.forEach { [label, keys] ->
+        keys.forEach {
+            val name = isolated(options.labels[label]?.get(it) ?: it)
+            add(Active(name, with(label, keys - it)))
+        }
     }
     rangeText(
         atLeast?.let { formatMinor(it, currency) },
         atMost?.let { formatMinor(it, currency) }
     )?.let { add(Active(it, copy(atLeast = null, atMost = null))) }
     chosenOrder?.let { add(Active(stringResource(it.labelRes()), copy(chosenOrder = null))) }
+}
+
+private fun PaymentLabel.titleRes(): Int = when (this) {
+    PaymentLabel.Owner -> R.string.finance_about_owner
+    PaymentLabel.Employer -> R.string.finance_pay_employer
+    PaymentLabel.Institution -> R.string.finance_about_institution
+    PaymentLabel.Mortgage -> R.string.finance_about_mortgage
 }
 
 /** Changes the list as it's used; [found] is how many payments fit. */
@@ -156,13 +165,13 @@ private fun FilterContent(
                 label = { options.sources.getValue(it).title() }
             ) { onChange(filter.copy(sources = it)) }
         }
-        if (options.employers.isNotEmpty()) {
+        options.labels.forEach { [label, names] ->
             Choices(
-                stringResource(R.string.finance_pay_employer),
-                options.employers.keys.toList(),
-                filter.employers,
-                label = { isolated(options.employers.getValue(it)) }
-            ) { onChange(filter.copy(employers = it)) }
+                stringResource(label.titleRes()),
+                names.keys.toList(),
+                filter.labels[label].orEmpty(),
+                label = { isolated(names.getValue(it)) }
+            ) { onChange(filter.with(label, it)) }
         }
         AmountPart(filter.atLeast, filter.atMost, currency) { atLeast, atMost ->
             onChange(filter.copy(atLeast = atLeast, atMost = atMost))
@@ -170,6 +179,8 @@ private fun FilterContent(
         OrderPart(filter.order) { onChange(filter.copy(chosenOrder = it)) }
     }
 }
+
+private const val LISTS_BEFORE_LABELS = 4
 
 /** Keeps a filter in what a screen's state may hold. A name may have any mark in it. */
 internal val PaymentFilterSaver: Saver<PaymentFilter, Any> = listSaver(
@@ -185,17 +196,20 @@ internal val PaymentFilterSaver: Saver<PaymentFilter, Any> = listSaver(
             ),
             ArrayList(filter.kinds.map { it.name }),
             ArrayList(filter.sources),
-            ArrayList(filter.employers)
+            *PaymentLabel.entries.map { ArrayList(filter.labels[it].orEmpty()) }.toTypedArray()
         )
     },
-    restore = { [period, single, kinds, sources, employers] ->
+    restore = { saved ->
+        val [period, single, kinds, sources] = saved
         PaymentFilter(
             text = single[0].orEmpty(),
             time = PaymentTime.valueOf(single[1].orEmpty()),
             period = savedPeriod(period),
             kinds = kinds.filterNotNull().map(PaymentKind::valueOf).toSet(),
             sources = sources.filterNotNull().toSet(),
-            employers = employers.filterNotNull().toSet(),
+            labels = PaymentLabel.entries.zip(saved.drop(LISTS_BEFORE_LABELS)) { label, keys ->
+                label to keys.filterNotNull().toSet()
+            }.filter { it.second.isNotEmpty() }.toMap(),
             atLeast = single[2]?.toLong(),
             atMost = single[3]?.toLong(),
             chosenOrder = single[4]?.let(TxnOrder::valueOf)

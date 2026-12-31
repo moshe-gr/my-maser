@@ -113,10 +113,15 @@ class BotReviewsTest {
         assertNull(draft.copy(balance = "").toUpdate(emptyList()))
         assertNull(draft.copy(day = null).toUpdate(emptyList()))
 
-        // One that's there keeps its own name, and gets the number it lacked.
+        // One that's there keeps its own name, and gets the number and the company it lacked.
         val known = pension.copy(lastDigits = null)
         val update = draft.copy(name = "", target = 1).toUpdate(listOf(known))!!
-        assertEquals(pension, update.holding)
+        assertEquals(pension.copy(institution = "Example Insurance"), update.holding)
+        val said = known.copy(institution = "Other")
+        assertEquals(
+            "Other",
+            draft.copy(target = 1).toUpdate(listOf(said))!!.holding.institution
+        )
         // Deleted meanwhile, so it's new again and needs a name.
         assertNull(draft.copy(name = "", target = 1).toUpdate(emptyList()))
     }
@@ -154,6 +159,25 @@ class BotReviewsTest {
             missingPayslips(months + another, LocalDate.of(2026, 10, 10))
         )
         assertEquals(emptyList<Missing>(), missingPayslips(emptyList(), TODAY))
+    }
+
+    @Test
+    fun `each person's own employer is asked about`() {
+        fun of(owner: String?, employer: String, vararg months: Int) = months.map {
+            val [payslip, deposits] = payslip(LocalDate.of(2026, it, 1), employer)
+            PayslipWithDeposits(payslip.copy(owner = owner), deposits)
+        }
+
+        fun employers(all: List<PayslipWithDeposits>) =
+            missingPayslips(all, LocalDate.of(2026, 10, 10)).map { it.name }
+        val both = of("Dana", "One", 6, 8) + of("Avi", "Two", 5, 7, 8)
+        assertEquals(listOf("One", "Two"), employers(both).sorted())
+        // Nobody's older ones may be from where one of them worked before.
+        assertEquals(listOf("One", "Two"), employers(both + of(null, "Three", 1, 3)).sorted())
+        assertEquals(
+            listOf("One", "Three", "Two"),
+            employers(both + of(null, "Three", 6, 8)).sorted()
+        )
     }
 
     @Test

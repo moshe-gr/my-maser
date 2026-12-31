@@ -29,16 +29,16 @@ data class PayYear(val year: Int, val currency: String, val payslips: List<Paysl
         payslips.mapNotNull { tax(it.payslip) }.takeIf { it.isNotEmpty() }?.sum()
 
     /** Null when nothing went into a fund of that kind. */
-    fun deposited(kind: DepositKind): Deposited? = payslips.flatMap { it.deposits }
-        .filter { it.kind == kind }.takeIf { it.isNotEmpty() }
-        ?.let { all ->
-            Deposited(
-                all.sumOf { it.employee },
-                all.sumOf { it.employer },
-                all.sumOf { it.severance }
-            )
-        }
+    fun deposited(kind: DepositKind): Deposited? = payslips.deposited(kind)
+
+    /** For each person or employer, by what [nameOf] says of a payslip. */
+    fun dividedBy(nameOf: (Payslip) -> String?): List<Division<PayslipWithDeposits>> =
+        divide(payslips, { nameOf(it.payslip) }) { it.payslip.gross }
 }
+
+/** Null when nothing went into a fund of that kind. */
+fun List<PayslipWithDeposits>.deposited(kind: DepositKind): Deposited? =
+    flatMap { it.deposits }.filter { it.kind == kind }.takeIf { it.isNotEmpty() }?.deposited()
 
 /** Each payslip with its own of [deposits]. */
 fun withDeposits(payslips: List<Payslip>, deposits: List<PayDeposit>): List<PayslipWithDeposits> {

@@ -27,7 +27,8 @@ data class FinanceSnapshot(
     val payslips: List<Payslip> = emptyList(),
     val payDeposits: List<PayDeposit> = emptyList(),
     val loanDetails: List<LoanDetails> = emptyList(),
-    val documentDetails: List<DocumentDetail> = emptyList()
+    val documentDetails: List<DocumentDetail> = emptyList(),
+    val fundLinks: List<FundLink> = emptyList()
 ) {
     /** Whether it has anything but accounts and what's in them. */
     val hasPlans
@@ -152,6 +153,26 @@ interface FinanceDao {
 
     @Query("SELECT * FROM PayDeposit ORDER BY id")
     fun observePayDeposits(): Flow<List<PayDeposit>>
+
+    @Query("SELECT * FROM FundLink")
+    fun observeFundLinks(): Flow<List<FundLink>>
+
+    @Query("SELECT * FROM FundLink ORDER BY kind, fund, employer, owner")
+    suspend fun fundLinks(): List<FundLink>
+
+    /** One of the same deposits is replaced. */
+    @Upsert
+    suspend fun saveFundLinks(links: List<FundLink>)
+
+    @Query("DELETE FROM FundLink")
+    suspend fun deleteFundLinks()
+
+    /** The mortgages that documents say tracks are of. */
+    @Query(
+        "SELECT * FROM DocumentDetail WHERE holdingId IS NOT NULL AND section = '' " +
+            "AND field = 'mortgage' ORDER BY id"
+    )
+    fun observeMortgages(): Flow<List<DocumentDetail>>
 
     @Query("SELECT * FROM DocumentDetail WHERE txnId = :txnId ORDER BY id")
     fun observeMoreOfTxn(txnId: Long): Flow<List<DocumentDetail>>
@@ -291,6 +312,22 @@ interface FinanceDao {
 
     @Query("UPDATE Holding SET name = :name WHERE id = :id")
     suspend fun renameHolding(id: Long, name: String)
+
+    /** What's null stays as it is. */
+    @Query(
+        "UPDATE Holding SET owner = COALESCE(:owner, owner), " +
+            "institution = COALESCE(:institution, institution), " +
+            "partOf = COALESCE(:partOf, partOf) WHERE id IN (:ids)"
+    )
+    suspend fun describeHoldings(
+        ids: Set<Long>,
+        owner: String?,
+        institution: String?,
+        partOf: String?
+    )
+
+    @Query("UPDATE Payslip SET owner = :owner WHERE id IN (:ids)")
+    suspend fun setPayslipOwner(ids: Set<Long>, owner: String)
 
     /** One of the same day is corrected. */
     @Upsert
@@ -489,7 +526,8 @@ interface FinanceDao {
     /**
      * Saves [payslip] with its [deposits], in place of the one with the id [replaces]. Null, with
      * nothing saved, when that one isn't there any more, or when it was chosen in other data than
-     * there is now, where the same id is another's. Without [more], what that one had is kept.
+     * there is now, where the same id is another's. Without [more], what that one had is kept, and
+     * so is whose it is.
      */
     @Transaction
     suspend fun savePayslip(
@@ -506,7 +544,8 @@ interface FinanceDao {
         }
         val before = replaces?.let { moreOfPayslip(it) }.orEmpty()
         replaces?.let { deletePayslip(it) }
-        val id = insertPayslip(payslip.copy(id = replaces ?: 0))
+        val owner = payslip.owner ?: replaced?.payslip?.owner
+        val id = insertPayslip(payslip.copy(id = replaces ?: 0, owner = owner))
         insertPayDeposits(deposits.map { it.copy(id = 0, payslipId = id) })
         insertMore((more ?: before).map { it.copy(id = 0, payslipId = id) })
         return SavedPayslip(id, replaced, dataVersion(), before)
@@ -729,7 +768,8 @@ interface FinanceDao {
         payslips = payslips(),
         payDeposits = payDeposits(),
         loanDetails = loanDetails(),
-        documentDetails = documentDetails()
+        documentDetails = documentDetails(),
+        fundLinks = fundLinks()
     )
 
     /** Puts [snapshot] in place of everything here, or changes nothing if it doesn't fit. */
@@ -740,6 +780,8 @@ interface FinanceDao {
         deleteRules()
         deleteBudgets()
         deleteGoals()
+        // Those of no holding wouldn't go with one.
+        deleteFundLinks()
         deleteHoldings()
         deletePayslips()
         insertAccounts(snapshot.accounts)
@@ -758,5 +800,6 @@ interface FinanceDao {
         insertPayslips(snapshot.payslips)
         insertPayDeposits(snapshot.payDeposits)
         insertMore(snapshot.documentDetails)
+        saveFundLinks(snapshot.fundLinks)
     }
 }

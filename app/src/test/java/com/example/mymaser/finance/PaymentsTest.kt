@@ -18,6 +18,7 @@ import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.PaymentFilter
 import com.example.mymaser.finance.domain.PaymentKind
+import com.example.mymaser.finance.domain.PaymentLabel
 import com.example.mymaser.finance.domain.PaymentPart
 import com.example.mymaser.finance.domain.PaymentTime
 import com.example.mymaser.finance.domain.PeriodKind
@@ -320,7 +321,11 @@ class PaymentsTest {
         fun count(filter: PaymentFilter) = all.found(filter).size
         assertEquals(2, count(PaymentFilter(kinds = setOf(PaymentKind.Pension))))
         assertEquals(1, count(PaymentFilter(sources = setOf(loan.source))))
-        assertEquals(1, count(PaymentFilter(employers = setOf("acme"))))
+        val acme = PaymentFilter().with(PaymentLabel.Employer, setOf("acme"))
+        assertEquals(1, count(acme))
+        // Nobody's are left out of a person's.
+        assertEquals(0, count(acme.with(PaymentLabel.Owner, setOf("dana"))))
+        assertEquals(PaymentFilter(), acme.with(PaymentLabel.Employer, emptySet()))
         assertEquals(1, count(PaymentFilter(atLeast = 50_000)))
         assertEquals(2, count(PaymentFilter(atMost = 49_999)))
         assertEquals(1, count(PaymentFilter(period = TxnPeriod(PeriodKind.NextMonth))))

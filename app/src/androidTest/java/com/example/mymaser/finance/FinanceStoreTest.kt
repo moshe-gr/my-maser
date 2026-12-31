@@ -32,6 +32,7 @@ import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceDb
 import com.example.mymaser.finance.data.FinanceStore
+import com.example.mymaser.finance.data.FundLink
 import com.example.mymaser.finance.data.Goal
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
@@ -144,6 +145,7 @@ class FinanceStoreTest {
             listOf(DocumentDetail(field = "jobPercent", value = "100")),
             store::dataVersion
         )
+        dao.saveFundLinks(listOf(FundLink(DepositKind.Pension, "fund", "work", "", null)))
     }
 
     /** A loan's paper with a schedule of two payments. */
@@ -509,7 +511,8 @@ class FinanceStoreTest {
         listOf(
             full.accounts, full.statements, full.txns, full.layouts, full.rules, full.budgets,
             full.goals, full.holdings, full.balances, full.loanTerms, full.loanPlans,
-            full.loanPayments, full.payslips, full.payDeposits, full.loanDetails
+            full.loanPayments, full.payslips, full.payDeposits, full.loanDetails,
+            full.documentDetails, full.fundLinks
         ).forEach { assertTrue(it.isNotEmpty()) }
     }
 
@@ -834,6 +837,44 @@ class FinanceStoreTest {
         dao.deletePayslip(old.id)
         assertTrue(dao.payDeposits().isEmpty())
         assertNull(save(old.id))
+    }
+
+    @Test
+    fun whoseThingsAreStaysAndIsInABackup() = runBlocking {
+        fill()
+        val loan = dao.holdings().single()
+        dao.describeHoldings(setOf(loan.id), "Dana", "Bank", null)
+        // What isn't given stays as it was.
+        dao.describeHoldings(setOf(loan.id), null, "", "Home")
+        val described = loan.copy(owner = "Dana", institution = "", partOf = "Home")
+        assertEquals(described, dao.holdings().single())
+        dao.changeHolding(loan.id, "Other", terms = null, details = null)
+        assertEquals(described.copy(name = "Other"), dao.holdings().single())
+
+        val payslip = dao.payslips().single()
+        dao.setPayslipOwner(setOf(payslip.id), "Dana")
+        // A corrected or a new copy of it doesn't say whose it is.
+        dao.savePayslip(
+            payslip.copy(id = 0, net = 650, owner = null),
+            emptyList(),
+            payslip.id,
+            store.dataVersion,
+            dataVersion = store::dataVersion
+        )
+        assertEquals("Dana" to 650L, dao.payslips().single().let { it.owner to it.net })
+
+        val link = FundLink(DepositKind.StudyFund, "fund", "work", "dana", loan.id)
+        dao.saveFundLinks(listOf(link))
+        val before = dao.snapshot()
+        assertTrue(link in before.fundLinks)
+        val copy = File(directory, "copy.db")
+        store.writeBackup(before, copy, PASSWORD)
+        dao.saveFundLinks(listOf(link.copy(holdingId = null)))
+        val read = read(copy.readBytes()) as BackupRead.Read
+        assertTrue(store.restore(read.snapshot))
+        assertEquals(before, dao.snapshot())
+        dao.deleteHolding(loan.id)
+        assertFalse(dao.fundLinks().any { it.kind == DepositKind.StudyFund })
     }
 
     @Test

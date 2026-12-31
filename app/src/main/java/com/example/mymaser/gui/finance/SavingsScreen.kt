@@ -25,12 +25,20 @@ import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.LoanTerms
+import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.domain.Change
+import com.example.mymaser.finance.domain.DivideBy
+import com.example.mymaser.finance.domain.Division
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.SAVED_KINDS
+import com.example.mymaser.finance.domain.SavingOrder
 import com.example.mymaser.finance.domain.SavingOutlook
+import com.example.mymaser.finance.domain.deposited
 import com.example.mymaser.finance.domain.depositedInYear
+import com.example.mymaser.finance.domain.depositsByEmployer
+import com.example.mymaser.finance.domain.divide
+import com.example.mymaser.finance.domain.inOrder
 import com.example.mymaser.finance.domain.netWorthNow
 import com.example.mymaser.finance.domain.savingOutlooks
 import com.example.mymaser.finance.domain.worthTrend
@@ -58,6 +66,8 @@ internal fun SavingsScreen(
     onAdd: (Holding, BalancePoint, LoanTerms?) -> Unit
 ) {
     var isAdding by rememberSaveable { mutableStateOf(false) }
+    var by by rememberSaveable { mutableStateOf<DivideBy?>(null) }
+    var order by rememberSaveable { mutableStateOf(SavingOrder.Amount) }
     val today = rememberToday()
     val savings = remember(plans, today) { savingOutlooks(plans.worth, today) }
     val parts = remember(savings) { savings.map { it.worth } }
@@ -78,16 +88,37 @@ internal fun SavingsScreen(
                 }
             }
         }
-        SAVED_KINDS.forEach { kind ->
-            val ofKind = savings.filter { it.holding.kind == kind }
-            if (ofKind.isEmpty()) return@forEach
-            SectionHeader(stringResource(kind.labelRes()))
-            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                ofKind.forEachIndexed { index, one ->
-                    WorthItem(one.worth, today, index, ofKind.size, about = one.about()) {
-                        onOpen(one.holding.id)
-                    }
+        // Only the deposits are of an employer, as several may put into one fund.
+        val employers = remember(money, plans.payslips, today) {
+            depositsByEmployer(plans.payslips, today, money::convert)
+        }
+        val options = listOfNotNull(
+            DivideBy.Owner.takeIf { savings.size > 1 },
+            DivideBy.Institution.takeIf { savings.size > 1 },
+            DivideBy.Employer.takeIf { employers.size > 1 }
+        )
+        val shown = by?.takeIf { it in options }
+        if (options.isNotEmpty()) {
+            DivideRow(options, shown, { by = it }) {
+                if (savings.size > 1 && shown != DivideBy.Employer) {
+                    val names = SavingOrder.entries.associateWith { stringResource(it.labelRes()) }
+                    OrderChip(names, order) { order = it }
                 }
+            }
+        }
+        if (shown == DivideBy.Employer) {
+            EmployerDeposits(employers, money.currency, onOpenDeposits)
+        } else {
+            val sorted = remember(money, savings, order, today) {
+                savings.inOrder(order) { one, amount ->
+                    money.convert(amount, one.holding.currency, today)
+                }
+            }
+            savingDivisions(sorted, shown, money, today).forEach {
+                SavingGroup(it, shown, money.currency, today, onOpen)
+            }
+            if (shown == DivideBy.Owner && savings.any { it.holding.owner == null }) {
+                Note(stringResource(R.string.finance_divide_owner_hint))
             }
         }
         if (trend.any { it.total != 0.0 }) {
@@ -102,7 +133,7 @@ internal fun SavingsScreen(
             }
             Note(stringResource(R.string.finance_worth_trend_note))
         }
-        PayslipDeposits(plans, today, onOpenDeposits)
+        if (shown != DivideBy.Employer) PayslipDeposits(plans, today, onOpenDeposits)
         Button(onClick = { isAdding = true }, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.finance_savings_add))
         }
@@ -119,6 +150,73 @@ internal fun SavingsScreen(
             kinds = SAVED_KINDS
         )
     }
+}
+
+private fun SavingOrder.labelRes(): Int = when (this) {
+    SavingOrder.Amount -> R.string.finance_order_largest
+    SavingOrder.Change -> R.string.finance_order_change
+}
+
+/** By their kinds when [by] is null. */
+internal fun savingDivisions(
+    savings: List<SavingOutlook>,
+    by: DivideBy?,
+    money: Money,
+    today: LocalDate
+): List<Division<SavingOutlook>> = divide(
+    if (by == null) savings.sortedBy { SAVED_KINDS.indexOf(it.holding.kind) } else savings,
+    {
+        when (by) {
+            DivideBy.Owner -> it.holding.owner
+            DivideBy.Institution -> it.holding.institution
+            else -> it.holding.kind.name
+        }
+    },
+    isInOrder = by == null
+) { money.convert(it.worth.latest.amount, it.holding.currency, today) }
+
+@Composable
+private fun SavingGroup(
+    division: Division<SavingOutlook>,
+    by: DivideBy?,
+    currency: String,
+    today: LocalDate,
+    onOpen: (Long) -> Unit
+) {
+    val savings = division.items
+    val title = if (by == null) {
+        stringResource(savings.first().holding.kind.labelRes())
+    } else {
+        division.title(by)
+    }
+    DivisionHeader(title, division, currency)
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        savings.forEachIndexed { index, one ->
+            WorthItem(one.worth, today, index, savings.size, about = one.about(by)) {
+                onOpen(one.holding.id)
+            }
+        }
+    }
+}
+
+/** What each employer's payslips of the last 12 months put into the funds. */
+@Composable
+private fun EmployerDeposits(
+    employers: List<Division<PayslipWithDeposits>>,
+    currency: String,
+    onOpenAll: () -> Unit
+) {
+    Note(stringResource(R.string.finance_savings_deposits))
+    employers.forEach { one ->
+        DivisionHeader(one.title(DivideBy.Employer), one, currency)
+        one.items.groupBy { it.payslip.currency }.forEach { [unit, payslips] ->
+            DepositKind.entries.forEach { kind ->
+                payslips.deposited(kind)?.let { DepositsCard(kind, it, unit) }
+            }
+        }
+    }
+    Note(stringResource(R.string.finance_savings_deposits_note))
+    AllPaymentsButton(stringResource(R.string.finance_deposits_all), onOpenAll)
 }
 
 @Composable
@@ -140,7 +238,8 @@ private fun PayslipDeposits(plans: Plans, today: LocalDate, onOpenAll: () -> Uni
 }
 
 @Composable
-private fun SavingOutlook.about(): List<String> = changes().map { changeText(it, holding.currency) }
+private fun SavingOutlook.about(by: DivideBy?): List<String> =
+    holding.about(by) + changes().map { changeText(it, holding.currency) }
 
 @Composable
 internal fun changeText(change: Change, currency: String): String = stringResource(

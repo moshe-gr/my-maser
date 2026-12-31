@@ -1,6 +1,7 @@
 package com.example.mymaser.finance.domain
 
 import com.example.mymaser.finance.data.DepositKind
+import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.PayDeposit
 import com.example.mymaser.finance.data.Payslip
@@ -38,13 +39,19 @@ enum class PaymentPart { Principal, Interest, Other, Employee, Employer, Severan
 /** A payment of a loan or a deposit into a fund, made already or still ahead. */
 data class Payment(
     val kind: PaymentKind,
-    /** The loan it's of. */
+    /** The loan it's of, or the fund when it's known which. */
     val holdingId: Long? = null,
     /** The payslip that tells of it. */
     val payslipId: Long? = null,
     /** The loan's or the fund's, which is empty when the payslip doesn't say it. */
     val name: String,
     val employer: String? = null,
+    /** The person whose it is. */
+    val owner: String? = null,
+    /** The bank or fund company. */
+    val institution: String? = null,
+    /** What the loan is one of; see [Holding.mortgage]. */
+    val mortgage: String? = null,
     val day: LocalDate,
     /** Otherwise only the month of [day] is. */
     val isDayKnown: Boolean,
@@ -65,16 +72,19 @@ data class Payment(
 fun paymentsOf(plans: Plans, today: LocalDate): List<Payment> {
     val ofLoans = loanOutlooks(plans, today).flatMap { it.payments() }
     val ofFunds = plans.payslips.flatMap { [payslip, deposits] ->
-        deposits.map { it.asPayment(payslip) }
+        deposits.map { it.asPayment(payslip, plans.fundOf(DepositSource(payslip, it))) }
     }
     return (ofLoans + ofFunds).sortedBy { it.day }
 }
 
-private fun PayDeposit.asPayment(payslip: Payslip) = Payment(
+private fun PayDeposit.asPayment(payslip: Payslip, holding: Holding?) = Payment(
     kind = PaymentKind.of(kind),
+    holdingId = holding?.id,
     payslipId = payslip.id,
-    name = fund,
+    name = fund.ifBlank { holding?.name.orEmpty() },
     employer = payslip.employer,
+    owner = payslip.owner ?: holding?.owner,
+    institution = holding?.institution,
     day = payslip.month,
     isDayKnown = false,
     isAhead = false,
@@ -105,8 +115,8 @@ data class PaymentFilter(
     val kinds: Set<PaymentKind> = emptySet(),
     /** By [Payment.source]. */
     val sources: Set<String> = emptySet(),
-    /** By [Payment.employerKey]. */
-    val employers: Set<String> = emptySet(),
+    /** By [PaymentLabel.keyOf]. */
+    val labels: Map<PaymentLabel, Set<String>> = emptyMap(),
     /** Of [SearchablePayment.size]. One without a rate is kept. */
     val atLeast: Long? = null,
     val atMost: Long? = null,
@@ -126,6 +136,9 @@ data class PaymentFilter(
     fun at(time: PaymentTime): PaymentFilter =
         copy(time = time, period = if (period.kind in time.periods) period else TxnPeriod())
 
+    fun with(label: PaymentLabel, keys: Set<String>): PaymentFilter =
+        copy(labels = if (keys.isEmpty()) labels - label else labels + (label to keys))
+
     fun holds(searchable: SearchablePayment, today: LocalDate): Boolean {
         val payment = searchable.payment
         val size = searchable.size
@@ -133,14 +146,22 @@ data class PaymentFilter(
             period.holds(payment.day, today) &&
             (kinds.isEmpty() || payment.kind in kinds) &&
             (sources.isEmpty() || payment.source in sources) &&
-            (employers.isEmpty() || payment.employerKey in employers) &&
+            labels.all { [label, keys] -> label.keyOf(payment) in keys } &&
             (atLeast == null || size == null || size >= atLeast) &&
             (atMost == null || size == null || size <= atMost)
     }
 }
 
-/** One employer may be written a little differently on each payslip. */
-val Payment.employerKey: String? get() = employer?.let(::labelKey)
+/** Whose a payment is, in each way that a list may be narrowed down by. */
+enum class PaymentLabel(val of: (Payment) -> String?) {
+    Owner({ it.owner }),
+    Employer({ it.employer }),
+    Institution({ it.institution }),
+    Mortgage({ it.mortgage });
+
+    /** One employer may be written a little differently on each payslip. */
+    fun keyOf(payment: Payment): String? = of(payment)?.let(::labelKey)
+}
 
 /** A payment with what it's searched by, as preparing it for thousands takes long. */
 class SearchablePayment(
@@ -148,7 +169,8 @@ class SearchablePayment(
     /** Its amount in the main currency, or null without a rate. */
     val size: Long? = payment.amount
 ) {
-    private val texts = listOfNotNull(payment.name, payment.employer).map(::nameKey)
+    private val texts =
+        (listOf(payment.name) + PaymentLabel.entries.mapNotNull { it.of(payment) }).map(::nameKey)
     private val amount = searchableAmount(payment.amount)
 
     fun mentions(key: String): Boolean = texts.any { key in it }

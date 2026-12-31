@@ -33,11 +33,22 @@ sealed interface Missing {
 }
 
 /**
- * Months of the latest employer without a payslip, between the first one there is and the last
- * month that's over. A pay comes after its month, so the one before this only counts from its
+ * Months of each person's latest employer without a payslip, between the first one there is and the
+ * last month that's over. A pay comes after its month, so the one before this only counts from its
  * middle on. Payslips of several months in a row are one thing to ask for.
  */
 fun missingPayslips(payslips: List<PayslipWithDeposits>, today: LocalDate): List<Missing.Payslips> {
+    val latest = payslips.maxOfOrNull { it.payslip.month }
+    return payslips.groupBy { labelKey(it.payslip.owner.orEmpty()) }
+        // Older ones of nobody may be from where one of the others worked before.
+        .filter { [owner, own] -> owner.isNotEmpty() || own.any { it.payslip.month == latest } }
+        .values.flatMap { missingOfOne(it, today) }.distinct()
+}
+
+private fun missingOfOne(
+    payslips: List<PayslipWithDeposits>,
+    today: LocalDate
+): List<Missing.Payslips> {
     val latest = payslips.maxByOrNull { it.payslip.month }?.payslip ?: return emptyList()
     val employer = labelKey(latest.employer)
     val have = payslips.map { it.payslip }.filter { labelKey(it.employer) == employer }
