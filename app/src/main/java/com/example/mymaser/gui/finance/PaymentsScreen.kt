@@ -42,6 +42,7 @@ import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.PaymentFilter
 import com.example.mymaser.finance.domain.PaymentGroup
+import com.example.mymaser.finance.domain.PaymentKind
 import com.example.mymaser.finance.domain.PaymentPart
 import com.example.mymaser.finance.domain.PaymentTime
 import com.example.mymaser.finance.domain.Plans
@@ -96,14 +97,17 @@ internal sealed interface PaymentsOf {
 /** What there is above the rows of the list. */
 private const val ITEMS_ABOVE = 1
 
-/** Every payment that's known, past and ahead, to search and filter. */
+/**
+ * Every payment that's known, past and ahead, to search and filter. Without [onOpen] there's nothing
+ * more to see of each, so they can't be tapped.
+ */
 @Composable
 internal fun PaymentsScreen(
     of: PaymentsOf,
     all: List<SearchablePayment>?,
     money: Money,
     plans: Plans,
-    onOpen: (Payment) -> Unit
+    onOpen: ((Payment) -> Unit)?
 ) {
     val today = rememberToday()
     val payments = remember(all, of) { all?.filter { of.holds(it.payment) } } ?: return
@@ -122,7 +126,10 @@ internal fun PaymentsScreen(
     val filter = if (only == null) chosen else chosen.at(only)
     var isFiltering by rememberSaveable { mutableStateOf(false) }
     val options = remember(payments, today) { paymentOptions(payments.map { it.payment }, today) }
-    val found = remember(payments, filter, today) { filterPayments(payments, filter, today) }
+    val kindNames = PaymentKind.entries.associateWith { stringResource(it.holding.labelRes()) }
+    val found = remember(payments, filter, today, kindNames) {
+        filterPayments(payments, filter, today, kindNames)
+    }
     val rows = remember(found, filter) { rowsOf(found, filter) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -170,8 +177,11 @@ internal fun PaymentsScreen(
             items(rows, contentType = { it::class }) { row ->
                 when (row) {
                     is PaymentRow.Heading -> GroupHeading(row.group, money, today)
+
                     PaymentRow.Today -> TodayLine()
-                    is PaymentRow.One -> PaymentItem(row, of) { onOpen(row.payment) }
+
+                    is PaymentRow.One ->
+                        PaymentItem(row, of, onOpen?.let { open -> { open(row.payment) } })
                 }
             }
         }
@@ -451,7 +461,7 @@ private fun TodayLine() = Text(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PaymentItem(row: PaymentRow.One, of: PaymentsOf, onClick: () -> Unit) {
+private fun PaymentItem(row: PaymentRow.One, of: PaymentsOf, onClick: (() -> Unit)?) {
     val payment = row.payment
     val isStacked = isLargeText()
     val amount: @Composable () -> Unit = {
@@ -482,26 +492,44 @@ private fun PaymentItem(row: PaymentRow.One, of: PaymentsOf, onClick: () -> Unit
             null
         }
     )
-    SegmentedListItem(
-        onClick = onClick,
-        shapes = ListItemDefaults.segmentedShapes(row.index, row.count),
-        colors = ListItemDefaults.segmentedColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        leadingContent = if (of is PaymentsOf.Loan) {
-            null
-        } else {
-            { Icon(payment.kind.holding.icon(), contentDescription = null) }
-        },
-        trailingContent = if (isStacked) null else amount,
-        supportingContent = {
-            Column {
-                if (isStacked) amount()
-                lines.forEach { Text(it) }
-            }
+    val shapes = ListItemDefaults.segmentedShapes(row.index, row.count)
+    val colors = ListItemDefaults.segmentedColors(
+        containerColor = MaterialTheme.colorScheme.surface
+    )
+    val leading: @Composable (() -> Unit)? = if (of is PaymentsOf.Loan) {
+        null
+    } else {
+        { Icon(payment.kind.holding.icon(), contentDescription = null) }
+    }
+    val trailing = if (isStacked) null else amount
+    val supporting: @Composable () -> Unit = {
+        Column {
+            if (isStacked) amount()
+            lines.forEach { Text(it) }
         }
-    ) {
+    }
+    val content: @Composable () -> Unit = {
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    if (onClick == null) {
+        SegmentedListItem(
+            shapes = shapes,
+            colors = colors,
+            leadingContent = leading,
+            trailingContent = trailing,
+            supportingContent = supporting,
+            content = content
+        )
+    } else {
+        SegmentedListItem(
+            onClick = onClick,
+            shapes = shapes,
+            colors = colors,
+            leadingContent = leading,
+            trailingContent = trailing,
+            supportingContent = supporting,
+            content = content
+        )
     }
 }
 
@@ -542,8 +570,9 @@ private fun PaymentsSample(of: PaymentsOf, payments: List<Payment>) {
             of,
             sampleMoney.searchable(payments, LocalDate.of(2026, 12, 1)),
             sampleMoney,
-            Plans(payslips = samplePayslips)
-        ) {}
+            Plans(payslips = samplePayslips),
+            onOpen = if (of is PaymentsOf.Loan) null else ({})
+        )
     }
 }
 

@@ -294,6 +294,22 @@ class PaymentsTest {
     }
 
     @Test
+    fun `a payment is found by what its kind is called too`() {
+        val month = LocalDate.of(2026, 11, 1)
+        val study = PayDeposit(0, 0, DepositKind.StudyFund, "Fund B", 100, 300, 0)
+        val all = paymentsOf(Plans(payslips = listOf(payslip(month, pension(""), study))), TODAY)
+            .map(::SearchablePayment)
+        val names = mapOf(PaymentKind.Pension to "Pension", PaymentKind.StudyFund to "Study fund")
+
+        fun kindsOf(text: String) =
+            filterPayments(all, PaymentFilter(text = text), TODAY, names).map { it.kind }
+        assertEquals(listOf(PaymentKind.Pension), kindsOf("pension"))
+        assertEquals(listOf(PaymentKind.StudyFund), kindsOf("Study"))
+        assertEquals(emptyList<PaymentKind>(), kindsOf("Loan"))
+        assertEquals(2, kindsOf("").size)
+    }
+
+    @Test
     fun `each filter narrows the list`() {
         val slips = listOf("Acme", "Other").map {
             payslip(LocalDate.of(2026, 11, 1), pension("Fund"), employer = it)

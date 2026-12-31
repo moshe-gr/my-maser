@@ -486,10 +486,8 @@ private fun NavGraphBuilder.paymentPages(
         arguments = listOf(navArgument(ACCOUNT) { type = NavType.LongType })
     ) { entry ->
         val id = entry.arguments?.getLong(ACCOUNT) ?: return@composable
-        Payments(viewModel, PaymentsOf.Loan(id)) {
-            // It's opened from the loan's page, which is all there is to open.
-            navController.popBackStack(LOAN_PAYMENTS, inclusive = true)
-        }
+        // It's opened from the loan's page, which is all there would be to open.
+        Payments(viewModel, PaymentsOf.Loan(id), onOpen = null)
     }
     composable(LOANS_PAYMENTS) {
         Payments(viewModel, PaymentsOf.Loans) { payment ->
@@ -504,7 +502,7 @@ private fun NavGraphBuilder.paymentPages(
 }
 
 @Composable
-private fun Payments(viewModel: FinanceViewModel, of: PaymentsOf, onOpen: (Payment) -> Unit) =
+private fun Payments(viewModel: FinanceViewModel, of: PaymentsOf, onOpen: ((Payment) -> Unit)?) =
     Planned(viewModel) { money, plans ->
         val payments by viewModel.payments.collectAsStateWithLifecycle()
         PaymentsScreen(of, payments, money, plans, onOpen)

@@ -161,17 +161,22 @@ class SearchablePayment(
 fun Money.searchable(payments: List<Payment>, today: LocalDate): List<SearchablePayment> =
     payments.map { SearchablePayment(it, convert(it.amount, it.currency, today)) }
 
-/** Those that fit [filter] out of [payments], which come oldest first, in its order. */
+/**
+ * Those that fit [filter] out of [payments], which come oldest first, in its order. By [kindNames],
+ * what each kind is called on the screen, as a fund the payslip doesn't name is called by its kind.
+ */
 fun filterPayments(
     payments: List<SearchablePayment>,
     filter: PaymentFilter,
-    today: LocalDate
+    today: LocalDate,
+    kindNames: Map<PaymentKind, String> = emptyMap()
 ): List<Payment> {
     val key = nameKey(filter.text)
+    val kinds = kindNames.filterValues { key in nameKey(it) }.keys
     val amount = searchedAmount(filter.text)
     val found = payments.filter { searchable ->
         filter.holds(searchable, today) && (
-            key.isEmpty() || searchable.mentions(key) ||
+            key.isEmpty() || searchable.mentions(key) || searchable.payment.kind in kinds ||
                 (amount != null && searchable.isFor(amount))
             )
     }
