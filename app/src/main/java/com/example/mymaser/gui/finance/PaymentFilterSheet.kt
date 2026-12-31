@@ -1,0 +1,222 @@
+package com.example.mymaser.gui.finance
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.example.mymaser.R
+import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.domain.Payment
+import com.example.mymaser.finance.domain.PaymentFilter
+import com.example.mymaser.finance.domain.PaymentKind
+import com.example.mymaser.finance.domain.PaymentTime
+import com.example.mymaser.finance.domain.PeriodKind
+import com.example.mymaser.finance.domain.TxnOrder
+import com.example.mymaser.finance.domain.TxnPeriod
+import com.example.mymaser.finance.domain.employerKey
+import com.example.mymaser.gui.components.isolated
+import com.example.mymaser.gui.components.rememberSheetState
+import com.example.mymaser.gui.components.rememberToday
+import com.example.mymaser.gui.theme.MaserPreview
+import com.example.mymaser.gui.theme.ScreenPreviews
+import java.time.LocalDate
+
+/** It's called and drawn as what it's of. */
+internal val PaymentKind.holding: HoldingKind
+    get() = when (this) {
+        PaymentKind.Mortgage -> HoldingKind.Mortgage
+        PaymentKind.Loan -> HoldingKind.Loan
+        PaymentKind.OtherOwed -> HoldingKind.OtherOwed
+        PaymentKind.Pension -> HoldingKind.Pension
+        PaymentKind.StudyFund -> HoldingKind.StudyFund
+    }
+
+/** What a loan or a fund is called. */
+@Composable
+internal fun Payment.title(): String =
+    if (name.isBlank()) stringResource(kind.holding.labelRes()) else isolated(name)
+
+/** What there is to choose from. Each is empty when there's nothing to choose between. */
+internal class PaymentOptions(
+    val kinds: List<PaymentKind>,
+    /** One payment of each loan and fund, by [Payment.source]. */
+    val sources: Map<String, Payment>,
+    /** As the latest payslip has it, by [Payment.employerKey]. */
+    val employers: Map<String, String>,
+    /** Latest first. */
+    val years: List<Int>,
+    val until: LocalDate
+)
+
+/** Of [payments], which come oldest first. */
+internal fun paymentOptions(payments: List<Payment>, today: LocalDate): PaymentOptions {
+    val kinds = payments.map { it.kind }.distinct().sorted()
+    val sources = payments.associateBy { it.source }
+    val employers = buildMap {
+        payments.forEach { one ->
+            val key = one.employerKey ?: return@forEach
+            put(key, one.employer.orEmpty())
+        }
+    }
+    return PaymentOptions(
+        kinds.takeIf { it.size > 1 }.orEmpty(),
+        sources.takeIf { it.size > 1 }.orEmpty(),
+        employers.takeIf { it.size > 1 }.orEmpty(),
+        payments.map { it.day.year }.distinct().sortedDescending(),
+        until = maxOf(today, payments.lastOrNull()?.day ?: today)
+    )
+}
+
+/** Each way the list is narrowed down but its time, which is chosen above it. */
+@Composable
+internal fun PaymentFilter.active(
+    options: PaymentOptions,
+    currency: String
+): List<Active<PaymentFilter>> = buildList {
+    if (period.kind != PeriodKind.All) add(Active(period.label(), copy(period = TxnPeriod())))
+    kinds.forEach {
+        add(Active(stringResource(it.holding.labelRes()), copy(kinds = kinds - it)))
+    }
+    // One that's gone since still narrows the list, so it has to be there to take off.
+    sources.forEach {
+        val label = options.sources[it]?.title() ?: stringResource(R.string.finance_payments_which)
+        add(Active(label, copy(sources = sources - it)))
+    }
+    employers.forEach {
+        val label = isolated(options.employers[it] ?: it)
+        add(Active(label, copy(employers = employers - it)))
+    }
+    rangeText(
+        atLeast?.let { formatMinor(it, currency) },
+        atMost?.let { formatMinor(it, currency) }
+    )?.let { add(Active(it, copy(atLeast = null, atMost = null))) }
+    chosenOrder?.let { add(Active(stringResource(it.labelRes()), copy(chosenOrder = null))) }
+}
+
+/** Changes the list as it's used; [found] is how many payments fit. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PaymentFilterSheet(
+    filter: PaymentFilter,
+    options: PaymentOptions,
+    currency: String,
+    found: Int,
+    onChange: (PaymentFilter) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
+        FilterContent(filter, options, currency, found, onChange, onClear, onDismiss)
+    }
+}
+
+@Composable
+private fun FilterContent(
+    filter: PaymentFilter,
+    options: PaymentOptions,
+    currency: String,
+    found: Int,
+    onChange: (PaymentFilter) -> Unit,
+    onClear: () -> Unit,
+    onDone: () -> Unit
+) {
+    FilterScaffold(
+        pluralStringResource(R.plurals.finance_payments_show, found, found),
+        onClear,
+        onDone
+    ) {
+        PeriodPart(
+            filter.period,
+            filter.time.periods,
+            // A page may be left open into the next day.
+            until = maxOf(options.until, rememberToday()),
+            years = options.years
+        ) { onChange(filter.copy(period = it)) }
+        if (options.kinds.isNotEmpty()) {
+            Choices(
+                stringResource(R.string.finance_payments_kind),
+                options.kinds,
+                filter.kinds,
+                label = { stringResource(it.holding.labelRes()) },
+                icon = { it.holding.icon() }
+            ) { onChange(filter.copy(kinds = it)) }
+        }
+        if (options.sources.isNotEmpty()) {
+            Choices(
+                stringResource(R.string.finance_payments_which),
+                options.sources.keys.toList(),
+                filter.sources,
+                label = { options.sources.getValue(it).title() }
+            ) { onChange(filter.copy(sources = it)) }
+        }
+        if (options.employers.isNotEmpty()) {
+            Choices(
+                stringResource(R.string.finance_pay_employer),
+                options.employers.keys.toList(),
+                filter.employers,
+                label = { isolated(options.employers.getValue(it)) }
+            ) { onChange(filter.copy(employers = it)) }
+        }
+        AmountPart(filter.atLeast, filter.atMost, currency) { atLeast, atMost ->
+            onChange(filter.copy(atLeast = atLeast, atMost = atMost))
+        }
+        OrderPart(filter.order) { onChange(filter.copy(chosenOrder = it)) }
+    }
+}
+
+/** Keeps a filter in what a screen's state may hold. A name may have any mark in it. */
+internal val PaymentFilterSaver: Saver<PaymentFilter, Any> = listSaver(
+    save = { filter ->
+        listOf(
+            ArrayList(filter.period.toSaved()),
+            arrayListOf(
+                filter.text,
+                filter.time.name,
+                filter.atLeast?.toString(),
+                filter.atMost?.toString(),
+                filter.chosenOrder?.name
+            ),
+            ArrayList(filter.kinds.map { it.name }),
+            ArrayList(filter.sources),
+            ArrayList(filter.employers)
+        )
+    },
+    restore = { [period, single, kinds, sources, employers] ->
+        PaymentFilter(
+            text = single[0].orEmpty(),
+            time = PaymentTime.valueOf(single[1].orEmpty()),
+            period = savedPeriod(period),
+            kinds = kinds.filterNotNull().map(PaymentKind::valueOf).toSet(),
+            sources = sources.filterNotNull().toSet(),
+            employers = employers.filterNotNull().toSet(),
+            atLeast = single[2]?.toLong(),
+            atMost = single[3]?.toLong(),
+            chosenOrder = single[4]?.let(TxnOrder::valueOf)
+        )
+    }
+)
+
+@ScreenPreviews
+@Composable
+private fun PaymentFiltersPreview() {
+    val today = LocalDate.of(2026, 12, 1)
+    val options = paymentOptions(sampleOutlook().payments() + sampleDeposits(), today)
+    val filter = PaymentFilter(
+        period = TxnPeriod(PeriodKind.Year, year = 2026),
+        kinds = setOf(PaymentKind.Loan),
+        atLeast = 10_000
+    )
+    MaserPreview {
+        Column {
+            ActiveChips(filter.active(options, "ILS"), {}, {}, Modifier.padding(16.dp))
+            FilterContent(filter, options, "ILS", 12, {}, {}, {})
+        }
+    }
+}

@@ -13,6 +13,9 @@ import com.example.mymaser.document.LearnedAmount
 import com.example.mymaser.document.LearnedLayout
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.CategoryFlow
+import com.example.mymaser.finance.domain.PaymentFilter
+import com.example.mymaser.finance.domain.PaymentKind
+import com.example.mymaser.finance.domain.PaymentTime
 import com.example.mymaser.finance.domain.PeriodKind
 import com.example.mymaser.finance.domain.TxnFilter
 import com.example.mymaser.finance.domain.TxnOrder
@@ -24,6 +27,7 @@ import com.example.mymaser.gui.components.selectEdit
 import com.example.mymaser.gui.components.selectSplit
 import com.example.mymaser.gui.components.selectionSaver
 import com.example.mymaser.gui.components.toSaved
+import com.example.mymaser.gui.finance.PaymentFilterSaver
 import com.example.mymaser.gui.finance.PayslipEdit
 import com.example.mymaser.gui.finance.PayslipEditSaver
 import com.example.mymaser.gui.finance.TxnFilterSaver
@@ -95,6 +99,28 @@ class ReviewSaversTest {
         )
         filters.forEach {
             assertEquals(it, TxnFilterSaver.restore(TxnFilterSaver.saved(it)))
+        }
+    }
+
+    @Test
+    fun `a filter of payments comes back as it was`() {
+        val filters = listOf(
+            PaymentFilter(),
+            PaymentFilter(time = PaymentTime.Past, period = TxnPeriod(PeriodKind.NextYear)),
+            PaymentFilter(
+                text = "a, b",
+                time = PaymentTime.Ahead,
+                period = TxnPeriod(PeriodKind.Year, year = 2027),
+                kinds = setOf(PaymentKind.Mortgage, PaymentKind.Loan),
+                sources = setOf("1", "Pension fund, the first"),
+                employers = setOf("one, two", ""),
+                atLeast = 10_000,
+                atMost = 50_050,
+                chosenOrder = TxnOrder.Largest
+            )
+        )
+        filters.forEach {
+            assertEquals(it, PaymentFilterSaver.restore(PaymentFilterSaver.saved(it)))
         }
     }
 

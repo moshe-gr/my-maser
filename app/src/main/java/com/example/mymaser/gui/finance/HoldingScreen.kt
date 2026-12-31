@@ -80,7 +80,8 @@ internal fun HoldingScreen(
     details: LoanDetails?,
     /** What else a document said of it. */
     more: List<DocumentDetail>,
-    actions: HoldingActions
+    actions: HoldingActions,
+    onOpenPayments: () -> Unit
 ) {
     var isRemoving by rememberSaveable { mutableStateOf(false) }
     var isUpdating by rememberSaveable { mutableStateOf(false) }
@@ -115,7 +116,7 @@ internal fun HoldingScreen(
         if (schedule != null && !isFollowed) {
             Finding(Icons.Outlined.Info, stringResource(R.string.finance_schedule_left))
         }
-        loan?.let { LoanPart(it) }
+        loan?.let { LoanPart(it, onOpenPayments) }
         DocumentDetails(more, holding.currency)
         SectionHeader(stringResource(R.string.finance_balances))
         Balances(worth, holding, onRemove = { removed = it })
@@ -212,7 +213,7 @@ private val HoldingKind.hasTerms get() = this == HoldingKind.Loan || this == Hol
 
 /** What's ahead of a loan. */
 @Composable
-private fun LoanPart(loan: LoanOutlook) {
+private fun LoanPart(loan: LoanOutlook, onOpenPayments: () -> Unit) {
     LoanAhead(loan)
     if (loan.neverEnds) Note(stringResource(R.string.finance_loan_never))
     loan.stopsWith?.let {
@@ -224,6 +225,9 @@ private fun LoanPart(loan: LoanOutlook) {
         )
     }
     if (loan.hasGap) Note(stringResource(R.string.finance_schedule_gap))
+    if (loan.hasPayments) {
+        AllPaymentsButton(stringResource(R.string.finance_payments_all), onOpenPayments)
+    }
     if (loan.ahead.isEmpty()) return
     SectionHeader(stringResource(R.string.finance_loan_years))
     LoanYears(remember(loan) { loan.years() }, loan.holding.currency)
@@ -436,7 +440,8 @@ private fun HoldingPreview() {
             null,
             LoanDetails(2, borrowed = 6_000_000),
             emptyList(),
-            HoldingActions({}, {}, {}, { _, _, _ -> }, {})
+            HoldingActions({}, {}, {}, { _, _, _ -> }, {}),
+            {}
         )
     }
 }
@@ -458,7 +463,8 @@ private fun ScheduledSample(balance: Long) {
             sampleSchedule,
             null,
             emptyList(),
-            HoldingActions({}, {}, {}, { _, _, _ -> }, {})
+            HoldingActions({}, {}, {}, { _, _, _ -> }, {}),
+            {}
         )
     }
 }

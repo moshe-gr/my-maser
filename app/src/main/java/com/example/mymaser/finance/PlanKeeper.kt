@@ -28,7 +28,7 @@ private const val DAY_CHECK_MS = 60_000L
  * Today, and the next day once it comes. It's looked at often, as a wait until midnight would stand
  * still while the phone sleeps.
  */
-private fun days(): Flow<LocalDate> = flow {
+internal fun days(): Flow<LocalDate> = flow {
     while (true) {
         emit(LocalDate.now())
         delay(DAY_CHECK_MS)

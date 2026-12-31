@@ -81,7 +81,7 @@ internal fun HoldingKind.labelRes(): Int = when (this) {
     HoldingKind.OtherOwed -> R.string.finance_holding_other_owed
 }
 
-private fun HoldingKind.icon(): ImageVector = when (this) {
+internal fun HoldingKind.icon(): ImageVector = when (this) {
     HoldingKind.Savings -> Icons.Outlined.Savings
     HoldingKind.StudyFund -> Icons.Outlined.School
     HoldingKind.Pension -> Icons.Outlined.Elderly

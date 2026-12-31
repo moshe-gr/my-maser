@@ -11,6 +11,8 @@ import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.LoanPayment
 import com.example.mymaser.finance.data.LoanPlan
 import com.example.mymaser.finance.data.LoanTerms
+import com.example.mymaser.finance.data.Payslip
+import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.BUDGET_CATEGORIES
@@ -462,6 +464,10 @@ class PlansTest {
         val goals = listOf(Goal(1, "Goal", 100, currency = "GBP"))
         assertEquals(setOf("EUR", "ILS"), Plans(budgets, goals, inBank).currencies)
         assertNull(Plans(goals = goals).ratesFrom(TODAY))
+        val abroad = Payslip(1, "Employer", LocalDate.of(2020, 1, 1), "USD", 100, 90)
+        val paid = Plans(payslips = listOf(PayslipWithDeposits(abroad, emptyList())))
+        assertEquals(setOf("USD"), paid.currencies)
+        assertEquals(LocalDate.of(2026, 12, 1), paid.ratesFrom(TODAY))
     }
 
     @Test

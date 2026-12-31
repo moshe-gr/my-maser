@@ -654,6 +654,8 @@
     <string name="finance_filter_remove">הסר סינון</string>
     <string name="finance_filter_period">מתי</string>
     <string name="finance_filter_last_month">החודש שעבר</string>
+    <string name="finance_filter_next_month">החודש הבא</string>
+    <string name="finance_filter_next_year">השנה הבאה</string>
     <string name="finance_filter_days">בחירת ימים…</string>
     <string name="finance_filter_day_from">מיום</string>
     <string name="finance_filter_day_until">עד יום</string>
@@ -980,6 +982,25 @@
     <string name="finance_changed_since">%1$s מאז %2$s</string>
     <string name="finance_savings_deposits">הופקד ב־12 החודשים האחרונים</string>
     <string name="finance_savings_deposits_note">לפי תלושי השכר שייבאת. היתרות כבר כוללות את זה, ולכן זה לא נוסף להן.</string>
+    <string name="finance_payments_title">תשלומים</string>
+    <string name="finance_deposits_title">הפקדות לקופות</string>
+    <string name="finance_payments_all">כל התשלומים, שהיו ושיהיו</string>
+    <string name="finance_deposits_all">כל ההפקדות</string>
+    <string name="finance_payments_past">שהיו</string>
+    <string name="finance_payments_ahead">צפויים</string>
+    <string name="finance_payments_today">היום</string>
+    <string name="finance_payments_go_today">עבור להיום</string>
+    <string name="finance_payments_kind">סוג</string>
+    <string name="finance_payments_which">הלוואה או קופה</string>
+    <string name="finance_payments_none">אין תשלומים להצגה</string>
+    <string name="finance_payments_principal">על הקרן</string>
+    <string name="finance_payments_interest">ריבית</string>
+    <string name="finance_payments_other">עמלות, ביטוח או הצמדה</string>
+    <string name="finance_payments_estimate">הערכה</string>
+    <string name="finance_payments_by_schedule">התשלומים שהיו הם לפי לוח הסילוקין. האפליקציה לא בודקת שהם אכן שולמו.</string>
+    <string name="finance_payments_past_unknown">תשלומים שהיו ידועים רק בהלוואה שנוסף לה לוח סילוקין.</string>
+    <string name="finance_payments_by_payslips">לפי תלושי השכר שייבאת. האפליקציה לא בודקת שהכסף הגיע לקופה.</string>
+    <string name="finance_payments_converted">מטבעות אחרים נספרים לפי שער החליפין של היום.</string>
     <string name="finance_loan_review_title">בדוק את ההלוואה</string>
     <string name="finance_loan_compare">השווה למסמך, ותקן את מה שנקרא לא נכון.</string>
     <string name="finance_loan_unread">לא ניתן היה לקרוא ממנו כלום, כי האפליקציה עוד לא מכירה את המבנה הזה. אפשר להקליד את מה שכתוב בו.</string>
@@ -1247,6 +1268,31 @@
         <item quantity="one">תקציב אחד במטבע אחר לא נספר, כי אין שער חליפין עבורו.</item>
         <item quantity="two">%d תקציבים במטבע אחר לא נספרו, כי אין שער חליפין עבורם.</item>
         <item quantity="other">%d תקציבים במטבע אחר לא נספרו, כי אין שער חליפין עבורם.</item>
+    </plurals>
+    <plurals name="finance_payments_show">
+        <item quantity="one">הצג תשלום אחד</item>
+        <item quantity="two">הצג %d תשלומים</item>
+        <item quantity="other">הצג %d תשלומים</item>
+    </plurals>
+    <plurals name="finance_payments_count">
+        <item quantity="one">תשלום אחד</item>
+        <item quantity="two">%d תשלומים</item>
+        <item quantity="other">%d תשלומים</item>
+    </plurals>
+    <plurals name="finance_payments_unknown">
+        <item quantity="one">יש הלוואה אחת שהתשלומים הבאים שלה לא ידועים, ולכן הם לא מופיעים כאן.</item>
+        <item quantity="two">יש %d הלוואות שהתשלומים הבאים שלהן לא ידועים, ולכן הם לא מופיעים כאן.</item>
+        <item quantity="other">יש %d הלוואות שהתשלומים הבאים שלהן לא ידועים, ולכן הם לא מופיעים כאן.</item>
+    </plurals>
+    <plurals name="finance_payments_unconverted">
+        <item quantity="one">תשלום אחד במטבע אחר לא נספר, כי אין שער חליפין עבורו.</item>
+        <item quantity="two">%d תשלומים במטבעות אחרים לא נספרו, כי אין שער חליפין עבורם.</item>
+        <item quantity="other">%d תשלומים במטבעות אחרים לא נספרו, כי אין שער חליפין עבורם.</item>
+    </plurals>
+    <plurals name="finance_payments_uncompared">
+        <item quantity="one">תשלום אחד לא הושווה לפי סכום, כי אין שער חליפין עבורו.</item>
+        <item quantity="two">%d תשלומים לא הושוו לפי סכום, כי אין שער חליפין עבורם.</item>
+        <item quantity="other">%d תשלומים לא הושוו לפי סכום, כי אין שער חליפין עבורם.</item>
     </plurals>
     <plurals name="finance_loans_without_payments">
         <item quantity="one">הלוואה אחת לא נכללת בתשלומים ובריבית, כי לא כל התשלומים שלה ידועים.</item>

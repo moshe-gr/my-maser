@@ -26,8 +26,11 @@ data class Plans(
             worth.any { it.holding != null }
 
     /** What exchange rates are needed for; goals are never converted. */
-    val currencies: Set<String> get() = (budgets.map { it.currency } + worth.map { it.currency })
-        .toSet()
+    val currencies: Set<String>
+        get() = (
+            budgets.map { it.currency } + worth.map { it.currency } +
+                payslips.map { it.payslip.currency }
+            ).toSet()
 
     /**
      * The first day they're needed for, or null with nothing to convert. A balance may be decades
@@ -36,7 +39,7 @@ data class Plans(
     fun ratesFrom(today: LocalDate): LocalDate? = listOfNotNull(
         worth.minOfOrNull { it.points.first().day }
             ?.coerceIn(firstTrendMonth(today).atDay(1), today),
-        today.withDayOfMonth(1).takeIf { budgets.isNotEmpty() }
+        today.withDayOfMonth(1).takeIf { budgets.isNotEmpty() || payslips.isNotEmpty() }
     ).minOrNull()
 }
 

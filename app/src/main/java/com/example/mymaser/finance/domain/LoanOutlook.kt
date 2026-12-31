@@ -41,8 +41,12 @@ data class LoanOutlook(
     val hasGap: Boolean,
     /** From one payment to the next. */
     private val monthsApart: Int,
-    /** The day of the next payment is one that a schedule has. */
-    val isNextDated: Boolean,
+    /** How many of [ahead], the first ones, a schedule has: of the others the day isn't known. */
+    private val printedAhead: Int,
+    /** What a schedule worked out here, or one that's bound to change, says is an estimate too. */
+    private val isPlanEstimate: Boolean,
+    /** The payments up to today by its schedule, but for when it wasn't followed. */
+    private val passed: List<SplitPayment>,
     /** Up to today; null when it isn't known for all of the year. */
     val interestThisYear: Long?,
     val hasSchedule: Boolean,
@@ -64,6 +68,9 @@ data class LoanOutlook(
     val isMonthly: Boolean get() = monthsApart == 1
     val next: LoanPayment? get() = ahead.firstOrNull()
 
+    /** The day of the next payment is one that a schedule has. */
+    val isNextDated: Boolean get() = printedAhead > 0
+
     /** What each payment ahead takes off the loan. */
     private val principals: List<Long> = principalsOf(before, ahead)
     val nextPrincipal: Long? get() = principals.firstOrNull()
@@ -77,6 +84,40 @@ data class LoanOutlook(
 
     /** Of what was borrowed. Null when that isn't known, or an index has it owing more. */
     val paidOff: Long? get() = borrowed?.minus(owed)?.takeIf { it >= 0 && borrowed > 0 }
+
+    /** Whether [payments] has any. */
+    val hasPayments: Boolean get() = passed.isNotEmpty() || ahead.isNotEmpty()
+
+    /** All that are known, past and ahead, oldest first. */
+    fun payments(): List<Payment> {
+        val before = passed.map { payment(it, isAhead = false, isPrinted = true) }
+        val after = ahead.zip(principals).mapIndexed { index, [one, principal] ->
+            payment(
+                SplitPayment(one, principal),
+                isAhead = true,
+                isPrinted = index < printedAhead
+            )
+        }
+        return before + after
+    }
+
+    private fun payment(one: SplitPayment, isAhead: Boolean, isPrinted: Boolean) = Payment(
+        kind = PaymentKind.of(holding.kind),
+        holdingId = holding.id,
+        name = holding.name,
+        day = one.payment.day,
+        isDayKnown = isPrinted,
+        isAhead = isAhead,
+        amount = one.payment.payment,
+        currency = holding.currency,
+        parts = mapOf(
+            PaymentPart.Principal to one.principal,
+            PaymentPart.Interest to one.payment.interest,
+            PaymentPart.Other to one.payment.payment - one.principal - one.payment.interest
+        ).filterValues { it > 0 },
+        balance = one.payment.balance,
+        isEstimate = isPlanEstimate || !isPrinted
+    )
 
     /** The payments ahead in each year, so only what's left of this one. */
     fun years(): List<LoanYear> = ahead.zip(principals).groupBy { [one, _] -> one.day.year }
@@ -173,7 +214,9 @@ fun loanOutlook(
         isToEnd = ahead.isNotEmpty() && (!isCutShort || byTerms != null),
         hasGap = followed?.hasGapAfter(today) == true,
         monthsApart = followed?.monthsApart ?: 1,
-        isNextDated = printed.any { it.day > today },
+        printedAhead = printed.count { it.day > today },
+        isPlanEstimate = schedule?.plan?.isCalculated == true || isLinked,
+        passed = schedule?.passedUntil(today, worth).orEmpty(),
         interestThisYear = followed?.interestInYear(today),
         hasSchedule = followed != null,
         stopsWith = stopsWith,
@@ -184,6 +227,16 @@ fun loanOutlook(
         neverEnds = goesByTerms && terms != null && byTerms == null,
         printedLastDay = details?.lastDay?.takeIf { it > today }
     )
+}
+
+/** A payment, and what of it is taken off the loan. */
+data class SplitPayment(val payment: LoanPayment, val principal: Long)
+
+private fun LoanSchedule.passedUntil(today: LocalDate, worth: Worth): List<SplitPayment> {
+    val followed = followedUntil(today, worth.known).toSet()
+    // By what's owed before each, so they're split before any is left out.
+    return payments.zip(principalsOf(plan.opening, payments), ::SplitPayment)
+        .filter { it.payment in followed }
 }
 
 /**

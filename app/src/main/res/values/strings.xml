@@ -626,6 +626,8 @@
     <string name="finance_filter_remove">Remove filter</string>
     <string name="finance_filter_period">When</string>
     <string name="finance_filter_last_month">Last month</string>
+    <string name="finance_filter_next_month">Next month</string>
+    <string name="finance_filter_next_year">Next year</string>
     <string name="finance_filter_days">Choose days…</string>
     <string name="finance_filter_day_from">From day</string>
     <string name="finance_filter_day_until">Until day</string>
@@ -954,6 +956,26 @@
     <string name="finance_changed_since">%1$s since %2$s</string>
     <string name="finance_savings_deposits">Put in over the last 12 months</string>
     <string name="finance_savings_deposits_note">From the payslips you imported. The balances have it already, so it isn\'t added to them.</string>
+    <string name="finance_payments_title">Payments</string>
+    <string name="finance_deposits_title">Deposits into the funds</string>
+    <string name="finance_payments_all">All payments, past and ahead</string>
+    <string name="finance_deposits_all">All deposits</string>
+    <string name="finance_payments_past">Past</string>
+    <string name="finance_payments_ahead">Ahead</string>
+    <string name="finance_payments_today">Today</string>
+    <string name="finance_payments_go_today">Go to today</string>
+    <string name="finance_payments_kind">Kind</string>
+    <string name="finance_payments_which">Loan or fund</string>
+    <string name="finance_payments_none">No payments to show</string>
+    <string name="finance_payments_principal">Off the loan</string>
+    <string name="finance_payments_interest">Interest</string>
+    <string name="finance_payments_other">Fees, insurance or linkage</string>
+    <string name="finance_payments_estimate">Estimate</string>
+    <string name="finance_payments_by_schedule">Past payments are by the loan\'s schedule. The app doesn\'t check that they were paid.</string>
+    <string name="finance_payments_past_unknown">Past payments are known only for a loan whose payment schedule was added.</string>
+    <string name="finance_payments_by_payslips">By the payslips you imported. The app doesn\'t check that the money reached the fund.</string>
+    <string name="finance_payments_converted">Other currencies are counted by today\'s exchange rate.</string>
+    <string name="finance_payments_part" translatable="false">%1$s: %2$s</string>
     <string name="finance_loan_review_title">Check the loan</string>
     <string name="finance_loan_compare">Compare it with the paper, and correct whatever was read wrong.</string>
     <string name="finance_loan_unread">Nothing could be read from it, as the app doesn\'t know this layout yet. You can type in what it says.</string>
@@ -1187,6 +1209,26 @@
     <plurals name="finance_budgets_unconverted">
         <item quantity="one">%d budget in another currency isn\'t counted, as there\'s no exchange rate for it.</item>
         <item quantity="other">%d budgets in other currencies aren\'t counted, as there\'s no exchange rate for them.</item>
+    </plurals>
+    <plurals name="finance_payments_show">
+        <item quantity="one">Show %d payment</item>
+        <item quantity="other">Show %d payments</item>
+    </plurals>
+    <plurals name="finance_payments_count">
+        <item quantity="one">%d payment</item>
+        <item quantity="other">%d payments</item>
+    </plurals>
+    <plurals name="finance_payments_unknown">
+        <item quantity="one">%d loan\'s payments ahead aren\'t known, so they aren\'t here.</item>
+        <item quantity="other">%d loans\' payments ahead aren\'t known, so they aren\'t here.</item>
+    </plurals>
+    <plurals name="finance_payments_unconverted">
+        <item quantity="one">%d payment in another currency isn\'t in the total, as there\'s no exchange rate for it.</item>
+        <item quantity="other">%d payments in other currencies aren\'t in the total, as there\'s no exchange rate for them.</item>
+    </plurals>
+    <plurals name="finance_payments_uncompared">
+        <item quantity="one">%d payment couldn\'t be compared by amount, as there\'s no exchange rate for it.</item>
+        <item quantity="other">%d payments couldn\'t be compared by amount, as there\'s no exchange rate for them.</item>
     </plurals>
     <plurals name="finance_loans_without_payments">
         <item quantity="one">%d loan isn\'t in the payments and interest, as not all of its payments are known.</item>
