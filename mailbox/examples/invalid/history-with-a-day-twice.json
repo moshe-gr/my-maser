@@ -1,0 +1,26 @@
+{
+  "document": {
+    "type": "saving",
+    "kind": "cash",
+    "name": "Envelope",
+    "currency": "ILS",
+    "balance": "500",
+    "date": "2026-12-15",
+    "history": [
+      {
+        "date": "2026-10-31",
+        "balance": "1"
+      },
+      {
+        "date": "2026-10-31",
+        "balance": "2"
+      }
+    ]
+  },
+  "problems": [
+    {
+      "at": "history[1].date",
+      "code": "out-of-order"
+    }
+  ]
+}

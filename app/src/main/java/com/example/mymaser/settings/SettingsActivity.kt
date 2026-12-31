@@ -11,13 +11,14 @@ import com.example.mymaser.settings.gui.SettingsScreen
 class SettingsActivity : AppCompatActivity() {
 
     private val settingsViewModel: SettingsViewModel by viewModels()
+    private val mailboxViewModel: MailboxViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             MaserAppTheme {
-                SettingsScreen(settingsViewModel, onBack = ::finish)
+                SettingsScreen(settingsViewModel, mailboxViewModel, onBack = ::finish)
             }
         }
     }

@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit's free plan reviews at most 100 files of a pull request, not counting those left out
+# here. Each pattern has to begin with "!": one that doesn't would leave out everything else.
+reviews:
+  path_filters:
+    # Made-up documents that the tests of the app and of the mailbox read.
+    - "!mailbox/examples/**"
+    # Written by Room.
+    - "!app/schemas/**"
+    # Notes for reviews by Claude.
+    - "!.claude/**"
+    # Settings of a few lines.
+    - "!**/.gitignore"
+    - "!mailbox/tsconfig.json"
+    - "!.coderabbit.yaml"

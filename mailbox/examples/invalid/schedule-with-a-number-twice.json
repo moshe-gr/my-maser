@@ -1,0 +1,38 @@
+{
+  "document": {
+    "type": "loan",
+    "kind": "loan",
+    "name": "Example loan",
+    "currency": "ILS",
+    "balance": "5000",
+    "date": "2026-12-15",
+    "firstDate": "2027-01-01",
+    "scheduleOpening": "5000",
+    "schedule": [
+      {
+        "number": 9,
+        "payment": "100",
+        "interest": "10",
+        "balance": "4910"
+      },
+      {
+        "number": 10,
+        "payment": "100",
+        "interest": "10",
+        "balance": "4820"
+      },
+      {
+        "number": 10,
+        "payment": "100",
+        "interest": "10",
+        "balance": "4730"
+      }
+    ]
+  },
+  "problems": [
+    {
+      "at": "schedule[2].number",
+      "code": "out-of-order"
+    }
+  ]
+}

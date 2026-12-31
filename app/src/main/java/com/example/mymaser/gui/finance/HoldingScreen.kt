@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.currency.formatSignedCurrency
 import com.example.mymaser.finance.data.BalancePoint
+import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.LoanDetails
@@ -77,6 +78,8 @@ internal fun HoldingScreen(
     terms: LoanTerms?,
     schedule: LoanSchedule?,
     details: LoanDetails?,
+    /** What else a document said of it. */
+    more: List<DocumentDetail>,
     actions: HoldingActions
 ) {
     var isRemoving by rememberSaveable { mutableStateOf(false) }
@@ -113,6 +116,7 @@ internal fun HoldingScreen(
             Finding(Icons.Outlined.Info, stringResource(R.string.finance_schedule_left))
         }
         loan?.let { LoanPart(it) }
+        DocumentDetails(more, holding.currency)
         SectionHeader(stringResource(R.string.finance_balances))
         Balances(worth, holding, onRemove = { removed = it })
         TextButton(onClick = { isChanging = true }, modifier = Modifier.fillMaxWidth()) {
@@ -431,6 +435,7 @@ private fun HoldingPreview() {
             LoanTerms(2, 95_000, 4_250),
             null,
             LoanDetails(2, borrowed = 6_000_000),
+            emptyList(),
             HoldingActions({}, {}, {}, { _, _, _ -> }, {})
         )
     }
@@ -452,6 +457,7 @@ private fun ScheduledSample(balance: Long) {
             null,
             sampleSchedule,
             null,
+            emptyList(),
             HoldingActions({}, {}, {}, { _, _, _ -> }, {})
         )
     }

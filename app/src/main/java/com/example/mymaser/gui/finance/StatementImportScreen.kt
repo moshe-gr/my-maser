@@ -63,6 +63,7 @@ import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.isBeingSaved
+import com.example.mymaser.finance.isData
 import com.example.mymaser.finance.isEdited
 import com.example.mymaser.finance.minusForOutIf
 import com.example.mymaser.finance.paper.PaperKind
@@ -120,6 +121,7 @@ internal fun StatementImportScreen(
     loans: LoanActions,
     payslips: List<PayslipWithDeposits>?,
     payslip: PayslipActions,
+    saving: SavingActions,
     again: ReadAgainActions
 ) {
     var isLeaving by rememberSaveable { mutableStateOf(false) }
@@ -179,11 +181,19 @@ internal fun StatementImportScreen(
         } else {
             PayslipReviewScreen(state, payslips, payslip, again)
         }
+
+        is StatementImport.SavingReview -> if (holdings == null) {
+            Working(progress?.at(ReadingStep.Compare), onStop = { isLeaving = true })
+        } else {
+            SavingReviewScreen(state, holdings, saving)
+        }
     }
     if (isLeaving) {
         MessageDialog(
             title = stringResource(R.string.finance_discard_title),
-            text = stringResource(R.string.finance_discard_text),
+            text = stringResource(
+                if (state.isData) R.string.inbox_leave_text else R.string.finance_discard_text
+            ),
             confirm = stringResource(R.string.finance_discard),
             onConfirm = {
                 isLeaving = false
@@ -245,6 +255,7 @@ internal class ReadAgainActions(val onReadAs: (PaperKind) -> Unit, val onUseGemi
  */
 @Composable
 internal fun OtherKinds(state: StatementImport, again: ReadAgainActions) {
+    if (state.isData) return
     // What they chose, until they agree to lose what they corrected.
     var asked by rememberSaveable { mutableStateOf<PaperKind?>(null) }
     Column {
@@ -655,8 +666,14 @@ private fun Findings(
             )
         }
         parsed.signExample?.let { SignChoice(state, it, onSetSigns) }
-        TextButton(onClick = onFixColumns, enabled = !state.isSaving && !state.isComparing) {
-            Text(stringResource(R.string.finance_fix_columns))
+        if (state.isData) {
+            Note(stringResource(R.string.inbox_compare))
+            val currency = state.account.currency
+            DocumentDetails(state.extras?.moreIn(currency).orEmpty(), currency)
+        } else {
+            TextButton(onClick = onFixColumns, enabled = !state.isSaving && !state.isComparing) {
+                Text(stringResource(R.string.finance_fix_columns))
+            }
         }
     }
 }
@@ -811,6 +828,7 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
                 ),
                 rows = rows,
                 accounts = listOf(Account(1, StatementKind.Card, "Example card", "4321", "ILS")),
+                dataVersion = 0,
                 account = Account(0, StatementKind.Bank, "", "1234", "ILS"),
                 columns = null,
                 importedBefore = null,
@@ -833,6 +851,7 @@ private fun ReviewSample(unread: List<String>, sums: SumCheck, layout: String? =
             LoanActions({}, { _, _ -> }, {}, {}),
             emptyList(),
             PayslipActions({}, {}, {}),
+            SavingActions({}, {}),
             ReadAgainActions({}, {})
         )
     }

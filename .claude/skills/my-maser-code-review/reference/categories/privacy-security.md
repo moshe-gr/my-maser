@@ -11,6 +11,7 @@ Mission: make sure the user's financial and personal data only leaves the phone 
 | Gemini (Firebase AI) | shared/scanned/picked documents and quick-add notes the user sends; **redacted text** of shared text, matching Gmail messages and every PDF that has text (scans and photos as files); chat questions and requests, and the forms of earlier ones; for questions that don't fit the form, chat tool results from `ChatTools` (totals and the entries a question is about, at most `MAX_ROWS` entries or `MAX_GROUPS` totals in a list); files the user attaches to a chat question | `AI_ENABLED` on (and Gmail connected for email) |
 | Gemini, from Finances | pictures of a statement's, loan paper's or payslip's pages, with what the user covered painted over, and no metadata | `AI_ENABLED` on, and the user agrees in a dialog each time |
 | Gmail API | read-only search/read with the user's token | user connected Gmail |
+| The user's mailbox | what the user chose in "Ask Muse" (kinds, days, a name, whether the file), hashes of keys and the phone's public key; deletions by id. Muse and Meta see the questions | the user connected Muse, and taps Send each time |
 | A backup file of Finances | everything in `finance.db`, encrypted with the user's password | the user picks the password and the place |
 | Google backup | DB, DataStore, locale file, theme mirror (no Firebase/Google ids) | Android backup |
 
@@ -30,12 +31,15 @@ Never: anything from `finance.db` to Gemini, Google backup, notifications or log
 - New third-party endpoints, analytics, crash reporting or SDKs that receive user data.
 - The privacy explanation strings (Settings AI/Gmail sections) no longer matching what is actually sent.
 
+- Muse: a question holding anything the user didn't type or choose (an amount, a balance, an account number), sent without a tap; a tool of the Worker that returns what was submitted; an item opened before it's needed, kept open, or stored unsealed; a document used without `DocumentFormat.read`; a private or app key logged, backed up, or sent elsewhere than to the mailbox's own address; redirects followed.
+
 **Logs**
-- `Log.*`/`println`/exception messages containing: amounts with names, entry lists, document/email text, model replies, chat questions/answers, tokens (`Authorization` headers), PDF passwords, email addresses. House rule: ids, counts, sizes, timings, finish reasons only (`MyMaserAi`, `MyMaserGmail`, `MyMaserFinance`).
+- `Log.*`/`println`/exception messages containing: amounts with names, entry lists, document/email text, model replies, chat questions/answers, tokens (`Authorization` headers), PDF passwords, email addresses. House rule: ids, counts, sizes, timings, finish reasons only (`MyMaserAi`, `MyMaserGmail`, `MyMaserFinance`, `MyMaserMailbox`, `MyMaserInbox`).
 - `IOException("Gmail answered $code: $reason")` style messages carrying response bodies that might include personal data — capped at `ERROR_BODY_CHARS`; don't widen.
 - `toString()` of data classes holding sensitive fields being logged implicitly (string templates).
 
 **Android surface**
+- `mailbox/`: Muse's key refused on every `/app` route and the app's on `/mcp` and `/files`; no request logs (`observability` off); limits checked before anything is parsed; the notification of what waits says only how much.
 - `MainActivity` is exported (launcher + share target): shared intents are untrusted — size limits (`MAX_FILE_BYTES`, `readAtMost`), MIME checks, `SecurityException` on URIs, no `file://` paths trusted, text length caps.
 - Deep-link extras (`DeepLink.toDeepLink`) only read from the app's own `PendingIntent`s — but `MainActivity` is exported, so another app can send those extras: they must only **prefill** a form the user confirms, never save or delete.
 - `PendingIntent`s must be `FLAG_IMMUTABLE` with explicit intents (component set); unique request codes so extras don't collide.

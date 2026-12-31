@@ -1,0 +1,21 @@
+{
+  "document": {
+    "type": "statement",
+    "kind": "card",
+    "institution": "Example Card",
+    "currency": "ILS",
+    "transactions": [
+      {
+        "date": "2027-01-02",
+        "amount": "-40.50",
+        "description": "Shop"
+      }
+    ]
+  },
+  "problems": [
+    {
+      "at": "transactions[0].date",
+      "code": "future-date"
+    }
+  ]
+}

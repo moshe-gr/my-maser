@@ -36,6 +36,7 @@ import com.example.mymaser.gui.finance.SecureWindow
 import com.example.mymaser.gui.finance.UnsavedDialog
 import com.example.mymaser.gui.finance.financeGraph
 import com.example.mymaser.gui.finance.financePageTitle
+import com.example.mymaser.gui.finance.openInbox
 import com.example.mymaser.gui.finance.openStatementImport
 import com.example.mymaser.gui.finance.showLoans
 import com.example.mymaser.gui.viewmodels.ChatViewModel
@@ -119,13 +120,26 @@ fun MainScreen(
         financeViewModel.loansOpened()
     }
 
+    val openInbox by navigationViewModel.inboxRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(openInbox) {
+        if (!openInbox) return@LaunchedEffect
+        navigator.openTab(ScreenTypes.Finances)
+        navController.openInbox()
+        navigationViewModel.consumeInbox()
+    }
+
     ImportReview(
         importViewModel,
         onOpenInFinances = { files ->
             financeViewModel.importFiles(
                 files.map {
                     val sent = if (it.wasSent) SentToGemini.Documents else SentToGemini.Nothing
-                    StatementFile(it.file.bytes, name = null, sent = sent)
+                    StatementFile(
+                        listOf(it.file.bytes),
+                        name = null,
+                        sent = sent,
+                        itemId = it.museItem
+                    )
                 }
             )
         },
@@ -202,7 +216,8 @@ fun MainScreen(
                 financeGraph(
                     navController,
                     financeViewModel,
-                    onOpenSettings = navigator::openSettings
+                    onOpenSettings = navigator::openSettings,
+                    onReadForRecords = importViewModel::readFromMuse
                 )
             },
             modifier = Modifier

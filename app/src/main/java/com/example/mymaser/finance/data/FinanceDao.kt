@@ -26,7 +26,8 @@ data class FinanceSnapshot(
     val loanPayments: List<LoanPayment> = emptyList(),
     val payslips: List<Payslip> = emptyList(),
     val payDeposits: List<PayDeposit> = emptyList(),
-    val loanDetails: List<LoanDetails> = emptyList()
+    val loanDetails: List<LoanDetails> = emptyList(),
+    val documentDetails: List<DocumentDetail> = emptyList()
 ) {
     /** Whether it has anything but accounts and what's in them. */
     val hasPlans
@@ -47,14 +48,15 @@ data class SavedStatement(
     override val dataVersion: Int
 ) : SavedImport
 
-/** A loan with all that's kept of it. */
+/** A loan, or anything else that's owed or owned, with all that's kept of it. */
 data class LoanState(
     val holding: Holding,
     val balances: List<BalancePoint>,
     val terms: LoanTerms?,
     val plan: LoanPlan?,
     val payments: List<LoanPayment>,
-    val details: LoanDetails?
+    val details: LoanDetails?,
+    val more: List<DocumentDetail> = emptyList()
 )
 
 /** What a paper says of a loan, which is new while [holding] has no id. */
@@ -67,26 +69,41 @@ data class LoanUpdate(
     val plan: LoanPlan? = null,
     val payments: List<LoanPayment> = emptyList(),
     /** Null leaves those it had, and so does what they don't say. */
-    val details: LoanDetails? = null
+    val details: LoanDetails? = null,
+    /** What it came to on other days. */
+    val history: List<BalancePoint> = emptyList(),
+    /** Those of the same kind take the place of what it had. */
+    val more: List<DocumentDetail> = emptyList(),
+    /**
+     * All the fields and lists a bot's document has. Those not in [more] are in the other tables
+     * now, so what was only shown of them before is out of date.
+     */
+    val said: Set<String> = emptySet()
 )
 
 /** [before] is how the loans that were there already were. */
 data class SavedLoans(
     val newIds: List<Long>,
     val before: List<LoanState>,
-    override val dataVersion: Int
+    override val dataVersion: Int,
+    /** They're savings, or anything else that's owned. */
+    val areOwned: Boolean = false
 ) : SavedImport {
     val count: Int get() = newIds.size + before.size
 }
 
 data class PayslipWithDeposits(val payslip: Payslip, val deposits: List<PayDeposit>)
 
-/** [replaced] is the one it took the place of. */
+/** [replaced] is the one it took the place of, which had [replacedMore] beside it. */
 data class SavedPayslip(
     val id: Long,
     val replaced: PayslipWithDeposits?,
-    override val dataVersion: Int
+    override val dataVersion: Int,
+    val replacedMore: List<DocumentDetail> = emptyList()
 ) : SavedImport
+
+/** Several saved together, in this order, to be undone together. */
+data class SavedBatch(val imports: List<SavedImport>, override val dataVersion: Int) : SavedImport
 
 /** Those the user decided about for the maser records, to undo it while the data is the same. */
 data class DecidedTxns(val ids: Set<Long>, val dataVersion: Int)
@@ -135,6 +152,37 @@ interface FinanceDao {
 
     @Query("SELECT * FROM PayDeposit ORDER BY id")
     fun observePayDeposits(): Flow<List<PayDeposit>>
+
+    @Query("SELECT * FROM DocumentDetail WHERE txnId = :txnId ORDER BY id")
+    fun observeMoreOfTxn(txnId: Long): Flow<List<DocumentDetail>>
+
+    @Query("SELECT * FROM DocumentDetail WHERE holdingId = :holdingId ORDER BY id")
+    fun observeMoreOfHolding(holdingId: Long): Flow<List<DocumentDetail>>
+
+    @Query("SELECT * FROM DocumentDetail WHERE payslipId = :payslipId ORDER BY id")
+    fun observeMoreOfPayslip(payslipId: Long): Flow<List<DocumentDetail>>
+
+    /** Of the latest statement, as earlier ones tell of a limit or a charge that's past. */
+    @Query(
+        "SELECT * FROM DocumentDetail WHERE statementId = (SELECT id FROM Statement " +
+            "WHERE accountId = :accountId ORDER BY lastDay DESC, id DESC LIMIT 1) ORDER BY id"
+    )
+    fun observeMoreOfAccount(accountId: Long): Flow<List<DocumentDetail>>
+
+    @Query("SELECT * FROM DocumentDetail ORDER BY id")
+    suspend fun documentDetails(): List<DocumentDetail>
+
+    @Query("SELECT * FROM DocumentDetail WHERE holdingId = :holdingId ORDER BY id")
+    suspend fun moreOfHolding(holdingId: Long): List<DocumentDetail>
+
+    @Query("SELECT * FROM DocumentDetail WHERE payslipId = :payslipId ORDER BY id")
+    suspend fun moreOfPayslip(payslipId: Long): List<DocumentDetail>
+
+    @Insert
+    suspend fun insertMore(details: List<DocumentDetail>)
+
+    @Query("DELETE FROM DocumentDetail WHERE holdingId = :holdingId")
+    suspend fun deleteMoreOfHolding(holdingId: Long)
 
     @Query("SELECT * FROM LoanPlan ORDER BY holdingId")
     suspend fun loanPlans(): List<LoanPlan>
@@ -209,7 +257,7 @@ interface FinanceDao {
     suspend fun insertStatements(statements: List<Statement>)
 
     @Insert
-    suspend fun insertTxns(txns: List<Txn>)
+    suspend fun insertTxns(txns: List<Txn>): List<Long>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveLayouts(layouts: List<StatementLayout>)
@@ -322,8 +370,23 @@ interface FinanceDao {
             loanTermsOf(id),
             loanPlanOf(id),
             loanPaymentsOf(id),
-            loanDetailsOf(id)
+            loanDetailsOf(id),
+            moreOfHolding(id)
         )
+    }
+
+    /** What isn't a list is replaced one by one, and a list as a whole. See [LoanUpdate.said]. */
+    @Transaction
+    suspend fun saveMoreOfHolding(
+        id: Long,
+        more: List<DocumentDetail>,
+        said: Set<String> = emptySet()
+    ) {
+        if (more.isEmpty() && said.isEmpty()) return
+        val replaced = said + more.map { it.section.ifEmpty { it.field } }
+        val kept = moreOfHolding(id).filterNot { it.section.ifEmpty { it.field } in replaced }
+        deleteMoreOfHolding(id)
+        insertMore(kept + more.map { it.copy(id = 0, holdingId = id) })
     }
 
     /**
@@ -348,7 +411,11 @@ interface FinanceDao {
                 updateHolding(loan.holding)
                 loan.holding.id
             }
-            saveBalances(listOf(loan.balance.copy(holdingId = id)))
+            // Of other days only what isn't known is added: nobody was shown what it would replace.
+            val known = balancesOf(id).map { it.day }.toSet()
+            val history = loan.history.filter { it.day !in known }
+            // The balance it's all about comes last, so it's the one that counts for its day.
+            saveBalances((history + loan.balance).map { it.copy(holdingId = id) })
             loan.terms?.let { saveLoanTerms(listOf(it.copy(holdingId = id))) }
             loan.plan?.let { plan ->
                 deleteLoanPlan(id)
@@ -358,8 +425,23 @@ interface FinanceDao {
             loan.details?.let {
                 saveLoanDetails(listOf(it.copy(holdingId = id).over(loanDetailsOf(id))))
             }
+            saveMoreOfHolding(id, loan.more, loan.said)
         }
-        return SavedLoans(newIds, before, dataVersion())
+        return SavedLoans(
+            newIds,
+            before,
+            dataVersion(),
+            areOwned = loans.none { it.holding.kind.isOwed }
+        )
+    }
+
+    /** Takes back what [saved] tells of, the last first. Returns whether there was anything to. */
+    @Transaction
+    suspend fun undoImport(saved: SavedImport, dataVersion: () -> Int): Boolean = when (saved) {
+        is SavedStatement -> undo(saved, dataVersion)
+        is SavedLoans -> undoLoans(saved, dataVersion)
+        is SavedPayslip -> undoPayslip(saved, dataVersion)
+        is SavedBatch -> saved.imports.asReversed().count { undoImport(it, dataVersion) } > 0
     }
 
     /** Returns whether it was undone, as [undo] does. A loan deleted since stays so. */
@@ -379,6 +461,8 @@ interface FinanceDao {
             insertLoanPayments(state.payments)
             deleteLoanDetails(id)
             saveLoanDetails(listOfNotNull(state.details))
+            deleteMoreOfHolding(id)
+            insertMore(state.more)
         }
         return true
     }
@@ -405,7 +489,7 @@ interface FinanceDao {
     /**
      * Saves [payslip] with its [deposits], in place of the one with the id [replaces]. Null, with
      * nothing saved, when that one isn't there any more, or when it was chosen in other data than
-     * there is now, where the same id is another's.
+     * there is now, where the same id is another's. Without [more], what that one had is kept.
      */
     @Transaction
     suspend fun savePayslip(
@@ -413,16 +497,19 @@ interface FinanceDao {
         deposits: List<PayDeposit>,
         replaces: Long?,
         chosenIn: Int,
+        more: List<DocumentDetail>? = null,
         dataVersion: () -> Int
     ): SavedPayslip? {
         if (dataVersion() != chosenIn) return null
         val replaced = replaces?.let {
             PayslipWithDeposits(payslip(it) ?: return null, payDepositsOf(it))
         }
+        val before = replaces?.let { moreOfPayslip(it) }.orEmpty()
         replaces?.let { deletePayslip(it) }
         val id = insertPayslip(payslip.copy(id = replaces ?: 0))
         insertPayDeposits(deposits.map { it.copy(id = 0, payslipId = id) })
-        return SavedPayslip(id, replaced, dataVersion())
+        insertMore((more ?: before).map { it.copy(id = 0, payslipId = id) })
+        return SavedPayslip(id, replaced, dataVersion(), before)
     }
 
     @Transaction
@@ -432,6 +519,7 @@ interface FinanceDao {
         saved.replaced?.let {
             insertPayslip(it.payslip)
             insertPayDeposits(it.deposits)
+            insertMore(saved.replacedMore)
         }
         return true
     }
@@ -567,8 +655,12 @@ interface FinanceDao {
      * nothing. The ids the rows refer to each other by are filled in here.
      *
      * [txns] were picked by comparing with the account's transactions of ids [comparedWith]. If
-     * those aren't the ones here any more, as after an undo, nothing is saved and this is null.
-     * [dataVersion] is asked while nothing else can change the data.
+     * those aren't the ones here any more, as after an undo, nothing is saved and this is null. So
+     * it is when [account] was chosen in other data than there is now, where the same ids may be
+     * others'. [dataVersion] is asked while nothing else can change the data.
+     *
+     * [more] is what else the statement says, and [moreOfTxns] the same for each of [txns] by its
+     * place.
      */
     @Transaction
     suspend fun saveStatement(
@@ -576,16 +668,23 @@ interface FinanceDao {
         statement: Statement,
         txns: List<Txn>,
         layout: StatementLayout?,
-        comparedWith: Set<Long> = emptySet(),
+        comparedWith: Set<Long>,
+        chosenIn: Int,
+        more: List<DocumentDetail> = emptyList(),
+        moreOfTxns: Map<Int, List<DocumentDetail>> = emptyMap(),
         dataVersion: () -> Int
     ): SavedStatement? {
+        if (dataVersion() != chosenIn) return null
         val isNew = account.id == 0L
         val isStale = !isNew &&
             (countAccounts(account.id) == 0 || txnIdsOf(account.id).toSet() != comparedWith)
         if (isStale) return null
         val accountId = if (isNew) insertAccount(account) else account.id
         val statementId = insertStatement(statement.copy(accountId = accountId))
-        insertTxns(txns.map { it.copy(accountId = accountId, statementId = statementId) })
+        val ids =
+            insertTxns(txns.map { it.copy(accountId = accountId, statementId = statementId) })
+        insertMore(more.map { it.copy(statementId = statementId) })
+        insertMore(moreOfTxns.flatMap { [at, own] -> own.map { it.copy(txnId = ids[at]) } })
         layout?.let { saveLayouts(listOf(it)) }
         return SavedStatement(
             statementId = statementId,
@@ -629,7 +728,8 @@ interface FinanceDao {
         loanPayments = loanPayments(),
         payslips = payslips(),
         payDeposits = payDeposits(),
-        loanDetails = loanDetails()
+        loanDetails = loanDetails(),
+        documentDetails = documentDetails()
     )
 
     /** Puts [snapshot] in place of everything here, or changes nothing if it doesn't fit. */
@@ -657,5 +757,6 @@ interface FinanceDao {
         saveLoanDetails(snapshot.loanDetails)
         insertPayslips(snapshot.payslips)
         insertPayDeposits(snapshot.payDeposits)
+        insertMore(snapshot.documentDetails)
     }
 }

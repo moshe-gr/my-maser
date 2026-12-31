@@ -1,0 +1,16 @@
+{
+  "document": {
+    "type": "saving",
+    "kind": "cash",
+    "name": "\udb40\udc68\udb40\udc69\udb40\udc64\udb40\udc64\udb40\udc65\udb40\udc6e\ufe0f\u3164",
+    "currency": "ILS",
+    "balance": "500",
+    "date": "2026-12-15"
+  },
+  "problems": [
+    {
+      "at": "name",
+      "code": "blank"
+    }
+  ]
+}

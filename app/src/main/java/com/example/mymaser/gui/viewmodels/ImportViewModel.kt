@@ -53,6 +53,10 @@ import com.example.mymaser.document.after
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.history.Prefill
+import com.example.mymaser.mailbox.Mailbox
+import com.example.mymaser.mailbox.MuseItems
+import com.example.mymaser.mailbox.OpenedItem
+import com.example.mymaser.mailbox.originOf
 import com.example.mymaser.preferences.aiEnabledFlow
 import com.example.mymaser.preferences.displayCurrencyFlow
 import com.example.mymaser.preferences.maserBasisFlow
@@ -116,8 +120,15 @@ sealed interface ImportState {
     data class Unchecked(val count: Int) : ImportState
 }
 
-/** A document to go on with in Finances, and whether Gemini was already given it here. */
-data class ForFinances(val file: AiInput.File, val wasSent: Boolean = false)
+/**
+ * A document to go on with in Finances, and whether Gemini was already given it here. [museItem] is
+ * what Muse sent it as, while that isn't settled.
+ */
+data class ForFinances(
+    val file: AiInput.File,
+    val wasSent: Boolean = false,
+    val museItem: String? = null
+)
 
 /**
  * [count] of the documents under review are payslips, whose other details can be kept in Finances.
@@ -179,6 +190,7 @@ class ImportViewModel internal constructor(
     private val notices: Notices,
     private val client: AiClient,
     private val documents: DocumentOpener,
+    private val muse: MuseItems,
     scope: CoroutineScope
 ) : ViewModel(scope) {
 
@@ -225,6 +237,9 @@ class ImportViewModel internal constructor(
         val payslips: List<AiInput.File>
     )
 
+    /** What Muse sent the document on screen as, to be settled once anything of it is saved. */
+    private var museItem: String? = null
+
     /** Kept only while a retryable failure is on screen. */
     private var pendingRetry: Retry? = null
 
@@ -250,7 +265,8 @@ class ImportViewModel internal constructor(
     /** What's added to those once the next request goes out. */
     private var filesToSend: Set<AiInput.File> = emptySet()
 
-    private fun List<AiInput.File>.forFinances() = map { ForFinances(it, it in sentFiles) }
+    private fun List<AiInput.File>.forFinances() =
+        map { ForFinances(it, it in sentFiles, museItem) }
 
     /** The payslips among what was read, kept while their review is open. */
     private var payslips: List<AiInput.File> = emptyList()
@@ -282,6 +298,21 @@ class ImportViewModel internal constructor(
     }
 
     internal fun read(load: suspend () -> ReadDocuments) = start(load = load)
+
+    /** Reads a file that Muse sent, which the user said is about income or a donation. */
+    fun readFromMuse(id: String) {
+        start {
+            val item = muse.items.value?.firstOrNull { it.id == id }
+            val file = item?.let { muse.open(it) } as? OpenedItem.File
+            val input = file?.mimeType?.let { AiInput.File(file.bytes, it) }
+            ReadDocuments(
+                listOfNotNull(input),
+                skipped = if (input == null) 1 else 0,
+                name = file?.name
+            )
+        }
+        museItem = id
+    }
 
     /** Reads a typed or spoken note offline when possible or its wording is known, else with the model. */
     fun quickAdd(text: String) {
@@ -317,6 +348,7 @@ class ImportViewModel internal constructor(
     private fun review(prefill: Prefill, date: LocalDate) {
         val amount = prefill.amount ?: return
         clear()
+        museItem = null
         job = viewModelScope.launch {
             val entry = ExtractedEntry(
                 isDonation = prefill.isDonation,
@@ -414,6 +446,7 @@ class ImportViewModel internal constructor(
         val emails = pendingEmails.value
         if (emails.isEmpty()) return
         clear()
+        museItem = null
         job = viewModelScope.launch {
             val read = emails.flatMap { email ->
                 entriesFromJson(email.entriesJson).map { it to email.messageId }
@@ -442,9 +475,20 @@ class ImportViewModel internal constructor(
      */
     fun saveReview(entries: List<NewEntry>): List<ForFinances> {
         val review = _state.value as? ImportState.Review ?: return emptyList()
-        changes.save(entries, notices, Notice.EntriesSaved(entries.size), review.emailIds)
-        runChange { app.rememberNameAliases(aliasesFrom(entries, app.nameAliasesFlow().first())) }
-        learn(entries.mapNotNull { it.lesson })
+        val origin = museItem?.let { muse.originOf(listOf(it)) }
+        val app = app
+        val lessons = entries.mapNotNull { it.lesson }
+        changes.save(
+            entries,
+            notices,
+            Notice.EntriesSaved(entries.size),
+            review.emailIds,
+            origin
+        ) {
+            app.rememberNameAliases(aliasesFrom(entries, app.nameAliasesFlow().first()))
+            if (lessons.isNotEmpty()) app.updateLearnedLayouts { it.after(lessons) }
+        }
+        museItem = null
         return closeReview()
     }
 
@@ -453,6 +497,7 @@ class ImportViewModel internal constructor(
 
     fun dismiss() {
         clear()
+        museItem = null
         board.stop()
         _state.value = ImportState.Idle
     }
@@ -491,6 +536,7 @@ class ImportViewModel internal constructor(
         load: suspend () -> ReadDocuments
     ) {
         val offered = if (isAgain) payslips else emptyList()
+        if (!isAgain) museItem = null
         val sentBefore = if (isAgain) sentFiles else emptySet()
         val sent = board.progress.value?.sent?.takeIf { isAgain } ?: SentToGemini.Nothing
         clear()
@@ -632,6 +678,7 @@ class ImportViewModel internal constructor(
                     Notices.instance,
                     GeminiAiClient.getInstance(app),
                     LockedPdfOpener(app),
+                    Mailbox.getInstance(app),
                     mainScope()
                 )
             }

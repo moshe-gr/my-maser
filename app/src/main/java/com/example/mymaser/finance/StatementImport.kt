@@ -2,6 +2,7 @@ package com.example.mymaser.finance
 
 import com.example.mymaser.ai.gemini.AiError
 import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.LoanUpdate
 import com.example.mymaser.finance.data.PayslipWithDeposits
@@ -26,7 +27,9 @@ import com.example.mymaser.finance.statement.RowState
 import com.example.mymaser.finance.statement.StatementColumn
 import com.example.mymaser.finance.statement.StatementKind
 import com.example.mymaser.finance.statement.StatementRead
+import com.example.mymaser.finance.statement.StatementRow
 import com.example.mymaser.finance.statement.StatementTable
+import com.example.mymaser.finance.statement.SumCheck
 import com.example.mymaser.finance.statement.firstDatedRow
 import com.example.mymaser.finance.statement.isMostlyUnread
 import com.example.mymaser.finance.statement.mergeStatement
@@ -203,6 +206,8 @@ sealed interface StatementImport {
         val accounts: List<Account>,
         /** One of [accounts], or a new one while its id is 0. */
         val account: Account,
+        /** Which data [account] is of: after a restore the same id may be another's. */
+        val dataVersion: Int,
         /** Columns the user pointed out, to remember once saved. */
         val columns: ColumnMap?,
         /** What the user said a card's minus means, or null while it's only worked out. */
@@ -219,18 +224,28 @@ sealed interface StatementImport {
         /** [rows] are still of the account chosen before. */
         val isComparing: Boolean = false,
         /** See [LoanReview.isEdited]. */
-        val isEdited: Boolean = false
+        val isEdited: Boolean = false,
+        /** What a bot's document says beside [parsed]. */
+        val extras: StatementExtras? = null
     ) : StatementImport {
         /** Taking purchases for refunds would turn all of the amounts around. */
         val isAskingOfSigns: Boolean get() = parsed.signExample != null && hasMinusForOut == null
         val canSave: Boolean get() = !isSaving && !isComparing && !isAskingOfSigns
         val isNewAccount: Boolean get() = account.id == 0L
 
-        /** What saving adds. */
-        val chosen: List<MergedRow>
-            get() = rows.filterIndexed { index, row ->
+        /** What saving adds, each with its place in [rows]. */
+        private val chosenPlaces: List<IndexedValue<MergedRow>>
+            get() = rows.withIndex().filter { [index, row] ->
                 row.state == RowState.New || (row.state == RowState.Unsure && index in added)
             }
+
+        val chosen: List<MergedRow> get() = chosenPlaces.map { it.value }
+
+        /** What else is said of each of [chosen], by its place among them. */
+        internal val moreOfChosen: Map<Int, List<DocumentDetail>>
+            get() = chosenPlaces.mapIndexedNotNull { place, [index, _] ->
+                extras?.ofRows?.get(index)?.let { place to it }
+            }.toMap()
 
         /** What was ticked was among the rows of the account chosen before. */
         fun addingTo(account: Account) =
@@ -323,7 +338,9 @@ sealed interface StatementImport {
         /** The data [replaces] was chosen in, as in any other the same id is another's. */
         val dataVersion: Int = 0,
         /** See [LoanReview.isEdited]. */
-        val isEdited: Boolean = false
+        val isEdited: Boolean = false,
+        /** What a bot's document says beside [draft]. */
+        val more: List<DocumentDetail> = emptyList()
     ) : StatementImport {
         fun changing(change: (PayslipDraft) -> PayslipDraft) =
             copy(draft = change(draft), isEdited = true)
@@ -343,6 +360,20 @@ sealed interface StatementImport {
             return PayslipToSave(payslip, replaced)
                 .takeIf { same.isEmpty() || isAnother || replaced != null }
         }
+    }
+
+    /** Something saved, which only a bot's document tells of. */
+    data class SavingReview(
+        val documentHash: String,
+        val draft: SavingDraft,
+        val isSaving: Boolean = false,
+        /** The data [draft] was matched with, as in any other the same ids are others'. */
+        val dataVersion: Int = 0,
+        /** See [LoanReview.isEdited]. */
+        val isEdited: Boolean = false
+    ) : StatementImport {
+        fun changing(change: (SavingDraft) -> SavingDraft) =
+            copy(draft = change(draft), isEdited = true)
     }
 }
 
@@ -378,6 +409,16 @@ internal val StatementImport.source: PaperSource?
         is StatementImport.LoanReview -> PaperSource(table, documentHash).takeIf { !isSaving }
         is StatementImport.PayslipReview -> PaperSource(table, documentHash).takeIf { !isSaving }
         else -> null
+    }?.takeUnless { it.table.isData }
+
+/** It came as data, so it isn't a matter of how well a paper was read. */
+internal val StatementImport.isData: Boolean
+    get() = when (this) {
+        is StatementImport.Review -> table.isData
+        is StatementImport.LoanReview -> table.isData
+        is StatementImport.PayslipReview -> table.isData
+        is StatementImport.SavingReview -> true
+        else -> false
     }
 
 /** Nothing was read from it, not even words to tell how it's laid out. */
@@ -416,6 +457,7 @@ internal val StatementImport.isEdited: Boolean
         is StatementImport.Review -> isEdited
         is StatementImport.LoanReview -> isEdited
         is StatementImport.PayslipReview -> isEdited
+        is StatementImport.SavingReview -> isEdited
         else -> false
     }
 
@@ -556,6 +598,7 @@ internal val StatementImport.isBeingSaved: Boolean
         is StatementImport.Review -> isSaving
         is StatementImport.LoanReview -> isSaving
         is StatementImport.PayslipReview -> isSaving
+        is StatementImport.SavingReview -> isSaving
         else -> false
     }
 
@@ -563,6 +606,18 @@ internal val StatementImport.isBeingSaved: Boolean
 internal fun ParsedStatement.minusForOutIf(isPurchase: Boolean): Boolean {
     val isReadAsPurchase = signExample != null && signExample.amount < 0
     return if (isPurchase == isReadAsPurchase) hasMinusForOut else !hasMinusForOut
+}
+
+/** With all that was money out as money in, where a bot had a card's signs the other way. */
+internal fun ParsedStatement.turnedAround(): ParsedStatement {
+    fun StatementRow.turned() = copy(amount = -amount, originalAmount = originalAmount?.let { -it })
+    return copy(
+        rows = rows.map { it.turned() },
+        // Its totals went by the signs it had.
+        sums = SumCheck.None,
+        hasMinusForOut = !hasMinusForOut,
+        signExample = signExample?.turned()
+    )
 }
 
 internal fun newAccount(parsed: ParsedStatement) = Account(

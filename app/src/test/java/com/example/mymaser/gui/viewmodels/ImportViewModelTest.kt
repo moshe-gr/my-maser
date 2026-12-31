@@ -18,6 +18,8 @@ import com.example.mymaser.document.ReadingStep
 import com.example.mymaser.document.SentToGemini
 import com.example.mymaser.gui.components.ReviewRow
 import com.example.mymaser.history.NewEntry
+import com.example.mymaser.mailbox.FakeMuse
+import com.example.mymaser.mailbox.OpenedItem
 import com.example.mymaser.onOneThread
 import com.example.mymaser.records.FakeRecords
 import com.example.mymaser.records.Notice
@@ -84,6 +86,9 @@ private class Opening(
 /** Holds back what's said to be a statement or unreadable, until the user allows it. */
 private class FakeOpener : DocumentOpener {
     var statements = emptySet<AiInput.File>()
+
+    /** For files that only the import itself has. */
+    var areAllStatements = false
     var unchecked = emptySet<AiInput.File>()
     var locked = emptySet<AiInput.File>()
 
@@ -113,7 +118,7 @@ private class FakeOpener : DocumentOpener {
             stops.watch { it.await() }
         }
         val given = inputs.toSet()
-        val held = given intersect (statements - allowed)
+        val held = given intersect ((if (areAllStatements) given else statements) - allowed)
         val unread = given intersect (unchecked - sendWhole)
         val onPhone =
             if (readHere) known.filter { it in given && it !in held }.toSet() else emptySet()
@@ -137,6 +142,7 @@ class ImportViewModelTest {
     private val client = FakeClient()
     private val opener = FakeOpener()
     private val notices = Notices { 0 }
+    private val muse = FakeMuse()
     private val first = file(1)
     private val second = file(2)
 
@@ -155,6 +161,7 @@ class ImportViewModelTest {
         notices,
         client,
         opener,
+        muse,
         scope
     )
 
@@ -189,6 +196,53 @@ class ImportViewModelTest {
 
         notices.undo(posted)
         records.stored.first { it.isEmpty() }
+    }
+
+    @Test
+    fun `a file from Muse is settled once an entry from it is saved, and comes back`() =
+        test { model ->
+            val id = muse.add(OpenedItem.File("a.pdf", "%PDF-1.7".encodeToByteArray()))
+            client.will(reply("Shul"))
+            model.readFromMuse(id)
+            assertEquals(listOf("Shul"), model.awaitReview())
+            assertEquals(
+                "application/pdf",
+                (client.sent.single().single() as AiInput.File).mimeType
+            )
+            model.dismiss()
+            assertEquals(1, muse.items.value!!.size)
+
+            // What's read after it has nothing to do with it.
+            client.will(reply("Shul"))
+            model.readFiles(first)
+            model.awaitReview()
+            model.saveReview(listOf(entry("Shul")))
+            notices.current.first { it != null }
+            assertEquals(1, muse.items.value!!.size)
+
+            client.will(reply("School"))
+            model.readFromMuse(id)
+            model.awaitReview()
+            model.saveReview(listOf(entry("School")))
+            muse.items.first { it!!.isEmpty() }
+            notices.undo(notices.current.first { records.entries.size == 2 }!!)
+            muse.items.first { it!!.size == 1 }
+            assertEquals(listOf("Shul"), records.entries.map { it.name })
+        }
+
+    @Test
+    fun `a file from Muse that's taken to Finances is settled there`() = test { model ->
+        val id = muse.add(OpenedItem.File("a.pdf", "%PDF-1.7".encodeToByteArray()))
+        opener.areAllStatements = true
+        model.readFromMuse(id)
+        model.await<ImportState.Statement>()
+        assertEquals(listOf(id), model.takeStatements().map { it.museItem })
+        assertEquals(1, muse.items.value!!.size)
+
+        // What's shared by the user is none of Muse's.
+        model.readFiles(first)
+        model.await<ImportState.Statement>()
+        assertEquals(listOf(null), model.takeStatements().map { it.museItem })
     }
 
     @Test

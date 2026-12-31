@@ -33,7 +33,7 @@ private fun List<String>.digitsAfter(label: Regex): Sequence<String> =
 private const val DAY_COMES = "(?! \\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}(?!\\d))"
 private const val MARKS = "[\\s:.#\\-־–]"
 private const val NUMBER_WORD = "(?:(?:מס['׳]?|מספר|no|number)$MARKS{0,3})?"
-private const val ACCOUNT_WORD = "(?:חשבון|ח(?:[-־–]|[\"״”'׳]{1,2})ן|\\bacc(?:oun)?t)"
+internal const val ACCOUNT_WORD = "(?:חשבון|ח(?:[-־–]|[\"״”'׳]{1,2})ן|\\bacc(?:oun)?t)"
 
 /** The numbers that tell who someone is, with [unread] where a digit couldn't be read. */
 private class OwnNumbers(unread: String) {

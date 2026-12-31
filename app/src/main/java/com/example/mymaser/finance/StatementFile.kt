@@ -7,6 +7,7 @@ import android.net.Uri
 import com.example.mymaser.ai.gemini.MAX_FILE_BYTES
 import com.example.mymaser.core.fromOtherApp
 import com.example.mymaser.core.readAtMost
+import com.example.mymaser.document.BotDocumentRead
 import com.example.mymaser.document.SentToGemini
 import com.example.mymaser.document.deleteOldScans
 import com.example.mymaser.document.displayName
@@ -31,7 +32,11 @@ class StatementFile(
      */
     val photos: Int = 0,
     /** What the import it was handed over from sent of it. */
-    val sent: SentToGemini = SentToGemini.Nothing
+    val sent: SentToGemini = SentToGemini.Nothing,
+    /** What Muse sent this as, to be settled there once it's saved. */
+    val itemId: String? = null,
+    /** What it says, when it's no file but data. [parts] is then what that was written in. */
+    val document: BotDocumentRead.Read? = null
 ) {
     constructor(
         bytes: ByteArray,

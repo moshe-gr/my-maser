@@ -23,6 +23,8 @@ import com.example.mymaser.currency.RateTable
 import com.example.mymaser.data.CurrencyRepository
 import com.example.mymaser.data.HistoryDb
 import com.example.mymaser.data.HistoryRepository
+import com.example.mymaser.document.DocumentFormat
+import com.example.mymaser.document.documentFormat
 import com.example.mymaser.finance.ChangeKeeper
 import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.MaserGaps
@@ -35,11 +37,12 @@ import com.example.mymaser.finance.ask
 import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.data.DecidedTxns
+import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceData
 import com.example.mymaser.finance.data.FinanceStore
-import com.example.mymaser.finance.data.SavedImport
+import com.example.mymaser.finance.data.SavedBatch
 import com.example.mymaser.finance.data.SavedLoans
 import com.example.mymaser.finance.data.SavedPayslip
 import com.example.mymaser.finance.data.SavedStatement
@@ -71,6 +74,9 @@ import com.example.mymaser.finance.withoutLostEntries
 import com.example.mymaser.history.EntryWarning
 import com.example.mymaser.history.History
 import com.example.mymaser.history.NewEntry
+import com.example.mymaser.mailbox.Mailbox
+import com.example.mymaser.mailbox.MuseItems
+import com.example.mymaser.mailbox.originOf
 import com.example.mymaser.preferences.MaserBasis
 import com.example.mymaser.preferences.SettingsKeys
 import com.example.mymaser.preferences.aiEnabledFlow
@@ -149,7 +155,11 @@ class FinanceViewModel internal constructor(
     rates: Flow<RateTable>,
     /** Downloads what's missing for those currencies since that day. */
     private val ensureRates: suspend (Set<String>, LocalDate) -> Unit,
-    scope: CoroutineScope
+    mailbox: MuseItems,
+    loadFormat: () -> DocumentFormat,
+    scope: CoroutineScope,
+    /** For what Muse sent. */
+    today: () -> LocalDate = LocalDate::now
 ) : ViewModel(scope) {
 
     val access: StateFlow<FinanceAccess?> = store.access
@@ -255,7 +265,37 @@ class FinanceViewModel internal constructor(
         .stateIn(viewModelScope, WhileShown, null)
 
     /** The statements being imported. */
-    val importer = StatementImporter(app, store, viewModelScope, ::runChange)
+    val importer = StatementImporter(
+        app,
+        store,
+        viewModelScope,
+        originOf = { mailbox.originOf(listOf(it)) },
+        runChange = ::runChange
+    )
+
+    /** What Muse sent. */
+    val inbox = MuseInbox(
+        app,
+        mailbox,
+        store,
+        records,
+        changes,
+        keeper,
+        notices,
+        viewModelScope,
+        import = { itemId, load ->
+            _openLoans.value = false
+            importer.add(itemId, load)
+        },
+        noteChange = {
+            app.dataStore.noteDays {
+                it[SettingsKeys.FINANCE_CHANGED_DAY] = LocalDate.now().toEpochDay()
+            }
+        },
+        runChange = ::runChange,
+        loadFormat = loadFormat,
+        today = today
+    )
 
     init {
         viewModelScope.launch { keeper.importsAffected.collect { importer.refresh() } }
@@ -318,21 +358,46 @@ class FinanceViewModel internal constructor(
 
         ImportSaved.Failed -> notices.post(Notice.StatementNotSaved)
 
-        is ImportSaved.Done -> {
-            val saved = result.saved
-            val notice = when (saved) {
-                is SavedStatement -> Notice.StatementSaved(saved.txns)
-                is SavedLoans -> Notice.LoansSaved(saved.count)
-                is SavedPayslip -> Notice.PayslipSaved
-            }
-            if (saved is SavedLoans && importer.state.value == StatementImport.Idle) {
-                _openLoans.value = true
-            }
-            val keeper = keeper
-            val version = store::dataVersion
-            notices.post(notice) { keeper.undo(saved, version) }
+        ImportSaved.NoLongerWaiting -> notices.post(Notice.NoLongerWaiting)
+
+        is ImportSaved.Done -> if (result.saved.dataVersion == store.dataVersion) {
+            saidAsSaved(result)
+        } else {
+            // A backup restored since, in another window, took its place.
+            notices.post(Notice.StatementChanged)
         }
     }
+
+    private fun saidAsSaved(result: ImportSaved.Done) {
+        val saved = result.saved
+        val notice = when (saved) {
+            is SavedStatement -> Notice.StatementSaved(saved.txns)
+
+            is SavedLoans ->
+                if (saved.areOwned) Notice.SavingSaved else Notice.LoansSaved(saved.count)
+
+            is SavedPayslip -> Notice.PayslipSaved
+
+            is SavedBatch -> Notice.BatchSaved(saved.imports.size, left = 0)
+        }
+        // From the inbox, the rest of it is what's next.
+        val isLoan = saved is SavedLoans && !saved.areOwned && result.itemId == null
+        if (isLoan && importer.state.value == StatementImport.Idle) _openLoans.value = true
+        val bringBack = result.itemId?.let { inbox.bringingBack(listOf(it)) } ?: {}
+        val keeper = keeper
+        val version = store::dataVersion
+        notices.post(notice) {
+            // Does nothing once a backup was restored, which may have a statement of the same id.
+            // Saved again before that's done, it would be undone too.
+            keeper.keep(affectsImports = true, whenDone = bringBack) {
+                it.undoImport(saved, version)
+            }
+        }
+    }
+
+    /** What a document said beside what the app goes by, of the thing that [query] asks for. */
+    fun more(query: (FinanceDao) -> Flow<List<DocumentDetail>>): Flow<List<DocumentDetail>> =
+        store.observe(query).map { it.orEmpty() }
 
     // Accounts and transactions.
 
@@ -467,7 +532,9 @@ class FinanceViewModel internal constructor(
 
     /** An import that waits stays, and one being saved is let finish first. */
     fun restore(backup: BackupRead.Read) = backUp {
-        if (importer.isSaving) return@backUp BackupWork.Restored(isDone = false)
+        if (importer.isSaving || inbox.isSaving.value) {
+            return@backUp BackupWork.Restored(isDone = false)
+        }
         val history = records.getAll()
         val snapshot = withContext(Dispatchers.Default) {
             withoutLostEntries(backup.snapshot, history, ZoneId.systemDefault())
@@ -517,22 +584,14 @@ class FinanceViewModel internal constructor(
                     Notices.instance,
                     currencies.rates,
                     ensureRates = { used, since -> currencies.ensureRates(used, since) },
+                    Mailbox.getInstance(app),
+                    loadFormat = app::documentFormat,
                     mainScope()
                 )
             }
         }
     }
 }
-
-/** Does nothing once a backup was restored, which may have a statement of the same id. */
-private fun ChangeKeeper.undo(saved: SavedImport, dataVersion: () -> Int) =
-    keep(affectsImports = true) { dao ->
-        when (saved) {
-            is SavedStatement -> dao.undo(saved, dataVersion)
-            is SavedLoans -> dao.undoLoans(saved, dataVersion)
-            is SavedPayslip -> dao.undoPayslip(saved, dataVersion)
-        }
-    }
 
 private fun Preferences.day(key: Preferences.Key<Long>): LocalDate? =
     this[key]?.let(LocalDate::ofEpochDay)

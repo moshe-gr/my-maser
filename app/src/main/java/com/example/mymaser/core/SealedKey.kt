@@ -1,4 +1,4 @@
-package com.example.mymaser.finance.data
+package com.example.mymaser.core
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
@@ -36,11 +36,11 @@ internal sealed interface KeyRead {
 }
 
 /**
- * The database's random key, kept in [file] encrypted with one that never leaves the phone's
+ * A random key for data on the phone, kept in [file] encrypted with one that never leaves the phone's
  * keystore, where it's called [alias]. That one isn't tied to the screen lock on purpose: Android
  * destroys such keys when the lock is removed, and the data would go with it.
  */
-internal class FinanceKey(private val file: File, private val alias: String) {
+internal class SealedKey(private val file: File, private val alias: String) {
 
     fun read(): KeyRead {
         if (!file.exists()) return KeyRead.Missing
@@ -120,10 +120,3 @@ internal class FinanceKey(private val file: File, private val alias: String) {
 /** Android wraps it in other errors in some versions. */
 private val Throwable.isInvalidated: Boolean
     get() = generateSequence(this) { it.cause }.any { it is KeyPermanentlyInvalidatedException }
-
-/**
- * [key] the way SQLCipher takes a key as it is. Anything else is a password it first strengthens,
- * which takes a while and adds nothing to a random key.
- */
-internal fun rawKey(key: ByteArray): ByteArray =
-    key.joinToString("", prefix = "x'", postfix = "'") { "%02x".format(it) }.encodeToByteArray()

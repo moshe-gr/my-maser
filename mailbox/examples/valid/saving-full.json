@@ -1,0 +1,64 @@
+{
+  "type": "saving",
+  "kind": "pension",
+  "name": "Example Pension",
+  "institution": "Example Insurance",
+  "lastDigits": "8765",
+  "currency": "ILS",
+  "balance": "250000.00",
+  "date": "2026-11-30",
+  "history": [
+    {
+      "date": "2026-09-30",
+      "balance": "245000.00"
+    },
+    {
+      "date": "2026-10-31",
+      "balance": "247500.00"
+    }
+  ],
+  "track": "General",
+  "deposits": "1800.00",
+  "withdrawals": "0",
+  "returns": "700.00",
+  "returnPercent": "6.4",
+  "feeOfBalance": "0.15",
+  "feeOfDeposits": "1",
+  "availableDate": "2050-01-01",
+  "components": [
+    {
+      "label": "Severance",
+      "amount": "80000.00",
+      "quantity": "1600",
+      "rate": "50"
+    },
+    {
+      "label": "Pension",
+      "amount": "170000.00"
+    }
+  ],
+  "positions": [
+    {
+      "name": "Example Index Fund",
+      "symbol": "EXMP",
+      "units": "12.34567891",
+      "price": "101.5",
+      "currency": "USD",
+      "value": "1253.09"
+    }
+  ],
+  "insurance": [
+    {
+      "label": "Disability cover, a month",
+      "amount": "7500.00",
+      "quantity": "0.75",
+      "rate": "10000"
+    }
+  ],
+  "extra": [
+    {
+      "label": "Member since",
+      "value": "2015"
+    }
+  ]
+}

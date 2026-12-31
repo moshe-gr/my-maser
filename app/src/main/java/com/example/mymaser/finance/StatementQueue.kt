@@ -35,7 +35,11 @@ internal class StatementQueue(
     private val read: suspend (StatementFile) -> StatementImport
 ) {
     /** [file] is null when it couldn't be read; [holding] keeps its place until it's cancelled. */
-    private class Waiting(val file: CompletableDeferred<StatementFile?>, val holding: Job)
+    private class Waiting(
+        val file: CompletableDeferred<StatementFile?>,
+        val holding: Job,
+        val itemId: String?
+    )
 
     private val _state = MutableStateFlow<StatementImport>(StatementImport.Idle)
     val state: StateFlow<StatementImport> = _state.asStateFlow()
@@ -57,12 +61,24 @@ internal class StatementQueue(
         private set
     private var place = 0
 
+    /** See [StatementFile.itemId], of the file on screen. */
+    var itemId: String? = null
+        private set
+
     /** What's going on, which may hold a file or its pages, so it's let go of once it's done. */
     private var work: (suspend () -> StatementImport)? = null
 
-    /** The first few are loaded at once, as another app's access to them may not last. */
-    fun add(loads: List<suspend () -> StatementFile?>) {
-        waiting += loads.map(::load)
+    /**
+     * The first few are loaded at once, as another app's access to them may not last. What Muse
+     * sent as [itemId] isn't added while it's here already.
+     */
+    fun add(loads: List<suspend () -> StatementFile?>, itemId: String? = null) {
+        if (itemId != null) {
+            // One that failed may be tried again.
+            val isShown = this.itemId == itemId && _state.value !is StatementImport.Failed
+            if (isShown || waiting.any { it.itemId == itemId }) return
+        }
+        waiting += loads.map { load(itemId, it) }
         if (_state.value == StatementImport.Idle) {
             next()
         } else {
@@ -70,7 +86,7 @@ internal class StatementQueue(
         }
     }
 
-    private fun load(load: suspend () -> StatementFile?): Waiting {
+    private fun load(itemId: String?, load: suspend () -> StatementFile?): Waiting {
         val file = CompletableDeferred<StatementFile?>()
         // The semaphore is fair, so the file whose turn it is always has its place.
         val holding = scope.launch {
@@ -79,7 +95,7 @@ internal class StatementQueue(
                 awaitCancellation()
             }
         }
-        return Waiting(file, holding)
+        return Waiting(file, holding, itemId)
     }
 
     /** Leaves what's on screen, whatever stage it's at, for the next file if there is one. */
@@ -87,6 +103,7 @@ internal class StatementQueue(
         job?.cancel()
         current?.cancel()
         val turn = waiting.removeFirstOrNull()
+        itemId = turn?.itemId
         current = turn?.holding
         if (turn == null) {
             work = null
@@ -102,6 +119,7 @@ internal class StatementQueue(
         )
         run {
             val shown = turn.file.await()?.let { file ->
+                itemId = file.itemId
                 reading?.change { it.copy(name = file.name, sent = file.sent) }
                 read(file)
             } ?: StatementImport.Failed(StatementRead.Reason.Unknown)

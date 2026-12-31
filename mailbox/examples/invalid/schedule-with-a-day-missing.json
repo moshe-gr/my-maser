@@ -1,0 +1,31 @@
+{
+  "document": {
+    "type": "loan",
+    "kind": "loan",
+    "name": "Example loan",
+    "currency": "ILS",
+    "balance": "5000",
+    "date": "2026-12-15",
+    "scheduleOpening": "5000",
+    "schedule": [
+      {
+        "payment": "100",
+        "interest": "10",
+        "balance": "4910",
+        "date": "2027-01-01"
+      },
+      {
+        "payment": "100",
+        "interest": "10",
+        "balance": "4910",
+        "number": 2
+      }
+    ]
+  },
+  "problems": [
+    {
+      "at": "schedule[1].date",
+      "code": "missing"
+    }
+  ]
+}

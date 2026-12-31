@@ -1,0 +1,512 @@
+{
+  "document": {
+    "type": "statement",
+    "kind": "card",
+    "institution": "Example Card",
+    "currency": "ILS",
+    "transactions": [
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      },
+      {
+        "date": "2026-12-01",
+        "amount": "1.234",
+        "description": "Shop"
+      }
+    ]
+  },
+  "problems": [
+    {
+      "at": "transactions[0].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[1].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[2].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[3].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[4].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[5].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[6].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[7].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[8].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[9].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[10].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[11].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[12].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[13].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[14].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[15].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[16].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[17].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[18].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[19].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[20].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[21].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[22].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[23].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[24].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[25].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[26].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[27].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[28].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[29].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[30].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[31].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[32].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[33].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[34].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[35].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[36].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[37].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[38].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[39].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[40].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[41].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[42].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[43].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[44].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[45].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[46].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[47].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[48].amount",
+      "code": "bad-format"
+    },
+    {
+      "at": "transactions[49].amount",
+      "code": "bad-format"
+    }
+  ]
+}

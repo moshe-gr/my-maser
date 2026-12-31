@@ -1,0 +1,126 @@
+{
+  "type": "payslip",
+  "employer": "Example Ltd",
+  "month": "2026-11",
+  "payDate": "2026-12-01",
+  "currency": "ILS",
+  "gross": "10000.00",
+  "net": "7950.00",
+  "incomeTax": "700.00",
+  "nationalInsurance": "250.00",
+  "healthTax": "300.00",
+  "totalDeductions": "2050.00",
+  "totalTaxes": "1250.00",
+  "totalFunds": "800.00",
+  "deposits": [
+    {
+      "kind": "pension",
+      "fund": "Example Pension",
+      "employee": "550.00",
+      "employer": "650.00",
+      "severance": "600.00"
+    },
+    {
+      "kind": "studyFund",
+      "fund": "Example Study Fund",
+      "employee": "250.00",
+      "employer": "750.00"
+    }
+  ],
+  "earnings": [
+    {
+      "label": "Base pay",
+      "amount": "9000.00",
+      "quantity": "180",
+      "rate": "50"
+    },
+    {
+      "label": "Travel",
+      "amount": "1000.00"
+    }
+  ],
+  "deductions": [
+    {
+      "label": "Income tax",
+      "amount": "700.00"
+    },
+    {
+      "label": "National insurance",
+      "amount": "250.00"
+    },
+    {
+      "label": "Health tax",
+      "amount": "300.00"
+    },
+    {
+      "label": "Pension",
+      "amount": "550.00"
+    },
+    {
+      "label": "Study fund",
+      "amount": "250.00"
+    },
+    {
+      "label": "Meals",
+      "amount": "0.00",
+      "quantity": "0",
+      "rate": "15.00"
+    }
+  ],
+  "employerCosts": [
+    {
+      "label": "National insurance",
+      "amount": "450.00"
+    },
+    {
+      "label": "Meals",
+      "amount": "315.00",
+      "quantity": "21",
+      "rate": "15.00"
+    }
+  ],
+  "leave": [
+    {
+      "kind": "vacation",
+      "label": "חופשה",
+      "unit": "days",
+      "before": "12.5",
+      "added": "1",
+      "used": "1",
+      "left": "12.5"
+    },
+    {
+      "kind": "sick",
+      "unit": "days",
+      "left": "30"
+    }
+  ],
+  "yearToDate": [
+    {
+      "label": "Gross",
+      "amount": "110000.00"
+    },
+    {
+      "label": "Income tax",
+      "amount": "7700.00"
+    },
+    {
+      "label": "Overtime",
+      "amount": "625.00",
+      "quantity": "10",
+      "rate": "62.50"
+    }
+  ],
+  "hours": "180",
+  "workDays": "21",
+  "hourlyRate": "50.00",
+  "jobPercent": "100",
+  "creditPoints": "2.25",
+  "marginalTax": "14",
+  "extra": [
+    {
+      "label": "Seniority",
+      "value": "4 years"
+    }
+  ]
+}

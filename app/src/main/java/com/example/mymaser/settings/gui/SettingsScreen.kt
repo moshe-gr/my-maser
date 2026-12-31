@@ -58,6 +58,7 @@ import com.example.mymaser.preferences.PRESET_MASER_PERCENTAGES
 import com.example.mymaser.preferences.ThemeMode
 import com.example.mymaser.preferences.formatPercentage
 import com.example.mymaser.preferences.isValidMaserPercentage
+import com.example.mymaser.settings.MailboxViewModel
 import com.example.mymaser.settings.SettingsViewModel
 
 private const val LANGUAGE_SYSTEM = ""
@@ -66,11 +67,17 @@ private const val LANGUAGE_HEBREW = "he-IL"
 private const val CUSTOM_PERCENTAGE = -1f
 
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    mailboxViewModel: MailboxViewModel,
+    onBack: () -> Unit
+) {
     val loaded by viewModel.state.collectAsStateWithLifecycle()
     val state = loaded ?: return
     val rateStatus by viewModel.rateStatus.collectAsStateWithLifecycle()
     val gmailProgress by viewModel.gmailProgress.collectAsStateWithLifecycle()
+    val mailboxStatus by mailboxViewModel.status.collectAsStateWithLifecycle()
+    val mailboxWork by mailboxViewModel.work.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     Scaffold(
@@ -143,6 +150,12 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     onKeywordsChange = viewModel::setGmailKeywords,
                     onCheckNow = viewModel::checkGmailNow
                 )
+                SettingsDivider()
+                MailboxSetting(
+                    status = mailboxStatus,
+                    work = mailboxWork,
+                    actions = remember(mailboxViewModel) { mailboxViewModel.actions() }
+                )
             }
 
             SettingsSection(
@@ -176,6 +189,16 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
         }
     }
 }
+
+private fun MailboxViewModel.actions() = MailboxActions(
+    onStart = ::startSetup,
+    onCancel = ::cancelSetup,
+    onConnect = ::connect,
+    museKey = ::museKey,
+    onKeyGiven = ::museKeyGiven,
+    onNewKey = ::replaceMuseKey,
+    onDisconnect = ::disconnect
+)
 
 /** Read from the system rather than stored, since Android's own app settings can change it too. */
 private fun appLanguage(): String = when (AppCompatDelegate.getApplicationLocales()[0]?.language) {

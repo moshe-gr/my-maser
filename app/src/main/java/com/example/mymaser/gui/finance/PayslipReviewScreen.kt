@@ -34,6 +34,7 @@ import com.example.mymaser.finance.PayslipDraft
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.data.PayslipWithDeposits
+import com.example.mymaser.finance.isData
 import com.example.mymaser.finance.paper.PayTotals
 import com.example.mymaser.finance.statement.StatementTable
 import com.example.mymaser.gui.components.ChipRow
@@ -73,6 +74,7 @@ internal fun PayslipReviewScreen(
         PayslipFindings(state)
         PayslipFields(state.draft, actions.onChange)
         SamePayslips(state, state.draft.sameAmong(kept), actions.onReplace)
+        DocumentDetails(state.more, state.draft.currency)
         Button(
             onClick = actions.onSave,
             enabled = toSave != null && !state.isSaving,
@@ -95,7 +97,11 @@ private fun PayslipFindings(state: StatementImport.PayslipReview) {
     if (state.table.isFromPictures) {
         PictureFindings(state.table, isTable = false)
     } else {
-        Note(stringResource(R.string.finance_loan_compare))
+        Note(
+            stringResource(
+                if (state.isData) R.string.inbox_compare else R.string.finance_loan_compare
+            )
+        )
     }
     if (state.hasMore) {
         Finding(

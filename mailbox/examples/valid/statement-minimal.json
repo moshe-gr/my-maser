@@ -1,0 +1,13 @@
+{
+  "type": "statement",
+  "kind": "card",
+  "institution": "Example Card",
+  "currency": "ILS",
+  "transactions": [
+    {
+      "date": "2026-12-01",
+      "amount": "-40.50",
+      "description": "Shop"
+    }
+  ]
+}

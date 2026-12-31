@@ -43,9 +43,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mymaser.R
 import com.example.mymaser.currency.formatSignedCurrency
 import com.example.mymaser.finance.data.Account
+import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.Money
@@ -79,6 +81,8 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.abs
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 internal fun LocalDate.shortLabel(): String =
     format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
@@ -90,7 +94,8 @@ internal class TxnActions(
     val onSetNote: (Txn, String) -> Unit,
     val onSetCategory: (SortedTxn, Category, always: Boolean) -> Unit,
     val onLetAppDecide: (SortedTxn) -> Unit,
-    val onAddToMaser: (SortedTxn) -> Unit
+    val onAddToMaser: (SortedTxn) -> Unit,
+    val moreOfTxn: (Long) -> Flow<List<DocumentDetail>> = { emptyFlow() }
 )
 
 /** Transactions by day, of [onlyAccount] or at first of [part] when it's given. */
@@ -104,6 +109,8 @@ internal fun TransactionsScreen(
     recorded: Set<Long>,
     basis: MaserBasis?,
     actions: TxnActions,
+    /** Of the latest statement of [onlyAccount]. */
+    more: List<DocumentDetail>,
     onRename: (Account, String) -> Unit,
     onDelete: (Account) -> Unit
 ) {
@@ -131,6 +138,7 @@ internal fun TransactionsScreen(
             accounts.firstOrNull { it.id == onlyAccount }?.let { account ->
                 item(key = "account") {
                     AccountHeader(account, { onRename(account, it) }, { onDelete(account) })
+                    DocumentDetails(more, account.currency)
                 }
             }
             item(key = "search") {
@@ -391,9 +399,13 @@ private fun TxnSheet(
     actions: TxnActions,
     onDismiss: () -> Unit
 ) {
+    val txnId = sorted.txn.id
+    val more by remember(txnId) { actions.moreOfTxn(txnId) }
+        .collectAsStateWithLifecycle(emptyList())
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
         TxnDetails(
             sorted,
+            more,
             account,
             isRecorded,
             basis,
@@ -416,6 +428,7 @@ private fun TxnSheet(
 @Composable
 private fun TxnDetails(
     sorted: SortedTxn,
+    more: List<DocumentDetail>,
     account: Account?,
     isRecorded: Boolean,
     basis: MaserBasis?,
@@ -496,6 +509,7 @@ private fun TxnDetails(
             )
         }
         if (txn.details.isNotEmpty()) Text(statementText(txn.details), style = style)
+        DocumentDetails(more, txn.currency)
         OutlinedTextField(
             value = note,
             onValueChange = { note = it },
@@ -622,6 +636,7 @@ private fun TransactionsPreview() {
             recorded = emptySet(),
             basis = MaserBasis.Net,
             actions = TxnActions({ _, _ -> }, { _, _, _ -> }, {}, {}),
+            more = emptyList(),
             onRename = { _, _ -> },
             onDelete = {}
         )
@@ -632,6 +647,16 @@ private fun TransactionsPreview() {
 @Composable
 private fun TxnDetailsPreview() {
     MaserPreview {
-        TxnDetails(sampleSorted, sampleAccount, false, MaserBasis.Net, {}, { _, _ -> }, {}, {})
+        TxnDetails(
+            sampleSorted,
+            emptyList(),
+            sampleAccount,
+            false,
+            MaserBasis.Net,
+            {},
+            { _, _ -> },
+            {},
+            {}
+        )
     }
 }

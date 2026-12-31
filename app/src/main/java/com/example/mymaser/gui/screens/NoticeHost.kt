@@ -72,6 +72,21 @@ private fun Notice.words(resources: Resources): String = when (this) {
 
     Notice.PayslipSaved -> resources.getString(R.string.finance_pay_saved)
 
+    Notice.SavingSaved -> resources.getString(R.string.inbox_saving_saved)
+
+    is Notice.BatchSaved -> {
+        val all = resources.getQuantityString(R.plurals.inbox_saved, saved, saved)
+        if (left == 0) {
+            all
+        } else {
+            val rest = resources.getQuantityString(R.plurals.inbox_saved_left, left, left)
+            resources.getString(R.string.two_sentences, all, rest)
+        }
+    }
+
+    is Notice.Dismissed ->
+        resources.getQuantityString(R.plurals.inbox_dismissed, count, count)
+
     is Notice.EditedKept -> resources.getQuantityString(R.plurals.undo_kept, count, count)
 
     Notice.EntryDeleted -> resources.getString(R.string.entry_deleted)
@@ -83,4 +98,6 @@ private fun Notice.words(resources: Resources): String = when (this) {
     Notice.StatementNotSaved -> resources.getString(R.string.finance_not_saved)
 
     Notice.StatementChanged -> resources.getString(R.string.finance_changed_meanwhile)
+
+    Notice.NoLongerWaiting -> resources.getString(R.string.inbox_no_longer_waiting)
 }

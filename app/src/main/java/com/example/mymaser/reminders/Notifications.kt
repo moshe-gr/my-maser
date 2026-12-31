@@ -67,23 +67,42 @@ fun openNotificationSettings(context: Context) = context.startActivity(
 )
 
 private const val EMAIL_IMPORT_NOTIFICATION_ID = 0x6d61696c
+private const val MAILBOX_NOTIFICATION_ID = 0x6d757365
 
 /** Tells the user [emails] emails hold income or donations waiting for review. */
 fun postEmailImports(context: Context, emails: Int) {
+    postWaiting(
+        context,
+        EMAIL_IMPORT_NOTIFICATION_ID,
+        context.resources.getQuantityString(R.plurals.notify_email_title, emails, emails),
+        context.getString(R.string.notify_email_text)
+    )
+}
+
+/** Tells the user that [items] things from Muse wait, and nothing of what they are. */
+fun postMailboxItems(context: Context, items: Int) = postWaiting(
+    context,
+    MAILBOX_NOTIFICATION_ID,
+    context.resources.getQuantityString(R.plurals.notify_mailbox_title, items, items),
+    context.getString(R.string.notify_mailbox_text)
+)
+
+/** Nothing from Muse waits any more. */
+fun cancelMailboxItems(context: Context) =
+    NotificationManagerCompat.from(context).cancel(MAILBOX_NOTIFICATION_ID)
+
+/** Leads to Home, where the same is said with a way to it. */
+private fun postWaiting(context: Context, id: Int, title: String, text: String) {
     if (!canPostNotifications(context)) return
     val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
         .setSmallIcon(R.drawable.ic_stat_maser)
-        .setContentTitle(
-            context.resources.getQuantityString(R.plurals.notify_email_title, emails, emails)
-        )
-        .setContentText(context.getString(R.string.notify_email_text))
-        .setContentIntent(
-            context.openIntent(DeepLink.Open(AppDestination.Home), EMAIL_IMPORT_NOTIFICATION_ID)
-        )
+        .setContentTitle(title)
+        .setContentText(text)
+        .setContentIntent(context.openIntent(DeepLink.Open(AppDestination.Home), id))
         .setAutoCancel(true)
         .build()
     try {
-        NotificationManagerCompat.from(context).notify(EMAIL_IMPORT_NOTIFICATION_ID, notification)
+        NotificationManagerCompat.from(context).notify(id, notification)
     } catch (_: SecurityException) {
         // Permission was revoked between the check and the post.
     }

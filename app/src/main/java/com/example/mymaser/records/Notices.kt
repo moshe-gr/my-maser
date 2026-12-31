@@ -6,6 +6,8 @@ import com.example.mymaser.history.NewEntry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Undoing what was done longer ago, after the app was closed, isn't expected any more. */
 internal const val NOTICE_KEPT_MS = 60_000L
@@ -27,6 +29,14 @@ sealed interface Notice {
 
     data object PayslipSaved : Saved
 
+    data object SavingSaved : Saved
+
+    /** Of what Muse sent: [saved] together, while [left] weren't, and wait still. */
+    data class BatchSaved(val saved: Int, val left: Int) : Saved
+
+    /** Of what Muse sent, [count] that the user doesn't want. */
+    data class Dismissed(val count: Int) : Notice
+
     /** An undo left [count] entries, as the user edited them since. */
     data class EditedKept(val count: Int) : Notice
 
@@ -39,6 +49,9 @@ sealed interface Notice {
     data object StatementNotSaved : Notice
 
     data object StatementChanged : Notice
+
+    /** What Muse sent was saved or dismissed elsewhere, so it wasn't saved a second time. */
+    data object NoLongerWaiting : Notice
 }
 
 /** A [notice] with the way to take back what it's about, if there is one. */
@@ -113,15 +126,59 @@ class Notices internal constructor(private val now: () -> Long) {
     }
 }
 
-/** Saves [entries], says so with [notice], and offers to undo it. See [RecordChanges.addEntries]. */
+/**
+ * What Muse sent, which may be open in two windows. [turn] is one for all of it. None of these may
+ * hold on to a screen.
+ */
+class SaveOrigin(
+    private val turn: Mutex,
+    private val isWaiting: () -> Boolean,
+    private val settle: suspend () -> Unit,
+    /** Once it was undone. */
+    val bringBack: suspend () -> Unit
+) {
+    /**
+     * Runs [save], and settles what it's from if that [isSaved]. Null, without running it, when it
+     * was saved or dismissed already. The turn is held until it's settled, or the other window
+     * would find that it still waits.
+     */
+    suspend fun <T> saveOnce(isSaved: (T) -> Boolean = { true }, save: suspend () -> T): T? =
+        turn.withLock {
+            if (isWaiting()) save().also { if (isSaved(it)) settle() } else null
+        }
+}
+
+/**
+ * Saves [entries], says so with [notice], and offers to undo it. Nothing is saved when its [origin]
+ * doesn't wait any more, and [learn] is for what the user taught by them if they were. See
+ * [RecordChanges.addEntries].
+ */
 internal fun RecordChanges.save(
     entries: List<NewEntry>,
     notices: Notices,
     notice: Notice,
-    emailIds: List<String> = emptyList()
+    emailIds: List<String> = emptyList(),
+    origin: SaveOrigin? = null,
+    learn: suspend () -> Unit = {}
 ) = start {
-    val saved = addEntries(entries, emailIds)
-    notices.post(notice) { start { notices.sayKept(undoSave(saved, emailIds, entries)) } }
+    val saved = if (origin == null) {
+        addEntries(entries, emailIds)
+    } else {
+        origin.saveOnce { addEntries(entries, emailIds) }
+    }
+    if (saved == null) {
+        notices.post(Notice.NoLongerWaiting)
+        return@start
+    }
+    notices.post(notice) {
+        start {
+            val kept = undoSave(saved, emailIds, entries)
+            // With one of them kept, it would come a second time.
+            if (kept.isEmpty()) origin?.bringBack()
+            notices.sayKept(kept)
+        }
+    }
+    learn()
 }
 
 /** Says that an undo left the [kept] entries, if any. */

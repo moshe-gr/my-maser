@@ -172,6 +172,24 @@ class FinanceMigrationTest {
     }
 
     @Test
+    fun payslipsStayWhenDocumentDetailsAreAdded() = runBlocking {
+        helper.createDatabase(5).use { db ->
+            db.execSQL(
+                "INSERT INTO Payslip(id, employer, month, currency, gross, net) " +
+                    "VALUES (1, 'Work', 20000, 'ILS', 900, 700)"
+            )
+            db.execSQL(
+                "INSERT INTO PayDeposit(id, payslipId, kind, fund, employee, employer, " +
+                    "severance) VALUES (1, 1, 'Pension', 'Fund', 54, 58, 74)"
+            )
+        }
+        helper.runMigrationsAndValidate(6).use { db ->
+            listOf("Payslip", "PayDeposit").forEach { assertEquals(1, db.count(it)) }
+            assertEquals(0, db.count("DocumentDetail"))
+        }
+    }
+
+    @Test
     fun dataOfTheFirstVersionStaysThroughEveryUpgrade() = runBlocking {
         helper.createDatabase(1).use { db ->
             db.execSQL(
@@ -191,7 +209,7 @@ class FinanceMigrationTest {
                 "INSERT INTO StatementLayout(`key`, kind, columns) VALUES ('key', 'Card', 'Day')"
             )
         }
-        helper.runMigrationsAndValidate(5).use { db ->
+        helper.runMigrationsAndValidate(6).use { db ->
             val values = db.prepare(
                 "SELECT Account.name, lastDigits, closingBalance, documentHash, day, chargeDay, " +
                     "amount, description, reference, installment, installments, note, " +

@@ -1,0 +1,72 @@
+{
+  "type": "statement",
+  "kind": "bank",
+  "institution": "Example Bank",
+  "accountName": "Checking",
+  "lastDigits": "1234",
+  "currency": "ILS",
+  "from": "2026-12-01",
+  "to": "2026-12-30",
+  "opening": "1000.00",
+  "closing": "8744.10",
+  "creditLimit": "5000",
+  "nextChargeAmount": "-350.00",
+  "nextChargeDate": "2027-01-10",
+  "totalFees": "-5.40",
+  "totalInterest": "0.00",
+  "transactions": [
+    {
+      "date": "2026-12-01",
+      "chargeDate": "2026-12-02",
+      "amount": "8000.00",
+      "description": "משכורת",
+      "details": "Example Ltd",
+      "reference": "000123",
+      "balance": "9000.00",
+      "category": "Salary",
+      "transactionType": "Transfer",
+      "extra": [
+        {
+          "label": "Branch",
+          "value": "001"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-05",
+      "chargeDate": "2027-01-10",
+      "amount": "-150.50",
+      "description": "Example Shop",
+      "originalAmount": "-40.00",
+      "originalCurrency": "CHF",
+      "exchangeRate": "3.7625",
+      "fee": "-0.50",
+      "installment": 2,
+      "installments": 3,
+      "balance": "8849.50",
+      "category": "Shopping",
+      "transactionType": "Purchase",
+      "city": "Exampleville",
+      "cardLastDigits": "5678"
+    },
+    {
+      "date": "2026-12-05",
+      "amount": "-100.00",
+      "description": "Cash withdrawal",
+      "currency": "ILS",
+      "balance": "8749.50"
+    },
+    {
+      "date": "2026-12-30",
+      "amount": "-5.40",
+      "description": "Account fee",
+      "balance": "8744.10"
+    }
+  ],
+  "extra": [
+    {
+      "label": "Statement number",
+      "value": "12"
+    }
+  ]
+}

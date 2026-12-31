@@ -1,15 +1,18 @@
 package com.example.mymaser.gui.finance
 
 import android.os.Bundle
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -20,16 +23,23 @@ import androidx.navigation.navArgument
 import com.example.mymaser.R
 import com.example.mymaser.finance.FinanceLock
 import com.example.mymaser.finance.StatementImport
+import com.example.mymaser.finance.data.DocumentDetail
+import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.CategoryFlow
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthPart
 import com.example.mymaser.finance.domain.Plans
+import com.example.mymaser.finance.domain.missingPayslips
+import com.example.mymaser.finance.domain.missingStatements
 import com.example.mymaser.gui.ScreenTypes
 import com.example.mymaser.gui.components.EntriesReviewSheet
 import com.example.mymaser.gui.components.rememberToday
+import com.example.mymaser.mailbox.MailboxStatus
 import com.example.mymaser.preferences.MaserBasis
 import java.time.YearMonth
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 private const val OVERVIEW = "finance/overview"
 private const val IMPORT = "finance/import"
@@ -49,6 +59,8 @@ private const val LOANS = "finance/loans"
 private const val SAVINGS = "finance/savings"
 private const val PAY = "finance/pay"
 private const val PAYSLIP = "$PAY/{$ACCOUNT}"
+private const val INBOX = "finance/inbox"
+private const val ASK = "finance/ask"
 
 /** The title of a page opened over the Finances tab, or null for any other screen. */
 @StringRes
@@ -62,11 +74,16 @@ internal fun financePageTitle(route: String?): Int? = when (route) {
     LOANS -> R.string.finance_loans
     SAVINGS -> R.string.finance_savings
     PAY, PAYSLIP -> R.string.finance_pay_title
+    INBOX -> R.string.inbox_title
+    ASK -> R.string.inbox_ask
     else -> null
 }
 
 /** Opens the tab at the statement being imported. */
 internal fun NavHostController.openStatementImport() = openOnce(IMPORT)
+
+/** Opens the tab at what Muse sent. */
+internal fun NavHostController.openInbox() = openOnce(INBOX)
 
 /** Where the loans are that were just saved. Not when the user went elsewhere. */
 internal fun NavHostController.showLoans() {
@@ -97,7 +114,9 @@ private fun Bundle.monthPart(): MonthPart? {
 internal fun NavGraphBuilder.financeGraph(
     navController: NavHostController,
     viewModel: FinanceViewModel,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    /** Looks for income and donations in the file that Muse sent by this id. */
+    onReadForRecords: (String) -> Unit
 ) = navigation(startDestination = OVERVIEW, route = ScreenTypes.Finances.route) {
     composable(OVERVIEW) {
         Gated(viewModel) { backup ->
@@ -107,6 +126,8 @@ internal fun NavGraphBuilder.financeGraph(
             val gaps by viewModel.maserGaps.collectAsStateWithLifecycle()
             val suggestBackup by viewModel.suggestBackup.collectAsStateWithLifecycle()
             val import by viewModel.importer.state.collectAsStateWithLifecycle()
+            val mailbox by viewModel.inbox.status.collectAsStateWithLifecycle()
+            val waiting by viewModel.inbox.waiting.collectAsStateWithLifecycle()
             LoadRates(viewModel, money, plans)
             MaserReview(viewModel)
             FinanceOverview(
@@ -116,6 +137,8 @@ internal fun NavGraphBuilder.financeGraph(
                 gaps = gaps,
                 suggestBackup = suggestBackup,
                 isImporting = import != StatementImport.Idle,
+                fromMuse = waiting.orEmpty().size
+                    .takeIf { it > 0 || mailbox is MailboxStatus.Connected },
                 onContinueImport = navController::openStatementImport,
                 onImport = viewModel::importUris,
                 onScan = viewModel::importScan,
@@ -127,7 +150,8 @@ internal fun NavGraphBuilder.financeGraph(
                     onReviewMissing = { viewModel.reviewForMaser(gaps?.missing.orEmpty()) },
                     onIgnoreMissing = { viewModel.ignoreForMaser(gaps?.missing.orEmpty()) },
                     onIgnoreSalaries = { viewModel.ignoreForMaser(gaps?.salaries.orEmpty()) },
-                    onBackUp = backup.onExport
+                    onBackUp = backup.onExport,
+                    onOpenInbox = navController::openInbox
                 ),
                 planLinks = PlanLinks(
                     onOpenBudgets = { navController.openOnce(BUDGETS) },
@@ -195,6 +219,10 @@ internal fun NavGraphBuilder.financeGraph(
                     onReplace = importer::replacePayslip,
                     onSave = { importer.savePayslip(viewModel::importSaved) }
                 ),
+                saving = SavingActions(
+                    onChange = importer::changeSaving,
+                    onSave = { importer.saveSaving(viewModel::importSaved) }
+                ),
                 again = ReadAgainActions(importer::readAs, importer::useGemini)
             )
         }
@@ -232,8 +260,10 @@ internal fun NavGraphBuilder.financeGraph(
                     onSetNote = viewModel::setNote,
                     onSetCategory = viewModel::setCategory,
                     onLetAppDecide = viewModel::letAppDecide,
-                    onAddToMaser = { viewModel.reviewForMaser(listOf(it)) }
+                    onAddToMaser = { viewModel.reviewForMaser(listOf(it)) },
+                    moreOfTxn = { id -> viewModel.more { it.observeMoreOfTxn(id) } }
                 ),
+                more = rememberMore(viewModel, accountId) { observeMoreOfAccount(it) },
                 onRename = viewModel::renameAccount,
                 onDelete = {
                     // By name, so a second tap doesn't close the screen under it too.
@@ -251,6 +281,91 @@ internal fun NavGraphBuilder.financeGraph(
     }
     planPages(navController, viewModel)
     payPages(navController, viewModel)
+    musePages(navController, viewModel, onOpenSettings, onReadForRecords)
+}
+
+/** What Muse sent, and what it's asked for. */
+private fun NavGraphBuilder.musePages(
+    navController: NavHostController,
+    viewModel: FinanceViewModel,
+    onOpenSettings: () -> Unit,
+    onReadForRecords: (String) -> Unit
+) {
+    val inbox = viewModel.inbox
+    composable(INBOX) {
+        Gated(viewModel) {
+            val state by inbox.state.collectAsStateWithLifecycle()
+            val status by inbox.status.collectAsStateWithLifecycle()
+            val requests by inbox.requests.collectAsStateWithLifecycle()
+            val check by inbox.check.collectAsStateWithLifecycle()
+            val isChecking by inbox.isChecking.collectAsStateWithLifecycle()
+            val isSaving by inbox.isSaving.collectAsStateWithLifecycle()
+            val activity = LocalActivity.current
+            LifecycleStartEffect(inbox) {
+                onStopOrDispose { if (activity?.isChangingConfigurations != true) inbox.closed() }
+            }
+            val openSettings by rememberUpdatedState(onOpenSettings)
+            val readForRecords by rememberUpdatedState(onReadForRecords)
+            // The same ones each time, or every line would be drawn anew with whatever changes.
+            val actions = remember(inbox, navController) {
+                InboxActions(
+                    onCheck = inbox::checkNow,
+                    onAsk = {
+                        inbox.askAnew()
+                        navController.openOnce(ASK)
+                    },
+                    onCancelRequest = inbox::cancel,
+                    onReviewEntries = inbox::reviewEntries,
+                    onReview = inbox::review,
+                    onReadForRecords = { readForRecords(it) },
+                    onDismiss = inbox::dismiss,
+                    onSaveReady = inbox::saveReady,
+                    onOpenSettings = { openSettings() }
+                )
+            }
+            EntriesOfMuse(viewModel)
+            InboxScreen(
+                state,
+                MailboxView(
+                    status,
+                    requests.orEmpty(),
+                    check,
+                    isChecking,
+                    isSaving
+                ),
+                actions
+            )
+        }
+    }
+    composable(ASK) {
+        Planned(viewModel) { money, plans ->
+            val work by inbox.asking.collectAsStateWithLifecycle()
+            LaunchedEffect(work.isSent) {
+                if (!work.isSent) return@LaunchedEffect
+                navController.popBackStack(ASK, inclusive = true)
+                inbox.askAnew()
+            }
+            val today = rememberToday()
+            val missing = remember(money, plans.payslips, today) {
+                missingPayslips(plans.payslips, today) +
+                    missingStatements(money.accounts, money.statements, today)
+            }
+            AskMuseScreen(missing, work, inbox::ask)
+        }
+    }
+}
+
+/** Income and donations that Muse sent, none of which is added without the user. */
+@Composable
+private fun EntriesOfMuse(viewModel: FinanceViewModel) {
+    val entries by viewModel.inbox.entriesReview.collectAsStateWithLifecycle()
+    EntriesReviewSheet(
+        entries = entries ?: return,
+        note = stringResource(R.string.inbox_entries_note),
+        onCheck = viewModel::check,
+        onConfirm = viewModel.inbox::saveEntries,
+        onDismiss = viewModel.inbox::closeEntries
+    )
 }
 
 /** The pages for planning ahead, each reached from the overview. */
@@ -333,6 +448,7 @@ private fun NavGraphBuilder.planPages(
                 plans.loanTerms.firstOrNull { it.holdingId == id },
                 plans.schedules.firstOrNull { it.plan.holdingId == id },
                 plans.loanDetails.firstOrNull { it.holdingId == id },
+                rememberMore(viewModel, id) { observeMoreOfHolding(it) },
                 HoldingActions(
                     onSetBalance = planner::setBalance,
                     onDeleteBalance = { planner.deleteBalance(holding, it) },
@@ -374,6 +490,7 @@ private fun NavGraphBuilder.payPages(
             }
             PayslipScreen(
                 payslip,
+                rememberMore(viewModel, id) { observeMoreOfPayslip(it) },
                 onSave = {
                     navController.popBackStack(PAYSLIP, inclusive = true)
                     planner.changePayslip(payslip.payslip.id, it)
@@ -385,6 +502,19 @@ private fun NavGraphBuilder.payPages(
             )
         }
     }
+}
+
+/** What else a document said of the thing with this [id], if it's of one. */
+@Composable
+private fun rememberMore(
+    viewModel: FinanceViewModel,
+    id: Long?,
+    query: FinanceDao.(Long) -> Flow<List<DocumentDetail>>
+): List<DocumentDetail> {
+    val more by remember(id) {
+        if (id == null) emptyFlow() else viewModel.more { it.query(id) }
+    }.collectAsStateWithLifecycle(emptyList())
+    return more
 }
 
 /** Behind the lock, once what's planned was read. */
