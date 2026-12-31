@@ -22,6 +22,7 @@ import com.example.mymaser.finance.StatementFile
 import com.example.mymaser.finance.StatementImport
 import com.example.mymaser.finance.ask
 import com.example.mymaser.finance.batchState
+import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FinanceData
 import com.example.mymaser.finance.data.SavedBatch
 import com.example.mymaser.finance.data.SavedImport
@@ -59,9 +60,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -339,7 +344,7 @@ class MuseInbox internal constructor(
         _isSaving.value = true
         runChange {
             try {
-                mailbox.deciding.withLock { saveAll(ids) }
+                saveAll(ids)
             } finally {
                 _isSaving.value = false
             }
@@ -350,45 +355,55 @@ class MuseInbox internal constructor(
         val today = today()
         val all = mutableListOf<Pair<String, SavedImport>>()
         for (id in ids) {
-            val opened = itemOf(id)?.let { opened(it, today) } as? Opened.Document ?: continue
-            val review = reviewOf(opened, today)
-            val kept = kept()
-            val isReady = withContext(Dispatchers.Default) {
-                review.batchState(kept, today) == BatchState.Ready
-            }
-            if (!isReady) continue
+            val review = whileOpen { readyReview(id, today) } ?: continue
             // One that the database refuses doesn't hold up those after it.
-            store.save { dao -> listOfNotNull(dao.saveShown(review, today, store::dataVersion)) }
-                ?.singleOrNull()?.let { all += id to it }
+            mailbox.originOf(listOf(id)).saveOnce({ it != null }) {
+                store.save { listOfNotNull(it.saveShown(review, today, store::dataVersion)) }
+                    ?.singleOrNull()
+            }?.let { all += id to it }
         }
+        if (all.any { it.second.hasNoDay }) noteChange()
         // A backup restored meanwhile, in another window, took the place of those before it.
-        val saved = all.filter { it.second.dataVersion == store.dataVersion }
+        val [saved, lost] = all.partition { it.second.dataVersion == store.dataVersion }
         Log.i(TAG, "Saved ${saved.size} of ${ids.size}")
-        if (saved.isEmpty()) {
-            val isDecided = ids.stillWaiting().isEmpty()
-            notices.post(if (isDecided) Notice.NoLongerWaiting else Notice.StatementNotSaved)
-            return
+        val left = ids.stillWaiting().size + lost.size
+        if (saved.isNotEmpty()) {
+            val batch = SavedBatch(saved.map { it.second }, store.dataVersion)
+            val keeper = keeper
+            val version = store::dataVersion
+            val back = bringingBack(saved.map { it.first })
+            notices.post(Notice.BatchSaved(saved.size, left)) {
+                keeper.keep(affectsImports = true, whenDone = back) {
+                    it.undoImport(batch, version)
+                }
+            }
+        } else {
+            notices.post(
+                when {
+                    lost.isNotEmpty() -> Notice.StatementChanged
+                    left == 0 -> Notice.NoLongerWaiting
+                    else -> Notice.StatementNotSaved
+                }
+            )
         }
-        val settled = saved.map { it.first }
-        val savedIn = saved.first().second.dataVersion
-        mailbox.settle(settled)
-        if (store.dataVersion != savedIn) {
-            // Restored just now, so they aren't in the data and still wait.
-            mailbox.bringBack(settled)
-            notices.post(Notice.StatementChanged)
-            return
-        }
-        if (saved.any { it.second.hasNoDay }) noteChange()
-        val batch = SavedBatch(saved.map { it.second }, savedIn)
-        val notice = Notice.BatchSaved(saved.size, left = ids.stillWaiting().size)
-        val keeper = keeper
-        val version = store::dataVersion
-        val back = bringingBack(settled)
-        notices.post(notice) {
-            keeper.keep(affectsImports = true) { it.undoImport(batch, version) }
-            back()
+        mailbox.bringBack(lost.map { it.first })
+    }
+
+    /** What [id] is reviewed as, unless the user has to look at it. */
+    private suspend fun readyReview(id: String, today: LocalDate): StatementImport? {
+        val opened = itemOf(id)?.let { opened(it, today) } as? Opened.Document ?: return null
+        val review = reviewOf(opened, today)
+        val kept = kept()
+        return withContext(Dispatchers.Default) {
+            review.takeIf { it.batchState(kept, today) == BatchState.Ready }
         }
     }
+
+    /** Null if the data is closed meanwhile, or [work] would wait until it's open again. */
+    private suspend fun <T> whileOpen(work: suspend () -> T?): T? = merge<T?>(
+        store.access.filter { it !is FinanceAccess.Ready }.map { null },
+        flow { emit(work()) }
+    ).first()
 
     /** For an undo, which may come once this is gone, so it holds on to nothing of it. */
     internal fun bringingBack(ids: List<String>): () -> Unit {

@@ -27,7 +27,8 @@ private class Change(
     val make: suspend (FinanceDao) -> Boolean,
     val affectsImports: Boolean,
     /** Of the data it was made in, as in any other the same ids are others'. */
-    val dataVersion: Int
+    val dataVersion: Int,
+    val whenDone: () -> Unit
 )
 
 /**
@@ -60,8 +61,16 @@ internal class ChangeKeeper(
     val importsAffected: SharedFlow<Unit> = _importsAffected.asSharedFlow()
 
     /** [change] says whether there was anything to change. It may be held for long. */
-    fun keep(affectsImports: Boolean, change: suspend (FinanceDao) -> Boolean) {
-        val made = Change(change, affectsImports, dataVersion())
+    fun keep(affectsImports: Boolean, change: suspend (FinanceDao) -> Boolean) =
+        keep(affectsImports, whenDone = {}, change)
+
+    /** [whenDone] runs once it's saved or there was nothing to change, but not if it's given up. */
+    fun keep(
+        affectsImports: Boolean,
+        whenDone: () -> Unit,
+        change: suspend (FinanceDao) -> Boolean
+    ) {
+        val made = Change(change, affectsImports, dataVersion(), whenDone)
         inTurn {
             waiting += made
             saveWaiting()
@@ -96,6 +105,7 @@ internal class ChangeKeeper(
                 return
             }
             waiting.removeFirst()
+            next.whenDone()
             if (!isSaved) continue
             onSaved()
             if (next.affectsImports) _importsAffected.tryEmit(Unit)

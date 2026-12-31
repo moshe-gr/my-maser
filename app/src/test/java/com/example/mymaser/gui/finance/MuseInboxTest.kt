@@ -16,6 +16,7 @@ import com.example.mymaser.finance.data.Account
 import com.example.mymaser.finance.data.BackupRead
 import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.DocumentDetail
+import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.Payslip
@@ -847,6 +848,63 @@ class MuseInboxTest {
         model.inbox.saveReady()
         awaitNotice()
         assertTrue(lost in muse.items.value!!.map { it.id })
+    }
+
+    @Test
+    fun `a batch ends when the data can't be read any more, and holds up nothing`() =
+        test { model ->
+            finance.restore(KNOWN)
+            val id = muse.add(payslip(2))
+            val state = model.inbox.await { it.ready == 1 }
+            finance.access.value = FinanceAccess.Unreadable
+            model.inbox.saveReady()
+            assertEquals(Notice.StatementNotSaved, awaitNotice().notice)
+            model.inbox.isSaving.first { !it }
+            assertEquals(listOf(id), muse.items.value!!.map { it.id })
+            model.inbox.dismiss(state.ids)
+            muse.items.first { it!!.isEmpty() }
+        }
+
+    @Test
+    fun `what's undone comes back only once it's out of the data`() = test { model ->
+        finance.restore(KNOWN)
+
+        /** Saves one, by itself or as a batch, and undoes it while the data is closed. */
+        suspend fun undoFailing(month: Int, isBatch: Boolean) {
+            val id = muse.add(payslip(month))
+            model.inbox.await { it.ready == 1 }
+            if (isBatch) {
+                model.inbox.saveReady()
+            } else {
+                model.inbox.review(id)
+                model.importer.state.first { it is StatementImport.PayslipReview }
+                model.importer.savePayslip(model::importSaved)
+            }
+            val saved = awaitNotice()
+            val open = finance.access.value
+            finance.access.value = FinanceAccess.Unavailable
+            notices.undo(saved)
+            model.hasUnsaved.first { it }
+            finance.access.value = open
+            assertEquals(emptyList<Any>(), muse.items.value)
+        }
+
+        for (isBatch in listOf(false, true)) {
+            undoFailing(month = 2, isBatch)
+            model.retryUnsaved()
+            val back = muse.items.first { it!!.isNotEmpty() }!!
+            assertEquals(KNOWN, finance.stored)
+            muse.settle(back.map { it.id })
+
+            // Given up, it stays saved.
+            undoFailing(month = 3, isBatch)
+            model.giveUpUnsaved()
+            model.hasUnsaved.first { !it }
+            repeat(20) { yield() }
+            assertEquals(emptyList<Any>(), muse.items.value)
+            assertEquals(2, finance.stored.payslips.size)
+            finance.restore(KNOWN)
+        }
     }
 
     @Test

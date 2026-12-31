@@ -49,8 +49,12 @@ internal class Inbox(private val directory: File) {
     /** Names of those that were here, empty files, whose time is when they came. */
     private val seen = File(folder, "seen")
 
+    /** Also those whose file couldn't be marked, or the user could save them a second time. */
+    private val settled = mutableSetOf<String>()
+
     /** Oldest first. What can't be read is left out. */
     fun waiting(): List<WaitingItem> = files(WAITING).mapNotNull(::itemIn)
+        .filterNot { it.id in settled }
         .sortedWith(compareBy({ it.envelope.at }, { it.id }))
 
     fun hasSeen(id: String): Boolean = File(seen, id).exists()
@@ -94,12 +98,15 @@ internal class Inbox(private val directory: File) {
 
     /** The user decided on them. */
     fun settle(ids: Collection<String>, now: Long) = ids.forEach { id ->
-        val settled = file(id, SETTLED)
-        if (file(id, WAITING).renameTo(settled)) settled.setLastModified(now)
+        settled += id
+        val kept = file(id, SETTLED)
+        if (file(id, WAITING).renameTo(kept)) kept.setLastModified(now)
     }
 
-    fun bringBack(ids: Collection<String>) =
-        ids.forEach { file(it, SETTLED).renameTo(file(it, WAITING)) }
+    fun bringBack(ids: Collection<String>) = ids.forEach {
+        settled -= it
+        file(it, SETTLED).renameTo(file(it, WAITING))
+    }
 
     /** Deletes what nothing asks for any more. */
     fun tidy(now: Long) {

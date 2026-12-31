@@ -383,13 +383,15 @@ class FinanceViewModel internal constructor(
         // From the inbox, the rest of it is what's next.
         val isLoan = saved is SavedLoans && !saved.areOwned && result.itemId == null
         if (isLoan && importer.state.value == StatementImport.Idle) _openLoans.value = true
-        val bringBack = result.itemId?.let { inbox.bringingBack(listOf(it)) }
+        val bringBack = result.itemId?.let { inbox.bringingBack(listOf(it)) } ?: {}
         val keeper = keeper
         val version = store::dataVersion
         notices.post(notice) {
             // Does nothing once a backup was restored, which may have a statement of the same id.
-            keeper.keep(affectsImports = true) { it.undoImport(saved, version) }
-            bringBack?.invoke()
+            // Saved again before that's done, it would be undone too.
+            keeper.keep(affectsImports = true, whenDone = bringBack) {
+                it.undoImport(saved, version)
+            }
         }
     }
 

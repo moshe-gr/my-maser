@@ -70,6 +70,19 @@ class InboxTest {
     }
 
     @Test
+    fun `what's settled doesn't wait again when its file can't be marked`() {
+        val item = item()
+        put(item)
+        // Nothing can be renamed to a folder that isn't empty.
+        val inTheWay = File(folder.root, "inbox/${item.id}.settled/a")
+        assertTrue(inTheWay.mkdirs())
+        inbox.settle(listOf(item.id), NOW)
+        assertEquals(emptyList<WaitingItem>(), inbox.waiting())
+        inbox.bringBack(listOf(item.id))
+        assertEquals(listOf(item), inbox.waiting())
+    }
+
+    @Test
     fun `a damaged file doesn't hide the others, and there's an end to how much is kept`() {
         val item = item()
         put(item)
