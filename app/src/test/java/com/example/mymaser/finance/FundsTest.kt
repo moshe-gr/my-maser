@@ -109,6 +109,20 @@ class FundsTest {
         assertNull(fundOf(slip("הראל פנסיה"), *funds))
         assertEquals(1L, fundOf(slip("מגדל פנסיה"), *funds))
         assertNull(fundOf(slip("Gamma Pension Fund"), fund(1, "Pension fund"), fund(2, "Beta")))
+        // Nor does one in a payslip, unless a fund is called just that.
+        assertNull(fundOf(slip("Pension"), fund(1, "Alpha Pension"), fund(2, "Beta")))
+        assertEquals(1L, fundOf(slip("Pension"), fund(1, "Pension"), fund(2, "Beta")))
+    }
+
+    @Test
+    fun `the user's word on deposits in one currency isn't of those in another`() {
+        val dollars = fund(1, "One").copy(currency = "USD")
+        val funds = arrayOf(dollars, fund(2, "Two"), fund(3, "Three"))
+        val shekels = slip()
+        val links = listOf(shekels.source.linkedTo(2), slip(currency = "USD").source.linkedTo(null))
+        assertEquals(2, links.distinctBy { it.copy(holdingId = null) }.size)
+        assertEquals(2L, fundOf(shekels, *funds, links = links))
+        assertNull(fundOf(slip(currency = "USD"), *funds, links = links))
     }
 
     @Test

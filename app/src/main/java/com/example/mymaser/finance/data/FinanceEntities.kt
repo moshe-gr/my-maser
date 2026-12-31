@@ -330,7 +330,7 @@ data class PayDeposit(
  * their `labelKey`, as each payslip may write them a little differently, and empty for none.
  */
 @Entity(
-    primaryKeys = ["kind", "fund", "employer", "owner"],
+    primaryKeys = ["kind", "fund", "employer", "owner", "currency"],
     foreignKeys = [
         ForeignKey(
             entity = Holding::class,
@@ -346,6 +346,7 @@ data class FundLink(
     val fund: String,
     val employer: String,
     val owner: String,
+    val currency: String,
     /** Null for one that's in none of those there are. */
     val holdingId: Long?
 )

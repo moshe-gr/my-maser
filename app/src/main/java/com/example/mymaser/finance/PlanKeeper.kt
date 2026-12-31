@@ -15,8 +15,8 @@ import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.HoldingAbout
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Plans
+import com.example.mymaser.finance.domain.aboutChanges
 import com.example.mymaser.finance.domain.described
-import com.example.mymaser.finance.domain.following
 import com.example.mymaser.finance.domain.loanSchedules
 import com.example.mymaser.finance.domain.withDeposits
 import com.example.mymaser.finance.domain.withOwners
@@ -142,9 +142,10 @@ class PlanKeeper internal constructor(
             )
         }
 
-    /** By the ids of the holdings; see `aboutChanges`. */
-    fun describeHoldings(changes: Map<Long, HoldingAbout>) = change { dao ->
-        changes.forEach { [id, about] ->
+    /** As the user left it in the form of [holding], and for those with the ids in [others]. */
+    fun describeHolding(holding: Holding, typed: HoldingAbout, others: Set<Long>) = change { dao ->
+        val stored = dao.holdings().filter { it.id in others }
+        aboutChanges(holding, typed, stored).forEach { [id, about] ->
             dao.describeHoldings(setOf(id), about.owner, about.institution, about.partOf)
         }
     }
@@ -152,17 +153,8 @@ class PlanKeeper internal constructor(
     fun linkFund(link: FundLink) = change { it.saveFundLinks(listOf(link)) }
 
     /** For a change that may leave payslips with another person: [FundLink]s go by that too. */
-    private fun changePay(work: suspend (FinanceDao) -> Unit) = change { dao ->
-        suspend fun shown() = withDeposits(withOwners(dao.payslips()), dao.payDeposits())
-        val before = shown()
-        work(dao)
-        val links = dao.fundLinks()
-        val followed = links.following(before, shown())
-        if (followed != links) {
-            dao.deleteFundLinks()
-            dao.saveFundLinks(followed)
-        }
-    }
+    private fun changePay(work: suspend (FinanceDao) -> Unit) =
+        change { dao -> dao.withLinksFollowing { work(dao) } }
 
     /**
      * Whose the pay of [payslip] is, and [others] too unless it's [onlyThis]: then it's kept whose

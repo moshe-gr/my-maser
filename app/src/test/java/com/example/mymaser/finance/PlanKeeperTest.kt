@@ -8,11 +8,14 @@ import com.example.mymaser.finance.data.FinanceAccess
 import com.example.mymaser.finance.data.FundLink
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.data.LoanUpdate
 import com.example.mymaser.finance.data.PayDeposit
 import com.example.mymaser.finance.data.Payslip
 import com.example.mymaser.finance.domain.DepositSource
+import com.example.mymaser.finance.domain.HoldingAbout
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.alikeOf
+import com.example.mymaser.finance.statement.StatementTable
 import java.time.LocalDate
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -111,7 +114,7 @@ class PlanKeeperTest {
     }
 
     private fun link(owner: String, fund: Long?) =
-        FundLink(DepositKind.Pension, "", "work", owner, fund)
+        FundLink(DepositKind.Pension, "", "work", owner, "ILS", fund)
 
     /** The fund that each payslip's deposit goes into, by the payslip's id. */
     private fun fundsOfPayslips() = plans().let { plans ->
@@ -166,5 +169,63 @@ class PlanKeeperTest {
         keeper.deletePayslip(2)
         assertEquals("Dana", owners()[3])
         assertEquals(2L, fundsOfPayslips()[3])
+    }
+
+    @Test
+    fun `what was said of the deposits stays when an import tells another employer`() {
+        // The one that nothing was said of is taken for Dana's only by the other.
+        fillPaid(listOf(payslip(1, 8), payslip(2, 9, "Dana")), link("dana", 2))
+        val before = finance.stored
+        val draft = plans().payslips.first { it.payslip.id == 2L }.toDraft()
+        val review = StatementImport.PayslipReview(
+            StatementTable(emptyList()),
+            "",
+            draft.copy(employer = "Other"),
+            replaces = 2,
+            dataVersion = finance.dataVersion
+        )
+        val saved = runBlocking { dao.saveShown(review, LocalDate.now(), finance::dataVersion)!! }
+        assertEquals(mapOf(1L to null, 2L to "Dana"), owners())
+        assertEquals(2L, fundsOfPayslips()[1])
+        runBlocking { dao.takeBack(saved, finance::dataVersion) }
+        assertEquals(before.fundLinks, finance.stored.fundLinks)
+        assertEquals(mapOf<Long, Long?>(1L to 2, 2L to 2), fundsOfPayslips())
+    }
+
+    /** A track of one mortgage. */
+    private fun track(id: Long, owner: String?) =
+        Holding(id, HoldingKind.Mortgage, "Track $id", "ILS", owner = owner, partOf = "Home")
+
+    private fun fillTracks(vararg tracks: Holding) = runBlocking {
+        val balances = tracks.map { BalancePoint(it.id, LocalDate.of(2026, 12, 1), 500) }
+        finance.restore(NO_FINANCES.copy(holdings = tracks.toList(), balances = balances))
+    }
+
+    private fun trackOwners() = finance.stored.holdings.associate { it.id to it.owner }
+
+    @Test
+    fun `a track that the user said is nobody's stays so when another's bank is changed`() {
+        fillTracks(track(1, "Dana"), track(2, ""), track(3, null))
+        val shown = plans().holdings.first { it.id == 1L }
+        keeper.describeHolding(shown, HoldingAbout("Dana", "Leumi", "Home"), setOf(2, 3))
+        assertEquals(mapOf(1L to "Dana", 2L to "", 3L to "Dana"), trackOwners())
+        assertEquals(
+            setOf<String?>("Leumi"),
+            finance.stored.holdings.map { it.institution }.toSet()
+        )
+    }
+
+    @Test
+    fun `whose a loan is stays when an import before it is undone`() {
+        fillTracks(track(1, null))
+        val balance = BalancePoint(1, LocalDate.of(2026, 12, 2), 400)
+        val update = LoanUpdate(track(1, null).copy(institution = "Leumi"), balance)
+        val version = finance::dataVersion
+        val saved = runBlocking { dao.saveLoans(listOf(update), finance.dataVersion, version)!! }
+        keeper.describeHolding(track(1, null), HoldingAbout("Dana", "", "Flat"), emptySet())
+        runBlocking { dao.takeBack(saved, version) }
+        val holding = finance.stored.holdings.single()
+        assertEquals(track(1, "Dana").copy(partOf = "Flat"), holding)
+        assertEquals(500L, finance.stored.balances.single().amount)
     }
 }

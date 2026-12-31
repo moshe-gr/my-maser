@@ -7,7 +7,9 @@ import com.example.mymaser.finance.data.SavedPayslip
 import com.example.mymaser.finance.data.SavedStatement
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
+import com.example.mymaser.finance.domain.following
 import com.example.mymaser.finance.domain.withDeposits
+import com.example.mymaser.finance.domain.withOwners
 import java.time.LocalDate
 
 /**
@@ -27,7 +29,14 @@ internal suspend fun FinanceDao.saveShown(
     is StatementImport.SavingReview -> shown.draft.toUpdate(holdings())
         ?.let { saveLoans(listOf(it), shown.dataVersion, dataVersion) }
 
-    is StatementImport.PayslipReview -> savePayslip(shown, dataVersion)
+    is StatementImport.PayslipReview -> {
+        var saved: SavedPayslip? = null
+        changeIf({ true }) {
+            saved = withLinksFollowing { savePayslip(shown, dataVersion) }
+            saved != null
+        }
+        saved
+    }
 
     else -> null
 }
@@ -71,6 +80,27 @@ private suspend fun FinanceDao.savePayslip(
     // A file says nothing of what a bot's document gave the one it replaces, so that stays.
     val more = shown.more.takeIf { shown.isData }
     savePayslip(one.payslip, one.deposits, replaces, shown.dataVersion, more, dataVersion)
+}
+
+/** Takes back what [saved] tells of. Returns whether there was anything to. */
+internal suspend fun FinanceDao.takeBack(saved: SavedImport, dataVersion: () -> Int): Boolean =
+    withLinksFollowing { undoImport(saved, dataVersion) }
+
+/**
+ * For [work] that may leave payslips with another person: what the user said of their deposits goes
+ * by that too. It has to be in one transaction with it.
+ */
+internal suspend fun <T> FinanceDao.withLinksFollowing(work: suspend () -> T): T {
+    suspend fun shown() = withDeposits(withOwners(payslips()), payDeposits())
+    val before = shown()
+    val result = work()
+    val links = fundLinks()
+    val followed = links.following(before, shown())
+    if (followed != links) {
+        deleteFundLinks()
+        saveFundLinks(followed)
+    }
+    return result
 }
 
 /** A statement tells by its own day that there's something to back up. */

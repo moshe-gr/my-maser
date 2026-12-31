@@ -145,7 +145,7 @@ class FinanceStoreTest {
             listOf(DocumentDetail(field = "jobPercent", value = "100")),
             store::dataVersion
         )
-        dao.saveFundLinks(listOf(FundLink(DepositKind.Pension, "fund", "work", "", null)))
+        dao.saveFundLinks(listOf(FundLink(DepositKind.Pension, "fund", "work", "", "ILS", null)))
     }
 
     /** A loan's paper with a schedule of two payments. */
@@ -864,7 +864,7 @@ class FinanceStoreTest {
         )
         assertEquals("Dana" to 650L, dao.payslips().single().let { it.owner to it.net })
 
-        val link = FundLink(DepositKind.StudyFund, "fund", "work", "dana", loan.id)
+        val link = FundLink(DepositKind.StudyFund, "fund", "work", "dana", "ILS", loan.id)
         dao.saveFundLinks(listOf(link))
         val before = dao.snapshot()
         assertTrue(link in before.fundLinks)

@@ -26,7 +26,7 @@ data class DepositSource(
     )
 
     /** That it goes into the fund with this id, or into none that's here. */
-    fun linkedTo(holdingId: Long?) = FundLink(kind, fund, employer, owner, holdingId)
+    fun linkedTo(holdingId: Long?) = FundLink(kind, fund, employer, owner, currency, holdingId)
 }
 
 /** What each payslip's deposits are of, by its id, as links to nothing. */
@@ -110,12 +110,13 @@ private val KIND_WORDS = setOf(
     "pension", "study", "savings", "fund", "פנסיה", "השתלמות", "גמל", "קרן", "קופה", "קופת", "קהש"
 )
 
+private fun String.isTelling() = length >= MIN_NAME && !KIND_WORDS.containsAll(split(' '))
+
 private fun Holding.isCalled(fund: String): Boolean {
-    if (fund.length < MIN_NAME) return false
     val own = labelKey(name)
-    val isOwnTelling = own.length >= MIN_NAME && !KIND_WORDS.containsAll(own.split(' '))
+    if (!fund.isTelling()) return fund.isNotEmpty() && fund == own
     val company = labelKey(institution.orEmpty())
-    return fund in own || (isOwnTelling && own in fund) ||
+    return fund in own || (own.isTelling() && own in fund) ||
         (company.length >= MIN_NAME && company in fund)
 }
 

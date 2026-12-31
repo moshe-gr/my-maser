@@ -223,6 +223,14 @@ class BotReviewsTest {
             listOf(8 to 8),
             missingMonths(slips("Dana", 6, 7, 9), slips(null, 6, 7, 8, 9))
         )
+        // Avi's pay before the other job says nothing of whose the others are.
+        val left = slips("Avi", 5) + payslip(LocalDate.of(2026, 9, 1), "Other").let {
+            it.copy(payslip = it.payslip.copy(owner = "Avi"))
+        }
+        assertEquals(
+            listOf(8 to 8),
+            missingMonths(slips("Dana", 6, 7, 8, 9), slips(null, 6, 7, 9), left)
+        )
         // One who works elsewhere by now isn't waited for.
         val former = slips("Avi", 6) + payslip(LocalDate.of(2026, 9, 1), "Other").let {
             it.copy(payslip = it.payslip.copy(owner = "Avi"))

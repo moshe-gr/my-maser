@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "278c4abcdb99d997f1fa11723beabf43",
+    "identityHash": "7e128015101350ad9d43ff8aeedb9247",
     "entities": [
       {
         "tableName": "Account",
@@ -1020,7 +1020,7 @@
       },
       {
         "tableName": "FundLink",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`kind` TEXT NOT NULL, `fund` TEXT NOT NULL, `employer` TEXT NOT NULL, `owner` TEXT NOT NULL, `holdingId` INTEGER, PRIMARY KEY(`kind`, `fund`, `employer`, `owner`), FOREIGN KEY(`holdingId`) REFERENCES `Holding`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`kind` TEXT NOT NULL, `fund` TEXT NOT NULL, `employer` TEXT NOT NULL, `owner` TEXT NOT NULL, `currency` TEXT NOT NULL, `holdingId` INTEGER, PRIMARY KEY(`kind`, `fund`, `employer`, `owner`, `currency`), FOREIGN KEY(`holdingId`) REFERENCES `Holding`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "kind",
@@ -1047,6 +1047,12 @@
             "notNull": true
           },
           {
+            "fieldPath": "currency",
+            "columnName": "currency",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
             "fieldPath": "holdingId",
             "columnName": "holdingId",
             "affinity": "INTEGER"
@@ -1058,7 +1064,8 @@
             "kind",
             "fund",
             "employer",
-            "owner"
+            "owner",
+            "currency"
           ]
         },
         "indices": [
@@ -1089,7 +1096,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '278c4abcdb99d997f1fa11723beabf43')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7e128015101350ad9d43ff8aeedb9247')"
     ]
   }
 }

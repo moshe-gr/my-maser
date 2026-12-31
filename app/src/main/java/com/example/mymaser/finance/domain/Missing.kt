@@ -72,10 +72,11 @@ private fun lackingAt(
 ): (PaidBy, YearMonth) -> Boolean {
     val byOwner = payslips.groupBy { labelKey(it.owner.orEmpty()) }.mapValues { it.value.months() }
     val nobodys = byOwner[""].orEmpty()
-    val named = byOwner.minus("").values
+    val named = people.filter { it.owner.isNotEmpty() }.map { it.months }
     val any = byOwner.values.flatten().toSet()
-    // In a month in which each of the others has their own, nobody's is of one more person.
-    val isOneMore = nobodys.any { month -> named.all { month in it } }
+    // In a month in which each of the others has their own, nobody's is of one more person. Those
+    // who work elsewhere by now have none to compare with.
+    val isOneMore = named.isNotEmpty() && nobodys.any { month -> named.all { month in it } }
     return { one, month ->
         if (one.owner.isEmpty()) {
             isOneMore || month !in any

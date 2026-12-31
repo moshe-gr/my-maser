@@ -26,7 +26,6 @@ import com.example.mymaser.finance.domain.FundSource
 import com.example.mymaser.finance.domain.HoldingAbout
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.SAVED_KINDS
-import com.example.mymaser.finance.domain.aboutChanges
 import com.example.mymaser.finance.domain.besides
 import com.example.mymaser.finance.domain.sourcesFor
 import com.example.mymaser.gui.components.LabelValueRow
@@ -48,7 +47,7 @@ private val HoldingKind.isHeldBySomeone get() = isOwed || this in SAVED_KINDS
 internal fun AboutCard(
     holding: Holding,
     plans: Plans,
-    onDescribe: (Map<Long, HoldingAbout>) -> Unit
+    onDescribe: (typed: HoldingAbout, others: Set<Long>) -> Unit
 ) {
     var isChanging by rememberSaveable { mutableStateOf(false) }
     SectionHeader(stringResource(R.string.finance_about_title))
@@ -76,9 +75,9 @@ internal fun AboutCard(
         AboutDialog(
             holding,
             plans,
-            onDescribe = {
+            onDescribe = { typed, others ->
                 isChanging = false
-                onDescribe(it)
+                onDescribe(typed, others)
             },
             onDismiss = { isChanging = false }
         )
@@ -89,20 +88,20 @@ internal fun AboutCard(
 private fun AboutDialog(
     holding: Holding,
     plans: Plans,
-    onDescribe: (Map<Long, HoldingAbout>) -> Unit,
+    onDescribe: (typed: HoldingAbout, others: Set<Long>) -> Unit,
     onDismiss: () -> Unit
 ) {
     var owner by rememberSaveable { mutableStateOf(holding.owner.orEmpty()) }
     var institution by rememberSaveable { mutableStateOf(holding.institution.orEmpty()) }
     var partOf by rememberSaveable { mutableStateOf(holding.partOf.orEmpty()) }
-    val others = remember(plans, holding) { plans.besides(holding).size }
+    val others = remember(plans, holding) { plans.besides(holding).map { it.id }.toSet() }
     var isOfAll by rememberSaveable { mutableStateOf(true) }
     FieldsDialog(
         title = isolated(holding.name),
         canSave = true,
         onSave = {
             val typed = HoldingAbout(owner, institution, partOf)
-            onDescribe(plans.aboutChanges(holding, typed, isOfAll))
+            onDescribe(typed, if (isOfAll) others else emptySet())
         },
         onDismiss = onDismiss
     ) {
@@ -123,9 +122,13 @@ private fun AboutDialog(
                 plans.mortgages
             ) { partOf = it }
         }
-        if (others > 0) {
+        if (others.isNotEmpty()) {
             SwitchRow(
-                title = pluralStringResource(R.plurals.finance_about_all, others, others),
+                title = pluralStringResource(
+                    R.plurals.finance_about_all,
+                    others.size,
+                    others.size
+                ),
                 checked = isOfAll,
                 onCheckedChange = { isOfAll = it }
             )
@@ -182,7 +185,7 @@ private fun AboutPreview() {
     val plans = Plans(worth = listOf(fund.copy(holding = holding)), payslips = samplePayslips)
     MaserPreview {
         Column {
-            AboutCard(holding, plans) {}
+            AboutCard(holding, plans) { _, _ -> }
             FundDeposits(holding, plans, {}, {})
         }
     }
@@ -195,6 +198,6 @@ private fun AboutDialogPreview() {
     val track = loan.holding?.copy(kind = HoldingKind.Mortgage, partOf = "משכנתה") ?: return
     val other = loan.copy(holding = track.copy(id = 9, owner = "דנה"))
     MaserPreview {
-        AboutDialog(track, Plans(worth = listOf(loan.copy(holding = track), other)), {}) {}
+        AboutDialog(track, Plans(worth = listOf(loan.copy(holding = track), other)), { _, _ -> }) {}
     }
 }

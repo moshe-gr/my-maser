@@ -466,7 +466,9 @@ private fun NavGraphBuilder.planPages(
                     onChange = { name, terms, details ->
                         planner.changeHolding(holding, name, terms, details)
                     },
-                    onDescribe = planner::describeHoldings,
+                    onDescribe = { typed, others ->
+                        planner.describeHolding(holding, typed, others)
+                    },
                     onLink = planner::linkFund,
                     onDelete = {
                         navController.popBackStack(HOLDING, inclusive = true)

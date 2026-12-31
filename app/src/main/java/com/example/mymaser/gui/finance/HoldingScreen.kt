@@ -70,7 +70,7 @@ internal class HoldingActions(
     val onDeleteBalance: (LocalDate) -> Unit,
     val onRemoveSchedule: () -> Unit,
     val onChange: (name: String, LoanTerms?, LoanDetails?) -> Unit,
-    val onDescribe: (Map<Long, HoldingAbout>) -> Unit,
+    val onDescribe: (typed: HoldingAbout, others: Set<Long>) -> Unit,
     val onLink: (FundLink) -> Unit,
     val onDelete: () -> Unit
 )
@@ -449,7 +449,7 @@ private fun HoldingPreview() {
             LoanDetails(2, borrowed = 6_000_000),
             emptyList(),
             Plans(worth = listOf(loan)),
-            HoldingActions({}, {}, {}, { _, _, _ -> }, {}, {}, {}),
+            HoldingActions({}, {}, {}, { _, _, _ -> }, { _, _ -> }, {}, {}),
             {}
         )
     }
@@ -473,7 +473,7 @@ private fun ScheduledSample(balance: Long) {
             null,
             emptyList(),
             Plans(worth = listOf(loan)),
-            HoldingActions({}, {}, {}, { _, _, _ -> }, {}, {}, {}),
+            HoldingActions({}, {}, {}, { _, _, _ -> }, { _, _ -> }, {}, {}),
             {}
         )
     }

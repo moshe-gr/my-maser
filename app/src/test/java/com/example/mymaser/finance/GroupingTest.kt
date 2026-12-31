@@ -212,6 +212,7 @@ class GroupingTest {
     private fun Plans.saved(
         holding: Holding,
         isOfAll: Boolean = true,
+        stored: Map<Long, Holding> = emptyMap(),
         change: (HoldingAbout) -> HoldingAbout = { it }
     ) = aboutChanges(
         holding,
@@ -222,7 +223,8 @@ class GroupingTest {
                 holding.partOf.orEmpty()
             )
         ),
-        isOfAll
+        // Stored, a person that the user cleared is empty.
+        if (isOfAll) besides(holding).map { stored[it.id] ?: it } else emptyList()
     )
 
     @Test
@@ -257,6 +259,9 @@ class GroupingTest {
         )
         assertEquals(mapOf(3L to HoldingAbout(owner = "Dana")), plans.saved(track))
         assertEquals(emptyMap<Long, HoldingAbout>(), plans.saved(track, isOfAll = false))
+        // The user said that it's nobody's.
+        val cleared = mapOf(3L to nobodys.copy(owner = ""))
+        assertEquals(emptyMap<Long, HoldingAbout>(), plans.saved(track, stored = cleared))
         // One without a person doesn't take the others' from them.
         assertEquals(emptyMap<Long, HoldingAbout>(), plans.saved(nobodys))
     }

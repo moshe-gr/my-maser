@@ -157,7 +157,7 @@ interface FinanceDao {
     @Query("SELECT * FROM FundLink")
     fun observeFundLinks(): Flow<List<FundLink>>
 
-    @Query("SELECT * FROM FundLink ORDER BY kind, fund, employer, owner")
+    @Query("SELECT * FROM FundLink ORDER BY kind, fund, employer, owner, currency")
     suspend fun fundLinks(): List<FundLink>
 
     /** One of the same deposits is replaced. */
@@ -486,9 +486,11 @@ interface FinanceDao {
     suspend fun undoLoans(saved: SavedLoans, dataVersion: () -> Int): Boolean {
         if (dataVersion() != saved.dataVersion) return false
         saved.newIds.forEach { deleteHolding(it) }
-        saved.before.filter { holding(it.holding.id) != null }.forEach { state ->
+        saved.before.forEach { state ->
             val id = state.holding.id
-            updateHolding(state.holding)
+            val now = holding(id) ?: return@forEach
+            // An import never says these two, so they're the user's word, even if said since.
+            updateHolding(state.holding.copy(owner = now.owner, partOf = now.partOf))
             deleteBalancesOf(id)
             saveBalances(state.balances)
             deleteLoanTerms(id)
