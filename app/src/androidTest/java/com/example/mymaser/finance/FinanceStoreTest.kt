@@ -599,7 +599,8 @@ class FinanceStoreTest {
 
     @Test
     fun damageInTheMiddleIsFoundOnReadingAndKept() = runBlocking {
-        fill(count = 2_000)
+        // So many that the middle is far from where the tables begin, which grows with each new one.
+        fill(count = 6_000)
         val before = dao.snapshot()
         (store.access.value as FinanceAccess.Ready).db.close()
         val file = File(directory, "finance.db")
