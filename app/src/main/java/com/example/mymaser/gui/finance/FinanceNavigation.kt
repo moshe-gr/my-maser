@@ -30,7 +30,10 @@ import com.example.mymaser.finance.domain.CategoryFlow
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthPart
 import com.example.mymaser.finance.domain.Payment
+import com.example.mymaser.finance.domain.PaymentFilter
+import com.example.mymaser.finance.domain.PaymentTime
 import com.example.mymaser.finance.domain.Plans
+import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.alikeOf
 import com.example.mymaser.finance.domain.missingPayslips
 import com.example.mymaser.finance.domain.missingStatements
@@ -59,7 +62,8 @@ private const val NET_WORTH = "finance/worth"
 private const val HOLDING = "$NET_WORTH/{$ACCOUNT}"
 private const val LOAN_PAYMENTS = "$HOLDING/payments"
 private const val LOANS = "finance/loans"
-private const val LOANS_PAYMENTS = "$LOANS/payments"
+private const val WRONG = "wrong"
+private const val LOANS_PAYMENTS = "$LOANS/payments?$WRONG={$WRONG}"
 private const val SAVINGS = "finance/savings"
 private const val DEPOSITS = "$SAVINGS/deposits"
 private const val PAY = "finance/pay"
@@ -255,6 +259,7 @@ internal fun NavGraphBuilder.financeGraph(
             val accounts by viewModel.accounts.collectAsStateWithLifecycle()
             val txns by viewModel.txns.collectAsStateWithLifecycle()
             val money by viewModel.money.collectAsStateWithLifecycle()
+            val paid by viewModel.paidLoans.collectAsStateWithLifecycle()
             TransactionsScreen(
                 txns = txns,
                 money = money,
@@ -262,14 +267,9 @@ internal fun NavGraphBuilder.financeGraph(
                 onlyAccount = accountId,
                 part = part,
                 recorded = gaps?.recorded.orEmpty(),
+                paid = paid.orEmpty(),
                 basis = basis,
-                actions = TxnActions(
-                    onSetNote = viewModel::setNote,
-                    onSetCategory = viewModel::setCategory,
-                    onLetAppDecide = viewModel::letAppDecide,
-                    onAddToMaser = { viewModel.reviewForMaser(listOf(it)) },
-                    moreOfTxn = { id -> viewModel.more { it.observeMoreOfTxn(id) } }
-                ),
+                actions = viewModel.txnActions(),
                 more = rememberMore(viewModel, accountId) { observeMoreOfAccount(it) },
                 onRename = viewModel::renameAccount,
                 onDelete = {
@@ -290,6 +290,14 @@ internal fun NavGraphBuilder.financeGraph(
     payPages(navController, viewModel)
     musePages(navController, viewModel, onOpenSettings, onReadForRecords)
 }
+
+private fun FinanceViewModel.txnActions() = TxnActions(
+    onSetNote = ::setNote,
+    onSetCategory = ::setCategory,
+    onLetAppDecide = ::letAppDecide,
+    onAddToMaser = { reviewForMaser(listOf(it)) },
+    moreOfTxn = { id -> more { it.observeMoreOfTxn(id) } }
+)
 
 /** What Muse sent, and what it's asked for. */
 private fun NavGraphBuilder.musePages(
@@ -416,11 +424,13 @@ private fun NavGraphBuilder.planPages(
     }
     composable(LOANS) {
         Planned(viewModel) { money, plans ->
+            val payments by viewModel.payments.collectAsStateWithLifecycle()
             LoansScreen(
                 money,
                 plans,
+                remember(payments) { payments.orEmpty().map { it.payment } },
                 onOpen = { navController.openOnce("$NET_WORTH/$it") },
-                onOpenPayments = { navController.openOnce(LOANS_PAYMENTS) },
+                onOpenPayments = { navController.openOnce("$LOANS/payments?$WRONG=$it") },
                 onImport = viewModel::importUris,
                 onScan = viewModel::importScan,
                 onAdd = planner::addHolding
@@ -451,6 +461,7 @@ private fun NavGraphBuilder.planPages(
                 LaunchedEffect(Unit) { navController.popBackStack(HOLDING, inclusive = true) }
                 return@Planned
             }
+            val payments by viewModel.payments.collectAsStateWithLifecycle()
             HoldingScreen(
                 holding,
                 worth,
@@ -475,6 +486,9 @@ private fun NavGraphBuilder.planPages(
                         planner.deleteHolding(holding)
                     }
                 ),
+                hasPayments = remember(payments, id) {
+                    payments.orEmpty().any { it.payment.holdingId == id }
+                },
                 onOpenPayments = { navController.openOnce("$NET_WORTH/${holding.id}/payments") }
             )
         }
@@ -492,11 +506,20 @@ private fun NavGraphBuilder.paymentPages(
         arguments = listOf(navArgument(ACCOUNT) { type = NavType.LongType })
     ) { entry ->
         val id = entry.arguments?.getLong(ACCOUNT) ?: return@composable
-        // It's opened from the loan's page, which is all there would be to open.
+        // It's opened from the loan's page, which is all there would be to open of it.
         Payments(viewModel, PaymentsOf.Loan(id), onOpen = null)
     }
-    composable(LOANS_PAYMENTS) {
-        Payments(viewModel, PaymentsOf.Loans) { payment ->
+    composable(
+        LOANS_PAYMENTS,
+        arguments = listOf(
+            navArgument(WRONG) {
+                type = NavType.BoolType
+                defaultValue = false
+            }
+        )
+    ) { entry ->
+        val first = LOOK_INTO.takeIf { entry.arguments?.getBoolean(WRONG) == true }
+        Payments(viewModel, PaymentsOf.Loans, first) { payment ->
             payment.holdingId?.let { navController.openOnce("$NET_WORTH/$it") }
         }
     }
@@ -508,11 +531,50 @@ private fun NavGraphBuilder.paymentPages(
 }
 
 @Composable
-private fun Payments(viewModel: FinanceViewModel, of: PaymentsOf, onOpen: ((Payment) -> Unit)?) =
-    Planned(viewModel) { money, plans ->
-        val payments by viewModel.payments.collectAsStateWithLifecycle()
-        PaymentsScreen(of, payments, money, plans, onOpen)
-    }
+private fun Payments(
+    viewModel: FinanceViewModel,
+    of: PaymentsOf,
+    first: PaymentFilter? = null,
+    onOpen: ((Payment) -> Unit)?
+) = Planned(viewModel) { money, plans ->
+    val payments by viewModel.payments.collectAsStateWithLifecycle()
+    var txnId by rememberSaveable { mutableStateOf<Long?>(null) }
+    PaymentsScreen(
+        of,
+        payments,
+        money,
+        plans,
+        onOpen,
+        onOpenTxn = { txnId = it },
+        first = first ?: PaymentFilter(time = PaymentTime.Ahead)
+    )
+    // Kept open when its category is changed, though it may have paid nothing then.
+    val sorted = remember(money, txnId) { money.sorted.firstOrNull { it.txn.id == txnId } }
+    sorted?.let { PaidBy(viewModel, money, it) { txnId = null } }
+    MaserReview(viewModel)
+}
+
+/** The transaction that paid a loan, over the page it's opened from. */
+@Composable
+private fun PaidBy(
+    viewModel: FinanceViewModel,
+    money: Money,
+    sorted: SortedTxn,
+    onDismiss: () -> Unit
+) {
+    val gaps by viewModel.maserGaps.collectAsStateWithLifecycle()
+    val basis by viewModel.maserBasis.collectAsStateWithLifecycle()
+    val paid by viewModel.paidLoans.collectAsStateWithLifecycle()
+    TxnSheet(
+        sorted = sorted,
+        account = money.accounts.firstOrNull { it.id == sorted.txn.accountId },
+        isRecorded = sorted.txn.id in gaps?.recorded.orEmpty(),
+        paid = paid?.get(sorted.txn.id).orEmpty(),
+        basis = basis,
+        actions = viewModel.txnActions(),
+        onDismiss = onDismiss
+    )
+}
 
 /** The pay of each year, and a payslip of it. */
 private fun NavGraphBuilder.payPages(

@@ -5,11 +5,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Card
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,18 +30,21 @@ import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanTerms
+import com.example.mymaser.finance.domain.BankSign
 import com.example.mymaser.finance.domain.DivideBy
 import com.example.mymaser.finance.domain.Division
 import com.example.mymaser.finance.domain.LoanOrder
 import com.example.mymaser.finance.domain.LoanOutlook
 import com.example.mymaser.finance.domain.LoansTotal
 import com.example.mymaser.finance.domain.Money
+import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.divide
 import com.example.mymaser.finance.domain.inOrder
 import com.example.mymaser.finance.domain.loanOutlook
 import com.example.mymaser.finance.domain.loanOutlooks
 import com.example.mymaser.finance.domain.mortgage
+import com.example.mymaser.finance.domain.toLookInto
 import com.example.mymaser.finance.domain.totalOf
 import com.example.mymaser.finance.domain.worthTrend
 import com.example.mymaser.gui.components.LabelValueRow
@@ -63,8 +70,11 @@ private val LOANS_BY = listOf(DivideBy.Owner, DivideBy.Institution, DivideBy.Mor
 internal fun LoansScreen(
     money: Money,
     plans: Plans,
+    /** All that are known, also of the funds. */
+    payments: List<Payment>,
     onOpen: (Long) -> Unit,
-    onOpenPayments: () -> Unit,
+    /** Of all of them, or only of those to look into. */
+    onOpenPayments: (onlyWrong: Boolean) -> Unit,
     onImport: (List<Uri>) -> Unit,
     onScan: (Uri) -> Unit,
     onAdd: (Holding, BalancePoint, LoanTerms?) -> Unit
@@ -87,8 +97,11 @@ internal fun LoansScreen(
         } else {
             LoansSum(total, money.currency)
         }
-        if (loans.any { it.hasPayments }) {
-            AllPaymentsButton(stringResource(R.string.finance_payments_all), onOpenPayments)
+        if (loans.any { it.hasPayments } || payments.any { it.kind.isLoan }) {
+            LookInto(payments, today) { onOpenPayments(true) }
+            AllPaymentsButton(stringResource(R.string.finance_payments_all)) {
+                onOpenPayments(false)
+            }
         }
         if (loans.size > 1) {
             DivideRow(LOANS_BY, by, { chosen = it }) {
@@ -138,6 +151,45 @@ internal fun LoansScreen(
             onDismiss = { isAdding = false },
             kinds = OWED_KINDS
         )
+    }
+}
+
+/** Tells of late payments that the bank's statements don't have, or have for another amount. */
+@Composable
+private fun LookInto(payments: List<Payment>, today: LocalDate, onOpen: () -> Unit) {
+    val wrong = remember(payments, today) { toLookInto(payments, today) }
+    if (wrong.isEmpty()) return
+    val [missing, different] = wrong.partition { it.inBank?.sign == BankSign.Missing }
+    Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.finance_bank_look_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (missing.isNotEmpty()) {
+                Finding(
+                    Icons.Outlined.ErrorOutline,
+                    pluralStringResource(
+                        R.plurals.finance_bank_look_missing,
+                        missing.size,
+                        missing.size
+                    ),
+                    isProblem = true
+                )
+            }
+            if (different.isNotEmpty()) {
+                Finding(
+                    Icons.Outlined.Info,
+                    pluralStringResource(
+                        R.plurals.finance_bank_look_different,
+                        different.size,
+                        different.size
+                    )
+                )
+            }
+            Note(stringResource(R.string.finance_bank_look_note))
+            TextButton(onClick = onOpen) { Text(stringResource(R.string.finance_bank_look_open)) }
+        }
     }
 }
 
@@ -309,6 +361,7 @@ private fun LoansPreview() {
                 loanTerms = listOf(LoanTerms(2, 95_000, 4_250), LoanTerms(3, 215_000, 4_750)),
                 loanDetails = listOf(LoanDetails(4, isLinked = true))
             ),
+            sampleInBank().map { it.copy(day = rememberToday()) },
             {},
             {},
             {},
@@ -321,5 +374,5 @@ private fun LoansPreview() {
 @ScreenPreviews
 @Composable
 private fun NoLoansPreview() {
-    MaserPreview { LoansScreen(sampleMoney, Plans(), {}, {}, {}, {}, { _, _, _ -> }) }
+    MaserPreview { LoansScreen(sampleMoney, Plans(), emptyList(), {}, {}, {}, {}, { _, _, _ -> }) }
 }

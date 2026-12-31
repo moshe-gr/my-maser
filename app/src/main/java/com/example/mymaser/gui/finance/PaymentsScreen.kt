@@ -36,6 +36,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.finance.domain.BankSign
+import com.example.mymaser.finance.domain.InBank
 import com.example.mymaser.finance.domain.LoanOutlook
 import com.example.mymaser.finance.domain.LoanSchedule
 import com.example.mymaser.finance.domain.Money
@@ -98,9 +100,13 @@ internal sealed interface PaymentsOf {
 /** What there is above the rows of the list. */
 private const val ITEMS_ABOVE = 1
 
+/** Those that the page of the loans tells to check. */
+internal val LOOK_INTO = PaymentFilter(time = PaymentTime.Past, isToCheck = true)
+
 /**
- * Every payment that's known, past and ahead, to search and filter. Without [onOpen] there's nothing
- * more to see of each, so they can't be tapped.
+ * Every payment that's known, past and ahead, to search and filter. One that the bank has opens the
+ * transaction it was paid by. Without [onOpen] there's nothing more to see of the others, so they
+ * can't be tapped.
  */
 @Composable
 internal fun PaymentsScreen(
@@ -108,7 +114,10 @@ internal fun PaymentsScreen(
     all: List<SearchablePayment>?,
     money: Money,
     plans: Plans,
-    onOpen: ((Payment) -> Unit)?
+    onOpen: ((Payment) -> Unit)?,
+    onOpenTxn: (Long) -> Unit,
+    /** What's shown at first. */
+    first: PaymentFilter = PaymentFilter(time = PaymentTime.Ahead)
 ) {
     val today = rememberToday()
     val payments = remember(all, of) { all?.filter { of.holds(it.payment) } } ?: return
@@ -122,7 +131,7 @@ internal fun PaymentsScreen(
         }
     }
     var chosen by rememberSaveable(stateSaver = PaymentFilterSaver) {
-        mutableStateOf(PaymentFilter(time = PaymentTime.Ahead))
+        mutableStateOf(first)
     }
     val filter = if (only == null) chosen else chosen.at(only)
     var isFiltering by rememberSaveable { mutableStateOf(false) }
@@ -182,8 +191,11 @@ internal fun PaymentsScreen(
 
                     PaymentRow.Today -> TodayLine()
 
-                    is PaymentRow.One ->
-                        PaymentItem(row, of, onOpen?.let { open -> { open(row.payment) } })
+                    is PaymentRow.One -> {
+                        val txn = row.payment.inBank?.txn
+                        val open = onOpen?.let { open -> { open(row.payment) } }
+                        PaymentItem(row, of, if (txn == null) open else ({ onOpenTxn(txn.id) }))
+                    }
                 }
             }
         }
@@ -250,6 +262,12 @@ internal sealed interface PaymentNote {
 
     data object BySchedule : PaymentNote
 
+    /** They were looked for in the bank's statements. */
+    data object InBank : PaymentNote
+
+    /** Only the bank tells of some, and not what each was made of. */
+    data object OnlyInBank : PaymentNote
+
     data object PastUnknown : PaymentNote
 
     /** A loan may have begun before its schedule. */
@@ -281,7 +299,11 @@ internal fun notesOf(
         return@buildList
     }
     val own = loans.filter { of.holds(it.holding.id) }
-    if (found.any { !it.isAhead }) add(PaymentNote.BySchedule)
+    val past = found.filter { !it.isAhead }
+    val [ofBank, ofSchedule] = past.partition { it.inBank?.isOnlySource == true }
+    if (ofSchedule.isNotEmpty()) add(PaymentNote.BySchedule)
+    if (past.any { it.inBank != null }) add(PaymentNote.InBank)
+    if (ofBank.isNotEmpty()) add(PaymentNote.OnlyInBank)
     // Also of those paid off by now, as what was paid is still in the list.
     if (time != PaymentTime.Ahead) {
         if (own.any { it.hasUnknownPast }) {
@@ -417,6 +439,10 @@ private fun PaymentNote.text(): String = when (this) {
 
     PaymentNote.BySchedule -> stringResource(R.string.finance_payments_by_schedule)
 
+    PaymentNote.InBank -> stringResource(R.string.finance_bank_note)
+
+    PaymentNote.OnlyInBank -> stringResource(R.string.finance_bank_only_note)
+
     PaymentNote.PastUnknown -> stringResource(R.string.finance_payments_past_unknown)
 
     PaymentNote.StartUnknown -> stringResource(R.string.finance_payments_start_unknown)
@@ -509,6 +535,7 @@ private fun PaymentItem(row: PaymentRow.One, of: PaymentsOf, onClick: (() -> Uni
         Column {
             if (isStacked) amount()
             lines.forEach { Text(it) }
+            payment.inBank?.let { BankLine(it, payment.currency) }
         }
     }
     val content: @Composable () -> Unit = {
@@ -534,6 +561,34 @@ private fun PaymentItem(row: PaymentRow.One, of: PaymentsOf, onClick: (() -> Uni
             content = content
         )
     }
+}
+
+/** What the bank tells of a payment. */
+@Composable
+private fun BankLine(inBank: InBank, currency: String) {
+    val paid = inBank.txn?.let { formatMinor(-it.amount, currency) }
+    val text = when {
+        paid == null -> stringResource(inBank.sign.labelRes())
+
+        inBank.isTogether && inBank.sign == BankSign.Different ->
+            stringResource(R.string.finance_bank_different_together, paid)
+
+        inBank.isTogether -> stringResource(R.string.finance_bank_together, paid)
+
+        inBank.sign == BankSign.Different ->
+            stringResource(R.string.finance_bank_different_amount, paid)
+
+        else -> stringResource(R.string.finance_bank_found)
+    }
+    val colors = MaterialTheme.colorScheme
+    Text(
+        text,
+        color = when (inBank.sign) {
+            BankSign.Found -> colors.primary
+            BankSign.Missing -> colors.error
+            else -> colors.onSurfaceVariant
+        }
+    )
 }
 
 /** Null when it's all of one part, or when they aren't known. */
@@ -563,6 +618,21 @@ private fun partsText(payment: Payment): String? {
 internal fun AllPaymentsButton(text: String, onClick: () -> Unit) =
     OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(text) }
 
+/** Past payments of a loan, with each thing that the bank may tell. */
+internal fun sampleInBank(): List<Payment> {
+    val one = sampleOutlook().payments().first()
+    val txn = sampleSorted.txn.copy(amount = -one.amount)
+    return listOf(
+        InBank(BankSign.NoStatement),
+        InBank(BankSign.Found, txn),
+        InBank(BankSign.Found, txn.copy(amount = -one.amount * 3), isTogether = true),
+        InBank(BankSign.Different, txn.copy(amount = -one.amount - 1_050)),
+        InBank(BankSign.Missing)
+    ).mapIndexed { index, inBank ->
+        one.copy(day = one.day.minusMonths(5L - index), isAhead = false, inBank = inBank)
+    }
+}
+
 internal fun sampleDeposits(): List<Payment> =
     paymentsOf(Plans(payslips = samplePayslips), LocalDate.of(2026, 12, 1))
 
@@ -574,7 +644,8 @@ private fun PaymentsSample(of: PaymentsOf, payments: List<Payment>) {
             sampleMoney.searchable(payments, LocalDate.of(2026, 12, 1)),
             sampleMoney,
             Plans(payslips = samplePayslips),
-            onOpen = if (of is PaymentsOf.Loan) null else ({})
+            onOpen = if (of is PaymentsOf.Loan) null else ({}),
+            onOpenTxn = {}
         )
     }
 }
@@ -586,6 +657,10 @@ private fun LoanPaymentsPreview() = PaymentsSample(PaymentsOf.Loan(2), sampleOut
 @ScreenPreviews
 @Composable
 private fun LoansPaymentsPreview() = PaymentsSample(PaymentsOf.Loans, sampleOutlook().payments())
+
+@ScreenPreviews
+@Composable
+private fun PaymentsInBankPreview() = PaymentsSample(PaymentsOf.Loan(2), sampleInBank())
 
 @ScreenPreviews
 @Composable

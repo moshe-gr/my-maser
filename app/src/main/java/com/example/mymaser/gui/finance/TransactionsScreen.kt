@@ -52,6 +52,7 @@ import com.example.mymaser.finance.data.Txn
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthPart
+import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.TxnFilter
@@ -107,6 +108,8 @@ internal fun TransactionsScreen(
     onlyAccount: Long?,
     part: MonthPart?,
     recorded: Set<Long>,
+    /** What loans each transaction paid, by its id. */
+    paid: Map<Long, List<Payment>>,
     basis: MaserBasis?,
     actions: TxnActions,
     /** Of the latest statement of [onlyAccount]. */
@@ -201,6 +204,7 @@ internal fun TransactionsScreen(
             sorted = sorted,
             account = accounts.firstOrNull { it.id == sorted.txn.accountId },
             isRecorded = sorted.txn.id in recorded,
+            paid = paid[sorted.txn.id].orEmpty(),
             basis = basis,
             actions = actions,
             onDismiss = { openId = NONE }
@@ -391,10 +395,11 @@ private fun TxnItem(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TxnSheet(
+internal fun TxnSheet(
     sorted: SortedTxn,
     account: Account?,
     isRecorded: Boolean,
+    paid: List<Payment>,
     basis: MaserBasis?,
     actions: TxnActions,
     onDismiss: () -> Unit
@@ -408,6 +413,7 @@ private fun TxnSheet(
             more,
             account,
             isRecorded,
+            paid,
             basis,
             onSetNote = {
                 actions.onSetNote(sorted.txn, it)
@@ -431,6 +437,7 @@ private fun TxnDetails(
     more: List<DocumentDetail>,
     account: Account?,
     isRecorded: Boolean,
+    paid: List<Payment>,
     basis: MaserBasis?,
     onSetNote: (String) -> Unit,
     onSetCategory: (Category, always: Boolean) -> Unit,
@@ -457,6 +464,14 @@ private fun TxnDetails(
             }
         }
         val style = MaterialTheme.typography.bodyLarge
+        if (paid.isNotEmpty()) {
+            LabelValueRow(
+                stringResource(R.string.finance_bank_pays),
+                paid.map { it.title() }.joinToString("\n"),
+                style,
+                wraps = true
+            )
+        }
         LabelValueRow(stringResource(R.string.finance_day), txn.day.shortLabel(), style)
         account?.let {
             LabelValueRow(
@@ -634,6 +649,7 @@ private fun TransactionsPreview() {
             onlyAccount = 1,
             part = null,
             recorded = emptySet(),
+            paid = emptyMap(),
             basis = MaserBasis.Net,
             actions = TxnActions({ _, _ -> }, { _, _, _ -> }, {}, {}),
             more = emptyList(),
@@ -652,6 +668,7 @@ private fun TxnDetailsPreview() {
             emptyList(),
             sampleAccount,
             false,
+            sampleInBank().take(1),
             MaserBasis.Net,
             {},
             { _, _ -> },

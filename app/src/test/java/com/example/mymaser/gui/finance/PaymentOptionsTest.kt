@@ -1,5 +1,7 @@
 package com.example.mymaser.gui.finance
 
+import com.example.mymaser.finance.domain.BankSign
+import com.example.mymaser.finance.domain.InBank
 import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.PaymentKind
 import com.example.mymaser.finance.domain.PaymentLabel
@@ -63,6 +65,20 @@ class PaymentOptionsTest {
             paymentOptions(all, TODAY).labels
         )
         assertTrue(paymentOptions(all.takeLast(1), TODAY).labels.isEmpty())
+    }
+
+    @Test
+    fun `what the bank tells is to choose from when it isn't the same of all`() {
+        fun payment(sign: BankSign?) =
+            payment("2026-01-01", kind = PaymentKind.Loan).copy(inBank = sign?.let(::InBank))
+
+        fun signs(vararg all: BankSign?) = paymentOptions(all.map(::payment), TODAY).signs
+        assertEquals(
+            listOf(BankSign.Found, BankSign.Missing),
+            signs(BankSign.Missing, null, BankSign.Found)
+        )
+        assertEquals(emptyList<BankSign>(), signs(BankSign.Found, BankSign.Found))
+        assertEquals(emptyList<BankSign>(), signs(null))
     }
 
     @Test

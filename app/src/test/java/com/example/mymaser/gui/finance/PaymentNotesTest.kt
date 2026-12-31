@@ -6,7 +6,10 @@ import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanPlan
 import com.example.mymaser.finance.data.LoanTerms
+import com.example.mymaser.finance.domain.BankSign
+import com.example.mymaser.finance.domain.InBank
 import com.example.mymaser.finance.domain.LoanSchedule
+import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.PaymentTime
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.equalPayments
@@ -139,5 +142,21 @@ class PaymentNotesTest {
         assertEquals(listOf(PaymentNote.BySchedule, PaymentNote.Gap), plans.notes())
         assertEquals(listOf(PaymentNote.BySchedule), plans.notes(PaymentsOf.Loan(1)))
         assertEquals(listOf(PaymentNote.ByPayslips), plans.notes(PaymentsOf.Deposits))
+    }
+
+    @Test
+    fun `a payment only the bank tells of isn't by a schedule`() {
+        val schedule = schedule(1)
+        val plans = plans(listOf(schedule.asOf(TODAY)), schedule)
+        val loans = loanOutlooks(plans, TODAY)
+        val planned = loans.flatMap { it.payments() }.filter { !it.isAhead }
+
+        fun notes(found: List<Payment>) =
+            notesOf(PaymentsOf.Loans, found, loans, plans.schedules, PaymentTime.Past)
+        val checked = planned.map { it.copy(inBank = InBank(BankSign.Missing)) }
+        assertEquals(listOf(PaymentNote.BySchedule, PaymentNote.InBank), notes(checked))
+        val only = planned.map { it.copy(inBank = InBank(BankSign.Found, isOnlySource = true)) }
+        assertEquals(listOf(PaymentNote.InBank, PaymentNote.OnlyInBank), notes(only))
+        assertEquals(listOf(PaymentNote.BySchedule), notes(planned))
     }
 }

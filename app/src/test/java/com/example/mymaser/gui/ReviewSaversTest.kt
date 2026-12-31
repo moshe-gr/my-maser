@@ -11,6 +11,7 @@ import com.example.mymaser.ai.review.ReviewEntry
 import com.example.mymaser.document.LayoutLesson
 import com.example.mymaser.document.LearnedAmount
 import com.example.mymaser.document.LearnedLayout
+import com.example.mymaser.finance.domain.BankSign
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.CategoryFlow
 import com.example.mymaser.finance.domain.PaymentFilter
@@ -108,6 +109,8 @@ class ReviewSaversTest {
         val filters = listOf(
             PaymentFilter(),
             PaymentFilter(time = PaymentTime.Past, period = TxnPeriod(PeriodKind.NextYear)),
+            PaymentFilter(signs = setOf(BankSign.Missing, BankSign.NoStatement)),
+            PaymentFilter(time = PaymentTime.Past, isToCheck = true),
             PaymentFilter(
                 text = "a, b",
                 time = PaymentTime.Ahead,
