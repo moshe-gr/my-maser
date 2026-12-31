@@ -47,6 +47,8 @@ data class LoanOutlook(
     private val isPlanEstimate: Boolean,
     /** The payments up to today by its schedule, but for when it wasn't followed. */
     private val passed: List<SplitPayment>,
+    /** There were others too, or may have been, that no schedule tells of. */
+    val hasUnknownPast: Boolean,
     /** Up to today; null when it isn't known for all of the year. */
     val interestThisYear: Long?,
     val hasSchedule: Boolean,
@@ -204,6 +206,7 @@ fun loanOutlook(
     // Printed on a paper, a schedule may begin long after the loan did.
     val lent = schedule?.plan?.takeIf { it.isCalculated }?.opening
     val isLinked = schedule?.plan?.isLinked == true || details?.isLinked == true
+    val paid = schedule?.passedUntil(today, worth).orEmpty()
     return LoanOutlook(
         holding = holding,
         worth = worth,
@@ -216,7 +219,8 @@ fun loanOutlook(
         monthsApart = followed?.monthsApart ?: 1,
         printedAhead = printed.count { it.day > today },
         isPlanEstimate = schedule?.plan?.isCalculated == true || isLinked,
-        passed = schedule?.passedUntil(today, worth).orEmpty(),
+        passed = paid,
+        hasUnknownPast = schedule == null || schedule.lacksSome(paid, today),
         interestThisYear = followed?.interestInYear(today),
         hasSchedule = followed != null,
         stopsWith = stopsWith,
@@ -237,6 +241,13 @@ private fun LoanSchedule.passedUntil(today: LocalDate, worth: Worth): List<Split
     // By what's owed before each, so they're split before any is left out.
     return payments.zip(principalsOf(plan.opening, payments), ::SplitPayment)
         .filter { it.payment in followed }
+}
+
+/** Whether it was left, or stopped, while there were more payments up to [today] than [paid]. */
+private fun LoanSchedule.lacksSome(paid: List<SplitPayment>, today: LocalDate): Boolean {
+    val last = payments.lastOrNull() ?: return true
+    return payments.count { it.day <= today } > paid.size ||
+        (isCutShort && last.day.plusMonths(monthsApart.toLong()) <= today)
 }
 
 /**

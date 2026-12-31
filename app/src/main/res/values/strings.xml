@@ -972,7 +972,7 @@
     <string name="finance_payments_other">Fees, insurance or linkage</string>
     <string name="finance_payments_estimate">Estimate</string>
     <string name="finance_payments_by_schedule">Past payments are by the loan\'s schedule. The app doesn\'t check that they were paid.</string>
-    <string name="finance_payments_past_unknown">Past payments are known only for a loan whose payment schedule was added.</string>
+    <string name="finance_payments_past_unknown">Some past payments aren\'t here. They\'re known only from a loan\'s payment schedule, and only while the loan goes by it.</string>
     <string name="finance_payments_by_payslips">By the payslips you imported. The app doesn\'t check that the money reached the fund.</string>
     <string name="finance_payments_converted">Other currencies are counted by today\'s exchange rate.</string>
     <string name="finance_payments_part" translatable="false">%1$s: %2$s</string>

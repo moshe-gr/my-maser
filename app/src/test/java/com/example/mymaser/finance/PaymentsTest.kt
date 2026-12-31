@@ -27,6 +27,7 @@ import com.example.mymaser.finance.domain.TxnPeriod
 import com.example.mymaser.finance.domain.equalPayments
 import com.example.mymaser.finance.domain.filterPayments
 import com.example.mymaser.finance.domain.groupPayments
+import com.example.mymaser.finance.domain.loanOutlooks
 import com.example.mymaser.finance.domain.paymentsOf
 import com.example.mymaser.finance.domain.searchable
 import com.example.mymaser.finance.domain.totalsOf
@@ -50,25 +51,28 @@ class PaymentsTest {
             .map { it.copy(holdingId = 1) }
     )
 
+    private fun plans(
+        schedule: LoanSchedule?,
+        vararg balances: BalancePoint,
+        terms: LoanTerms? = null
+    ) = Plans(
+        worth = worthOf(
+            emptyList(),
+            emptyList(),
+            listOf(Holding(1, HoldingKind.Mortgage, "Track", "ILS")),
+            balances.toList(),
+            TODAY,
+            listOfNotNull(schedule)
+        ),
+        loanTerms = listOfNotNull(terms),
+        schedules = listOfNotNull(schedule)
+    )
+
     private fun loan(
         schedule: LoanSchedule?,
         vararg balances: BalancePoint,
         terms: LoanTerms? = null
-    ): List<Payment> = paymentsOf(
-        Plans(
-            worth = worthOf(
-                emptyList(),
-                emptyList(),
-                listOf(Holding(1, HoldingKind.Mortgage, "Track", "ILS")),
-                balances.toList(),
-                TODAY,
-                listOfNotNull(schedule)
-            ),
-            loanTerms = listOfNotNull(terms),
-            schedules = listOfNotNull(schedule)
-        ),
-        TODAY
-    )
+    ): List<Payment> = paymentsOf(plans(schedule, *balances, terms = terms), TODAY)
 
     private fun LoanSchedule.asOf(day: LocalDate) = BalancePoint(1, day, balanceOn(day))
 
@@ -171,6 +175,22 @@ class PaymentsTest {
         // Three were due since that balance, and they aren't known to have been paid.
         assertEquals(LocalDate.of(2027, 1, 1), all.first().day)
         assertTrue(loan(null, old).isEmpty())
+    }
+
+    @Test
+    fun `it's known when some past payments are missing`() {
+        fun isMissing(schedule: LoanSchedule?, balance: BalancePoint) =
+            loanOutlooks(plans(schedule, balance), TODAY).single().hasUnknownPast
+        val whole = schedule()
+        assertFalse(isMissing(whole, whole.asOf(TODAY)))
+        assertTrue(isMissing(null, whole.asOf(TODAY)))
+        // Left in June, and stopping in October or only this month.
+        val june = LocalDate.of(2026, 6, 20)
+        assertTrue(isMissing(whole, BalancePoint(1, june, 5_000_000)))
+        val stopped = whole.copy(payments = whole.payments.take(10))
+        assertTrue(isMissing(stopped, stopped.asOf(june)))
+        val lately = whole.copy(payments = whole.payments.take(12))
+        assertFalse(isMissing(lately, lately.asOf(june)))
     }
 
     @Test

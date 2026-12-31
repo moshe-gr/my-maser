@@ -6,8 +6,6 @@ import com.example.mymaser.finance.domain.PaymentKind
 import com.example.mymaser.finance.domain.TxnOrder
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private val TODAY = LocalDate.of(2026, 12, 15)
@@ -60,9 +58,9 @@ class PaymentRowsTest {
     @Test
     fun `each says it's an estimate only among ones that aren't`() {
         fun List<Payment>.says() = rowsOf(this, PaymentFilter())
-            .filterIsInstance<PaymentRow.One>().any { it.saysEstimate }
+            .filterIsInstance<PaymentRow.One>().map { it.saysEstimate }
         val estimates = payments("2027-01-01", isEstimate = true)
-        assertFalse(estimates.says())
-        assertTrue((payments("2026-01-01") + estimates).says())
+        assertEquals(listOf(false), estimates.says())
+        assertEquals(listOf(true, true), (payments("2026-01-01") + estimates).says())
     }
 }

@@ -234,18 +234,20 @@ internal fun PeriodPart(
     }
     if (period.kind != PeriodKind.Days) return
     val today = rememberToday()
+    // What was chosen may be later, as when the loan it was for is gone since.
+    val last = maxOf(until, period.from ?: until)
     DayRow(
         period.from,
         stringResource(R.string.finance_filter_day_from),
         from = FIRST_DAY,
-        until = period.until ?: until,
+        until = period.until ?: last,
         start = minOf(period.until ?: today, today)
     ) { onChange(period.copy(from = it)) }
     DayRow(
         period.until,
         stringResource(R.string.finance_filter_day_until),
         from = period.from ?: FIRST_DAY,
-        until = until,
+        until = last,
         start = maxOf(period.from ?: today, today)
     ) { onChange(period.copy(until = it)) }
 }

@@ -36,8 +36,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
-import com.example.mymaser.finance.domain.LoanOutlook
-import com.example.mymaser.finance.domain.LoanSchedule
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.PaymentFilter
@@ -338,7 +336,7 @@ private fun PaymentNotes(
     val schedules = remember(plans, of) { plans.schedules.filter { of.holds(it.plan.holdingId) } }
     val texts = buildList {
         if (found.any { !it.isAhead }) add(stringResource(R.string.finance_payments_by_schedule))
-        if (time != PaymentTime.Ahead && loans.any { loan -> loan.lacksSchedule(schedules) }) {
+        if (time != PaymentTime.Ahead && loans.any { it.hasUnknownPast }) {
             add(stringResource(R.string.finance_payments_past_unknown))
         }
         if (found.any { it.isEstimate }) add(stringResource(R.string.finance_loan_estimate))
@@ -360,9 +358,6 @@ private fun PaymentNotes(
     }
     texts.forEach { Note(it) }
 }
-
-private fun LoanOutlook.lacksSchedule(schedules: List<LoanSchedule>): Boolean =
-    schedules.none { it.plan.holdingId == holding.id }
 
 /** The month or year, with what it comes to. */
 @Composable
