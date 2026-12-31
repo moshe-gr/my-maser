@@ -180,6 +180,59 @@ class BotReviewsTest {
         )
     }
 
+    /** Of one employer, in months of 2026. */
+    private fun slips(owner: String?, vararg months: Int) = months.map {
+        val [payslip, deposits] = payslip(LocalDate.of(2026, it, 1))
+        PayslipWithDeposits(payslip.copy(owner = owner), deposits)
+    }
+
+    private fun missingMonths(vararg payslips: List<PayslipWithDeposits>) =
+        missingPayslips(payslips.toList().flatten(), LocalDate.of(2026, 10, 20))
+            .map { it.from.monthValue to it.to.monthValue }
+
+    @Test
+    fun `a payslip that's there isn't missing because of whose it is`() {
+        val none = emptyList<Pair<Int, Int>>()
+        // Only one of them was said to be Dana's.
+        assertEquals(none, missingMonths(slips(null, 1, 2, 3, 4, 5, 6, 7, 9), slips("Dana", 8)))
+        assertEquals(none, missingMonths(slips(null, 6, 7, 8), slips("Dana", 9)))
+        assertEquals(none, missingMonths(slips(null, 7, 8, 9), slips("Dana", 6)))
+        // The two of September weren't said to be anyone's yet.
+        val two = slips("Dana", 6, 7, 8) + slips("Avi", 6, 7, 8)
+        assertEquals(none, missingMonths(two, slips(null, 9, 9)))
+        // Nobody's was one of theirs each time.
+        assertEquals(
+            none,
+            missingMonths(slips("Dana", 6, 7, 9), slips("Avi", 7, 8), slips(null, 6, 8, 9))
+        )
+    }
+
+    @Test
+    fun `a payslip that one of two people lacks is missing`() {
+        val september = listOf(9 to 9)
+        val two = slips("Dana", 6, 7, 8) + slips("Avi", 6, 7, 8)
+        assertEquals(september, missingMonths(two))
+        assertEquals(september, missingMonths(two, slips(null, 9)))
+        assertEquals(september, missingMonths(two, slips("Avi", 9)))
+        // Another one's pay that was never said whose it is.
+        assertEquals(
+            listOf(8 to 8),
+            missingMonths(slips("Dana", 6, 7, 8, 9), slips(null, 6, 7, 9))
+        )
+        assertEquals(
+            listOf(8 to 8),
+            missingMonths(slips("Dana", 6, 7, 9), slips(null, 6, 7, 8, 9))
+        )
+        // One who works elsewhere by now isn't waited for.
+        val former = slips("Avi", 6) + payslip(LocalDate.of(2026, 9, 1), "Other").let {
+            it.copy(payslip = it.payslip.copy(owner = "Avi"))
+        }
+        assertEquals(
+            emptyList<Pair<Int, Int>>(),
+            missingMonths(slips("Dana", 6, 7, 8), former, slips(null, 9))
+        )
+    }
+
     @Test
     fun `an account is asked about a month after its last statement`() {
         val account = Account(1, StatementKind.Bank, "Bank", "1234", "ILS")

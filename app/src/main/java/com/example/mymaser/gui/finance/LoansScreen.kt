@@ -70,7 +70,7 @@ internal fun LoansScreen(
     onAdd: (Holding, BalancePoint, LoanTerms?) -> Unit
 ) {
     var isAdding by rememberSaveable { mutableStateOf(false) }
-    var by by rememberSaveable { mutableStateOf<DivideBy?>(null) }
+    var chosen by rememberSaveable { mutableStateOf<DivideBy?>(null) }
     var order by rememberSaveable { mutableStateOf(LoanOrder.Amount) }
     val today = rememberToday()
     val loans = remember(plans, today) { loanOutlooks(plans, today) }
@@ -79,6 +79,8 @@ internal fun LoansScreen(
         worthTrend(loans.map { it.worth }, today, money::convert)
             .map { it.copy(total = if (it.total == 0.0) 0.0 else -it.total) }
     }
+    // One that's left alone has nothing to choose by.
+    val by = chosen.takeIf { loans.size > 1 }
     ScreenColumn {
         if (loans.isEmpty()) {
             Note(stringResource(R.string.finance_loans_empty))
@@ -89,7 +91,7 @@ internal fun LoansScreen(
             AllPaymentsButton(stringResource(R.string.finance_payments_all), onOpenPayments)
         }
         if (loans.size > 1) {
-            DivideRow(LOANS_BY, by, { by = it }) {
+            DivideRow(LOANS_BY, by, { chosen = it }) {
                 val names = LoanOrder.entries.associateWith { stringResource(it.labelRes()) }
                 OrderChip(names, order) { order = it }
             }

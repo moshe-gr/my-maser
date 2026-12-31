@@ -77,6 +77,31 @@ fun Plans.besides(holding: Holding): List<Holding> {
     }
 }
 
+/**
+ * What to store of [holding] by what the user left in its form as [typed], and of the other tracks
+ * if it's [isOfAll], each by its id. What wasn't changed isn't the user's word, so a later paper may
+ * still tell it. But a person is never told by a paper, so tracks that have none get this one's.
+ */
+fun Plans.aboutChanges(
+    holding: Holding,
+    typed: HoldingAbout,
+    isOfAll: Boolean
+): Map<Long, HoldingAbout> {
+    fun changed(to: String?, from: String?) =
+        to.orEmpty().trim().takeIf { it != from.orEmpty().trim() }
+    val about = HoldingAbout(
+        changed(typed.owner, holding.owner),
+        changed(typed.institution, holding.institution),
+        changed(typed.partOf, holding.partOf)
+    )
+    val others = if (isOfAll) besides(holding) else emptyList()
+    val ofOthers = others.associate { other ->
+        val lacking = holding.owner.takeIf { other.owner == null }
+        other.id to about.copy(owner = about.owner ?: lacking)
+    }
+    return (ofOthers + (holding.id to about)).filterValues { it != HoldingAbout() }
+}
+
 /** Between the bank and the loan in a name that an import gave. */
 private const val AFTER_INSTITUTION = " · "
 

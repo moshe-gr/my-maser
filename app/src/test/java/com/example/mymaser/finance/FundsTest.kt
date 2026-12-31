@@ -104,17 +104,34 @@ class FundsTest {
     }
 
     @Test
+    fun `a name that only says what kind of fund it is tells nothing`() {
+        val funds = arrayOf(fund(1, "פנסיה", "מגדל"), fund(2, "קרן ותיקה", "מנורה"))
+        assertNull(fundOf(slip("הראל פנסיה"), *funds))
+        assertEquals(1L, fundOf(slip("מגדל פנסיה"), *funds))
+        assertNull(fundOf(slip("Gamma Pension Fund"), fund(1, "Pension fund"), fund(2, "Beta")))
+    }
+
+    @Test
+    fun `the user's word on one person's deposits isn't of another's`() {
+        val funds = arrayOf(fund(1, "One"), fund(2, "Two"))
+        val nobodys = slip()
+        val avis = slip(owner = "Avi")
+        val links = listOf(nobodys.source.linkedTo(2))
+        assertEquals(2L, fundOf(nobodys, *funds, others = listOf(avis), links = links))
+        assertNull(fundOf(avis, *funds, others = listOf(nobodys), links = links))
+    }
+
+    @Test
     fun `the user's word goes before a name`() {
         val funds = arrayOf(fund(1, "Alpha"), fund(2, "Beta"))
         val slip = slip("Alpha")
         assertEquals(2L, fundOf(slip, *funds, links = listOf(slip.source.linkedTo(2))))
         assertNull(fundOf(slip, *funds, links = listOf(slip.source.linkedTo(null))))
-        // It was said before it was said whose the pay is.
         val owned = slip("Alpha", owner = "Dana")
-        assertEquals(2L, fundOf(owned, *funds, links = listOf(slip.source.linkedTo(2))))
+        assertEquals(2L, fundOf(owned, *funds, links = listOf(owned.source.linkedTo(2))))
         // Of a fund that turned out to be another person's.
         val other = arrayOf(funds[0], funds[1].copy(owner = "Avi"))
-        assertEquals(1L, fundOf(owned, *other, links = listOf(slip.source.linkedTo(2))))
+        assertEquals(1L, fundOf(owned, *other, links = listOf(owned.source.linkedTo(2))))
     }
 
     @Test

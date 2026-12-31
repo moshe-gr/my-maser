@@ -12,11 +12,13 @@ import com.example.mymaser.finance.data.PayDeposit
 import com.example.mymaser.finance.data.Payslip
 import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.domain.DivideBy
+import com.example.mymaser.finance.domain.HoldingAbout
 import com.example.mymaser.finance.domain.LoanOrder
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.PayYear
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.SavingOrder
+import com.example.mymaser.finance.domain.aboutChanges
 import com.example.mymaser.finance.domain.alikeOf
 import com.example.mymaser.finance.domain.besides
 import com.example.mymaser.finance.domain.depositsByEmployer
@@ -204,6 +206,59 @@ class GroupingTest {
         )
         assertEquals(listOf(2L), plans.besides(track).map { it.id })
         assertTrue(plans.besides(loan(5)).isEmpty())
+    }
+
+    /** What saving the form of [holding] stores, with its fields as they were but for the change. */
+    private fun Plans.saved(
+        holding: Holding,
+        isOfAll: Boolean = true,
+        change: (HoldingAbout) -> HoldingAbout = { it }
+    ) = aboutChanges(
+        holding,
+        change(
+            HoldingAbout(
+                holding.owner.orEmpty(),
+                holding.institution.orEmpty(),
+                holding.partOf.orEmpty()
+            )
+        ),
+        isOfAll
+    )
+
+    @Test
+    fun `only what was changed in the form is the user's word`() {
+        val track = loan(1, "Dana", "Leumi", "Home")
+        val plans = plans(track, loan(2, "Dana", "Leumi", "Home"))
+        assertEquals(emptyMap<Long, HoldingAbout>(), plans.saved(track))
+        // A space isn't a change, and what's cleared is none.
+        assertEquals(
+            mapOf(1L to HoldingAbout(institution = "")),
+            plans.saved(track, isOfAll = false) { it.copy(owner = " Dana ", institution = " ") }
+        )
+        assertEquals(
+            listOf(1L, 2L).associateWith { HoldingAbout(owner = "Avi", partOf = "Flat") },
+            plans.saved(track) { it.copy(owner = "Avi", partOf = "Flat") }
+        )
+    }
+
+    @Test
+    fun `a person who wasn't changed goes only to tracks that have none`() {
+        val track = loan(1, "Dana", "Leumi", "Home")
+        val avis = loan(2, "Avi", "Leumi", "Home")
+        val nobodys = loan(3, bank = "Leumi", partOf = "Home")
+        val plans = plans(track, avis, nobodys)
+        assertEquals(
+            mapOf(
+                1L to HoldingAbout(institution = "Other"),
+                2L to HoldingAbout(institution = "Other"),
+                3L to HoldingAbout(owner = "Dana", institution = "Other")
+            ),
+            plans.saved(track) { it.copy(institution = "Other") }
+        )
+        assertEquals(mapOf(3L to HoldingAbout(owner = "Dana")), plans.saved(track))
+        assertEquals(emptyMap<Long, HoldingAbout>(), plans.saved(track, isOfAll = false))
+        // One without a person doesn't take the others' from them.
+        assertEquals(emptyMap<Long, HoldingAbout>(), plans.saved(nobodys))
     }
 
     @Test

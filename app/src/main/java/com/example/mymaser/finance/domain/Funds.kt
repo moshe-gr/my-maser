@@ -29,6 +29,34 @@ data class DepositSource(
     fun linkedTo(holdingId: Long?) = FundLink(kind, fund, employer, owner, holdingId)
 }
 
+/** What each payslip's deposits are of, by its id, as links to nothing. */
+private fun linksToNone(payslips: List<PayslipWithDeposits>): Map<Long, Set<FundLink>> =
+    payslips.associate { [payslip, deposits] ->
+        payslip.id to deposits.map { DepositSource(payslip, it).linkedTo(null) }.toSet()
+    }
+
+/**
+ * These once the payslips aren't of the same people as [before]. What the user said of deposits
+ * goes with them when they're all another person's now. When some of them stay, it's of those, as
+ * the user tells two people apart. And it doesn't replace what was said of that person's already.
+ */
+fun List<FundLink>.following(
+    before: List<PayslipWithDeposits>,
+    after: List<PayslipWithDeposits>
+): List<FundLink> {
+    val had = linksToNone(before)
+    val have = linksToNone(after)
+    val left = have.values.flatten().toSet()
+    val said = map { it.copy(holdingId = null) }.toMutableSet()
+    return map { link ->
+        val old = link.copy(holdingId = null)
+        if (old in left) return@map link
+        val now = had.filterValues { old in it }.keys.flatMap { have[it].orEmpty() }
+            .filter { it.copy(owner = old.owner) == old }.distinct().singleOrNull()
+        if (now != null && said.add(now)) now.copy(holdingId = link.holdingId) else link
+    }
+}
+
 /** Or a name of a letter or two would be in many others. */
 private const val MIN_NAME = 3
 
@@ -56,12 +84,7 @@ private fun fundOf(
     funds: List<Holding>,
     links: List<FundLink>
 ): Long? {
-    fun linkOf(owner: String) = links.firstOrNull {
-        it.kind == source.kind && it.fund == source.fund && it.employer == source.employer &&
-            it.owner == owner
-    }
-    // It may have been said before it was said whose they are.
-    val link = linkOf(source.owner) ?: linkOf("")
+    val link = links.firstOrNull { it.copy(holdingId = null) == source.linkedTo(null) }
     if (link != null) {
         if (link.holdingId == null) return null
         funds.firstOrNull { it.id == link.holdingId }?.let { return it.id }
@@ -82,11 +105,17 @@ private fun Holding.mayHold(source: DepositSource): Boolean =
     kind.deposits == source.kind && currency == source.currency &&
         (owner == null || source.owner.isEmpty() || labelKey(owner) == source.owner)
 
+/** Words of any fund's name, which don't tell one from another. */
+private val KIND_WORDS = setOf(
+    "pension", "study", "savings", "fund", "פנסיה", "השתלמות", "גמל", "קרן", "קופה", "קופת", "קהש"
+)
+
 private fun Holding.isCalled(fund: String): Boolean {
     if (fund.length < MIN_NAME) return false
     val own = labelKey(name)
+    val isOwnTelling = own.length >= MIN_NAME && !KIND_WORDS.containsAll(own.split(' '))
     val company = labelKey(institution.orEmpty())
-    return fund in own || (own.length >= MIN_NAME && own in fund) ||
+    return fund in own || (isOwnTelling && own in fund) ||
         (company.length >= MIN_NAME && company in fund)
 }
 

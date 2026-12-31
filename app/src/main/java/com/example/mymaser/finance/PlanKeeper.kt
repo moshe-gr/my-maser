@@ -16,6 +16,7 @@ import com.example.mymaser.finance.domain.HoldingAbout
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.described
+import com.example.mymaser.finance.domain.following
 import com.example.mymaser.finance.domain.loanSchedules
 import com.example.mymaser.finance.domain.withDeposits
 import com.example.mymaser.finance.domain.withOwners
@@ -141,18 +142,34 @@ class PlanKeeper internal constructor(
             )
         }
 
-    /** Of all with these [ids], as of the tracks of one mortgage. */
-    fun describeHoldings(ids: Set<Long>, about: HoldingAbout) =
-        change { it.describeHoldings(ids, about.owner, about.institution, about.partOf) }
+    /** By the ids of the holdings; see `aboutChanges`. */
+    fun describeHoldings(changes: Map<Long, HoldingAbout>) = change { dao ->
+        changes.forEach { [id, about] ->
+            dao.describeHoldings(setOf(id), about.owner, about.institution, about.partOf)
+        }
+    }
 
     fun linkFund(link: FundLink) = change { it.saveFundLinks(listOf(link)) }
+
+    /** For a change that may leave payslips with another person: [FundLink]s go by that too. */
+    private fun changePay(work: suspend (FinanceDao) -> Unit) = change { dao ->
+        suspend fun shown() = withDeposits(withOwners(dao.payslips()), dao.payDeposits())
+        val before = shown()
+        work(dao)
+        val links = dao.fundLinks()
+        val followed = links.following(before, shown())
+        if (followed != links) {
+            dao.deleteFundLinks()
+            dao.saveFundLinks(followed)
+        }
+    }
 
     /**
      * Whose the pay of [payslip] is, and [others] too unless it's [onlyThis]: then it's kept whose
      * those are, or they'd be taken for the same person's. An empty [owner] is nobody.
      */
     fun setPayslipOwner(payslip: Payslip, owner: String, others: Set<Long>, onlyThis: Boolean) =
-        change {
+        changePay {
             it.setPayslipOwner(others, if (onlyThis) payslip.owner.orEmpty() else owner)
             it.setPayslipOwner(setOf(payslip.id), owner)
         }
@@ -163,12 +180,12 @@ class PlanKeeper internal constructor(
     fun deleteHolding(holding: Holding) = change { it.deleteHolding(holding.id) }
 
     /** Does nothing when it was deleted since. */
-    fun changePayslip(id: Long, changed: PayslipWithDeposits) = change {
+    fun changePayslip(id: Long, changed: PayslipWithDeposits) = changePay {
         // Whether the data is still the same is checked for any change before it's made.
         it.savePayslip(changed.payslip, changed.deposits, replaces = id, 0) { 0 }
     }
 
-    fun deletePayslip(id: Long) = change { it.deletePayslip(id) }
+    fun deletePayslip(id: Long) = changePay { it.deletePayslip(id) }
 
     fun setBalance(balance: BalancePoint) = change { it.saveBalances(listOf(balance)) }
 
