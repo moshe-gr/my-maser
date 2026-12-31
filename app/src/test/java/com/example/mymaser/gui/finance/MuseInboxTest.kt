@@ -9,6 +9,7 @@ import com.example.mymaser.document.DocumentFormat
 import com.example.mymaser.finance.BatchState
 import com.example.mymaser.finance.ChangeKeeper
 import com.example.mymaser.finance.FakeFinance
+import com.example.mymaser.finance.ImportSaved
 import com.example.mymaser.finance.LookAt
 import com.example.mymaser.finance.NO_FINANCES
 import com.example.mymaser.finance.StatementImport
@@ -296,16 +297,13 @@ class MuseInboxTest {
         assertEquals(entries.drop(1), muse.items.value!!.map { it.id })
     }
 
-    /** Has [ids] settled only once both windows have begun to save them, by [save]. */
-    private suspend fun saveInBoth(ids: List<String>, save: () -> Unit) {
+    /** Has nothing settled until both windows have had the time to begin what [save] starts. */
+    private suspend fun saveInBoth(save: () -> Unit) {
         val settling = CompletableDeferred<Unit>()
         muse.settling = settling
         save()
         repeat(20) { yield() }
         settling.complete(Unit)
-        awaitNotice { it == Notice.NoLongerWaiting }
-        assertEquals(emptyList<String>(), muse.items.value!!.map { it.id }.filter { it in ids })
-        notices.close(notices.current.value!!)
         muse.settling = null
     }
 
@@ -321,9 +319,15 @@ class MuseInboxTest {
             window.importer.state.first { it is StatementImport.SavingReview }
             window.importer.changeSaving { it.copy(name = "My pension") }
         }
-        saveInBoth(listOf(saving)) {
-            windows.forEach { it.importer.saveSaving(it::importSaved) }
+        val results = windows.map { CompletableDeferred<ImportSaved>() }
+        saveInBoth {
+            windows.zip(results) { window, result ->
+                window.importer.saveSaving { result.complete(it) }
+            }
         }
+        val [saved, refused] = results.map { it.await() }.partition { it is ImportSaved.Done }
+        assertEquals(1, saved.size)
+        assertEquals(listOf(ImportSaved.NoLongerWaiting), refused)
         assertEquals(1, finance.stored.holdings.size)
 
         val entries = muse.add(example("entries-minimal"))
@@ -332,22 +336,26 @@ class MuseInboxTest {
             window.inbox.reviewEntries()
             window.inbox.entriesReview.first { it != null }
         }
-        saveInBoth(listOf(entries)) {
+        saveInBoth {
             windows.forEachIndexed { i, window ->
                 val named =
                     NewEntry("Name $i", 36.0, "USD", isDonation = true, documentName = "Shul")
                 window.inbox.saveEntries(listOf(named))
             }
         }
+        awaitNotice { it == Notice.NoLongerWaiting }
         assertEquals(listOf("Name 0"), records.entries.map { it.name })
         // Nor is a name learned from the one that wasn't saved.
         val names = FakeApp.nameAliasesFlow().first { it.isNotEmpty() }
         assertEquals(listOf("Name 0"), names.values.toList())
 
         finance.restore(KNOWN)
-        val batch = (2..3).map { muse.add(payslip(it)) }
+        (2..3).forEach { muse.add(payslip(it)) }
         windows.forEach { window -> window.inbox.await { it.ready == 2 } }
-        saveInBoth(batch) { windows.forEach { it.inbox.saveReady() } }
+        saveInBoth { windows.forEach { it.inbox.saveReady() } }
+        // Each may save a part of it.
+        windows.forEach { window -> window.inbox.isSaving.first { !it } }
+        assertEquals(emptyList<Any>(), muse.items.value)
         assertEquals(3, finance.stored.payslips.size)
     }
 
