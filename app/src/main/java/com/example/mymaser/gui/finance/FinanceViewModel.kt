@@ -49,14 +49,17 @@ import com.example.mymaser.finance.data.SavedStatement
 import com.example.mymaser.finance.data.ShopRule
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.Txn
+import com.example.mymaser.finance.days
 import com.example.mymaser.finance.domain.AccountSummary
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.DonationNames
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Plans
+import com.example.mymaser.finance.domain.SearchablePayment
 import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
 import com.example.mymaser.finance.domain.mainCurrency
+import com.example.mymaser.finance.domain.paymentsOf
 import com.example.mymaser.finance.domain.ruleKeys
 import com.example.mymaser.finance.domain.searchable
 import com.example.mymaser.finance.domain.shouldSuggestBackup
@@ -243,6 +246,13 @@ class FinanceViewModel internal constructor(
 
     /** Null until read. */
     val plans: StateFlow<Plans?> = planner.plans.flowOn(Dispatchers.Default).whileShown()
+
+    /** Of the loans and into the funds; there may be thousands. */
+    val payments: StateFlow<List<SearchablePayment>?> =
+        combine(money, plans, days()) { money, plans, today ->
+            if (money == null || plans == null) return@combine null
+            money.searchable(paymentsOf(plans, today), today)
+        }.flowOn(Dispatchers.Default).whileShown()
 
     val suggestBackup: StateFlow<Boolean> = combine(
         statements,

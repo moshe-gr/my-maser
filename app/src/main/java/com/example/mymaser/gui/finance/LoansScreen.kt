@@ -56,6 +56,7 @@ internal fun LoansScreen(
     money: Money,
     plans: Plans,
     onOpen: (Long) -> Unit,
+    onOpenPayments: () -> Unit,
     onImport: (List<Uri>) -> Unit,
     onScan: (Uri) -> Unit,
     onAdd: (Holding, BalancePoint, LoanTerms?) -> Unit
@@ -73,6 +74,9 @@ internal fun LoansScreen(
             Note(stringResource(R.string.finance_loans_empty))
         } else {
             LoansSum(total, money.currency)
+        }
+        if (loans.any { it.hasPayments }) {
+            AllPaymentsButton(stringResource(R.string.finance_payments_all), onOpenPayments)
         }
         OWED_KINDS.forEach { kind ->
             LoanGroup(kind, loans.filter { it.holding.kind == kind }, money, today, onOpen)
@@ -255,6 +259,7 @@ private fun LoansPreview() {
             {},
             {},
             {},
+            {},
             { _, _, _ -> }
         )
     }
@@ -263,5 +268,5 @@ private fun LoansPreview() {
 @ScreenPreviews
 @Composable
 private fun NoLoansPreview() {
-    MaserPreview { LoansScreen(sampleMoney, Plans(), {}, {}, {}, { _, _, _ -> }) }
+    MaserPreview { LoansScreen(sampleMoney, Plans(), {}, {}, {}, {}, { _, _, _ -> }) }
 }

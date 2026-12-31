@@ -41,8 +41,16 @@ data class LoanOutlook(
     val hasGap: Boolean,
     /** From one payment to the next. */
     private val monthsApart: Int,
-    /** The day of the next payment is one that a schedule has. */
-    val isNextDated: Boolean,
+    /** How many of [ahead], the first ones, a schedule has: of the others the day isn't known. */
+    private val printedAhead: Int,
+    /** What a schedule worked out here, or one that's bound to change, says is an estimate too. */
+    private val isPlanEstimate: Boolean,
+    /** The payments up to today by its schedule, but for when it wasn't followed. */
+    private val passed: List<SplitPayment>,
+    /** There were others too, or may have been, that no schedule tells of. */
+    val hasUnknownPast: Boolean,
+    /** There may have been others before the first of its schedule, which nothing here tells. */
+    val mayLackStart: Boolean,
     /** Up to today; null when it isn't known for all of the year. */
     val interestThisYear: Long?,
     val hasSchedule: Boolean,
@@ -61,8 +69,14 @@ data class LoanOutlook(
 ) {
     /** Whether [ahead] is all there is to pay, and not only what a part of a schedule has. */
     val isWhole: Boolean get() = isToEnd && !hasGap
+
+    /** Whether [ahead] ends where its schedule does, with some of it still owed. */
+    val stopsShort: Boolean get() = stopsWith != null && !isToEnd
     val isMonthly: Boolean get() = monthsApart == 1
     val next: LoanPayment? get() = ahead.firstOrNull()
+
+    /** The day of the next payment is one that a schedule has. */
+    val isNextDated: Boolean get() = printedAhead > 0
 
     /** What each payment ahead takes off the loan. */
     private val principals: List<Long> = principalsOf(before, ahead)
@@ -77,6 +91,40 @@ data class LoanOutlook(
 
     /** Of what was borrowed. Null when that isn't known, or an index has it owing more. */
     val paidOff: Long? get() = borrowed?.minus(owed)?.takeIf { it >= 0 && borrowed > 0 }
+
+    /** Whether [payments] has any. */
+    val hasPayments: Boolean get() = passed.isNotEmpty() || ahead.isNotEmpty()
+
+    /** All that are known, past and ahead, oldest first. */
+    fun payments(): List<Payment> {
+        val before = passed.map { payment(it, isAhead = false, isPrinted = true) }
+        val after = ahead.zip(principals).mapIndexed { index, [one, principal] ->
+            payment(
+                SplitPayment(one, principal),
+                isAhead = true,
+                isPrinted = index < printedAhead
+            )
+        }
+        return before + after
+    }
+
+    private fun payment(one: SplitPayment, isAhead: Boolean, isPrinted: Boolean) = Payment(
+        kind = PaymentKind.of(holding.kind),
+        holdingId = holding.id,
+        name = holding.name,
+        day = one.payment.day,
+        isDayKnown = isPrinted,
+        isAhead = isAhead,
+        amount = one.payment.payment,
+        currency = holding.currency,
+        parts = mapOf(
+            PaymentPart.Principal to one.principal,
+            PaymentPart.Interest to one.payment.interest,
+            PaymentPart.Other to one.payment.payment - one.principal - one.payment.interest
+        ).filterValues { it > 0 },
+        balance = one.payment.balance,
+        isEstimate = isPlanEstimate || !isPrinted
+    )
 
     /** The payments ahead in each year, so only what's left of this one. */
     fun years(): List<LoanYear> = ahead.zip(principals).groupBy { [one, _] -> one.day.year }
@@ -163,6 +211,8 @@ fun loanOutlook(
     // Printed on a paper, a schedule may begin long after the loan did.
     val lent = schedule?.plan?.takeIf { it.isCalculated }?.opening
     val isLinked = schedule?.plan?.isLinked == true || details?.isLinked == true
+    val paid = schedule?.passedUntil(today, worth).orEmpty()
+    val lacksStart = schedule?.lacksStart(details?.borrowed)
     return LoanOutlook(
         holding = holding,
         worth = worth,
@@ -173,7 +223,11 @@ fun loanOutlook(
         isToEnd = ahead.isNotEmpty() && (!isCutShort || byTerms != null),
         hasGap = followed?.hasGapAfter(today) == true,
         monthsApart = followed?.monthsApart ?: 1,
-        isNextDated = printed.any { it.day > today },
+        printedAhead = printed.count { it.day > today },
+        isPlanEstimate = schedule?.plan?.isCalculated == true || isLinked,
+        passed = paid,
+        hasUnknownPast = schedule == null || schedule.lacksSome(paid, today) || lacksStart == true,
+        mayLackStart = schedule != null && lacksStart == null,
         interestThisYear = followed?.interestInYear(today),
         hasSchedule = followed != null,
         stopsWith = stopsWith,
@@ -184,6 +238,38 @@ fun loanOutlook(
         neverEnds = goesByTerms && terms != null && byTerms == null,
         printedLastDay = details?.lastDay?.takeIf { it > today }
     )
+}
+
+/** A payment, and what of it is taken off the loan. */
+data class SplitPayment(val payment: LoanPayment, val principal: Long)
+
+private fun LoanSchedule.passedUntil(today: LocalDate, worth: Worth): List<SplitPayment> {
+    val followed = followedUntil(today, worth.known).toSet()
+    // By what's owed before each, so they're split before any is left out.
+    return payments.zip(principalsOf(plan.opening, payments), ::SplitPayment)
+        .filter { it.payment in followed }
+}
+
+/** Whether it was left, or stopped, while there were more payments up to [today] than [paid]. */
+private fun LoanSchedule.lacksSome(paid: List<SplitPayment>, today: LocalDate): Boolean {
+    val last = payments.lastOrNull() ?: return true
+    return payments.count { it.day <= today } > paid.size ||
+        (isCutShort && last.day.plusMonths(monthsApart.toLong()) <= today)
+}
+
+/**
+ * Whether payments were made before its first one, as a paper may begin long after the loan did.
+ * Null when what was [borrowed] doesn't tell: an index may have added to it since.
+ */
+private fun LoanSchedule.lacksStart(borrowed: Long?): Boolean? {
+    val first = payments.firstOrNull()?.payment
+    if (plan.isCalculated || first == null) return false
+    return when {
+        borrowed == null -> null
+        isStillOwed(borrowed - plan.opening, first) -> true
+        isStillOwed(plan.opening - borrowed, first) -> null
+        else -> false
+    }
 }
 
 /**

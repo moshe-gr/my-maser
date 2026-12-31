@@ -54,6 +54,7 @@ internal fun SavingsScreen(
     money: Money,
     plans: Plans,
     onOpen: (Long) -> Unit,
+    onOpenDeposits: () -> Unit,
     onAdd: (Holding, BalancePoint, LoanTerms?) -> Unit
 ) {
     var isAdding by rememberSaveable { mutableStateOf(false) }
@@ -101,7 +102,7 @@ internal fun SavingsScreen(
             }
             Note(stringResource(R.string.finance_worth_trend_note))
         }
-        PayslipDeposits(plans, today)
+        PayslipDeposits(plans, today, onOpenDeposits)
         Button(onClick = { isAdding = true }, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.finance_savings_add))
         }
@@ -121,16 +122,21 @@ internal fun SavingsScreen(
 }
 
 @Composable
-private fun PayslipDeposits(plans: Plans, today: LocalDate) {
+private fun PayslipDeposits(plans: Plans, today: LocalDate, onOpenAll: () -> Unit) {
     val deposits = remember(plans.payslips, today) {
         DepositKind.entries.flatMap { kind ->
             depositedInYear(plans.payslips, kind, today).map { Triple(kind, it.key, it.value) }
         }
     }
-    if (deposits.isEmpty()) return
-    SectionHeader(stringResource(R.string.finance_savings_deposits))
-    deposits.forEach { [kind, currency, deposited] -> DepositsCard(kind, deposited, currency) }
-    Note(stringResource(R.string.finance_savings_deposits_note))
+    if (deposits.isNotEmpty()) {
+        SectionHeader(stringResource(R.string.finance_savings_deposits))
+        deposits.forEach { [kind, currency, deposited] -> DepositsCard(kind, deposited, currency) }
+        Note(stringResource(R.string.finance_savings_deposits_note))
+    }
+    // There may be older ones too.
+    if (plans.payslips.any { it.deposits.isNotEmpty() }) {
+        AllPaymentsButton(stringResource(R.string.finance_deposits_all), onOpenAll)
+    }
 }
 
 @Composable
@@ -160,6 +166,7 @@ private fun SavingsPreview() {
                 payslips = samplePayslips
             ),
             {},
+            {},
             { _, _, _ -> }
         )
     }
@@ -168,5 +175,5 @@ private fun SavingsPreview() {
 @ScreenPreviews
 @Composable
 private fun NoSavingsPreview() {
-    MaserPreview { SavingsScreen(sampleMoney, Plans(), {}, { _, _, _ -> }) }
+    MaserPreview { SavingsScreen(sampleMoney, Plans(), {}, {}, { _, _, _ -> }) }
 }

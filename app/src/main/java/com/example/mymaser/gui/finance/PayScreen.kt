@@ -50,7 +50,11 @@ import java.time.YearMonth
 
 /** What the payslips of a year come to: the pay, the taxes, and what went into the funds. */
 @Composable
-internal fun PayScreen(payslips: List<PayslipWithDeposits>, onOpen: (Long) -> Unit) {
+internal fun PayScreen(
+    payslips: List<PayslipWithDeposits>,
+    onOpen: (Long) -> Unit,
+    onOpenDeposits: () -> Unit
+) {
     val years = remember(payslips) { payYears(payslips) }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     ScreenColumn {
@@ -78,6 +82,9 @@ internal fun PayScreen(payslips: List<PayslipWithDeposits>, onOpen: (Long) -> Un
             shown.deposited(kind)?.let { DepositsCard(kind, it, shown.currency) }
         }
         Note(stringResource(R.string.finance_pay_note))
+        if (payslips.any { it.deposits.isNotEmpty() }) {
+            AllPaymentsButton(stringResource(R.string.finance_deposits_all), onOpenDeposits)
+        }
         SectionHeader(stringResource(R.string.finance_pay_months))
         Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             shown.payslips.forEachIndexed { index, one ->
@@ -277,13 +284,13 @@ internal val samplePayslips: List<PayslipWithDeposits> = listOfNotNull(
 @ScreenPreviews
 @Composable
 private fun PayPreview() {
-    MaserPreview { PayScreen(samplePayslips) {} }
+    MaserPreview { PayScreen(samplePayslips, {}, {}) }
 }
 
 @ScreenPreviews
 @Composable
 private fun NoPayPreview() {
-    MaserPreview { PayScreen(emptyList()) {} }
+    MaserPreview { PayScreen(emptyList(), {}, {}) }
 }
 
 @ScreenPreviews

@@ -219,6 +219,12 @@ class FinanceRulesTest {
         assertEquals(listOf(false, true, false, false, false), of(PeriodKind.LastMonth))
         assertEquals(listOf(false, false, true, true, true), of(PeriodKind.ThisYear))
         assertEquals(listOf(false, true, false, false, false), of(PeriodKind.LastYear))
+        assertEquals(listOf(false, false, false, false, true), of(PeriodKind.NextMonth))
+        assertEquals(listOf(false, false, false, false, false), of(PeriodKind.NextYear))
+        assertEquals(
+            listOf(false, true, false, false, false),
+            holds(TxnPeriod(PeriodKind.Year, year = 2026), *days)
+        )
         assertEquals(
             listOf(true, false, false, false, false),
             holds(TxnPeriod(YearMonth.of(2025, 12)), *days)

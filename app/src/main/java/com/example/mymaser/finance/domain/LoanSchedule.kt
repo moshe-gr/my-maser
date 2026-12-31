@@ -115,14 +115,18 @@ data class LoanSchedule(val plan: LoanPlan, val payments: List<LoanPayment>) {
     fun isFollowed(known: List<BalancePoint>): Boolean =
         known.maxByOrNull { it.day }?.let(::agreesWith) ?: true
 
-    /** What the plan says it came to up to [today], but for days when it wasn't followed. */
-    fun pointsUntil(today: LocalDate, known: List<BalancePoint>): List<BalancePoint> {
+    /** Those up to [today], but for days when it wasn't followed. */
+    fun followedUntil(today: LocalDate, known: List<BalancePoint>): List<LoanPayment> {
         val inOrder = known.sortedBy { it.day }
         return payments.filter { payment ->
             payment.day <= today &&
                 inOrder.lastOrNull { it.day <= payment.day }?.let(::agreesWith) != false
-        }.map { BalancePoint(it.holdingId, it.day, it.balance) }
+        }
     }
+
+    /** What the plan says it came to on each of those days. */
+    fun pointsUntil(today: LocalDate, known: List<BalancePoint>): List<BalancePoint> =
+        followedUntil(today, known).map { BalancePoint(it.holdingId, it.day, it.balance) }
 }
 
 fun loanSchedules(plans: List<LoanPlan>, payments: List<LoanPayment>): List<LoanSchedule> {

@@ -145,7 +145,7 @@ private fun AheadRow(label: String, value: String) =
     LabelValueRow(label, value, MaterialTheme.typography.titleMedium.tabular)
 
 @Composable
-private fun splitText(principal: Long, interest: Long, other: Long, currency: String): String {
+internal fun splitText(principal: Long, interest: Long, other: Long, currency: String): String {
     val [off, paid, rest] = listOf(principal, interest, other).map { formatMinor(it, currency) }
     return if (other > 0) {
         stringResource(R.string.finance_loan_split_other, off, paid, rest)

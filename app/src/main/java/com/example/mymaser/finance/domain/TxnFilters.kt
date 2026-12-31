@@ -7,16 +7,29 @@ import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.abs
 
-enum class PeriodKind { All, ThisMonth, LastMonth, ThisYear, LastYear, Month, Days }
+enum class PeriodKind {
+    All,
+    ThisMonth,
+    LastMonth,
+    NextMonth,
+    ThisYear,
+    LastYear,
+    NextYear,
+    Month,
+    Year,
+    Days
+}
 
-/** When to show transactions of, by the day they count on. */
+/** When to show transactions or payments of, by the day they count on. */
 data class TxnPeriod(
     val kind: PeriodKind = PeriodKind.All,
     /** Of [PeriodKind.Month]. */
     val month: YearMonth? = null,
     /** Of [PeriodKind.Days], either of which may be open. */
     val from: LocalDate? = null,
-    val until: LocalDate? = null
+    val until: LocalDate? = null,
+    /** Of [PeriodKind.Year]. */
+    val year: Int? = null
 ) {
     constructor(month: YearMonth) : this(PeriodKind.Month, month)
 
@@ -24,9 +37,12 @@ data class TxnPeriod(
         PeriodKind.All -> true
         PeriodKind.ThisMonth -> YearMonth.from(day) == YearMonth.from(today)
         PeriodKind.LastMonth -> YearMonth.from(day) == YearMonth.from(today).minusMonths(1)
+        PeriodKind.NextMonth -> YearMonth.from(day) == YearMonth.from(today).plusMonths(1)
         PeriodKind.ThisYear -> day.year == today.year
         PeriodKind.LastYear -> day.year == today.year - 1
+        PeriodKind.NextYear -> day.year == today.year + 1
         PeriodKind.Month -> month == null || YearMonth.from(day) == month
+        PeriodKind.Year -> year == null || day.year == year
         PeriodKind.Days -> from?.isAfter(day) != true && until?.isBefore(day) != true
     }
 }
@@ -97,15 +113,22 @@ class SearchableTxn(
     val txn: Txn get() = sorted.txn
     private val texts = listOf(txn.description, txn.details, txn.note, txn.reference)
         .filter { it.isNotEmpty() }.map(::nameKey)
-    private val amounts = listOfNotNull(txn.amount, txn.originalAmount).distinct().map {
-        BigDecimal.valueOf(abs(it), 2).toPlainString()
-    }
+    private val amounts =
+        listOfNotNull(txn.amount, txn.originalAmount).distinct().map(::searchableAmount)
 
     fun mentions(key: String): Boolean = texts.any { key in it }
 
     /** `40` finds 40.00 and 40.50, and `40.5` finds 40.50. */
     fun isFor(typed: String): Boolean = amounts.any { it.startsWith(typed) }
 }
+
+/** An amount as it's searched by, whichever way it went. */
+internal fun searchableAmount(minor: Long): String =
+    BigDecimal.valueOf(abs(minor), 2).toPlainString()
+
+/** The amount a search is for, or null when it has no digits. */
+internal fun searchedAmount(text: String): String? =
+    text.replace(",", "").trim().takeIf { it.any(Char::isDigit) }
 
 /** All of them, with their amounts in the main currency to compare. */
 fun Money.searchable(): List<SearchableTxn> = sorted.map { SearchableTxn(it, sizeOf(it)) }
@@ -119,7 +142,7 @@ private fun Money.sizeOf(sorted: SortedTxn): Long? =
 /** [txns], which come newest first, that fit [filter]. */
 fun filterTxns(txns: List<SearchableTxn>, filter: TxnFilter, today: LocalDate): List<TxnDay> {
     val key = nameKey(filter.text)
-    val amount = filter.text.replace(",", "").trim().takeIf { it.any(Char::isDigit) }
+    val amount = searchedAmount(filter.text)
     val found = txns.filter { searchable ->
         filter.holds(searchable, today) && (
             key.isEmpty() || searchable.mentions(key) ||

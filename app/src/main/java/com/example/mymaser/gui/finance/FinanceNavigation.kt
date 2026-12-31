@@ -29,6 +29,7 @@ import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.CategoryFlow
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthPart
+import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.missingPayslips
 import com.example.mymaser.finance.domain.missingStatements
@@ -55,8 +56,11 @@ private const val BUDGETS = "finance/budgets"
 private const val GOALS = "finance/goals"
 private const val NET_WORTH = "finance/worth"
 private const val HOLDING = "$NET_WORTH/{$ACCOUNT}"
+private const val LOAN_PAYMENTS = "$HOLDING/payments"
 private const val LOANS = "finance/loans"
+private const val LOANS_PAYMENTS = "$LOANS/payments"
 private const val SAVINGS = "finance/savings"
+private const val DEPOSITS = "$SAVINGS/deposits"
 private const val PAY = "finance/pay"
 private const val PAYSLIP = "$PAY/{$ACCOUNT}"
 private const val INBOX = "finance/inbox"
@@ -72,7 +76,9 @@ internal fun financePageTitle(route: String?): Int? = when (route) {
     GOALS -> R.string.finance_goals
     NET_WORTH, HOLDING -> R.string.finance_net_worth
     LOANS -> R.string.finance_loans
+    LOAN_PAYMENTS, LOANS_PAYMENTS -> R.string.finance_payments_title
     SAVINGS -> R.string.finance_savings
+    DEPOSITS -> R.string.finance_deposits_title
     PAY, PAYSLIP -> R.string.finance_pay_title
     INBOX -> R.string.inbox_title
     ASK -> R.string.inbox_ask
@@ -413,6 +419,7 @@ private fun NavGraphBuilder.planPages(
                 money,
                 plans,
                 onOpen = { navController.openOnce("$NET_WORTH/$it") },
+                onOpenPayments = { navController.openOnce(LOANS_PAYMENTS) },
                 onImport = viewModel::importUris,
                 onScan = viewModel::importScan,
                 onAdd = planner::addHolding
@@ -425,6 +432,7 @@ private fun NavGraphBuilder.planPages(
                 money,
                 plans,
                 onOpen = { navController.openOnce("$NET_WORTH/$it") },
+                onOpenDeposits = { navController.openOnce(DEPOSITS) },
                 onAdd = planner::addHolding
             )
         }
@@ -460,11 +468,45 @@ private fun NavGraphBuilder.planPages(
                         navController.popBackStack(HOLDING, inclusive = true)
                         planner.deleteHolding(holding)
                     }
-                )
+                ),
+                onOpenPayments = { navController.openOnce("$NET_WORTH/${holding.id}/payments") }
             )
         }
     }
+    paymentPages(navController, viewModel)
 }
+
+/** All the payments of one loan, of all loans, and into the funds. */
+private fun NavGraphBuilder.paymentPages(
+    navController: NavHostController,
+    viewModel: FinanceViewModel
+) {
+    composable(
+        LOAN_PAYMENTS,
+        arguments = listOf(navArgument(ACCOUNT) { type = NavType.LongType })
+    ) { entry ->
+        val id = entry.arguments?.getLong(ACCOUNT) ?: return@composable
+        // It's opened from the loan's page, which is all there would be to open.
+        Payments(viewModel, PaymentsOf.Loan(id), onOpen = null)
+    }
+    composable(LOANS_PAYMENTS) {
+        Payments(viewModel, PaymentsOf.Loans) { payment ->
+            payment.holdingId?.let { navController.openOnce("$NET_WORTH/$it") }
+        }
+    }
+    composable(DEPOSITS) {
+        Payments(viewModel, PaymentsOf.Deposits) { payment ->
+            payment.payslipId?.let { navController.openOnce("$PAY/$it") }
+        }
+    }
+}
+
+@Composable
+private fun Payments(viewModel: FinanceViewModel, of: PaymentsOf, onOpen: ((Payment) -> Unit)?) =
+    Planned(viewModel) { money, plans ->
+        val payments by viewModel.payments.collectAsStateWithLifecycle()
+        PaymentsScreen(of, payments, money, plans, onOpen)
+    }
 
 /** The pay of each year, and a payslip of it. */
 private fun NavGraphBuilder.payPages(
@@ -474,7 +516,11 @@ private fun NavGraphBuilder.payPages(
     val planner = viewModel.planner
     composable(PAY) {
         Planned(viewModel) { _, plans ->
-            PayScreen(plans.payslips, onOpen = { navController.openOnce("$PAY/$it") })
+            PayScreen(
+                plans.payslips,
+                onOpen = { navController.openOnce("$PAY/$it") },
+                onOpenDeposits = { navController.openOnce(DEPOSITS) }
+            )
         }
     }
     composable(
