@@ -1,6 +1,8 @@
 package com.example.mymaser.finance
 
 import com.example.mymaser.finance.data.FinanceDao
+import com.example.mymaser.finance.data.FundLink
+import com.example.mymaser.finance.data.SavedBatch
 import com.example.mymaser.finance.data.SavedImport
 import com.example.mymaser.finance.data.SavedLoans
 import com.example.mymaser.finance.data.SavedPayslip
@@ -32,7 +34,9 @@ internal suspend fun FinanceDao.saveShown(
     is StatementImport.PayslipReview -> {
         var saved: SavedPayslip? = null
         changeIf({ true }) {
-            saved = withLinksFollowing { savePayslip(shown, dataVersion) }
+            var moved = emptyList<Pair<FundLink, FundLink>>()
+            saved = withLinksFollowing({ moved = it }) { savePayslip(shown, dataVersion) }
+                ?.copy(movedLinks = moved)
             saved != null
         }
         saved
@@ -84,21 +88,50 @@ private suspend fun FinanceDao.savePayslip(
 
 /** Takes back what [saved] tells of. Returns whether there was anything to. */
 internal suspend fun FinanceDao.takeBack(saved: SavedImport, dataVersion: () -> Int): Boolean =
-    withLinksFollowing { undoImport(saved, dataVersion) }
+    when (saved) {
+        is SavedBatch -> saved.imports.asReversed().count { takeBack(it, dataVersion) } > 0
+
+        is SavedPayslip -> withLinksFollowing {
+            undoPayslip(saved, dataVersion).also { isUndone ->
+                if (isUndone) replaceLinks(fundLinks().putBack(saved.movedLinks))
+            }
+        }
+
+        else -> undoImport(saved, dataVersion)
+    }
+
+/** By the payslips alone it can't be told: these may be of a person who has others there too. */
+private fun List<FundLink>.putBack(moved: List<Pair<FundLink, FundLink>>): List<FundLink> {
+    val said = map { it.copy(holdingId = null) }.toSet()
+    // One that the user changed since stays, and so does what was said since of the one it was.
+    return map { link ->
+        val before = moved.firstOrNull { it.second == link }?.first
+        before?.takeIf { it.copy(holdingId = null) !in said } ?: link
+    }
+}
+
+private suspend fun FinanceDao.replaceLinks(links: List<FundLink>) {
+    deleteFundLinks()
+    saveFundLinks(links)
+}
 
 /**
  * For [work] that may leave payslips with another person: what the user said of their deposits goes
- * by that too. It has to be in one transaction with it.
+ * by that too. It has to be in one transaction with it. [onMoved] gets each that went along, as it was
+ * and as it is now.
  */
-internal suspend fun <T> FinanceDao.withLinksFollowing(work: suspend () -> T): T {
+internal suspend fun <T> FinanceDao.withLinksFollowing(
+    onMoved: (List<Pair<FundLink, FundLink>>) -> Unit = {},
+    work: suspend () -> T
+): T {
     suspend fun shown() = withDeposits(withOwners(payslips()), payDeposits())
     val before = shown()
     val result = work()
     val links = fundLinks()
     val followed = links.following(before, shown())
     if (followed != links) {
-        deleteFundLinks()
-        saveFundLinks(followed)
+        replaceLinks(followed)
+        onMoved(links.zip(followed).filter { [was, now] -> was != now })
     }
     return result
 }

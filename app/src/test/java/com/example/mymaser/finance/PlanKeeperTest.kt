@@ -11,6 +11,8 @@ import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.LoanUpdate
 import com.example.mymaser.finance.data.PayDeposit
 import com.example.mymaser.finance.data.Payslip
+import com.example.mymaser.finance.data.SavedBatch
+import com.example.mymaser.finance.data.SavedImport
 import com.example.mymaser.finance.domain.DepositSource
 import com.example.mymaser.finance.domain.HoldingAbout
 import com.example.mymaser.finance.domain.Money
@@ -171,20 +173,57 @@ class PlanKeeperTest {
         assertEquals(2L, fundsOfPayslips()[3])
     }
 
+    /** The payslip with this [id] again, from another employer. */
+    private fun importAsOther(id: Long): SavedImport = runBlocking {
+        val draft = plans().payslips.first { it.payslip.id == id }.toDraft()
+        val review = StatementImport.PayslipReview(
+            StatementTable(emptyList()),
+            "",
+            draft.copy(employer = "Other"),
+            replaces = id,
+            dataVersion = finance.dataVersion
+        )
+        dao.saveShown(review, LocalDate.now(), finance::dataVersion)!!
+    }
+
+    @Test
+    fun `undoing an import gives the deposits back what was said of them`() {
+        fun fill() = fillPaid(
+            listOf(payslip(1, 8, "Dana"), payslip(2, 9, "Avi"), payslip(3, 10)),
+            link("", 2)
+        )
+        fill()
+        val saved = importAsOther(2)
+        // It's taken for Dana's now, who has another one there as well.
+        assertEquals(listOf(link("dana", 2)), finance.stored.fundLinks)
+        val batch = SavedBatch(listOf(saved), finance.dataVersion)
+        runBlocking { dao.takeBack(batch, finance::dataVersion) }
+        assertEquals(listOf(link("", 2)), finance.stored.fundLinks)
+        // What the user said since stays.
+        fill()
+        val again = importAsOther(2)
+        keeper.linkFund(link("dana", 1))
+        runBlocking { dao.takeBack(again, finance::dataVersion) }
+        assertEquals(listOf(link("dana", 1)), finance.stored.fundLinks)
+    }
+
+    @Test
+    fun `whose a payslip is stays when an import before it is undone`() {
+        listOf("Avi", "").forEach { owner ->
+            fillPaid(listOf(payslip(1, 9, "Dana")))
+            val saved = importAsOther(1)
+            setOwner(1, owner, onlyThis = true)
+            runBlocking { dao.takeBack(saved, finance::dataVersion) }
+            assertEquals(payslip(1, 9, owner), finance.stored.payslips.single())
+        }
+    }
+
     @Test
     fun `what was said of the deposits stays when an import tells another employer`() {
         // The one that nothing was said of is taken for Dana's only by the other.
         fillPaid(listOf(payslip(1, 8), payslip(2, 9, "Dana")), link("dana", 2))
         val before = finance.stored
-        val draft = plans().payslips.first { it.payslip.id == 2L }.toDraft()
-        val review = StatementImport.PayslipReview(
-            StatementTable(emptyList()),
-            "",
-            draft.copy(employer = "Other"),
-            replaces = 2,
-            dataVersion = finance.dataVersion
-        )
-        val saved = runBlocking { dao.saveShown(review, LocalDate.now(), finance::dataVersion)!! }
+        val saved = importAsOther(2)
         assertEquals(mapOf(1L to null, 2L to "Dana"), owners())
         assertEquals(2L, fundsOfPayslips()[1])
         runBlocking { dao.takeBack(saved, finance::dataVersion) }
@@ -227,5 +266,12 @@ class PlanKeeperTest {
         val holding = finance.stored.holdings.single()
         assertEquals(track(1, "Dana").copy(partOf = "Flat"), holding)
         assertEquals(500L, finance.stored.balances.single().amount)
+        // The bank wasn't the import's either, as there was one.
+        fillTracks(track(1, null).copy(institution = "Leumi"))
+        val later = update.copy(holding = track(1, null).copy(institution = "Leumi"))
+        val next = runBlocking { dao.saveLoans(listOf(later), finance.dataVersion, version)!! }
+        keeper.describeHolding(later.holding, HoldingAbout("", "Other", "Home"), emptySet())
+        runBlocking { dao.takeBack(next, version) }
+        assertEquals("Other", finance.stored.holdings.single().institution)
     }
 }

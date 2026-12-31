@@ -95,12 +95,16 @@ data class SavedLoans(
 
 data class PayslipWithDeposits(val payslip: Payslip, val deposits: List<PayDeposit>)
 
-/** [replaced] is the one it took the place of, which had [replacedMore] beside it. */
+/**
+ * [replaced] is the one it took the place of, which had [replacedMore] beside it. [movedLinks] are
+ * those that went along to another person with it, each as it was and as it is since.
+ */
 data class SavedPayslip(
     val id: Long,
     val replaced: PayslipWithDeposits?,
     override val dataVersion: Int,
-    val replacedMore: List<DocumentDetail> = emptyList()
+    val replacedMore: List<DocumentDetail> = emptyList(),
+    val movedLinks: List<Pair<FundLink, FundLink>> = emptyList()
 ) : SavedImport
 
 /** Several saved together, in this order, to be undone together. */
@@ -489,8 +493,15 @@ interface FinanceDao {
         saved.before.forEach { state ->
             val id = state.holding.id
             val now = holding(id) ?: return@forEach
-            // An import never says these two, so they're the user's word, even if said since.
-            updateHolding(state.holding.copy(owner = now.owner, partOf = now.partOf))
+            // An import never says a person or a mortgage, and a bank only where there was none, so
+            // the rest is the user's word, even if said since.
+            updateHolding(
+                state.holding.copy(
+                    owner = now.owner,
+                    institution = state.holding.institution?.let { now.institution },
+                    partOf = now.partOf
+                )
+            )
             deleteBalancesOf(id)
             saveBalances(state.balances)
             deleteLoanTerms(id)
@@ -555,10 +566,12 @@ interface FinanceDao {
 
     @Transaction
     suspend fun undoPayslip(saved: SavedPayslip, dataVersion: () -> Int): Boolean {
-        if (dataVersion() != saved.dataVersion || payslip(saved.id) == null) return false
+        if (dataVersion() != saved.dataVersion) return false
+        val now = payslip(saved.id) ?: return false
         deletePayslip(saved.id)
         saved.replaced?.let {
-            insertPayslip(it.payslip)
+            // Whose it is was kept by the import, so another one is the user's word since.
+            insertPayslip(it.payslip.copy(owner = now.owner))
             insertPayDeposits(it.deposits)
             insertMore(saved.replacedMore)
         }
