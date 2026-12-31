@@ -36,6 +36,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
+import com.example.mymaser.finance.domain.LoanOutlook
+import com.example.mymaser.finance.domain.LoanSchedule
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.PaymentFilter
@@ -230,6 +232,70 @@ internal fun rowsOf(found: List<Payment>, filter: PaymentFilter): List<PaymentRo
     }
 }
 
+/** What has to be said of a list of payments. */
+internal sealed interface PaymentNote {
+    data object ByPayslips : PaymentNote
+
+    data object BySchedule : PaymentNote
+
+    data object PastUnknown : PaymentNote
+
+    /** A loan may have begun before its schedule. */
+    data object StartUnknown : PaymentNote
+
+    data object Estimate : PaymentNote
+
+    data object Gap : PaymentNote
+
+    /** The only loan's payments ahead stop with so much still [owed]. */
+    data class Stops(val owed: Long, val currency: String) : PaymentNote
+
+    /** Those of so many [loans] stop before they're paid off. */
+    data class SomeStop(val loans: Int) : PaymentNote
+
+    data class AheadUnknown(val loans: Int) : PaymentNote
+}
+
+/** What isn't sure of the payments that are [found], and which ones of the page aren't known. */
+internal fun notesOf(
+    of: PaymentsOf,
+    found: List<Payment>,
+    loans: List<LoanOutlook>,
+    schedules: List<LoanSchedule>,
+    time: PaymentTime
+): List<PaymentNote> = buildList {
+    if (of == PaymentsOf.Deposits) {
+        add(PaymentNote.ByPayslips)
+        return@buildList
+    }
+    val own = loans.filter { of.holds(it.holding.id) }
+    if (found.any { !it.isAhead }) add(PaymentNote.BySchedule)
+    // Also of those paid off by now, as what was paid is still in the list.
+    if (time != PaymentTime.Ahead) {
+        if (own.any { it.hasUnknownPast }) {
+            add(PaymentNote.PastUnknown)
+        } else if (own.any { it.mayLackStart }) {
+            add(PaymentNote.StartUnknown)
+        }
+    }
+    if (found.any { it.isEstimate }) add(PaymentNote.Estimate)
+    if (schedules.any { of.holds(it.plan.holdingId) && it.hasGapAfter(LocalDate.MIN) }) {
+        add(PaymentNote.Gap)
+    }
+    if (time != PaymentTime.Past) {
+        val [known, unknown] = own.filter { it.owed > 0 }.partition { it.ahead.isNotEmpty() }
+        val stopping = known.filter { it.stopsShort }
+        if (of is PaymentsOf.Loan) {
+            stopping.firstOrNull()?.let { loan ->
+                loan.stopsWith?.let { add(PaymentNote.Stops(it, loan.holding.currency)) }
+            }
+        } else if (stopping.isNotEmpty()) {
+            add(PaymentNote.SomeStop(stopping.size))
+        }
+        if (unknown.isNotEmpty()) add(PaymentNote.AheadUnknown(unknown.size))
+    }
+}
+
 @Composable
 private fun TimeChoice(time: PaymentTime, onChoose: (PaymentTime) -> Unit) = SegmentedChoice(
     listOf(
@@ -317,7 +383,7 @@ private fun PaymentTotals(
     }
 }
 
-/** What isn't sure of the payments that are shown, and which ones aren't known. */
+/** Says what [notesOf] tells. */
 @Composable
 private fun PaymentNotes(
     of: PaymentsOf,
@@ -326,37 +392,35 @@ private fun PaymentNotes(
     time: PaymentTime,
     today: LocalDate
 ) {
-    if (of == PaymentsOf.Deposits) {
-        Note(stringResource(R.string.finance_payments_by_payslips))
-        return
+    val loans = remember(plans, today) { loanOutlooks(plans, today) }
+    val notes = remember(of, found, loans, plans, time) {
+        notesOf(of, found, loans, plans.schedules, time)
     }
-    val loans = remember(plans, of, today) {
-        loanOutlooks(plans, today).filter { of.holds(it.holding.id) && it.owed > 0 }
-    }
-    val schedules = remember(plans, of) { plans.schedules.filter { of.holds(it.plan.holdingId) } }
-    val texts = buildList {
-        if (found.any { !it.isAhead }) add(stringResource(R.string.finance_payments_by_schedule))
-        if (time != PaymentTime.Ahead && loans.any { it.hasUnknownPast }) {
-            add(stringResource(R.string.finance_payments_past_unknown))
-        }
-        if (found.any { it.isEstimate }) add(stringResource(R.string.finance_loan_estimate))
-        if (schedules.any { it.hasGapAfter(LocalDate.MIN) }) {
-            add(stringResource(R.string.finance_schedule_gap))
-        }
-        if (of is PaymentsOf.Loan && time != PaymentTime.Past) {
-            loans.firstOrNull()?.let { loan ->
-                loan.stopsWith?.takeIf { !loan.isWhole }?.let {
-                    val left = formatMinor(it, loan.holding.currency)
-                    add(stringResource(R.string.finance_schedule_stops, left))
-                }
-            }
-        }
-        val unknown = loans.count { it.ahead.isEmpty() }
-        if (unknown > 0 && time != PaymentTime.Past) {
-            add(pluralStringResource(R.plurals.finance_payments_unknown, unknown, unknown))
-        }
-    }
-    texts.forEach { Note(it) }
+    notes.forEach { Note(it.text()) }
+}
+
+@Composable
+private fun PaymentNote.text(): String = when (this) {
+    PaymentNote.ByPayslips -> stringResource(R.string.finance_payments_by_payslips)
+
+    PaymentNote.BySchedule -> stringResource(R.string.finance_payments_by_schedule)
+
+    PaymentNote.PastUnknown -> stringResource(R.string.finance_payments_past_unknown)
+
+    PaymentNote.StartUnknown -> stringResource(R.string.finance_payments_start_unknown)
+
+    PaymentNote.Estimate -> stringResource(R.string.finance_loan_estimate)
+
+    PaymentNote.Gap -> stringResource(R.string.finance_schedule_gap)
+
+    is PaymentNote.Stops ->
+        stringResource(R.string.finance_schedule_stops, formatMinor(owed, currency))
+
+    is PaymentNote.SomeStop ->
+        pluralStringResource(R.plurals.finance_payments_stop, loans, loans)
+
+    is PaymentNote.AheadUnknown ->
+        pluralStringResource(R.plurals.finance_payments_unknown, loans, loans)
 }
 
 /** The month or year, with what it comes to. */

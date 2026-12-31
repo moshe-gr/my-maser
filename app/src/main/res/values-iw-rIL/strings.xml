@@ -999,6 +999,7 @@
     <string name="finance_payments_estimate">הערכה</string>
     <string name="finance_payments_by_schedule">התשלומים שהיו הם לפי לוח הסילוקין. האפליקציה לא בודקת שהם אכן שולמו.</string>
     <string name="finance_payments_past_unknown">חלק מהתשלומים שהיו לא מופיעים כאן. הם ידועים רק מלוח סילוקין, ורק כל עוד ההלוואה מתנהלת לפיו.</string>
+    <string name="finance_payments_start_unknown">ייתכן שהלוואה התחילה לפני לוח הסילוקין שלה. אם כן, התשלומים שהיו לפניו לא מופיעים כאן.</string>
     <string name="finance_payments_by_payslips">לפי תלושי השכר שייבאת. האפליקציה לא בודקת שהכסף הגיע לקופה.</string>
     <string name="finance_payments_converted">מטבעות אחרים נספרים לפי שער החליפין של היום.</string>
     <string name="finance_loan_review_title">בדוק את ההלוואה</string>
@@ -1283,6 +1284,11 @@
         <item quantity="one">יש הלוואה אחת שהתשלומים הבאים שלה לא ידועים, ולכן הם לא מופיעים כאן.</item>
         <item quantity="two">יש %d הלוואות שהתשלומים הבאים שלהן לא ידועים, ולכן הם לא מופיעים כאן.</item>
         <item quantity="other">יש %d הלוואות שהתשלומים הבאים שלהן לא ידועים, ולכן הם לא מופיעים כאן.</item>
+    </plurals>
+    <plurals name="finance_payments_stop">
+        <item quantity="one">יש הלוואה אחת שלוח הסילוקין שלה נעצר לפני סוף ההלוואה, ולכן התשלומים האחרונים שלה לא מופיעים כאן.</item>
+        <item quantity="two">יש %d הלוואות שלוח הסילוקין שלהן נעצר לפני סוף ההלוואה, ולכן התשלומים האחרונים שלהן לא מופיעים כאן.</item>
+        <item quantity="other">יש %d הלוואות שלוח הסילוקין שלהן נעצר לפני סוף ההלוואה, ולכן התשלומים האחרונים שלהן לא מופיעים כאן.</item>
     </plurals>
     <plurals name="finance_payments_unconverted">
         <item quantity="one">תשלום אחד במטבע אחר לא נספר, כי אין שער חליפין עבורו.</item>

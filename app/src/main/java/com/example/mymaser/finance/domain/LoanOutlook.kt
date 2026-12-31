@@ -49,6 +49,8 @@ data class LoanOutlook(
     private val passed: List<SplitPayment>,
     /** There were others too, or may have been, that no schedule tells of. */
     val hasUnknownPast: Boolean,
+    /** There may have been others before the first of its schedule, which nothing here tells. */
+    val mayLackStart: Boolean,
     /** Up to today; null when it isn't known for all of the year. */
     val interestThisYear: Long?,
     val hasSchedule: Boolean,
@@ -67,6 +69,9 @@ data class LoanOutlook(
 ) {
     /** Whether [ahead] is all there is to pay, and not only what a part of a schedule has. */
     val isWhole: Boolean get() = isToEnd && !hasGap
+
+    /** Whether [ahead] ends where its schedule does, with some of it still owed. */
+    val stopsShort: Boolean get() = stopsWith != null && !isToEnd
     val isMonthly: Boolean get() = monthsApart == 1
     val next: LoanPayment? get() = ahead.firstOrNull()
 
@@ -207,6 +212,7 @@ fun loanOutlook(
     val lent = schedule?.plan?.takeIf { it.isCalculated }?.opening
     val isLinked = schedule?.plan?.isLinked == true || details?.isLinked == true
     val paid = schedule?.passedUntil(today, worth).orEmpty()
+    val lacksStart = schedule?.lacksStart(details?.borrowed)
     return LoanOutlook(
         holding = holding,
         worth = worth,
@@ -220,7 +226,8 @@ fun loanOutlook(
         printedAhead = printed.count { it.day > today },
         isPlanEstimate = schedule?.plan?.isCalculated == true || isLinked,
         passed = paid,
-        hasUnknownPast = schedule == null || schedule.lacksSome(paid, today),
+        hasUnknownPast = schedule == null || schedule.lacksSome(paid, today) || lacksStart == true,
+        mayLackStart = schedule != null && lacksStart == null,
         interestThisYear = followed?.interestInYear(today),
         hasSchedule = followed != null,
         stopsWith = stopsWith,
@@ -248,6 +255,21 @@ private fun LoanSchedule.lacksSome(paid: List<SplitPayment>, today: LocalDate): 
     val last = payments.lastOrNull() ?: return true
     return payments.count { it.day <= today } > paid.size ||
         (isCutShort && last.day.plusMonths(monthsApart.toLong()) <= today)
+}
+
+/**
+ * Whether payments were made before its first one, as a paper may begin long after the loan did.
+ * Null when what was [borrowed] doesn't tell: an index may have added to it since.
+ */
+private fun LoanSchedule.lacksStart(borrowed: Long?): Boolean? {
+    val first = payments.firstOrNull()?.payment
+    if (plan.isCalculated || first == null) return false
+    return when {
+        borrowed == null -> null
+        isStillOwed(borrowed - plan.opening, first) -> true
+        isStillOwed(plan.opening - borrowed, first) -> null
+        else -> false
+    }
 }
 
 /**

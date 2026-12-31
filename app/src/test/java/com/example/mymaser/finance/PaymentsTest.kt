@@ -6,6 +6,7 @@ import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanPayment
 import com.example.mymaser.finance.data.LoanPlan
 import com.example.mymaser.finance.data.LoanTerms
@@ -54,7 +55,8 @@ class PaymentsTest {
     private fun plans(
         schedule: LoanSchedule?,
         vararg balances: BalancePoint,
-        terms: LoanTerms? = null
+        terms: LoanTerms? = null,
+        borrowed: Long? = null
     ) = Plans(
         worth = worthOf(
             emptyList(),
@@ -65,7 +67,8 @@ class PaymentsTest {
             listOfNotNull(schedule)
         ),
         loanTerms = listOfNotNull(terms),
-        schedules = listOfNotNull(schedule)
+        schedules = listOfNotNull(schedule),
+        loanDetails = listOfNotNull(borrowed?.let { LoanDetails(1, it) })
     )
 
     private fun loan(
@@ -191,6 +194,29 @@ class PaymentsTest {
         assertTrue(isMissing(stopped, stopped.asOf(june)))
         val lately = whole.copy(payments = whole.payments.take(12))
         assertFalse(isMissing(lately, lately.asOf(june)))
+    }
+
+    @Test
+    fun `a printed schedule that begins after the loan did lacks its first payments`() {
+        // Imported today, with the first payment only next month.
+        val whole = schedule()
+        val later = LoanSchedule(
+            whole.plan.copy(opening = whole.balanceOn(TODAY)),
+            whole.payments.filter { it.day > TODAY }
+        )
+
+        fun missing(schedule: LoanSchedule, borrowed: Long?) =
+            loanOutlooks(plans(schedule, schedule.asOf(TODAY), borrowed = borrowed), TODAY)
+                .single().let { it.hasUnknownPast to it.mayLackStart }
+        assertEquals(true to false, missing(later, 10_000_000))
+        // It began with what was borrowed, to within some rounding.
+        assertEquals(false to false, missing(whole, 10_000_000))
+        assertEquals(false to false, missing(whole, 10_000_100))
+        // Nothing tells, also when an index has it owing more than was borrowed.
+        assertEquals(false to true, missing(later, null))
+        assertEquals(false to true, missing(later, later.plan.opening - 1_000_000))
+        // One that was worked out is of the whole loan.
+        assertEquals(false to false, missing(schedule(isCalculated = true), null))
     }
 
     @Test

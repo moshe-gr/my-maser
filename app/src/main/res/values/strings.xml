@@ -973,6 +973,7 @@
     <string name="finance_payments_estimate">Estimate</string>
     <string name="finance_payments_by_schedule">Past payments are by the loan\'s schedule. The app doesn\'t check that they were paid.</string>
     <string name="finance_payments_past_unknown">Some past payments aren\'t here. They\'re known only from a loan\'s payment schedule, and only while the loan goes by it.</string>
+    <string name="finance_payments_start_unknown">A loan may have begun before its schedule. If it did, its earlier payments aren\'t here.</string>
     <string name="finance_payments_by_payslips">By the payslips you imported. The app doesn\'t check that the money reached the fund.</string>
     <string name="finance_payments_converted">Other currencies are counted by today\'s exchange rate.</string>
     <string name="finance_payments_part" translatable="false">%1$s: %2$s</string>
@@ -1221,6 +1222,10 @@
     <plurals name="finance_payments_unknown">
         <item quantity="one">%d loan\'s payments ahead aren\'t known, so they aren\'t here.</item>
         <item quantity="other">%d loans\' payments ahead aren\'t known, so they aren\'t here.</item>
+    </plurals>
+    <plurals name="finance_payments_stop">
+        <item quantity="one">%d loan\'s schedule stops before it\'s paid off, so its last payments aren\'t here.</item>
+        <item quantity="other">%d loans\' schedules stop before they\'re paid off, so their last payments aren\'t here.</item>
     </plurals>
     <plurals name="finance_payments_unconverted">
         <item quantity="one">%d payment in another currency isn\'t in the total, as there\'s no exchange rate for it.</item>
