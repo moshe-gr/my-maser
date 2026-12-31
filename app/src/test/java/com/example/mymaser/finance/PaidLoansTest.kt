@@ -31,6 +31,7 @@ import com.example.mymaser.finance.domain.toLookInto
 import com.example.mymaser.finance.domain.worthOf
 import com.example.mymaser.finance.statement.StatementKind
 import java.time.LocalDate
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -120,6 +121,18 @@ class PaidLoansTest {
             schedules = schedules
         )
     }
+
+    /** The loans with these [ids] are the tracks of one mortgage. */
+    private fun Plans.withMortgage(name: String, vararg ids: Long) = copy(
+        worth = worth.map { one ->
+            val holding = one.holding
+            if (holding?.id in ids.toList()) {
+                one.copy(holding = holding?.copy(partOf = name))
+            } else {
+                one
+            }
+        }
+    )
 
     private fun Money.past(plans: Plans): List<Payment> =
         inBank(paymentsOf(plans, TODAY), plans, TODAY).filter { !it.isAhead }
@@ -446,6 +459,225 @@ class PaidLoansTest {
             listOf(Found, null, Missing, Missing),
             signs(line("09-10", 100_000), schedule = schedule)
         )
+    }
+
+    @Test
+    fun `three equal loans that are each paid late are all found`() {
+        val three = plans(
+            listOf("09-10", "09-15", "09-20").mapIndexed { index, day ->
+                schedule(index + 1L, 100_000, from = day)
+            }
+        )
+        val lines = listOf("09-13", "09-18", "09-23", "10-13", "10-18", "10-23")
+        val past = money(lines.map { line(it, 100_000) }).past(three)
+        listOf(1L, 2L, 3L).forEach {
+            assertEquals(listOf(Found, Found), past.signs(it).take(2))
+        }
+    }
+
+    @Test
+    fun `one line that may have paid any of three loans pays none`() {
+        val three = plans(List(3) { schedule(it + 1L, 100_000) })
+        val lines = List(3) { line("09-10", 100_000) } + line("10-10", 100_000)
+        val past = money(lines).past(three)
+        listOf(1L, 2L, 3L).forEach {
+            assertEquals(listOf(Found, null, Missing), past.signs(it).take(3))
+        }
+    }
+
+    @Test
+    fun `which of two equal loans was paid isn't known when a third has the other line`() {
+        val three = plans(
+            listOf(
+                schedule(1, 100_000),
+                schedule(2, 100_000),
+                schedule(3, 100_000, from = "09-14")
+            )
+        )
+        val lines = listOf("09-10", "09-10", "09-14", "10-10", "10-14")
+        val past = money(lines.map { line(it, 100_000) }).past(three)
+        listOf(1L, 2L).forEach { assertEquals(listOf(Found, null), past.signs(it).take(2)) }
+        assertEquals(listOf(Found, Found), past.signs(3).take(2))
+    }
+
+    @Test
+    fun `a line that's for a loan as large as a track leaves the mortgage its own`() {
+        val home = plans(
+            listOf(schedule(1, 100_000), schedule(2, 50_000), schedule(3, 100_000))
+        ).withMortgage("Home", 1, 2)
+
+        fun check(plans: Plans, day: String, amount: Long, sign: BankSign): List<Payment> {
+            val past = money(listOf(line("09-10", 100_000), line(day, amount))).past(plans)
+            listOf(1L, 2L).forEach { assertEquals(sign, past.signs(it).first()) }
+            assertTrue(past.filter { it.holdingId != 3L }.take(2).all { it.inBank!!.isTogether })
+            return past
+        }
+        assertEquals(Found, check(home, "09-11", 150_000, Found).signs(3).first())
+        assertEquals(Found, check(home, "09-10", 151_500, Different).signs(3).first())
+        // It has only terms, or isn't known at all.
+        val tracks = listOf(schedule(1, 100_000), schedule(2, 50_000))
+        val byTerms = plans(
+            tracks,
+            terms = listOf(LoanTerms(3, 100_000, 0)),
+            balances = listOf(BalancePoint(3, TODAY, 1_000_000))
+        ).withMortgage("Home", 1, 2)
+        assertEquals(listOf(Found), check(byTerms, "09-11", 150_000, Found).signs(3))
+        check(plans(tracks, mortgage = "Home"), "09-11", 150_000, Found)
+    }
+
+    @Test
+    fun `tracks that each have a line of their own leave the sum of them to another loan`() {
+        val home = plans(
+            listOf(schedule(1, 100_000), schedule(2, 50_000), schedule(3, 150_000))
+        ).withMortgage("Home", 1, 2)
+        val past = money(
+            listOf(100_000L, 50_000L, 150_000L).map { line("09-10", it) }
+        ).past(home)
+        listOf(1L, 2L, 3L).forEach { assertEquals(Found, past.signs(it).first()) }
+        assertTrue(past.none { it.inBank?.isTogether == true && it.day.monthValue == 9 })
+    }
+
+    @Test
+    fun `when another loan has the line for all the tracks each looks for its own`() {
+        val home = plans(
+            listOf(
+                schedule(1, 100_000),
+                schedule(2, 50_000),
+                schedule(3, 150_000, from = "09-12")
+            )
+        ).withMortgage("Home", 1, 2)
+        val each = listOf(line("09-10", 100_000), line("09-10", 50_000), line("09-12", 150_000))
+        val past = money(each + line("10-10", 100_000) + line("10-12", 150_000)).past(home)
+        assertEquals(listOf(Found, Found), past.signs(1).take(2))
+        assertEquals(listOf(Found, Missing), past.signs(2).take(2))
+        assertEquals(listOf(Found, Found), past.signs(3).take(2))
+        // It's as near to the mortgage, so any of them may have been paid.
+        val near = money(each + line("10-10", 100_000) + line("10-11", 150_000)).past(home)
+        listOf(1L, 2L, 3L).forEach { assertNull(near.signs(it)[1]) }
+    }
+
+    @Test
+    fun `a line for one track isn't a little less than the whole mortgage`() {
+        val tracks = plans(listOf(schedule(1, 100_000), schedule(2, 3_000)), mortgage = "Home")
+        val past = money(
+            listOf(line("09-10", 103_000), line("10-10", 100_000))
+        ).past(tracks)
+        assertEquals(listOf(Found, Found), past.signs(1).take(2))
+        assertEquals(listOf(Found, Missing), past.signs(2).take(2))
+    }
+
+    @Test
+    fun `after a schedule that was cut short the bank tells what was paid`() {
+        val whole = schedule(1, 100_000, from = "06-10")
+        val cut = whole.copy(payments = whole.payments.take(3))
+        val terms = LoanTerms(1, 100_000, 0)
+        val plans = plans(listOf(cut), terms = listOf(terms))
+        val days = listOf("06-10", "07-10", "08-10", "08-14", "09-10", "10-10", "11-10")
+        val lines = days.map { line(it, 100_000) }
+        val past = money(lines).past(plans)
+        assertEquals(listOf(6, 7, 8, 9, 10, 11), past.map { it.day.monthValue })
+        assertEquals(List(3) { false } + List(3) { true }, past.map { it.inBank?.isOnlySource })
+        // They may be of either of two that go by the same terms.
+        val two = plans(
+            listOf(cut),
+            terms = listOf(terms, terms.copy(holdingId = 2)),
+            balances = listOf(BalancePoint(2, TODAY, 1_000_000))
+        )
+        assertTrue(money(lines.drop(4)).past(two).none { it.inBank != null })
+        // While there's more of the schedule ahead, only that tells what's paid.
+        val ahead = whole.copy(payments = whole.payments.take(8))
+        val known = plans(listOf(ahead), terms = listOf(terms))
+        assertTrue(money(lines).past(known).none { it.inBank?.isOnlySource == true })
+        // Paid every three months, it doesn't go on by what the terms say of a month.
+        val seldom = whole.copy(
+            payments = whole.payments.take(3).mapIndexed { index, one ->
+                one.copy(day = LocalDate.of(2026, 1, 10).plusMonths(index * 3L))
+            }
+        )
+        val quarterly = plans(listOf(seldom), terms = listOf(terms))
+        assertTrue(money(lines).past(quarterly).none { it.inBank?.isOnlySource == true })
+    }
+
+    @Test
+    fun `when it isn't known which loans were paid, no line is surely the third's`() {
+        val plans = plans(
+            listOf(schedule(1, 100_000), schedule(2, 100_000)),
+            terms = listOf(LoanTerms(3, 100_000, 0)),
+            balances = listOf(BalancePoint(3, TODAY, 1_000_000))
+        )
+        val past = money(listOf(line("09-10", 100_000), line("09-12", 100_000))).past(plans)
+        assertTrue(past.none { it.inBank != null })
+        assertEquals(emptyList<BankSign?>(), past.signs(3))
+    }
+
+    /** The line that pays [payments] some days before or after it's due. */
+    private fun Random.lineFor(vararg payments: Payment) = line(
+        "${payments.first().day.plusDays(nextLong(-5, 6))}".drop(5),
+        payments.sumOf { it.amount },
+        category = if (nextInt(4) == 0) null else Category.Loans
+    )
+
+    @Test
+    fun `of loans that were all paid within some days none is missing`() {
+        val random = Random(1)
+        repeat(1_000) { round ->
+            val loans = List(random.nextInt(2, 5)) {
+                schedule(it + 1L, 100_000, from = "09-%02d".format(random.nextInt(6, 26)))
+            }
+            val plans = plans(loans)
+            val [first, later] = paymentsOf(plans, TODAY).filter { !it.isAhead }
+                .partition { it.day.monthValue == 9 }
+            val paid = (first + later).map { random.lineFor(it) }
+            val signs = money(paid).past(plans).map { it.inBank?.sign }
+            assertEquals("Round $round", setOf(Found), signs.toSet())
+            // Were they not paid, it would be said.
+            assertTrue(Missing in money(paid.take(first.size)).past(plans).map { it.inBank?.sign })
+        }
+    }
+
+    @Test
+    fun `beside mortgages paid in one line or in several all are found too`() {
+        val random = Random(2)
+
+        fun day() = "09-%02d".format(random.nextInt(6, 26))
+        repeat(1_000) { round ->
+            val [home, flat] = listOf(day(), day())
+            val tracks = listOf(schedule(1, 100_000, home), schedule(2, 50_000, home)) +
+                listOf(schedule(3, 100_000, flat), schedule(4, 50_000, flat))
+            // Each is as much as a track or as a whole mortgage.
+            val loans = List(random.nextInt(4)) {
+                schedule(it + 5L, listOf(50_000L, 100_000L, 150_000L).random(random), day())
+            }
+            val plans = plans(tracks + loans).withMortgage("Home", 1, 2).withMortgage("Flat", 3, 4)
+            val paid = paymentsOf(plans, TODAY).filter { !it.isAhead }
+                .groupBy { it.day to (it.mortgage ?: it.source) }.values.flatMap { all ->
+                    if (random.nextBoolean()) {
+                        listOf(random.lineFor(*all.toTypedArray()))
+                    } else {
+                        all.map { random.lineFor(it) }
+                    }
+                }
+            val signs = money(paid).past(plans).map { it.inBank?.sign }
+            assertEquals("Round $round", setOf(Found), signs.toSet())
+        }
+    }
+
+    @Test
+    fun `what was paid on its day isn't missing because others weren't paid`() {
+        val random = Random(3)
+        repeat(1_000) { round ->
+            // Often of the same day.
+            val loans = List(4) {
+                schedule(it + 1L, 100_000, from = listOf("09-10", "09-12", "09-14").random(random))
+            }
+            val plans = plans(loans)
+            val [paid, unpaid] = paymentsOf(plans, TODAY).filter { !it.isAhead }
+                .partition { it.day.monthValue == 9 || random.nextInt(3) > 0 }
+            val past = money(paid.map { line("${it.day}".drop(5), it.amount) }).past(plans)
+            val missing = past.filter { it.inBank?.sign == Missing }
+                .map { it.holdingId to it.day }
+            assertTrue("Round $round", unpaid.map { it.holdingId to it.day }.containsAll(missing))
+        }
     }
 
     @Test

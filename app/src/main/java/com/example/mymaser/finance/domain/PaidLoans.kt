@@ -50,6 +50,9 @@ private const val QUIET_DAYS = 4L
 /** For how long what's wrong with a payment is worth telling without being asked. */
 private const val MONTHS_TOLD = 3L
 
+/** With so many other mortgages paid about then, it's tried how each may have been paid. */
+private const val MORTGAGES_TRIED = 3
+
 private val LOAN_CATEGORIES = setOf(Category.Loans, Category.Mortgage)
 
 /** Money out of a bank account that may have paid a loan. */
@@ -70,28 +73,28 @@ private class Line(val txn: Txn, category: Category?) {
 private class Due(
     /** The places of its payments in the list of all. */
     val at: List<Int>,
-    payments: List<Payment>
+    private val payments: List<Payment>
 ) {
     val day = payments.first().day
-    val currency = payments.first().currency
+    private val currency = payments.first().currency
     val amount = payments.sumOf { it.amount }
+
+    /** A little less than for all of the tracks, a line may be just for one of them. */
+    fun mayBePaidBy(line: Line) = line.txn.currency == currency && line.isAbout(amount) &&
+        (line.isFor(amount) || payments.none { line.isFor(it.amount) })
 }
 
 private class Fit(val due: Due, val line: Line) {
     val isSame = line.isFor(due.amount)
     val difference = if (isSame) 0 else abs(line.amount - due.amount)
     val days = daysBetween(due.day, line.txn.day)
+
+    /** Of two amounts that are both a little different, the nearer one proves nothing. */
+    fun isAsGoodAs(other: Fit) = !other.isSame || (isSame && days <= other.days)
 }
 
-private val BEST_FIRST = compareBy<Fit>(
-    { !it.isSame },
-    { !it.line.saysLoan },
-    // For another amount, the largest track alone may seem nearer than the whole mortgage.
-    { !it.isSame && it.due.at.size == 1 },
-    { it.difference },
-    { it.days },
-    { -it.due.at.size }
-)
+private val BEST_FIRST =
+    compareBy<Fit>({ !it.isSame }, { !it.line.saysLoan }, { it.difference }, { it.days })
 
 /**
  * [payments], of which the past ones of loans have what the bank's statements tell of them, and
@@ -108,13 +111,15 @@ fun Money.inBank(payments: List<Payment>, plans: Plans, today: LocalDate): List<
     if (lines.isEmpty()) return payments
     val undated = undatedLoans(plans, payments, today)
     val matching = Matching(payments, lines, undated)
-    val unused = lines.filterNot(matching::isUsed)
-    val checked = matching.checked(statements, unused)
-    return (checked + paidByTerms(undated, unused)).sortedBy { it.day }
+    return (matching.checked(statements) + paidByTerms(undated, matching.unused))
+        .sortedBy { it.day }
 }
 
-/** How many of those that may each have one of its [choices] can have one, when none is shared. */
-private fun mostPaid(choices: List<List<Line>>): Int {
+/**
+ * The places of as many as can have one of its [choices] each, when none is shared. Of two that
+ * can't both have one it's the first.
+ */
+private fun mostPaid(choices: List<List<Line>>): List<Int> {
     val takenBy = mutableMapOf<Line, Int>()
 
     /** Those that have a line already may have to go to another one of theirs. */
@@ -123,111 +128,191 @@ private fun mostPaid(choices: List<List<Line>>): Int {
             if (it) takenBy[line] = one
         }
     }
-    return choices.indices.count { find(it, mutableSetOf()) }
+    return choices.indices.filter { find(it, mutableSetOf()) }
 }
 
-/** Finds which of [lines] paid which of [payments], each of them once. */
+/**
+ * Finds which of [lines] paid which of [payments], each of them once: first whether the tracks of
+ * a mortgage were paid together, then a line for as many as can have one, the nearest first, and
+ * last which of these may as well have paid another.
+ */
 private class Matching(
     private val payments: List<Payment>,
     private val lines: List<Line>,
     private val undated: List<UndatedLoan>
 ) {
-    private val found = mutableMapOf<Int, InBank>()
-
-    /** Two loans may have been paid by one line, so nothing can be said of either. */
-    private val unsure = mutableSetOf<Int>()
-    private val used = mutableSetOf<Line>()
+    private val linesOn = lines.groupBy { it.txn.day }
 
     /** In a month of grace there may be nothing to pay. */
     private val past = payments.indices.filter {
         val payment = payments[it]
         payment.kind.isLoan && !payment.isAhead && payment.amount > 0
     }
-
-    init {
-        val linesOn = lines.groupBy { it.txn.day }
-        val fits = dues().flatMap { due ->
-            (-DAYS_APART..DAYS_APART).flatMap { linesOn[due.day.plusDays(it)].orEmpty() }
-                .filter { it.txn.currency == due.currency && it.isAbout(due.amount) }
-                .map { Fit(due, it) }
-        }
-        val ofLine = fits.groupBy { it.line }
-        val ofDue = fits.groupBy { it.due }
-        fits.sortedWith(BEST_FIRST).forEach { fit ->
-            if (!isOpen(fit)) return@forEach
-            // Tracks that are paid together don't contend with their own mortgage.
-            val others = ofLine.getValue(fit.line).filter {
-                isOpen(it) && it.due.at.none(fit.due.at::contains) && it.isSame == fit.isSame
-            }
-            val rivals = others.filter { it.isAsGoodAs(fit) }.map { it.due }
-            // It's exactly what one of those pays, and only about as much as this.
-            if (!fit.isSame && undated.any { it.mayHavePaid(fit.line, isSame = true) }) {
-                return@forEach
-            }
-            val ofUndated = undated.filter { it.mayHavePaid(fit.line, fit.isSame) }
-
-            fun choices(due: Due) = ofDue.getValue(due).filter {
-                isOpen(it) && it.isSame == fit.isSame && it.line.saysLoan == fit.line.saysLoan
-            }.map { it.line }
-            val contending = (rivals + fit.due).map(::choices) + ofUndated.map { loan ->
-                lines.filter {
-                    it !in used && loan.mayHavePaid(it, fit.isSame) &&
-                        daysBetween(it.txn.day, fit.line.txn.day) <= HALF_MONTH
-                }
-            }
-            val ofOthers = others.map { choices(it.due) }
-            val most = mostPaid(ofOthers + listOf(choices(fit.due)))
-            when {
-                mostPaid(contending) < contending.size -> {
-                    (rivals + fit.due).forEach { unsure += it.at }
-                    used += fit.line
-                }
-
-                // Taken by this one, it would leave another without the only line it can have.
-                1 + mostPaid(ofOthers.map { it - fit.line }) >= most -> settle(fit)
-            }
-        }
-    }
-
-    fun isUsed(line: Line) = line in used
-
-    private fun isOpen(fit: Fit) =
-        fit.line !in used && fit.due.at.none { it in found || it in unsure }
-
-    /** Of two amounts that are both a little different, the nearer one proves nothing. */
-    private fun Fit.isAsGoodAs(other: Fit) = !other.isSame || days == other.days
+    private val alone = past.associateWith { Due(listOf(it), listOf(payments[it])) }
 
     /** A mortgage is often paid by one line for all of its tracks. */
-    private fun dues(): List<Due> {
-        val together = past.filter { payments[it].mortgage != null }.groupBy {
-            val payment = payments[it]
-            Triple(labelKey(payment.mortgage.orEmpty()), payment.day, payment.currency)
-        }.values.filter { it.size > 1 }
-        return (together + past.map(::listOf)).map { at -> Due(at, at.map(payments::get)) }
+    private val together = past.filter { payments[it].mortgage != null }.groupBy {
+        val payment = payments[it]
+        Triple(labelKey(payment.mortgage.orEmpty()), payment.day, payment.currency)
+    }.values.filter { it.size > 1 }.map { at -> Due(at, at.map(payments::get)) }
+
+    /** Of each due of a mortgage all of them, as it's paid in one of these ways or the other. */
+    private val waysOf = together.map { tracksOf(it) + it }
+        .flatMap { all -> all.map { it to all } }.toMap()
+
+    private val fitsOf = (together + alone.values).associateWith(::fits)
+    private val fitsWith = fitsOf.values.flatten().groupBy { it.line }
+
+    /** Those that still look for a line: of a mortgage all together, each track, or as yet both. */
+    private val waiting = fitsOf.keys.toMutableSet()
+
+    /** Each line with what it paid, or may have paid. */
+    private val taken = mutableMapOf<Line, Fit>()
+    private val found = mutableMapOf<Int, Fit>()
+
+    /** Two loans may have been paid by one line, so nothing can be said of either. */
+    private val unsure = mutableSetOf<Int>()
+
+    init {
+        val mortgages = together.filter { fitsOf.getValue(it).isNotEmpty() }
+        val [either, whole] = mortgages.partition { all ->
+            all.at.size == mostPaidOf(tracksOf(all), onlySame = isExact(all))
+        }
+        whole.forEach { waiting -= tracksOf(it) }
+        either.forEach { waiting -= if (isRatherSplit(it)) listOf(it) else tracksOf(it) }
+        val bestFirst = fitsOf.values.flatten().sortedWith(BEST_FIRST)
+        bestFirst.forEach(::take)
+        // Another loan has the line that was for all of the tracks.
+        mortgages.filter { it in waiting }.forEach {
+            waiting -= it
+            waiting += tracksOf(it)
+        }
+        bestFirst.forEach(::take)
+        doubt()
     }
 
-    private fun settle(fit: Fit) {
-        val sign = if (fit.isSame) BankSign.Found else BankSign.Different
-        val inBank = InBank(sign, fit.line.txn, isTogether = fit.due.at.size > 1)
-        fit.due.at.forEach { found[it] = inBank }
-        used += fit.line
+    /** The lines that paid nothing here, for sure. */
+    val unused: List<Line> get() = lines.filter { it !in taken }
+
+    private fun linesNear(day: LocalDate, within: Long): List<Line> =
+        (-within..within).flatMap { linesOn[day.plusDays(it)].orEmpty() }
+
+    private fun fits(due: Due): List<Fit> = linesNear(due.day, DAYS_APART)
+        .filter(due::mayBePaidBy).map { Fit(due, it) }
+        // It's exactly what one of those pays, and only about as much as this.
+        .filter { fit -> fit.isSame || undated.none { it.mayHavePaid(fit.line, isSame = true) } }
+
+    private fun tracksOf(all: Due): List<Due> = all.at.map(alone::getValue)
+
+    /** Whether some line is for the same amount as [all] the tracks. */
+    private fun isExact(all: Due) = fitsOf.getValue(all).any { it.isSame }
+
+    private fun linesFor(due: Due, onlySame: Boolean): List<Line> = fitsOf.getValue(due)
+        .filter { it.line !in taken && (it.isSame || !onlySame) }.map { it.line }
+
+    /** How many payments can have a line, those of a mortgage's tracks sharing one. */
+    private fun mostPaidOf(dues: Collection<Due>, onlySame: Boolean): Int {
+        val largestFirst = dues.sortedByDescending { it.at.size }
+        return mostPaid(largestFirst.map { linesFor(it, onlySame) })
+            .sumOf { largestFirst[it].at.size }
+    }
+
+    /** The same, with [undecided] mortgages paid in whichever way has most of all paid. */
+    private fun mostPaidOf(dues: Collection<Due>, undecided: List<Due>, onlySame: Boolean): Int {
+        val next = undecided.firstOrNull() ?: return mostPaidOf(dues, onlySame)
+        return listOf(listOf(next), tracksOf(next))
+            .maxOf { mostPaidOf(dues + it, undecided.drop(1), onlySame) }
+    }
+
+    /** [dues] and all waiting that could have a line of theirs, or one of these, and so on. */
+    private fun groupOf(dues: List<Due>, onlySame: Boolean): Set<Due> {
+        val group = dues.toMutableSet()
+        val next = ArrayDeque(dues)
+        while (next.isNotEmpty()) {
+            linesFor(next.removeFirst(), onlySame).flatMap(fitsWith::getValue)
+                .filter { it.isSame || !onlySame }.flatMap { waysOf[it.due] ?: listOf(it.due) }
+                .filter { it in waiting && group.add(it) }.forEach { next += it }
+        }
+        return group
+    }
+
+    /** Whether no fewer payments have a line when the tracks of [all] don't share one. */
+    private fun isRatherSplit(all: Due): Boolean {
+        val tracks = tracksOf(all)
+        val group = groupOf(tracks + all, onlySame = isExact(all)) - all - tracks.toSet()
+        val undecided = group.filter { waiting.containsAll(tracksOf(it)) && it.at.size > 1 }
+        val others = group - undecided.toSet() - undecided.flatMap(::tracksOf).toSet() +
+            undecided.drop(MORTGAGES_TRIED)
+
+        fun paid(dues: List<Due>) =
+            mostPaidOf(others + dues, undecided.take(MORTGAGES_TRIED), onlySame = isExact(all))
+        return paid(tracks) >= paid(listOf(all))
+    }
+
+    /** Unless it would leave another without the only line it can have. */
+    private fun take(fit: Fit) {
+        if (fit.due !in waiting || fit.line in taken) return
+        val others = (groupOf(listOf(fit.due), fit.isSame) - fit.due)
+            .map { linesFor(it, fit.isSame) }
+        val most = mostPaid(others + listOf(linesFor(fit.due, fit.isSame))).size
+        if (1 + mostPaid(others.map { it - fit.line }).size < most) return
+        waiting -= fit.due
+        taken[fit.line] = fit
+        fit.due.at.forEach { found[it] = fit }
+    }
+
+    /**
+     * Takes back each line that may as well have paid one that's left without. The one that had
+     * it may then have been paid by a line that yet another has, and so on.
+     */
+    private fun doubt() {
+        val without = ArrayDeque(fitsOf.keys.filter { due -> due.at.any { it !in found } })
+
+        fun takeBack(fit: Fit) {
+            unsure += fit.due.at
+            if (found.keys.removeAll(fit.due.at.toSet())) without += fit.due
+        }
+        taken.values.filter(::mayBeOfUndated).forEach(::takeBack)
+        while (without.isNotEmpty()) {
+            val due = without.removeFirst()
+            val claimed = fitsOf.getValue(due).mapNotNull { fit ->
+                taken[fit.line]?.takeIf { it.due != due && fit.isAsGoodAs(it) }
+            }
+            if (claimed.isNotEmpty()) {
+                // What some of its tracks have by themselves is in doubt too.
+                (claimed + due.at.mapNotNull(found::get)).forEach(::takeBack)
+                unsure += due.at
+            }
+        }
+    }
+
+    /** Whether there's no other line for a loan that no day is known of. */
+    private fun mayBeOfUndated(fit: Fit): Boolean {
+        val choices = undated.filter { it.mayHavePaid(fit.line, fit.isSame) }.map { loan ->
+            linesNear(fit.line.txn.day, HALF_MONTH)
+                .filter { it !in taken && loan.mayHavePaid(it, fit.isSame) }
+        }
+        return mostPaid(choices).size < choices.size
     }
 
     /** All of the payments, with what's known of each. */
-    fun checked(statements: List<Statement>, unused: List<Line>): List<Payment> {
+    fun checked(statements: List<Statement>): List<Payment> {
         val covered = statements.groupBy { it.accountId }.mapValues { stretches(it.value) }
         val foundOf = found.keys.sortedBy { payments[it].day }.groupBy { payments[it].source }
         val unfound = past.toSet() - found.keys - unsure
         return payments.mapIndexed { index, payment ->
-            val inBank = found[index] ?: if (index !in unfound) {
-                null
-            } else {
-                foundOf[payment.source]?.let { signOfUnfound(payment, it, covered, unused) }
-                    ?.let(::InBank)
-            }
+            val inBank = found[index]?.inBank() ?: foundOf[payment.source]
+                ?.takeIf { index in unfound }
+                ?.let { signOfUnfound(payment, it, covered) }?.let(::InBank)
             if (inBank == null) payment else payment.copy(inBank = inBank)
         }
     }
+
+    private fun Fit.inBank() = InBank(
+        if (isSame) BankSign.Found else BankSign.Different,
+        line.txn,
+        isTogether = due.at.size > 1
+    )
 
     /**
      * By [others] of the loan, which were found. Before the first of them it may have been paid
@@ -236,19 +321,17 @@ private class Matching(
     private fun signOfUnfound(
         payment: Payment,
         others: List<Int>,
-        covered: Map<Long, List<ClosedRange<LocalDate>>>,
-        unused: List<Line>
+        covered: Map<Long, List<ClosedRange<LocalDate>>>
     ): BankSign? {
         val before = others.lastOrNull { payments[it].day < payment.day }
-        val account = found.getValue(before ?: others.first()).txn?.accountId
+        val account = found.getValue(before ?: others.first()).line.txn.accountId
         // It could be some days before the first ones a statement has, or after the last ones.
         val hasDays = covered[account].orEmpty().any {
             payment.day.minusDays(DAYS_APART) in it && payment.day.plusDays(DAYS_APART) in it
         }
         // What was only estimated may have been paid with a very different amount.
-        val mayBeAnother = payment.isEstimate && unused.any {
-            it.saysLoan && it.txn.currency == payment.currency &&
-                daysBetween(it.txn.day, payment.day) <= DAYS_APART
+        val mayBeAnother = payment.isEstimate && linesNear(payment.day, DAYS_APART).any {
+            it !in taken && it.saysLoan && it.txn.currency == payment.currency
         }
         return when {
             !hasDays -> BankSign.NoStatement
@@ -273,8 +356,8 @@ private fun stretches(statements: List<Statement>): List<ClosedRange<LocalDate>>
     }
 
 /**
- * A loan that has no schedule to go by, or that left it. No day is known for what it pays, so only
- * a line that says it's of a loan counts.
+ * A loan that has no schedule to go by, that left it, or that goes on after one that was cut
+ * short. No day is known for what it pays, so only a line that says it's of a loan counts.
  */
 private class UndatedLoan(
     val holding: Holding,
@@ -302,10 +385,19 @@ private fun undatedLoans(
 ): List<UndatedLoan> {
     val lastPast = payments.filter { !it.isAhead }.groupBy { it.holdingId }
         .mapValues { [_, all] -> all.maxOf { it.day } }
-    return loanOutlooks(plans, today).filter { !it.hasSchedule }.mapNotNull { loan ->
+    return loanOutlooks(plans, today).mapNotNull { loan ->
         val id = loan.holding.id
+        val planned = when {
+            !loan.hasSchedule -> lastPast[id]
+
+            // By its terms, which are of a month, it goes on from where the schedule stops.
+            loan.stopsWith != null && loan.isMonthly ->
+                plans.schedules.first { it.plan.holdingId == id }.payments.last().day
+
+            else -> return@mapNotNull null
+        }
         plans.loanTerms.firstOrNull { it.holdingId == id }?.let {
-            UndatedLoan(loan.holding, it.payment, lastPast[id], loan.worth.known)
+            UndatedLoan(loan.holding, it.payment, planned, loan.worth.known)
         }
     }
 }
