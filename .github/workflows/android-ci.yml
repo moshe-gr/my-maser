@@ -64,6 +64,21 @@ jobs:
           disable-animations: true
           script: ./gradlew connectedDebugAndroidTest
 
+      # Gradle's log only says that some failed, and the report has to be downloaded.
+      - name: Show which tests failed
+        if: failure()
+        run: |
+          python3 - <<'EOF'
+          import glob
+          import xml.etree.ElementTree as ET
+
+          for path in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True):
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  for failure in case.findall("failure") + case.findall("error"):
+                      print(case.get("classname"), case.get("name"))
+                      print("\n".join((failure.text or "").splitlines()[:25]), "\n")
+          EOF
+
       - name: Upload the report
         if: failure()
         uses: actions/upload-artifact@v7
