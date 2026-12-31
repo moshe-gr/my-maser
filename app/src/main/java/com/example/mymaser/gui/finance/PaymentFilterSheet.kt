@@ -94,6 +94,9 @@ internal fun PaymentFilter.active(
         val label = options.sources[it]?.title() ?: stringResource(R.string.finance_payments_which)
         add(Active(label, copy(sources = sources - it)))
     }
+    if (isToCheck) {
+        add(Active(stringResource(R.string.finance_bank_look_title), copy(isToCheck = false)))
+    }
     signs.forEach { add(Active(stringResource(it.labelRes()), copy(signs = signs - it))) }
     labels.forEach { [label, keys] ->
         keys.forEach {
@@ -213,7 +216,8 @@ internal val PaymentFilterSaver: Saver<PaymentFilter, Any> = listSaver(
                 filter.time.name,
                 filter.atLeast?.toString(),
                 filter.atMost?.toString(),
-                filter.chosenOrder?.name
+                filter.chosenOrder?.name,
+                filter.isToCheck.toString()
             ),
             ArrayList(filter.kinds.map { it.name }),
             ArrayList(filter.sources),
@@ -235,7 +239,8 @@ internal val PaymentFilterSaver: Saver<PaymentFilter, Any> = listSaver(
             }.filter { it.second.isNotEmpty() }.toMap(),
             atLeast = single[2]?.toLong(),
             atMost = single[3]?.toLong(),
-            chosenOrder = single[4]?.let(TxnOrder::valueOf)
+            chosenOrder = single[4]?.let(TxnOrder::valueOf),
+            isToCheck = single[5].toBoolean()
         )
     }
 )

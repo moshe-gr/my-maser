@@ -100,11 +100,8 @@ internal sealed interface PaymentsOf {
 /** What there is above the rows of the list. */
 private const val ITEMS_ABOVE = 1
 
-/** What isn't as it should be by the bank's statements. */
-internal val LOOK_INTO = PaymentFilter(
-    time = PaymentTime.Past,
-    signs = setOf(BankSign.Missing, BankSign.Different)
-)
+/** Those that the page of the loans tells to check. */
+internal val LOOK_INTO = PaymentFilter(time = PaymentTime.Past, isToCheck = true)
 
 /**
  * Every payment that's known, past and ahead, to search and filter. One that the bank has opens the

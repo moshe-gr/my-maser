@@ -19,8 +19,12 @@ import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.LoanSchedule
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Payment
+import com.example.mymaser.finance.domain.PaymentFilter
+import com.example.mymaser.finance.domain.PaymentTime
 import com.example.mymaser.finance.domain.Plans
+import com.example.mymaser.finance.domain.SearchablePayment
 import com.example.mymaser.finance.domain.SortedTxn
+import com.example.mymaser.finance.domain.filterPayments
 import com.example.mymaser.finance.domain.inBank
 import com.example.mymaser.finance.domain.paymentsOf
 import com.example.mymaser.finance.domain.toLookInto
@@ -349,6 +353,87 @@ class PaidLoansTest {
         assertEquals(listOf(10, 12), days(isLinked = false))
         assertEquals(listOf(12), days(isLinked = true))
         assertEquals(listOf(12), days(isLinked = false, today = TODAY.plusMonths(1)))
+    }
+
+    @Test
+    fun `a nearer line is left to the loan that has no other`() {
+        fun past(second: String, vararg days: String) = money(
+            listOf(line("09-10", 100_000), line("09-$second", 100_000)) +
+                days.map { line(it, 100_000) }
+        ).past(plans(listOf(schedule(1, 100_000), schedule(2, 100_000, from = "09-$second"))))
+        // The 12th is as near to both, and then the 11th is nearer to the first.
+        listOf(past("14", "10-05", "10-12"), past("14", "10-06", "10-11")).forEach { past ->
+            assertEquals(Found, past.signs(1)[1])
+            assertEquals(Found, past.signs(2)[1])
+            val [first, second] = listOf(1L, 2L).map { id ->
+                past.filter { it.holdingId == id }[1].inBank?.txn?.day ?: LocalDate.MIN
+            }
+            assertTrue(first < second)
+        }
+    }
+
+    @Test
+    fun `a line that may be of a loan without a schedule isn't surely of one with it`() {
+        val plans = plans(
+            listOf(schedule(1, 100_000)),
+            terms = listOf(LoanTerms(2, 100_000, 0)),
+            balances = listOf(BalancePoint(2, TODAY, 1_000_000))
+        )
+        val one = money(listOf(line("09-10", 100_000))).past(plans)
+        assertNull(one.signs(1).first())
+        assertEquals(emptyList<BankSign?>(), one.signs(2))
+        // Two lines pay both, the one of the day being of the schedule.
+        val both = money(listOf(line("09-10", 100_000), line("09-20", 100_000))).past(plans)
+        assertEquals(Found, both.signs(1).first())
+        assertEquals(listOf(Found), both.signs(2))
+        // What's exactly one loan's isn't nearly the other's.
+        val nearly = plans.copy(loanTerms = listOf(LoanTerms(2, 103_000, 0)))
+        val exact = money(listOf(line("09-10", 103_000))).past(nearly)
+        assertNull(exact.signs(1).first())
+        assertEquals(listOf(Found), exact.signs(2))
+    }
+
+    @Test
+    fun `nothing is paid for a loan after it was paid off`() {
+        fun days(vararg balances: Pair<String, Long>) = money(
+            listOf("08-10", "10-01", "11-10").map { line(it, 100_000) }
+        ).past(
+            plans(
+                emptyList(),
+                terms = listOf(LoanTerms(1, 100_000, 0)),
+                balances = balances.map { [day, owed] ->
+                    BalancePoint(1, LocalDate.parse("2026-$day"), owed)
+                }
+            )
+        ).map { it.day.monthValue }
+        assertEquals(listOf(8, 10), days("10-01" to 0L))
+        assertEquals(listOf(8, 10, 11), days("10-01" to 0L, "11-01" to 500_000L))
+    }
+
+    @Test
+    fun `it isn't missing when it may have been paid before the statement begins`() {
+        val statements = listOf(statement("09-01", "09-30"), statement("11-01", "12-15"))
+
+        fun november(day: String) = signs(
+            line(day, 100_000),
+            statements = statements,
+            schedule = schedule(1, 100_000, from = day)
+        )[2]
+        assertEquals(NoStatement, november("09-02"))
+        assertEquals(Missing, november("09-08"))
+    }
+
+    @Test
+    fun `the page of payments to check has those that were counted`() {
+        val lines = listOf(line("08-10", 100_000), line("11-10", 101_000))
+        val linked = schedule(1, 100_000, from = "08-10", isLinked = true)
+        val other = schedule(2, 300_000, from = "08-10")
+        val past = money(lines + line("08-10", 300_000)).past(plans(listOf(linked, other)))
+        val filter = PaymentFilter(time = PaymentTime.Past, isToCheck = true)
+        val shown = filterPayments(past.map(::SearchablePayment), filter, TODAY)
+        assertEquals(toLookInto(past, TODAY).toSet(), shown.toSet())
+        assertTrue(shown.isNotEmpty() && shown.size < past.count { it.inBank?.sign != Found })
+        assertFalse(filter.at(PaymentTime.Ahead).isToCheck)
     }
 
     @Test

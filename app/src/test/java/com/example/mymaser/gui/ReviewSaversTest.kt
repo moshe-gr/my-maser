@@ -110,6 +110,7 @@ class ReviewSaversTest {
             PaymentFilter(),
             PaymentFilter(time = PaymentTime.Past, period = TxnPeriod(PeriodKind.NextYear)),
             PaymentFilter(signs = setOf(BankSign.Missing, BankSign.NoStatement)),
+            PaymentFilter(time = PaymentTime.Past, isToCheck = true),
             PaymentFilter(
                 text = "a, b",
                 time = PaymentTime.Ahead,

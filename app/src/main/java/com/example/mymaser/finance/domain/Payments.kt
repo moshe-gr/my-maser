@@ -119,6 +119,8 @@ data class PaymentFilter(
     val sources: Set<String> = emptySet(),
     /** What the bank's statements have to tell. */
     val signs: Set<BankSign> = emptySet(),
+    /** Only what [toLookInto] finds. */
+    val isToCheck: Boolean = false,
     /** By [PaymentLabel.keyOf]. */
     val labels: Map<PaymentLabel, Set<String>> = emptyMap(),
     /** Of [SearchablePayment.size]. One without a rate is kept. */
@@ -140,7 +142,8 @@ data class PaymentFilter(
     fun at(time: PaymentTime): PaymentFilter = copy(
         time = time,
         period = if (period.kind in time.periods) period else TxnPeriod(),
-        signs = if (time == PaymentTime.Ahead) emptySet() else signs
+        signs = if (time == PaymentTime.Ahead) emptySet() else signs,
+        isToCheck = isToCheck && time != PaymentTime.Ahead
     )
 
     fun with(label: PaymentLabel, keys: Set<String>): PaymentFilter =
@@ -154,6 +157,7 @@ data class PaymentFilter(
             (kinds.isEmpty() || payment.kind in kinds) &&
             (sources.isEmpty() || payment.source in sources) &&
             (signs.isEmpty() || payment.inBank?.sign in signs) &&
+            (!isToCheck || payment.isToCheck(today)) &&
             labels.all { [label, keys] -> label.keyOf(payment) in keys } &&
             (atLeast == null || size == null || size >= atLeast) &&
             (atMost == null || size == null || size <= atMost)
