@@ -57,6 +57,23 @@ fun List<FundLink>.following(
     }
 }
 
+/**
+ * These with what [moved] tells of as it was before, once [payslips] are again. By the payslips
+ * alone it can't be told: these may be of a person who has others there too. One that the user
+ * changed since stays, as does one that no deposit would go by as it was.
+ */
+fun List<FundLink>.putBack(
+    moved: List<Pair<FundLink, FundLink>>,
+    payslips: List<PayslipWithDeposits>
+): List<FundLink> {
+    val free = linksToNone(payslips).values.flatten().toSet() -
+        map { it.copy(holdingId = null) }.toSet()
+    return map { link ->
+        val before = moved.firstOrNull { it.second == link }?.first
+        before?.takeIf { it.copy(holdingId = null) in free } ?: link
+    }
+}
+
 /** Or a name of a letter or two would be in many others. */
 private const val MIN_NAME = 3
 

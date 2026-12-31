@@ -5,6 +5,7 @@ import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.DepositKind
 import com.example.mymaser.finance.data.DocumentDetail
 import com.example.mymaser.finance.data.FinanceAccess
+import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FundLink
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlanKeeperTest {
@@ -205,6 +207,42 @@ class PlanKeeperTest {
         keeper.linkFund(link("dana", 1))
         runBlocking { dao.takeBack(again, finance::dataVersion) }
         assertEquals(listOf(link("dana", 1)), finance.stored.fundLinks)
+        // So does whose it is, once the user confirmed what it was taken for.
+        fill()
+        val last = importAsOther(2)
+        setOwner(3, "Dana", onlyThis = true)
+        runBlocking { dao.takeBack(last, finance::dataVersion) }
+        assertEquals(listOf(link("dana", 2)), finance.stored.fundLinks)
+        assertEquals(2L, fundsOfPayslips()[3])
+    }
+
+    @Test
+    fun `what an import adds to is read in one change with saving it`() {
+        fillTracks(track(1, "Dana"))
+        var isInChange = false
+        val watched = object : FinanceDao by dao {
+            override suspend fun holdings(): List<Holding> {
+                assertTrue(isInChange)
+                return dao.holdings()
+            }
+
+            override suspend fun changeIf(
+                isCurrent: () -> Boolean,
+                change: suspend (FinanceDao) -> Boolean
+            ): Boolean {
+                isInChange = true
+                return (isCurrent() && change(this)).also { isInChange = false }
+            }
+        }
+        val fund = SavingDraft(
+            name = "Fund",
+            currency = "ILS",
+            balance = "400",
+            day = LocalDate.of(2026, 12, 2)
+        )
+        val review = StatementImport.SavingReview("", fund, dataVersion = finance.dataVersion)
+        runBlocking { watched.saveShown(review, LocalDate.now(), finance::dataVersion)!! }
+        assertEquals(listOf("Track 1", "Fund"), finance.stored.holdings.map { it.name })
     }
 
     @Test

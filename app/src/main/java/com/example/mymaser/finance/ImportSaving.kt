@@ -2,6 +2,7 @@ package com.example.mymaser.finance
 
 import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FundLink
+import com.example.mymaser.finance.data.PayslipWithDeposits
 import com.example.mymaser.finance.data.SavedBatch
 import com.example.mymaser.finance.data.SavedImport
 import com.example.mymaser.finance.data.SavedLoans
@@ -10,15 +11,30 @@ import com.example.mymaser.finance.data.SavedStatement
 import com.example.mymaser.finance.data.Statement
 import com.example.mymaser.finance.data.StatementLayout
 import com.example.mymaser.finance.domain.following
+import com.example.mymaser.finance.domain.putBack
 import com.example.mymaser.finance.domain.withDeposits
 import com.example.mymaser.finance.domain.withOwners
 import java.time.LocalDate
 
 /**
  * Saves what a review shows as the user left it. Null when something is missing in it, or the data
- * isn't as it was when it was shown, and then nothing is saved.
+ * isn't as it was when it was shown, and then nothing is saved. What it adds to is read in the same
+ * transaction, so what the user says of it meanwhile isn't lost.
  */
 internal suspend fun FinanceDao.saveShown(
+    shown: StatementImport,
+    today: LocalDate,
+    dataVersion: () -> Int
+): SavedImport? {
+    var saved: SavedImport? = null
+    changeIf({ true }) {
+        saved = saveNow(shown, today, dataVersion)
+        saved != null
+    }
+    return saved
+}
+
+private suspend fun FinanceDao.saveNow(
     shown: StatementImport,
     today: LocalDate,
     dataVersion: () -> Int
@@ -32,14 +48,9 @@ internal suspend fun FinanceDao.saveShown(
         ?.let { saveLoans(listOf(it), shown.dataVersion, dataVersion) }
 
     is StatementImport.PayslipReview -> {
-        var saved: SavedPayslip? = null
-        changeIf({ true }) {
-            var moved = emptyList<Pair<FundLink, FundLink>>()
-            saved = withLinksFollowing({ moved = it }) { savePayslip(shown, dataVersion) }
-                ?.copy(movedLinks = moved)
-            saved != null
-        }
-        saved
+        var moved = emptyList<Pair<FundLink, FundLink>>()
+        withLinksFollowing({ moved = it }) { savePayslip(shown, dataVersion) }
+            ?.copy(movedLinks = moved)
     }
 
     else -> null
@@ -93,22 +104,18 @@ internal suspend fun FinanceDao.takeBack(saved: SavedImport, dataVersion: () -> 
 
         is SavedPayslip -> withLinksFollowing {
             undoPayslip(saved, dataVersion).also { isUndone ->
-                if (isUndone) replaceLinks(fundLinks().putBack(saved.movedLinks))
+                if (isUndone) {
+                    replaceLinks(fundLinks().putBack(saved.movedLinks, shownPayslips()))
+                }
             }
         }
 
         else -> undoImport(saved, dataVersion)
     }
 
-/** By the payslips alone it can't be told: these may be of a person who has others there too. */
-private fun List<FundLink>.putBack(moved: List<Pair<FundLink, FundLink>>): List<FundLink> {
-    val said = map { it.copy(holdingId = null) }.toSet()
-    // One that the user changed since stays, and so does what was said since of the one it was.
-    return map { link ->
-        val before = moved.firstOrNull { it.second == link }?.first
-        before?.takeIf { it.copy(holdingId = null) !in said } ?: link
-    }
-}
+/** With their people as they're shown. */
+private suspend fun FinanceDao.shownPayslips(): List<PayslipWithDeposits> =
+    withDeposits(withOwners(payslips()), payDeposits())
 
 private suspend fun FinanceDao.replaceLinks(links: List<FundLink>) {
     deleteFundLinks()
@@ -124,11 +131,10 @@ internal suspend fun <T> FinanceDao.withLinksFollowing(
     onMoved: (List<Pair<FundLink, FundLink>>) -> Unit = {},
     work: suspend () -> T
 ): T {
-    suspend fun shown() = withDeposits(withOwners(payslips()), payDeposits())
-    val before = shown()
+    val before = shownPayslips()
     val result = work()
     val links = fundLinks()
-    val followed = links.following(before, shown())
+    val followed = links.following(before, shownPayslips())
     if (followed != links) {
         replaceLinks(followed)
         onMoved(links.zip(followed).filter { [was, now] -> was != now })
