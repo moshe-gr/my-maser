@@ -990,8 +990,22 @@
     <string name="finance_payments_interest">Interest</string>
     <string name="finance_payments_other">Fees, insurance or linkage</string>
     <string name="finance_payments_estimate">Estimate</string>
-    <string name="finance_payments_by_schedule">Past payments are by the loan\'s schedule. The app doesn\'t check that they were paid.</string>
-    <string name="finance_payments_past_unknown">Some past payments aren\'t here. They\'re known only from a loan\'s payment schedule, and only while the loan goes by it.</string>
+    <string name="finance_payments_by_schedule">Past payments are by the loan\'s schedule. Unless one says that it was found in the bank, nothing here tells that it was paid.</string>
+    <string name="finance_payments_past_unknown">Some past payments aren\'t here. They\'re known only from a loan\'s payment schedule while the loan goes by it, and from your bank statements.</string>
+    <string name="finance_bank_title">In the bank</string>
+    <string name="finance_bank_found">Found in the bank</string>
+    <string name="finance_bank_different">Found with a different amount</string>
+    <string name="finance_bank_different_amount">Found in the bank with a different amount: %s</string>
+    <string name="finance_bank_together">Found in the bank, in one payment of %s for several tracks</string>
+    <string name="finance_bank_different_together">Found in the bank, in one payment for several tracks with a different amount: %s</string>
+    <string name="finance_bank_missing">Not found in the bank</string>
+    <string name="finance_bank_no_statement">No statement for that time</string>
+    <string name="finance_bank_note">The app looks for each payment in your bank statements by its day and amount. If it found a wrong transaction, change that transaction\'s category.</string>
+    <string name="finance_bank_only_note">Some payments are known only from your bank statements, which don\'t tell how much of each was interest.</string>
+    <string name="finance_bank_pays">Payment of</string>
+    <string name="finance_bank_look_title">Payments to check</string>
+    <string name="finance_bank_look_note">In the last three months. It may still have been paid, for example from another account.</string>
+    <string name="finance_bank_look_open">Show them</string>
     <string name="finance_payments_start_unknown">A loan may have begun before its schedule. If it did, its earlier payments aren\'t here.</string>
     <string name="finance_payments_by_payslips">By the payslips you imported. The app doesn\'t check that the money reached the fund.</string>
     <string name="finance_payments_converted">Other currencies are counted by today\'s exchange rate.</string>
@@ -1245,6 +1259,14 @@
     <plurals name="finance_payments_stop">
         <item quantity="one">%d loan\'s schedule stops before it\'s paid off, so its last payments aren\'t here.</item>
         <item quantity="other">%d loans\' schedules stop before they\'re paid off, so their last payments aren\'t here.</item>
+    </plurals>
+    <plurals name="finance_bank_look_missing">
+        <item quantity="one">%d payment wasn\'t found in your bank statement.</item>
+        <item quantity="other">%d payments weren\'t found in your bank statements.</item>
+    </plurals>
+    <plurals name="finance_bank_look_different">
+        <item quantity="one">%d payment was for a different amount than planned.</item>
+        <item quantity="other">%d payments were for a different amount than planned.</item>
     </plurals>
     <plurals name="finance_payments_unconverted">
         <item quantity="one">%d payment in another currency isn\'t in the total, as there\'s no exchange rate for it.</item>

@@ -54,10 +54,12 @@ import com.example.mymaser.finance.domain.AccountSummary
 import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.DonationNames
 import com.example.mymaser.finance.domain.Money
+import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.SearchablePayment
 import com.example.mymaser.finance.domain.SearchableTxn
 import com.example.mymaser.finance.domain.SortedTxn
+import com.example.mymaser.finance.domain.inBank
 import com.example.mymaser.finance.domain.mainCurrency
 import com.example.mymaser.finance.domain.paymentsOf
 import com.example.mymaser.finance.domain.ruleKeys
@@ -252,8 +254,14 @@ class FinanceViewModel internal constructor(
     val payments: StateFlow<List<SearchablePayment>?> =
         combine(money, plans, days()) { money, plans, today ->
             if (money == null || plans == null) return@combine null
-            money.searchable(paymentsOf(plans, today), today)
+            money.searchable(money.inBank(paymentsOf(plans, today), plans, today), today)
         }.flowOn(Dispatchers.Default).whileShown()
+
+    /** What loans a transaction paid, by its id; null until read. */
+    val paidLoans: StateFlow<Map<Long, List<Payment>>?> = payments.map { all ->
+        all?.mapNotNull { one -> one.payment.inBank?.txn?.let { it.id to one.payment } }
+            ?.groupBy({ it.first }, { it.second })
+    }.flowOn(Dispatchers.Default).whileShown()
 
     val suggestBackup: StateFlow<Boolean> = combine(
         statements,

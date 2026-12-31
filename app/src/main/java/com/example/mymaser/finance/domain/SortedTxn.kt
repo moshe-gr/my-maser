@@ -155,7 +155,7 @@ private class Draft(
     }
 }
 
-private fun daysBetween(a: LocalDate, b: LocalDate) = abs(ChronoUnit.DAYS.between(a, b))
+internal fun daysBetween(a: LocalDate, b: LocalDate) = abs(ChronoUnit.DAYS.between(a, b))
 
 /**
  * The two sides of transfers between the user's own bank accounts: the same amount out of one and

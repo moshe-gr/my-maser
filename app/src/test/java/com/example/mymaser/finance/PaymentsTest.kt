@@ -13,6 +13,8 @@ import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.data.PayDeposit
 import com.example.mymaser.finance.data.Payslip
 import com.example.mymaser.finance.data.PayslipWithDeposits
+import com.example.mymaser.finance.domain.BankSign
+import com.example.mymaser.finance.domain.InBank
 import com.example.mymaser.finance.domain.LoanSchedule
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Payment
@@ -385,5 +387,16 @@ class PaymentsTest {
         )
         assertEquals(listOf(several), groupPayments(several, byTime = false).map { it.payments })
         assertTrue(groupPayments(emptyList(), byTime = false).isEmpty())
+    }
+
+    @Test
+    fun `payments are found by what the bank tells of them`() {
+        val missing = payment("2026-10-01").copy(inBank = InBank(BankSign.Missing))
+        val all = listOf(payment("2026-09-01"), missing, payment("2027-01-01"))
+        val filter = PaymentFilter(signs = setOf(BankSign.Missing))
+        assertEquals(listOf(missing), all.found(filter))
+        // Nothing is told of what's ahead, so it would leave nothing.
+        assertEquals(1, all.found(filter.at(PaymentTime.Ahead)).size)
+        assertEquals(listOf(missing), all.found(filter.at(PaymentTime.Past)))
     }
 }

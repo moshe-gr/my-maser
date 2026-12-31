@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.mymaser.R
 import com.example.mymaser.finance.data.HoldingKind
+import com.example.mymaser.finance.domain.BankSign
 import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.PaymentFilter
 import com.example.mymaser.finance.domain.PaymentKind
@@ -48,6 +49,8 @@ internal class PaymentOptions(
     val kinds: List<PaymentKind>,
     /** One payment of each loan and fund, by [Payment.source]. */
     val sources: Map<String, Payment>,
+    /** What the bank's statements tell of some of them. */
+    val signs: List<BankSign>,
     /** As the latest payment has it, by [PaymentLabel.keyOf]. Only those with something in them. */
     val labels: Map<PaymentLabel, Map<String, String>>,
     /** Latest first. */
@@ -65,6 +68,8 @@ internal fun paymentOptions(payments: List<Payment>, today: LocalDate): PaymentO
     return PaymentOptions(
         kinds.takeIf { it.size > 1 }.orEmpty(),
         sources.takeIf { it.size > 1 }.orEmpty(),
+        payments.map { it.inBank?.sign }.distinct().takeIf { it.size > 1 }.orEmpty()
+            .filterNotNull().sorted(),
         // One name is something to choose too, when some payments have none.
         labels.filterValues { it.size > 1 }.mapValues { [_, names] ->
             buildMap { names.forEach { [key, name] -> if (!key.isNullOrEmpty()) put(key, name) } }
@@ -89,6 +94,7 @@ internal fun PaymentFilter.active(
         val label = options.sources[it]?.title() ?: stringResource(R.string.finance_payments_which)
         add(Active(label, copy(sources = sources - it)))
     }
+    signs.forEach { add(Active(stringResource(it.labelRes()), copy(signs = signs - it))) }
     labels.forEach { [label, keys] ->
         keys.forEach {
             val name = isolated(options.labels[label]?.get(it) ?: it)
@@ -100,6 +106,13 @@ internal fun PaymentFilter.active(
         atMost?.let { formatMinor(it, currency) }
     )?.let { add(Active(it, copy(atLeast = null, atMost = null))) }
     chosenOrder?.let { add(Active(stringResource(it.labelRes()), copy(chosenOrder = null))) }
+}
+
+internal fun BankSign.labelRes(): Int = when (this) {
+    BankSign.Found -> R.string.finance_bank_found
+    BankSign.Different -> R.string.finance_bank_different
+    BankSign.Missing -> R.string.finance_bank_missing
+    BankSign.NoStatement -> R.string.finance_bank_no_statement
 }
 
 private fun PaymentLabel.titleRes(): Int = when (this) {
@@ -165,6 +178,14 @@ private fun FilterContent(
                 label = { options.sources.getValue(it).title() }
             ) { onChange(filter.copy(sources = it)) }
         }
+        if (options.signs.isNotEmpty() && filter.time != PaymentTime.Ahead) {
+            Choices(
+                stringResource(R.string.finance_bank_title),
+                options.signs,
+                filter.signs,
+                label = { stringResource(it.labelRes()) }
+            ) { onChange(filter.copy(signs = it)) }
+        }
         options.labels.forEach { [label, names] ->
             Choices(
                 stringResource(label.titleRes()),
@@ -180,7 +201,7 @@ private fun FilterContent(
     }
 }
 
-private const val LISTS_BEFORE_LABELS = 4
+private const val LISTS_BEFORE_LABELS = 5
 
 /** Keeps a filter in what a screen's state may hold. A name may have any mark in it. */
 internal val PaymentFilterSaver: Saver<PaymentFilter, Any> = listSaver(
@@ -196,17 +217,19 @@ internal val PaymentFilterSaver: Saver<PaymentFilter, Any> = listSaver(
             ),
             ArrayList(filter.kinds.map { it.name }),
             ArrayList(filter.sources),
+            ArrayList(filter.signs.map { it.name }),
             *PaymentLabel.entries.map { ArrayList(filter.labels[it].orEmpty()) }.toTypedArray()
         )
     },
     restore = { saved ->
-        val [period, single, kinds, sources] = saved
+        val [period, single, kinds, sources, signs] = saved
         PaymentFilter(
             text = single[0].orEmpty(),
             time = PaymentTime.valueOf(single[1].orEmpty()),
             period = savedPeriod(period),
             kinds = kinds.filterNotNull().map(PaymentKind::valueOf).toSet(),
             sources = sources.filterNotNull().toSet(),
+            signs = signs.filterNotNull().map(BankSign::valueOf).toSet(),
             labels = PaymentLabel.entries.zip(saved.drop(LISTS_BEFORE_LABELS)) { label, keys ->
                 label to keys.filterNotNull().toSet()
             }.filter { it.second.isNotEmpty() }.toMap(),

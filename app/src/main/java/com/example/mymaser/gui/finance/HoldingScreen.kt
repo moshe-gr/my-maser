@@ -87,6 +87,8 @@ internal fun HoldingScreen(
     more: List<DocumentDetail>,
     plans: Plans,
     actions: HoldingActions,
+    /** Also those that only the bank tells of. */
+    hasPayments: Boolean,
     onOpenPayments: () -> Unit
 ) {
     var isRemoving by rememberSaveable { mutableStateOf(false) }
@@ -122,7 +124,7 @@ internal fun HoldingScreen(
         if (schedule != null && !isFollowed) {
             Finding(Icons.Outlined.Info, stringResource(R.string.finance_schedule_left))
         }
-        loan?.let { LoanPart(it, onOpenPayments) }
+        loan?.let { LoanPart(it, hasPayments || it.hasPayments, onOpenPayments) }
         AboutCard(holding, plans, actions.onDescribe)
         FundDeposits(holding, plans, actions.onLink, onOpenPayments)
         DocumentDetails(more, holding.currency)
@@ -221,7 +223,7 @@ private val HoldingKind.hasTerms get() = this == HoldingKind.Loan || this == Hol
 
 /** What's ahead of a loan. */
 @Composable
-private fun LoanPart(loan: LoanOutlook, onOpenPayments: () -> Unit) {
+private fun LoanPart(loan: LoanOutlook, hasPayments: Boolean, onOpenPayments: () -> Unit) {
     LoanAhead(loan)
     if (loan.neverEnds) Note(stringResource(R.string.finance_loan_never))
     loan.stopsWith?.let {
@@ -233,7 +235,7 @@ private fun LoanPart(loan: LoanOutlook, onOpenPayments: () -> Unit) {
         )
     }
     if (loan.hasGap) Note(stringResource(R.string.finance_schedule_gap))
-    if (loan.hasPayments) {
+    if (hasPayments) {
         AllPaymentsButton(stringResource(R.string.finance_payments_all), onOpenPayments)
     }
     if (loan.ahead.isEmpty()) return
@@ -450,6 +452,7 @@ private fun HoldingPreview() {
             emptyList(),
             Plans(worth = listOf(loan)),
             HoldingActions({}, {}, {}, { _, _, _ -> }, { _, _ -> }, {}, {}),
+            false,
             {}
         )
     }
@@ -474,6 +477,7 @@ private fun ScheduledSample(balance: Long) {
             emptyList(),
             Plans(worth = listOf(loan)),
             HoldingActions({}, {}, {}, { _, _, _ -> }, { _, _ -> }, {}, {}),
+            false,
             {}
         )
     }

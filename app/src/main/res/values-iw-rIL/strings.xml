@@ -1016,8 +1016,22 @@
     <string name="finance_payments_interest">ריבית</string>
     <string name="finance_payments_other">עמלות, ביטוח או הצמדה</string>
     <string name="finance_payments_estimate">הערכה</string>
-    <string name="finance_payments_by_schedule">התשלומים שהיו הם לפי לוח הסילוקין. האפליקציה לא בודקת שהם אכן שולמו.</string>
-    <string name="finance_payments_past_unknown">חלק מהתשלומים שהיו לא מופיעים כאן. הם ידועים רק מלוח סילוקין, ורק כל עוד ההלוואה מתנהלת לפיו.</string>
+    <string name="finance_payments_by_schedule">התשלומים שהיו הם לפי לוח הסילוקין. אם לא כתוב שהתשלום נמצא בבנק, שום דבר כאן לא מעיד שהוא שולם.</string>
+    <string name="finance_payments_past_unknown">חלק מהתשלומים שהיו לא מופיעים כאן. הם ידועים רק מלוח סילוקין, כל עוד ההלוואה מתנהלת לפיו, ומדפי החשבון של הבנק.</string>
+    <string name="finance_bank_title">בבנק</string>
+    <string name="finance_bank_found">נמצא בבנק</string>
+    <string name="finance_bank_different">נמצא בסכום שונה</string>
+    <string name="finance_bank_different_amount">נמצא בבנק בסכום שונה: %s</string>
+    <string name="finance_bank_together">נמצא בבנק, בתשלום אחד של %s לכמה מסלולים</string>
+    <string name="finance_bank_different_together">נמצא בבנק, בתשלום אחד לכמה מסלולים בסכום שונה: %s</string>
+    <string name="finance_bank_missing">לא נמצא בבנק</string>
+    <string name="finance_bank_no_statement">אין דף חשבון לזמן הזה</string>
+    <string name="finance_bank_note">האפליקציה מחפשת כל תשלום בדפי החשבון של הבנק לפי היום והסכום. אם נמצאה תנועה לא נכונה, שנה את הקטגוריה של אותה תנועה.</string>
+    <string name="finance_bank_only_note">חלק מהתשלומים ידועים רק מדפי החשבון של הבנק, ושם לא כתוב כמה מכל תשלום היה ריבית.</string>
+    <string name="finance_bank_pays">תשלום של</string>
+    <string name="finance_bank_look_title">תשלומים לבדיקה</string>
+    <string name="finance_bank_look_note">בשלושת החודשים האחרונים. ייתכן שהתשלום בכל זאת שולם, למשל מחשבון אחר.</string>
+    <string name="finance_bank_look_open">הצג אותם</string>
     <string name="finance_payments_start_unknown">ייתכן שהלוואה התחילה לפני לוח הסילוקין שלה. אם כן, התשלומים שהיו לפניו לא מופיעים כאן.</string>
     <string name="finance_payments_by_payslips">לפי תלושי השכר שייבאת. האפליקציה לא בודקת שהכסף הגיע לקופה.</string>
     <string name="finance_payments_converted">מטבעות אחרים נספרים לפי שער החליפין של היום.</string>
@@ -1308,6 +1322,16 @@
         <item quantity="one">יש הלוואה אחת שלוח הסילוקין שלה נעצר לפני סוף ההלוואה, ולכן התשלומים האחרונים שלה לא מופיעים כאן.</item>
         <item quantity="two">יש %d הלוואות שלוח הסילוקין שלהן נעצר לפני סוף ההלוואה, ולכן התשלומים האחרונים שלהן לא מופיעים כאן.</item>
         <item quantity="other">יש %d הלוואות שלוח הסילוקין שלהן נעצר לפני סוף ההלוואה, ולכן התשלומים האחרונים שלהן לא מופיעים כאן.</item>
+    </plurals>
+    <plurals name="finance_bank_look_missing">
+        <item quantity="one">תשלום אחד לא נמצא בדפי החשבון של הבנק.</item>
+        <item quantity="two">%d תשלומים לא נמצאו בדפי החשבון של הבנק.</item>
+        <item quantity="other">%d תשלומים לא נמצאו בדפי החשבון של הבנק.</item>
+    </plurals>
+    <plurals name="finance_bank_look_different">
+        <item quantity="one">תשלום אחד היה בסכום שונה מהמתוכנן.</item>
+        <item quantity="two">%d תשלומים היו בסכום שונה מהמתוכנן.</item>
+        <item quantity="other">%d תשלומים היו בסכום שונה מהמתוכנן.</item>
     </plurals>
     <plurals name="finance_payments_unconverted">
         <item quantity="one">תשלום אחד במטבע אחר לא נספר, כי אין שער חליפין עבורו.</item>

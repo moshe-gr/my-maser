@@ -62,7 +62,9 @@ data class Payment(
     val parts: Map<PaymentPart, Long>,
     /** What's owed after it. */
     val balance: Long? = null,
-    val isEstimate: Boolean = false
+    val isEstimate: Boolean = false,
+    /** Null when nothing can be said, as of what's ahead or of a deposit. */
+    val inBank: InBank? = null
 ) {
     /** Tells the loan or fund from the others: two loans may be called the same. */
     val source: String get() = holdingId?.let { "$it" } ?: "${kind.name} ${labelKey(name)}"
@@ -115,6 +117,8 @@ data class PaymentFilter(
     val kinds: Set<PaymentKind> = emptySet(),
     /** By [Payment.source]. */
     val sources: Set<String> = emptySet(),
+    /** What the bank's statements have to tell. */
+    val signs: Set<BankSign> = emptySet(),
     /** By [PaymentLabel.keyOf]. */
     val labels: Map<PaymentLabel, Set<String>> = emptyMap(),
     /** Of [SearchablePayment.size]. One without a rate is kept. */
@@ -132,9 +136,12 @@ data class PaymentFilter(
     val comparesAmounts: Boolean
         get() = atLeast != null || atMost != null || order == TxnOrder.Largest
 
-    /** Without a period that [time] has nothing in. */
-    fun at(time: PaymentTime): PaymentFilter =
-        copy(time = time, period = if (period.kind in time.periods) period else TxnPeriod())
+    /** Without what [time] has nothing of. */
+    fun at(time: PaymentTime): PaymentFilter = copy(
+        time = time,
+        period = if (period.kind in time.periods) period else TxnPeriod(),
+        signs = if (time == PaymentTime.Ahead) emptySet() else signs
+    )
 
     fun with(label: PaymentLabel, keys: Set<String>): PaymentFilter =
         copy(labels = if (keys.isEmpty()) labels - label else labels + (label to keys))
@@ -146,6 +153,7 @@ data class PaymentFilter(
             period.holds(payment.day, today) &&
             (kinds.isEmpty() || payment.kind in kinds) &&
             (sources.isEmpty() || payment.source in sources) &&
+            (signs.isEmpty() || payment.inBank?.sign in signs) &&
             labels.all { [label, keys] -> label.keyOf(payment) in keys } &&
             (atLeast == null || size == null || size >= atLeast) &&
             (atMost == null || size == null || size <= atMost)
