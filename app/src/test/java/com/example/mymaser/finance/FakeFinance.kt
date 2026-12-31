@@ -11,6 +11,7 @@ import com.example.mymaser.finance.data.FinanceDao
 import com.example.mymaser.finance.data.FinanceData
 import com.example.mymaser.finance.data.FinanceDb
 import com.example.mymaser.finance.data.FinanceSnapshot
+import com.example.mymaser.finance.data.FundLink
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanPayment
@@ -91,6 +92,49 @@ private class DaoInMemory(
     override fun observePayslips() = observe { it.payslips }
 
     override fun observePayDeposits() = observe { it.payDeposits }
+
+    override fun observeFundLinks() = observe { it.fundLinks }
+
+    override suspend fun fundLinks() = now.fundLinks
+
+    override suspend fun saveFundLinks(links: List<FundLink>) {
+        val keys = links.map { it.copy(holdingId = null) }
+        data.value = now.copy(
+            fundLinks = now.fundLinks.filterNot { it.copy(holdingId = null) in keys } + links
+        )
+    }
+
+    override suspend fun deleteFundLinks() {
+        data.value = now.copy(fundLinks = emptyList())
+    }
+
+    override suspend fun describeHoldings(
+        ids: Set<Long>,
+        owner: String?,
+        institution: String?,
+        partOf: String?
+    ) {
+        data.value = now.copy(
+            holdings = now.holdings.map {
+                if (it.id !in ids) return@map it
+                it.copy(
+                    owner = owner ?: it.owner,
+                    institution = institution ?: it.institution,
+                    partOf = partOf ?: it.partOf
+                )
+            }
+        )
+    }
+
+    override fun observeMortgages() = observe { all ->
+        all.documentDetails.filter { it.holdingId != null && it.field == "mortgage" }
+    }
+
+    override suspend fun setPayslipOwner(ids: Set<Long>, owner: String) {
+        data.value = now.copy(
+            payslips = now.payslips.map { if (it.id in ids) it.copy(owner = owner) else it }
+        )
+    }
 
     override suspend fun accounts() = now.accounts
 

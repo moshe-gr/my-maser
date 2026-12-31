@@ -76,6 +76,7 @@ import kotlinx.coroutines.launch
 internal sealed interface PaymentsOf {
     data object Loans : PaymentsOf
 
+    /** Or into one fund. */
     data class Loan(val holdingId: Long) : PaymentsOf
 
     /** Into the funds, by the payslips. */
@@ -145,7 +146,8 @@ internal fun PaymentsScreen(
             item(key = "above") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (of is PaymentsOf.Loan) {
-                        payments.firstOrNull()?.let { SheetTitle(it.payment.title()) }
+                        plans.holdings.firstOrNull { it.id == of.holdingId }
+                            ?.let { SheetTitle(isolated(it.name)) }
                     }
                     SearchField(filter.text, stringResource(R.string.finance_search_hint)) {
                         chosen = filter.copy(text = it)
@@ -274,7 +276,7 @@ internal fun notesOf(
     schedules: List<LoanSchedule>,
     time: PaymentTime
 ): List<PaymentNote> = buildList {
-    if (of == PaymentsOf.Deposits) {
+    if (of == PaymentsOf.Deposits || found.any { !it.kind.isLoan }) {
         add(PaymentNote.ByPayslips)
         return@buildList
     }
@@ -481,7 +483,8 @@ private fun PaymentItem(row: PaymentRow.One, of: PaymentsOf, onClick: (() -> Uni
         day.takeIf { of !is PaymentsOf.Loan },
         stringResource(payment.kind.holding.labelRes())
             .takeIf { of == PaymentsOf.Deposits && payment.name.isNotBlank() },
-        payment.employer?.let(::isolated),
+        listOfNotNull(payment.employer, payment.owner).joinToString(" · ") { isolated(it) }
+            .ifEmpty { null },
         partsText(payment),
         payment.balance?.let {
             stringResource(R.string.finance_loan_year_left, formatMinor(it, payment.currency))

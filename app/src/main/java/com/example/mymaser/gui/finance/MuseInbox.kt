@@ -34,6 +34,7 @@ import com.example.mymaser.finance.reviewOf
 import com.example.mymaser.finance.save
 import com.example.mymaser.finance.saveShown
 import com.example.mymaser.finance.summary
+import com.example.mymaser.finance.takeBack
 import com.example.mymaser.finance.toEntries
 import com.example.mymaser.history.NewEntry
 import com.example.mymaser.mailbox.Collected
@@ -374,7 +375,7 @@ class MuseInbox internal constructor(
             val back = bringingBack(saved.map { it.first })
             notices.post(Notice.BatchSaved(saved.size, left)) {
                 keeper.keep(affectsImports = true, whenDone = back) {
-                    it.undoImport(batch, version)
+                    it.takeBack(batch, version)
                 }
             }
         } else {

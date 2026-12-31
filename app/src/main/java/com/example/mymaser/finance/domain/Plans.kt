@@ -1,7 +1,9 @@
 package com.example.mymaser.finance.domain
 
 import com.example.mymaser.finance.data.Budget
+import com.example.mymaser.finance.data.FundLink
 import com.example.mymaser.finance.data.Goal
+import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanTerms
 import com.example.mymaser.finance.data.PayslipWithDeposits
@@ -18,8 +20,24 @@ data class Plans(
     val loanTerms: List<LoanTerms> = emptyList(),
     val schedules: List<LoanSchedule> = emptyList(),
     val payslips: List<PayslipWithDeposits> = emptyList(),
-    val loanDetails: List<LoanDetails> = emptyList()
+    val loanDetails: List<LoanDetails> = emptyList(),
+    val fundLinks: List<FundLink> = emptyList()
 ) {
+    /** All that's typed in or imported, with what's known of each; see [described]. */
+    val holdings: List<Holding> = worth.mapNotNull { it.holding }
+
+    private val funds: Map<DepositSource, Long> by lazy { fundsOf(payslips, holdings, fundLinks) }
+
+    /** Null when it isn't known where they go. */
+    fun fundOf(source: DepositSource): Holding? =
+        funds[source]?.let { id -> holdings.firstOrNull { it.id == id } }
+
+    /** The names that are used already. */
+    val people: List<String>
+        get() = namesOf(holdings.map { it.owner } + payslips.map { it.payslip.owner })
+    val institutions: List<String> get() = namesOf(holdings.map { it.institution })
+    val mortgages: List<String> get() = namesOf(holdings.map { it.partOf })
+
     /** Whether there's anything beside the accounts. */
     val hasAny: Boolean
         get() = budgets.isNotEmpty() || goals.isNotEmpty() || payslips.isNotEmpty() ||

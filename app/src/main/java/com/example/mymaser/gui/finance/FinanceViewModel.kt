@@ -72,6 +72,7 @@ import com.example.mymaser.finance.observe
 import com.example.mymaser.finance.pickedStatements
 import com.example.mymaser.finance.readScan
 import com.example.mymaser.finance.sharedStatements
+import com.example.mymaser.finance.takeBack
 import com.example.mymaser.finance.toReview
 import com.example.mymaser.finance.withoutLostEntries
 import com.example.mymaser.history.EntryWarning
@@ -400,7 +401,7 @@ class FinanceViewModel internal constructor(
             // Does nothing once a backup was restored, which may have a statement of the same id.
             // Saved again before that's done, it would be undone too.
             keeper.keep(affectsImports = true, whenDone = bringBack) {
-                it.undoImport(saved, version)
+                it.takeBack(saved, version)
             }
         }
     }

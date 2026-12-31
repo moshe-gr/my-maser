@@ -966,6 +966,25 @@
     <string name="finance_payments_go_today">Go to today</string>
     <string name="finance_payments_kind">Kind</string>
     <string name="finance_payments_which">Loan or fund</string>
+    <string name="finance_divide_owner">By person</string>
+    <string name="finance_divide_institution">By bank or company</string>
+    <string name="finance_divide_mortgage">By mortgage</string>
+    <string name="finance_divide_employer">By employer</string>
+    <string name="finance_divide_unset">Not set</string>
+    <string name="finance_divide_no_mortgage">Not part of a mortgage</string>
+    <string name="finance_divide_owner_hint">Open the ones that aren\'t set, to say whose they are.</string>
+    <string name="finance_order_rate">Highest interest first</string>
+    <string name="finance_order_last_day">Ends first</string>
+    <string name="finance_order_next">Next payment first</string>
+    <string name="finance_order_change">Grew the most first</string>
+    <string name="finance_about_title">Belongs to</string>
+    <string name="finance_about_owner">Person</string>
+    <string name="finance_about_institution">Bank or company</string>
+    <string name="finance_about_mortgage">Mortgage or loan group</string>
+    <string name="finance_about_change">Change</string>
+    <string name="finance_pay_owner">Whose pay it is</string>
+    <string name="finance_fund_deposits">Deposits by the payslips</string>
+    <string name="finance_fund_deposits_note">Turn on the ones that go into this fund.</string>
     <string name="finance_payments_none">No payments to show</string>
     <string name="finance_payments_principal">Off the loan</string>
     <string name="finance_payments_interest">Interest</string>
@@ -1250,6 +1269,14 @@
     <plurals name="finance_goals_count">
         <item quantity="one">%d goal</item>
         <item quantity="other">%d goals</item>
+    </plurals>
+    <plurals name="finance_about_all">
+        <item quantity="one">Also for the other one of the same mortgage</item>
+        <item quantity="other">Also for the other %d of the same mortgage</item>
+    </plurals>
+    <plurals name="finance_pay_owner_all">
+        <item quantity="one">Also for the other payslip from this employer</item>
+        <item quantity="other">Also for the other %d payslips from this employer</item>
     </plurals>
     <plurals name="finance_worth_unconverted">
         <item quantity="one">%d item in another currency isn\'t counted, as there\'s no exchange rate for it.</item>

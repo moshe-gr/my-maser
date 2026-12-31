@@ -67,6 +67,7 @@ data class StatementExtras(
 data class ReadSaving(
     val kind: HoldingKind,
     val name: String,
+    val institution: String? = null,
     val lastDigits: String?,
     val currency: String,
     val balance: Long,
@@ -322,6 +323,7 @@ internal fun JsonObject.toSaving(): ReadSaving = ReadSaving(
         else -> HoldingKind.OtherOwned
     },
     name = names("institution", "name").orEmpty(),
+    institution = name("institution"),
     lastDigits = string("lastDigits"),
     currency = string("currency").orEmpty(),
     balance = requireNotNull(minor("balance")),

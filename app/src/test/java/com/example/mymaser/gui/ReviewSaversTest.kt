@@ -15,6 +15,7 @@ import com.example.mymaser.finance.domain.Category
 import com.example.mymaser.finance.domain.CategoryFlow
 import com.example.mymaser.finance.domain.PaymentFilter
 import com.example.mymaser.finance.domain.PaymentKind
+import com.example.mymaser.finance.domain.PaymentLabel
 import com.example.mymaser.finance.domain.PaymentTime
 import com.example.mymaser.finance.domain.PeriodKind
 import com.example.mymaser.finance.domain.TxnFilter
@@ -113,7 +114,10 @@ class ReviewSaversTest {
                 period = TxnPeriod(PeriodKind.Year, year = 2027),
                 kinds = setOf(PaymentKind.Mortgage, PaymentKind.Loan),
                 sources = setOf("1", "Pension fund, the first"),
-                employers = setOf("one, two", ""),
+                labels = mapOf(
+                    PaymentLabel.Owner to setOf("one, two", ""),
+                    PaymentLabel.Mortgage to setOf("home")
+                ),
                 atLeast = 10_000,
                 atMost = 50_050,
                 chosenOrder = TxnOrder.Largest

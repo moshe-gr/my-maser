@@ -15,6 +15,8 @@ data class SavingDraft(
     val kind: HoldingKind = HoldingKind.Savings,
     val currency: String,
     val lastDigits: String? = null,
+    /** The bank or fund company. */
+    val institution: String? = null,
     /** The one it's of, when it's there already. */
     val target: Long? = null,
     /** As it's typed. */
@@ -29,13 +31,16 @@ data class SavingDraft(
         val known = holdings.savingsIn(currency).firstOrNull { it.id == target }
         if (known == null && name.isBlank()) return null
         val amount = typedToMinor(balance)?.takeIf { it >= 0 } ?: return null
-        val holding = known?.copy(lastDigits = known.lastDigits ?: lastDigits)
-            ?: Holding(
-                kind = kind,
-                name = name.trim(),
-                currency = currency,
-                lastDigits = lastDigits
-            )
+        val holding = known?.copy(
+            lastDigits = known.lastDigits ?: lastDigits,
+            institution = known.institution ?: institution
+        ) ?: Holding(
+            kind = kind,
+            name = name.trim(),
+            currency = currency,
+            lastDigits = lastDigits,
+            institution = institution
+        )
         return LoanUpdate(
             holding,
             BalancePoint(0, day ?: return null, amount),
@@ -54,6 +59,7 @@ internal fun ReadSaving.toDraft(holdings: List<Holding>) = SavingDraft(
     kind = kind,
     currency = currency,
     lastDigits = lastDigits,
+    institution = institution,
     balance = minorToTyped(balance),
     day = day,
     history = history,

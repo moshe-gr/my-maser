@@ -254,7 +254,7 @@ internal fun PeriodPart(
 
 /** Opens a list of [options], and has the chosen one in place of its [title]. */
 @Composable
-private fun <T : Any> MenuChip(
+internal fun <T : Any> MenuChip(
     chosen: T?,
     options: List<T>,
     title: String,

@@ -29,13 +29,16 @@ import com.example.mymaser.R
 import com.example.mymaser.currency.formatSignedCurrency
 import com.example.mymaser.finance.data.BalancePoint
 import com.example.mymaser.finance.data.DocumentDetail
+import com.example.mymaser.finance.data.FundLink
 import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanPlan
 import com.example.mymaser.finance.data.LoanTerms
+import com.example.mymaser.finance.domain.HoldingAbout
 import com.example.mymaser.finance.domain.LoanOutlook
 import com.example.mymaser.finance.domain.LoanSchedule
+import com.example.mymaser.finance.domain.Plans
 import com.example.mymaser.finance.domain.TermsInput
 import com.example.mymaser.finance.domain.Worth
 import com.example.mymaser.finance.domain.WorthPoint
@@ -67,6 +70,8 @@ internal class HoldingActions(
     val onDeleteBalance: (LocalDate) -> Unit,
     val onRemoveSchedule: () -> Unit,
     val onChange: (name: String, LoanTerms?, LoanDetails?) -> Unit,
+    val onDescribe: (typed: HoldingAbout, others: Set<Long>) -> Unit,
+    val onLink: (FundLink) -> Unit,
     val onDelete: () -> Unit
 )
 
@@ -80,6 +85,7 @@ internal fun HoldingScreen(
     details: LoanDetails?,
     /** What else a document said of it. */
     more: List<DocumentDetail>,
+    plans: Plans,
     actions: HoldingActions,
     onOpenPayments: () -> Unit
 ) {
@@ -117,6 +123,8 @@ internal fun HoldingScreen(
             Finding(Icons.Outlined.Info, stringResource(R.string.finance_schedule_left))
         }
         loan?.let { LoanPart(it, onOpenPayments) }
+        AboutCard(holding, plans, actions.onDescribe)
+        FundDeposits(holding, plans, actions.onLink, onOpenPayments)
         DocumentDetails(more, holding.currency)
         SectionHeader(stringResource(R.string.finance_balances))
         Balances(worth, holding, onRemove = { removed = it })
@@ -440,7 +448,8 @@ private fun HoldingPreview() {
             null,
             LoanDetails(2, borrowed = 6_000_000),
             emptyList(),
-            HoldingActions({}, {}, {}, { _, _, _ -> }, {}),
+            Plans(worth = listOf(loan)),
+            HoldingActions({}, {}, {}, { _, _, _ -> }, { _, _ -> }, {}, {}),
             {}
         )
     }
@@ -463,7 +472,8 @@ private fun ScheduledSample(balance: Long) {
             sampleSchedule,
             null,
             emptyList(),
-            HoldingActions({}, {}, {}, { _, _, _ -> }, {}),
+            Plans(worth = listOf(loan)),
+            HoldingActions({}, {}, {}, { _, _, _ -> }, { _, _ -> }, {}, {}),
             {}
         )
     }

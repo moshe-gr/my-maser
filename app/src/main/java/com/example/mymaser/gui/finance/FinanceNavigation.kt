@@ -31,6 +31,7 @@ import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.MonthPart
 import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.Plans
+import com.example.mymaser.finance.domain.alikeOf
 import com.example.mymaser.finance.domain.missingPayslips
 import com.example.mymaser.finance.domain.missingStatements
 import com.example.mymaser.gui.ScreenTypes
@@ -457,6 +458,7 @@ private fun NavGraphBuilder.planPages(
                 plans.schedules.firstOrNull { it.plan.holdingId == id },
                 plans.loanDetails.firstOrNull { it.holdingId == id },
                 rememberMore(viewModel, id) { observeMoreOfHolding(it) },
+                plans,
                 HoldingActions(
                     onSetBalance = planner::setBalance,
                     onDeleteBalance = { planner.deleteBalance(holding, it) },
@@ -464,6 +466,10 @@ private fun NavGraphBuilder.planPages(
                     onChange = { name, terms, details ->
                         planner.changeHolding(holding, name, terms, details)
                     },
+                    onDescribe = { typed, others ->
+                        planner.describeHolding(holding, typed, others)
+                    },
+                    onLink = planner::linkFund,
                     onDelete = {
                         navController.popBackStack(HOLDING, inclusive = true)
                         planner.deleteHolding(holding)
@@ -534,9 +540,15 @@ private fun NavGraphBuilder.payPages(
                 LaunchedEffect(Unit) { navController.popBackStack(PAYSLIP, inclusive = true) }
                 return@Planned
             }
+            val others = remember(plans, payslip) { alikeOf(payslip.payslip, plans.payslips) }
             PayslipScreen(
                 payslip,
                 rememberMore(viewModel, id) { observeMoreOfPayslip(it) },
+                plans.people,
+                others.size,
+                onSetOwner = { owner, onlyThis ->
+                    planner.setPayslipOwner(payslip.payslip, owner, others, onlyThis)
+                },
                 onSave = {
                     navController.popBackStack(PAYSLIP, inclusive = true)
                     planner.changePayslip(payslip.payslip.id, it)

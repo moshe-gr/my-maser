@@ -2,7 +2,7 @@ package com.example.mymaser.gui.finance
 
 import com.example.mymaser.finance.domain.Payment
 import com.example.mymaser.finance.domain.PaymentKind
-import com.example.mymaser.finance.domain.employerKey
+import com.example.mymaser.finance.domain.PaymentLabel
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,7 +34,7 @@ class PaymentOptionsTest {
         val options = paymentOptions(listOf(payment("2026-01-01"), payment("2026-02-01")), TODAY)
         assertTrue(options.kinds.isEmpty())
         assertTrue(options.sources.isEmpty())
-        assertTrue(options.employers.isEmpty())
+        assertTrue(options.labels.isEmpty())
     }
 
     @Test
@@ -47,10 +47,22 @@ class PaymentOptionsTest {
         val options = paymentOptions(payments, TODAY)
         assertEquals(listOf(PaymentKind.Pension, PaymentKind.StudyFund), options.kinds)
         assertEquals(payments.map { it.source }.toSet(), options.sources.keys)
-        assertEquals(payments.map { it.employerKey }.toSet(), options.employers.keys)
         // As the latest payslip has it.
-        assertEquals(listOf("Other", "Example Ltd"), options.employers.values.toList())
+        assertEquals(
+            mapOf(PaymentLabel.Employer to listOf("Other", "Example Ltd")),
+            options.labels.mapValues { it.value.values.toList() }
+        )
         assertEquals(listOf(2026, 2025), options.years)
+    }
+
+    @Test
+    fun `one person is something to choose while some payments are nobody's`() {
+        val all = listOf(payment("2026-01-01"), payment("2026-02-01").copy(owner = "Dana"))
+        assertEquals(
+            mapOf(PaymentLabel.Owner to mapOf("dana" to "Dana")),
+            paymentOptions(all, TODAY).labels
+        )
+        assertTrue(paymentOptions(all.takeLast(1), TODAY).labels.isEmpty())
     }
 
     @Test

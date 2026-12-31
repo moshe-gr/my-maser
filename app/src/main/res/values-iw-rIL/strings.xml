@@ -992,6 +992,25 @@
     <string name="finance_payments_go_today">עבור להיום</string>
     <string name="finance_payments_kind">סוג</string>
     <string name="finance_payments_which">הלוואה או קופה</string>
+    <string name="finance_divide_owner">לפי אדם</string>
+    <string name="finance_divide_institution">לפי בנק או חברה</string>
+    <string name="finance_divide_mortgage">לפי משכנתה</string>
+    <string name="finance_divide_employer">לפי מעסיק</string>
+    <string name="finance_divide_unset">לא הוגדר</string>
+    <string name="finance_divide_no_mortgage">לא חלק ממשכנתה</string>
+    <string name="finance_divide_owner_hint">פתח את מה שלא הוגדר כדי לציין של מי הוא.</string>
+    <string name="finance_order_rate">מהריבית הגבוהה לנמוכה</string>
+    <string name="finance_order_last_day">מה שמסתיים ראשון</string>
+    <string name="finance_order_next">לפי התשלום הבא</string>
+    <string name="finance_order_change">מה שגדל הכי הרבה</string>
+    <string name="finance_about_title">שיוך</string>
+    <string name="finance_about_owner">אדם</string>
+    <string name="finance_about_institution">בנק או חברה</string>
+    <string name="finance_about_mortgage">משכנתה או קבוצת הלוואות</string>
+    <string name="finance_about_change">שנה</string>
+    <string name="finance_pay_owner">של מי השכר</string>
+    <string name="finance_fund_deposits">הפקדות לפי התלושים</string>
+    <string name="finance_fund_deposits_note">הפעל את אלה שנכנסות לקופה הזאת.</string>
     <string name="finance_payments_none">אין תשלומים להצגה</string>
     <string name="finance_payments_principal">על הקרן</string>
     <string name="finance_payments_interest">ריבית</string>
@@ -1319,6 +1338,16 @@
         <item quantity="one">יעד אחד</item>
         <item quantity="two">%d יעדים</item>
         <item quantity="other">%d יעדים</item>
+    </plurals>
+    <plurals name="finance_about_all">
+        <item quantity="one">גם במסלול הנוסף של אותה משכנתה</item>
+        <item quantity="two">גם ב־%d המסלולים האחרים של אותה משכנתה</item>
+        <item quantity="other">גם ב־%d המסלולים האחרים של אותה משכנתה</item>
+    </plurals>
+    <plurals name="finance_pay_owner_all">
+        <item quantity="one">גם בתלוש הנוסף מהמעסיק הזה</item>
+        <item quantity="two">גם ב־%d התלושים האחרים מהמעסיק הזה</item>
+        <item quantity="other">גם ב־%d התלושים האחרים מהמעסיק הזה</item>
     </plurals>
     <plurals name="finance_worth_unconverted">
         <item quantity="one">פריט אחד במטבע אחר לא נספר, כי אין שער חליפין עבורו.</item>

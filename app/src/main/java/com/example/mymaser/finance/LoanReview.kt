@@ -37,6 +37,8 @@ data class LoanDraft(
     val kind: HoldingKind = HoldingKind.Loan,
     val currency: String,
     val lastDigits: String? = null,
+    /** The bank, as the paper has it. */
+    val institution: String? = null,
     /** The loan it's of, when it's there already. */
     val target: Long? = null,
     /** Of several in a paper, the user may want only some. */
@@ -128,13 +130,16 @@ data class LoanDraft(
     fun toUpdate(paper: LoanPaperKind, holdings: List<Holding>, today: LocalDate): LoanUpdate? {
         val known = holdings.loansIn(currency).firstOrNull { it.id == target }
         if (known == null && name.isBlank()) return null
-        val holding = known?.copy(lastDigits = lastDigits ?: known.lastDigits)
-            ?: Holding(
-                kind = kind,
-                name = name.trim(),
-                currency = currency,
-                lastDigits = lastDigits
-            )
+        val holding = known?.copy(
+            lastDigits = lastDigits ?: known.lastDigits,
+            institution = known.institution ?: institution
+        ) ?: Holding(
+            kind = kind,
+            name = name.trim(),
+            currency = currency,
+            lastDigits = lastDigits,
+            institution = institution
+        )
         val lent = typedToMinor(borrowed)
         // Of the terms it isn't asked for, as their total says it.
         val isAsked = goesBy(paper) != LoanPaperKind.Terms
@@ -281,6 +286,7 @@ private fun ReadLoan.toDraft(paper: ReadLoans, currency: String, today: LocalDat
         kind = paper.holding,
         currency = paper.currency ?: currency,
         lastDigits = lastDigits,
+        institution = paper.institution,
         balance = balance?.let(::minorToTyped).orEmpty(),
         // One to pay it off on a day ahead isn't owed yet.
         day = paper.day?.takeIf { it <= today },

@@ -26,19 +26,25 @@ import com.example.mymaser.finance.data.Holding
 import com.example.mymaser.finance.data.HoldingKind
 import com.example.mymaser.finance.data.LoanDetails
 import com.example.mymaser.finance.data.LoanTerms
+import com.example.mymaser.finance.domain.DivideBy
+import com.example.mymaser.finance.domain.Division
+import com.example.mymaser.finance.domain.LoanOrder
 import com.example.mymaser.finance.domain.LoanOutlook
 import com.example.mymaser.finance.domain.LoansTotal
 import com.example.mymaser.finance.domain.Money
 import com.example.mymaser.finance.domain.Plans
+import com.example.mymaser.finance.domain.divide
+import com.example.mymaser.finance.domain.inOrder
 import com.example.mymaser.finance.domain.loanOutlook
 import com.example.mymaser.finance.domain.loanOutlooks
+import com.example.mymaser.finance.domain.mortgage
 import com.example.mymaser.finance.domain.totalOf
 import com.example.mymaser.finance.domain.worthTrend
 import com.example.mymaser.gui.components.LabelValueRow
 import com.example.mymaser.gui.components.MonthlyBarChart
 import com.example.mymaser.gui.components.Note
 import com.example.mymaser.gui.components.ScreenColumn
-import com.example.mymaser.gui.components.SectionHeader
+import com.example.mymaser.gui.components.isolated
 import com.example.mymaser.gui.components.monthYearLabel
 import com.example.mymaser.gui.components.rememberToday
 import com.example.mymaser.gui.components.surfaceCardColors
@@ -49,6 +55,8 @@ import java.time.LocalDate
 
 /** In the order they're shown, so the tracks of a mortgage are together. */
 private val OWED_KINDS = listOf(HoldingKind.Mortgage, HoldingKind.Loan, HoldingKind.OtherOwed)
+
+private val LOANS_BY = listOf(DivideBy.Owner, DivideBy.Institution, DivideBy.Mortgage)
 
 /** All that's owed but overdrafts: what's left of it, what it costs, and each loan. */
 @Composable
@@ -62,6 +70,8 @@ internal fun LoansScreen(
     onAdd: (Holding, BalancePoint, LoanTerms?) -> Unit
 ) {
     var isAdding by rememberSaveable { mutableStateOf(false) }
+    var chosen by rememberSaveable { mutableStateOf<DivideBy?>(null) }
+    var order by rememberSaveable { mutableStateOf(LoanOrder.Amount) }
     val today = rememberToday()
     val loans = remember(plans, today) { loanOutlooks(plans, today) }
     val total = remember(money, loans, today) { totalOf(loans, today, money::convert) }
@@ -69,6 +79,8 @@ internal fun LoansScreen(
         worthTrend(loans.map { it.worth }, today, money::convert)
             .map { it.copy(total = if (it.total == 0.0) 0.0 else -it.total) }
     }
+    // One that's left alone has nothing to choose by.
+    val by = chosen.takeIf { loans.size > 1 }
     ScreenColumn {
         if (loans.isEmpty()) {
             Note(stringResource(R.string.finance_loans_empty))
@@ -78,8 +90,20 @@ internal fun LoansScreen(
         if (loans.any { it.hasPayments }) {
             AllPaymentsButton(stringResource(R.string.finance_payments_all), onOpenPayments)
         }
-        OWED_KINDS.forEach { kind ->
-            LoanGroup(kind, loans.filter { it.holding.kind == kind }, money, today, onOpen)
+        if (loans.size > 1) {
+            DivideRow(LOANS_BY, by, { chosen = it }) {
+                val names = LoanOrder.entries.associateWith { stringResource(it.labelRes()) }
+                OrderChip(names, order) { order = it }
+            }
+        }
+        val sorted = remember(money, loans, order, today) {
+            loans.inOrder(order) { money.convert(it.owed, it.holding.currency, today) }
+        }
+        loanDivisions(sorted, by, money, today).forEach {
+            LoanGroup(it, by, money.currency, today, onOpen)
+        }
+        if (by == DivideBy.Owner && loans.any { it.holding.owner == null }) {
+            Note(stringResource(R.string.finance_divide_owner_hint))
         }
         if (trend.any { it.total != 0.0 }) {
             Card(colors = surfaceCardColors(), modifier = Modifier.fillMaxWidth()) {
@@ -177,40 +201,69 @@ private fun LoansSum(total: LoansTotal, currency: String) {
     }
 }
 
+/** By their kinds when [by] is null. Those that are paid off come to nothing in any currency. */
+internal fun loanDivisions(
+    loans: List<LoanOutlook>,
+    by: DivideBy?,
+    money: Money,
+    today: LocalDate
+): List<Division<LoanOutlook>> = divide(
+    if (by == null) loans.sortedBy { OWED_KINDS.indexOf(it.holding.kind) } else loans,
+    {
+        when (by) {
+            DivideBy.Owner -> it.holding.owner
+            DivideBy.Institution -> it.holding.institution
+            DivideBy.Mortgage -> it.holding.mortgage
+            else -> it.holding.kind.name
+        }
+    },
+    isInOrder = by == null
+) { if (it.owed > 0) money.convert(it.owed, it.holding.currency, today) else 0 }
+
+private fun LoanOrder.labelRes(): Int = when (this) {
+    LoanOrder.Amount -> R.string.finance_order_largest
+    LoanOrder.Interest -> R.string.finance_order_rate
+    LoanOrder.LastDay -> R.string.finance_order_last_day
+    LoanOrder.NextPayment -> R.string.finance_order_next
+}
+
 @Composable
 private fun LoanGroup(
-    kind: HoldingKind,
-    loans: List<LoanOutlook>,
-    money: Money,
+    division: Division<LoanOutlook>,
+    by: DivideBy?,
+    currency: String,
     today: LocalDate,
     onOpen: (Long) -> Unit
 ) {
-    if (loans.isEmpty()) return
-    val owed = remember(money, loans, today) { totalOf(loans, today, money::convert) }
-    SectionHeader(stringResource(kind.labelRes())) {
-        // Of one it's in its own row.
-        if (loans.size > 1 && owed.unconverted == 0) {
-            Text(
-                formatMinor(owed.owed, money.currency),
-                style = MaterialTheme.typography.titleSmall.tabular
-            )
-        }
+    val loans = division.items
+    val title = if (by == null) {
+        stringResource(loans.first().holding.kind.labelRes())
+    } else {
+        division.title(by)
     }
+    DivisionHeader(title, division, currency)
     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         loans.forEachIndexed { index, loan ->
-            WorthItem(loan.worth, today, index, loans.size, about = loan.about()) {
+            WorthItem(loan.worth, today, index, loans.size, about = loan.about(by)) {
                 onOpen(loan.holding.id)
             }
         }
     }
 }
 
+/** Its kind and whose it is, unless the title over it says so. */
+@Composable
+internal fun Holding.about(by: DivideBy?): List<String> = listOfNotNull(
+    by?.let { stringResource(kind.labelRes()) },
+    owner?.takeIf { by != DivideBy.Owner }?.let(::isolated)
+)
+
 /** What tells it from the others, and what's paid next. */
 @Composable
-private fun LoanOutlook.about(): List<String> {
+private fun LoanOutlook.about(by: DivideBy?): List<String> {
     val next = next
     val payment = next?.payment?.let { formatMinor(it, holding.currency) }
-    return listOfNotNull(
+    return holding.about(by) + listOfNotNull(
         yearlyRate?.let { stringResource(R.string.finance_loan_rate_short, rateText(it)) },
         when {
             next == null || payment == null -> null
